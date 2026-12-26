@@ -44,7 +44,23 @@ jest.mock('@/lib/notifications/notification-bus', () => ({
     __esModule: true,
     subscribeToNotifications: (...a: unknown[]) => subscribeMock(...a),
 }));
+const getTokenMock = jest.fn();
+const acquireMock = jest.fn();
+const verifySessionMock = jest.fn();
+jest.mock('next-auth/jwt', () => ({
+    __esModule: true,
+    getToken: (...a: unknown[]) => getTokenMock(...a),
+}));
+jest.mock('@/lib/realtime/stream-slots', () => ({
+    __esModule: true,
+    acquireStreamSlot: (...a: unknown[]) => acquireMock(...a),
+}));
+jest.mock('@/lib/security/session-tracker', () => ({
+    __esModule: true,
+    verifyAndTouchSession: (...a: unknown[]) => verifySessionMock(...a),
+}));
 
+import { SESSION_RECHECK_MS } from '@/lib/realtime/stream-lease';
 import { GET } from '@/app/api/notifications/stream/route';
 
 /**
@@ -75,15 +91,56 @@ const request = () => {
 };
 
 describe('the notifications stream route', () => {
+    const slotRelease = jest.fn(async () => undefined);
+
     beforeEach(() => {
         jest.clearAllMocks();
         getLegacyCtxMock.mockResolvedValue({ userId: 'u-1', tenantId: 't-1' });
         subscribeMock.mockReturnValue(() => {});
+        getTokenMock.mockResolvedValue({ userSessionId: 's-1' });
+        acquireMock.mockResolvedValue({ ok: true, slot: { refresh: jest.fn(), release: slotRelease } });
+        verifySessionMock.mockResolvedValue({ revoked: false, rowId: 'row-1' });
     });
 
     afterEach(() => {
         for (const ac of inFlight) ac.abort();
         inFlight.length = 0;
+        jest.useRealTimers();
+    });
+
+    it('answers 204, and subscribes to nothing, for a person at the stream cap', async () => {
+        isFeatureEnabledMock.mockResolvedValue(true);
+        acquireMock.mockResolvedValue({ ok: false, reason: 'at-capacity' });
+
+        expect((await GET(request())).status).toBe(204);
+        expect(acquireMock).toHaveBeenCalledWith('u-1', expect.any(String));
+        expect(subscribeMock).not.toHaveBeenCalled();
+    });
+
+    it('answers 204 for a session that could not be re-checked', async () => {
+        isFeatureEnabledMock.mockResolvedValue(true);
+        getTokenMock.mockResolvedValue({});
+
+        expect((await GET(request())).status).toBe(204);
+        expect(acquireMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['closes once the session is revoked', true, 1],
+        ['stays open while the session is good', false, 0],
+    ])('%s', async (_name, revoked, times) => {
+        jest.useFakeTimers();
+        isFeatureEnabledMock.mockResolvedValue(true);
+        verifySessionMock.mockResolvedValue({ revoked, rowId: 'row-1' });
+        const unsubscribe = jest.fn();
+        subscribeMock.mockReturnValue(unsubscribe);
+
+        await GET(request());
+        await jest.advanceTimersByTimeAsync(SESSION_RECHECK_MS);
+
+        expect(verifySessionMock).toHaveBeenCalledWith('s-1');
+        expect(unsubscribe).toHaveBeenCalledTimes(times);
+        expect(slotRelease).toHaveBeenCalledTimes(times);
     });
 
     it('answers 204 with no body when the flag is off', async () => {

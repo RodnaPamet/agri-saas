@@ -19,12 +19,12 @@
  * `AUDITOR` `TenantMembership` into every existing farm, and losing the role
  * deletes those rows again. So:
  *
- *   · `POST /members` with `ORG_ADMIN` → fans AUDITOR rows OUT
+ *   · ACCEPTING an `ORG_ADMIN` invite → fans AUDITOR rows OUT
  *   · `PUT /members` reader→admin     → fans OUT;  admin→reader fans IN
  *   · `DELETE /members` of an admin   → fans IN
  *   · `POST /tenants`                 → fans the OTHER admins into the new farm
  *
- * Every one of those operations therefore reports a `provisioned` and/or
+ * Each of the operations here that moves farm access therefore reports a `provisioned` and/or
  * `deprovisioned` object, and they are not telemetry: they are the only
  * statement of which farms the person can now read. `created + skipped ===
  * totalConsidered`; `skipped` is a membership that already existed, which is
@@ -61,7 +61,7 @@
  *
  *   | operation | where the member is named |
  *   |---|---|
- *   | `POST /members` | `userEmail` in the body — an EMAIL, and a placeholder user row is created if none matches |
+ *   | `POST /members` | `userEmail` in the body — an EMAIL; it issues an INVITE and adds nobody |
  *   | `PUT /members` | `userId` in the body |
  *   | `DELETE /members` | `userId` in the QUERY STRING |
  *
@@ -590,9 +590,8 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
             + 'The counts are the whole member and farm inventory — there is no '
             + '`GET /members`, so `counts.members` is as close as a client gets to a '
             + 'member list.\n\n'
-            + '`counts.tenants` counts EVERY linked farm including soft-deleted ones, '
-            + 'while `GET /tenants` filters those out — so the two can disagree, and the '
-            + 'list being shorter than the count is the expected state after a removal.',
+            + '`counts.tenants` is the number of farms `GET /tenants` lists for the same '
+            + 'caller.',
         tags: TAGS,
         params: OrgParams,
         success: {
@@ -621,28 +620,33 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/org/{orgSlug}/members',
         operationId: 'addOrgMember',
-        summary: 'Add a member',
+        summary: 'Invite a member (same act as POST /invites)',
         description:
-            'Identifies the person by EMAIL, not id — and **creates a placeholder user '
-            + 'row if no account matches**, so adding somebody who has never signed in '
-            + 'succeeds and their membership is waiting when they do.\n\n'
-            + 'Adding an ORG_ADMIN fans AUDITOR memberships into every existing farm and '
-            + 'reports the result in `provisioned`. Adding an ORG_READER grants no farm '
-            + 'access at all, and `provisioned` is null.',
+            'Issues the same email-bound invite as `POST /api/org/{orgSlug}/invites`, and '
+            + 'answers with the same body. **It adds nobody**: no membership and no user '
+            + 'row exists until the person accepts, and an ORG_ADMIN\'s AUDITOR access to '
+            + 'the farms is written at that moment too.\n\n'
+            + 'The response is the same whether or not the address has an account. To '
+            + 'change the role of somebody who already joined, use PUT.',
         tags: TAGS,
         params: OrgParams,
         body: AddOrgMemberInput,
         success: {
             status: 201,
-            description: 'Member added.',
+            description: 'Invite created. Check `emailSent`.',
             schema: z.object({
-                membership: OrgMembershipRow,
-                user: z.object({ id: z.string(), email: z.string() }),
-                provisioned: ProvisionResult.nullable(),
+                invite: OrgInviteRow,
+                url: z.string().openapi({
+                    description: 'Relative acceptance path, for when `emailSent` is false.',
+                }),
+                emailSent: z.boolean(),
             }),
         },
         extraResponses: {
-            ...ORG_CTX_REFUSALS, 403: { description: MANAGE_MEMBERS_403 } },
+            ...ORG_CTX_REFUSALS,
+            400: { description: 'Invalid body, or the person is already a member.' },
+            403: { description: MANAGE_MEMBERS_403 },
+        },
     });
 
     op(registry, {
@@ -1004,7 +1008,8 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
                     + '**Every outcome is a redirect, including failure**, because a '
                     + 'browser is what lands here and a JSON 403 would be rendered as '
                     + 'JSON:\n\n'
-                    + '  · success → `303` to `/org/{slug}`\n'
+                    + '  · success → `303` to `/invite/accepted?org={slug}`, which refreshes '
+                    + 'the session cookie and then opens `/org/{slug}`\n'
                     + '  · suspended → `303` to '
                     + '`/invite/org/{token}?error=ACCOUNT_SUSPENDED`, and the invite is '
                     + 'left pending\n'
@@ -1032,8 +1037,8 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
                 status: 303,
                 description: method === 'get'
                     ? 'Redirect to `/invite/org/{token}`. No body, and no state change.'
-                    : 'Redirect. The `Location` says whether it worked — `/org/{slug}` '
-                        + 'on success, `/invite/org/{token}?error=<CODE>` on failure. No '
+                    : 'Redirect. The `Location` says whether it worked — '
+                        + '`/invite/accepted?org={slug}` on success, `/invite/org/{token}?error=<CODE>` on failure. No '
                         + 'body.',
             },
             extraResponses: {
@@ -1058,7 +1063,9 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
             + 'the OTHER ORG_ADMINs fanned in as AUDITORs — the creator is excluded '
             + 'because their OWNER row already exists and the unique constraint keeps it.\n\n'
             + 'So a `provisionedAdmins` of 0 in a one-admin organization is correct and '
-            + 'not a failed fan-out.',
+            + 'not a failed fan-out.\n\n'
+            + 'Follows the runtime flag `social.farm-registration`, exactly as '
+            + '`POST /api/me/farms` does: while it is off for the caller this answers 404.',
         tags: TAGS,
         params: OrgParams,
         body: CreateOrgTenantInput,
@@ -1076,7 +1083,12 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
         },
         extraResponses: {
             ...ORG_CTX_REFUSALS,
-            403: { description: MANAGE_TENANTS_403 },
+            403: {
+                description:
+                    MANAGE_TENANTS_403
+                    + ' Or code `FARM_LIMIT_REACHED`: the caller becomes OWNER of the new farm, '
+                    + 'and already owns the maximum number of farms, given in `params.max`.',
+            },
             409: {
                 description:
                     'Code `CONFLICT`, raised on the unique-constraint violation. The farm '
@@ -1096,8 +1108,9 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
         description:
             'Any member may read this, whatever their role — and note that reading the '
             + 'LIST is not access to the farms on it. Oldest first, unpaginated.\n\n'
-            + 'Soft-deleted farms are excluded, which is why this can be shorter than '
-            + '`counts.tenants` on `GET /api/org/{orgSlug}`.',
+            + 'Soft-deleted farms are excluded. `counts.tenants` on '
+            + '`GET /api/org/{orgSlug}` is the length of this list. A farm whose own access rules '
+            + 'currently hold the caller out is left out too, so the list is per person.',
         tags: TAGS,
         params: OrgParams,
         success: {
@@ -1127,7 +1140,8 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
             '**A SOFT delete, and the word "remove" is the honest one.** The farm is '
             + 'marked deleted — filtered out of tenant resolution and every listing, so '
             + 'nobody can reach it — but no data is purged. This is not an erasure and '
-            + 'must not be offered to a user as one.\n\n'
+            + 'must not be offered to a user as one. Its public page and its ACTIVE exchange '
+            + 'listings are withdrawn with it, and restoring the farm does not bring them back.\n\n'
             + 'Organization-scoped: a farm id belonging to another organization is a 404, '
             + 'so the endpoint cannot be used to probe for farms elsewhere.',
         tags: TAGS,
@@ -1166,8 +1180,7 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
             + '400 naming the four, and that includes **`practices`**, which was a real '
             + 'fifth view until the `Practice` model was removed.\n\n'
             + '`evidence` additionally requires `canDrillDown`, so an ORG_READER gets a '
-            + '403 rather than an empty list: the cross-farm read depends on the AUDITOR '
-            + 'memberships only an ORG_ADMIN has, and an empty array would read as "no '
+            + '403 rather than an empty list, which would read as "no '
             + 'overdue evidence".\n\n'
             + '`days` applies to `trends` only (default 90); `cursor` and `limit` to '
             + '`evidence` only. An invalid `days` is a 400, but an invalid `cursor` or '
@@ -1315,7 +1328,12 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
         },
         extraResponses: {
             ...ORG_CTX_REFUSALS,
-            403: { description: CONFIGURE_DASHBOARD_403 },
+            403: {
+                description:
+                    CONFIGURE_DASHBOARD_403
+                    + ' Or code `ORG_WIDGET_LIMIT_REACHED`: the dashboard already holds the most '
+                    + 'widgets allowed, given in `params.max`. Remove one first.',
+            },
         },
     });
 

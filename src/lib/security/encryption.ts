@@ -78,7 +78,7 @@ const HMAC_INFO = 'inflect-data-lookup-hash';
 //
 // A NEW kind gets its own string and is free to be tidy. A rename of an
 // existing one is a REHASH, not an edit.
-export type LookupKind = 'email' | 'eik';
+export type LookupKind = 'email' | 'eik' | 'urn';
 
 const LOOKUP_INFO: Record<LookupKind, string> = {
     email: HMAC_INFO,
@@ -102,6 +102,10 @@ const LOOKUP_INFO: Record<LookupKind, string> = {
     // guard caught the first version of this line, which read
     // `inflect-eik-lookup-hash`.
     eik: 'agrent-eik-lookup-hash',
+    // OD76 (#3862) — a claim made with a УРН, in the same column. Its own
+    // string, so an ЕИК and a УРН with the same digits are two values and one
+    // farm's number cannot block another farm's number of the other kind.
+    urn: 'agrent-urn-lookup-hash',
 };
 
 /** Every kind, for tests and sweeps that must cover the whole surface. */
@@ -558,6 +562,23 @@ export function hashForLookup(value: string, kind: LookupKind = 'email'): string
     return crypto.createHmac('sha256', key)
         .update(normalised, 'utf8')
         .digest('hex');
+}
+
+/**
+ * A KEYED correlation hash of an address, for operational log lines.
+ *
+ * Logs used an unkeyed SHA-256 of the address, which anyone holding the address
+ * can recompute. This is an HMAC under the lookup key, with its own domain
+ * prefix so the value never equals a stored `emailHash` (a log line must not
+ * become a way to find the row). Shortened to 16 hex: it only has to tell
+ * attempts apart within a log window.
+ */
+export function hashForLog(value: string): string {
+    const normalised = (value ?? '').toLowerCase().trim();
+    return crypto.createHmac('sha256', getHmacKey('email'))
+        .update(`auth-log:${normalised}`, 'utf8')
+        .digest('hex')
+        .slice(0, 16);
 }
 
 /**

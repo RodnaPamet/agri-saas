@@ -54,11 +54,15 @@ import {
     LotQuerySchema,
     CreateLotSchema,
     UpdateLotSchema,
+    ReceiveDeliverySchema,
+    StockCountSchema,
     ReceiveSchema,
     AdjustSchema,
     LedgerQuerySchema,
+    WithdrawHarvestSchema,
 } from '@/app-layer/schemas/inventory.schemas';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
+import { ApiErrorResponseSchema } from '@/lib/dto/common';
 import { op } from './helpers';
 
 const TenantParams = z.object({
@@ -79,6 +83,9 @@ const PageInfoSchema = z
             'The `{ items, pageInfo }` convention — used by inventory, NOT by grain (`{rows, totalCount, truncated}`) or exchange (`{rows, nextCursor}`). One pager cannot serve all three.',
     });
 
+const LOT_PRICE =
+    'Euro per unit of the lot. `null` = no price is recorded (also for an old lot priced in another currency: nothing is converted). `0` = it was free. Show the two differently.';
+
 const LotRowSchema = z
     .object({
         id: z.string(),
@@ -90,6 +97,7 @@ const LotRowSchema = z
         quantityOnHand: z.number(),
         expiresAt: z.string().datetime().nullable(),
         receivedAt: z.string().datetime().nullable(),
+        unitCostAmount: z.number().nullable().openapi({ description: LOT_PRICE }),
         /**
          * COMPUTED, and it conflates two states: `false` means either "above
          * the reorder level" or "no reorder level is set". An item without one
@@ -136,12 +144,98 @@ const LotDetailSchema = z
         quantityOnHand: z.number(),
         expiresAt: z.string().datetime().nullable(),
         receivedAt: z.string().datetime().nullable(),
+        unitCostAmount: z.number().nullable().openapi({ description: LOT_PRICE }),
+        supplier: z.string().nullable().openapi({
+            description: 'Who the delivery came from, as typed. Null when nobody said.',
+        }),
+        isHarvest: z.boolean().openapi({
+            description: 'A recorded harvest made this lot, so `POST …/withdraw` applies to it (unless `withdrawnAt` is set).',
+        }),
+        withdrawnAt: z.string().datetime().nullable().openapi({
+            description: 'When the harvest behind this lot was withdrawn as recorded by mistake; null otherwise.',
+        }),
         /** The RECENT page, inline. Deep history is the /ledger route. */
         ledger: z.array(LedgerEntrySchema),
     })
     .openapi('InventoryLotDetail', {
         description:
             'A lot with its recent ledger embedded. NOT the same shape as a list row: this has `ledger` and no `lowStock`. For deep history use GET /lots/{lotId}/ledger, which is cursor-paginated.',
+    });
+
+const CountUnitSchema = z.object({ id: z.string(), key: z.string(), symbol: z.string() });
+
+const StockCountViewSchema = z
+    .object({
+        stockUseFrom: z.string().nullable().openapi({
+            description: 'The first day the diary deducts, `YYYY-MM-DD`. Null before the first count: nothing is deducted yet.',
+        }),
+        days: z.array(z.string()).openapi({
+            description: 'The days a count can start from, `YYYY-MM-DD`: today and tomorrow in Bulgaria, less any before the last count.',
+        }),
+        usedToday: z.boolean().openapi({
+            description: 'Work with a product is already recorded for today, so what is on the shelf now is what is left after it: offer tomorrow.',
+        }),
+        products: z.array(
+            z.object({
+                itemId: z.string(),
+                name: z.string(),
+                category: z.string(),
+                unit: CountUnitSchema,
+                onHand: z.number(),
+                hasLots: z.boolean().openapi({ description: 'False: the counted quantity makes the first lot, which can carry a price.' }),
+            }),
+        ).openapi({ description: 'In stock or used lately. Any other product of the catalogue, except harvested produce, can be counted too.' }),
+    })
+    .openapi('InventoryStockCountView', { description: 'What there is to count, and from when it can count.' });
+
+const StockCountResultSchema = z
+    .object({
+        stockUseFrom: z.string(),
+        products: z.array(
+            z.object({
+                itemId: z.string(),
+                name: z.string(),
+                unit: CountUnitSchema,
+                onHandBefore: z.number(),
+                onHandAfter: z.number().openapi({ description: 'After the count AND the uses it settled.' }),
+            }),
+        ),
+        settledUses: z.number().int().openapi({
+            description: 'Uses from the first day on that were already recorded and came off the store now.',
+        }),
+    })
+    .openapi('InventoryStockCountResult', { description: 'What the count did to the stock.' });
+
+const DeliveryReceiptSchema = z
+    .object({
+        item: z.object({
+            id: z.string(),
+            name: z.string(),
+            category: z.string(),
+            /** The unit the product is KEPT in — every figure below is in it. */
+            unit: z.object({ id: z.string(), key: z.string(), symbol: z.string() }),
+            created: z.boolean().openapi({ description: 'True when this delivery put the product in the catalogue.' }),
+        }),
+        lot: z.object({
+            id: z.string(),
+            lotCode: z.string(),
+            quantity: z.number(),
+            unitCostAmount: z.number().nullable().openapi({ description: LOT_PRICE }),
+        }),
+        onHandBefore: z.number().openapi({ description: 'Of the product, over all its lots, before this delivery.' }),
+        onHandAfter: z.number(),
+        settledUses: z
+            .object({ count: z.number().int(), quantity: z.number() })
+            .nullable()
+            .openapi({
+                description:
+                    'Uses of this product that were recorded with no stock to come off, and were deducted now that it arrived. `quantity` is in the product’s unit and is already out of `onHandAfter`. Null when none was waiting.',
+            }),
+        costEntryId: z.string().nullable().openapi({ description: 'The purchase in the costs. Null when none was recorded.' }),
+    })
+    .openapi('InventoryDeliveryReceipt', {
+        description:
+            'What a delivery recorded. Quantities and the price per unit are in the PRODUCT’s unit, not the one the delivery was typed in. The on-hand pair is of the whole product, for a line like «120 → 220 kg».',
     });
 
 const MovementAckSchema = z
@@ -159,16 +253,33 @@ const MovementAckSchema = z
 const TraceDirectionCompletenessSchema = z
     .object({
         status: z.enum(['COMPLETE', 'TRUNCATED']),
-        reasons: z.array(z.enum(['DEPTH', 'WIDTH'])),
+        reasons: z.array(z.enum(['DEPTH', 'WIDTH', 'DERIVATION', 'MISSING_LOT'])),
     })
     .openapi('TraceDirectionCompleteness', {
         description:
             'Whether one direction of the walk read every lot reachable from the root through recorded links. '
+            + 'It says nothing about links that were never recorded: a field input is linked to a harvest only when it was taken from a stock lot and the harvest named its field. '
             + '`COMPLETE` is a statement about LOTS and carries no reasons. `TRUNCATED` names each bound that cut the walk, at most once each: '
             + '`DEPTH` — the walk stopped at its 12-level bound and at least one lot on its last level has a further parent (upstream) or child (downstream) it never visited; '
-            + '`WIDTH` — one level read more links than the 500 the walk uses, so only the first 500 by link id were followed. '
+            + '`WIDTH` — one level read more links than the 500 the walk uses, so only the first 500 by link id were followed; '
+            + '`DERIVATION` — upstream only: a harvest in this direction (or the traced lot itself) had more input lots than the 500 one harvest links, so the oldest uses were never linked; '
+            + '`MISSING_LOT` — a recorded link leads to a lot whose own record was not found, so that lot is in `edges` and in no list. '
+            + 'Read a reason you do not know as a cut. '
             + 'A last level whose neighbours were all visited already is COMPLETE, not cut. '
             + 'At the depth bound the links between that last level and lots already visited are not read, so `edges` lists exactly the links the walk read.',
+    });
+
+const TraceLinkOriginSchema = z
+    .string()
+    .nullable()
+    .optional()
+    .openapi({
+        description:
+            'How a `DERIVATION` link was made; `null` for a `MERGE` or `SPLIT` link, absent from servers that predate it. '
+            + '`FIELD` — inferred: the lot was used on the harvested field in its season, and nobody named it. '
+            + '`NAMED` — a person named this source on the harvest. '
+            + '`NOT_RECORDED` — the link was written before this was kept, so which of the two it was is not known. '
+            + 'Treat an absent or unknown value as `NOT_RECORDED`.',
     });
 
 const TraceWitnessStepSchema = z
@@ -179,9 +290,21 @@ const TraceWitnessStepSchema = z
         childLotId: z.string(),
         seasonBounded: z.boolean().nullable().openapi({
             description:
-                'For a `DERIVATION` step: `true` when the harvest (child) lot was recorded under the season window, so its parents are only the inputs consumed on its field since that field’s previous harvest; '
-                + '`false` when the harvest predates the window, so its parents may include inputs from earlier seasons. `null` for a `MERGE` or `SPLIT` step, where no season applies.',
+                'For a `DERIVATION` step: `true` when the harvest (child) lot was recorded under the season rule and this link still belongs to it; '
+                + '`false` when the harvest predates the rule, or a later correction left this link outside the season. `null` for a `MERGE` or `SPLIT` step, where no season applies. '
+                + '`true` does NOT say an earlier harvest was found to start the season from: read `seasonState` for that.',
         }),
+        seasonState: z.string().nullable().optional().openapi({
+            description:
+                'What may be said about this one `DERIVATION` link; `null` for a `MERGE` or `SPLIT` step, absent from servers that predate it. '
+                + '`BOUNDED` — an input consumed on the harvest’s field during its season (since the previous harvest there; loads of one item within 30 days of each other are one harvest). '
+                + '`NO_EARLIER_HARVEST` — no earlier harvest is recorded for that field, so the link may be from ANY season before this one. '
+                + '`OUTSIDE_SEASON` — linked before a date was corrected or a record reopened, and no longer in the season; links are append-only, so it stays and is labelled. '
+                + '`CHOSEN` — a person named this source on the harvest. '
+                + '`NOT_BOUNDED` — the harvest was recorded before the season rule, so its sources may include earlier seasons. '
+                + 'Treat a value you do not know as unbounded.',
+        }),
+        origin: TraceLinkOriginSchema,
     })
     .openapi('TraceWitnessStep', {
         description: 'One link on a witness path, in the order the path runs from the root.',
@@ -209,7 +332,24 @@ const TraceNodeSchema = z
         unitSymbol: z.string(),
         quantityOnHand: z.number(),
         /** Parcels this lot was consumed on, plus a harvest lot's source field. */
-        fields: z.array(z.object({ id: z.string(), name: z.string() })),
+        fields: z.array(
+            z.object({
+                id: z.string(),
+                name: z.string(),
+                usedWithoutJournalEntry: z.boolean().optional().openapi({
+                    description:
+                        '`true` when some of this lot was used on the field with no journal entry, because the JOURNAL module was off. Absent when every use has one, and from servers that predate it.',
+                }),
+            }),
+        ),
+        harvestFieldRecorded: z.boolean().nullable().optional().openapi({
+            description:
+                'For a lot a harvest made: `false` when that harvest named no field, so nothing could be linked to it and having no sources listed does NOT mean none were used. `true` when it named one; null when no harvest is known to have made the lot. `fields` cannot answer this, because it also lists fields the lot was later used on. Absent from servers that predate it.',
+        }),
+        withdrawnAt: z.string().datetime().nullable().optional().openapi({
+            description:
+                'When the harvest that made this lot was withdrawn as recorded by mistake; null otherwise. The lot stays in the trace, because its links and movements are append-only: show it as withdrawn, not as grain to look for. Absent from servers that predate it.',
+        }),
         depth: z.number().int().min(0).optional().openapi({
             description:
                 'Levels from the traced lot at first visit, counted in this node’s own direction: the root is 0, a direct parent or child 1. Where two paths reach one lot it is the shorter. Absent from servers that predate it.',
@@ -252,11 +392,76 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         operationId: 'createInventoryLot',
         summary: 'Create a stock lot',
         description:
-            'Requires the INVENTORY module. `initialQuantity` opens the lot with a receipt — omit it for a lot that exists before anything arrives.',
+            'Requires the INVENTORY module. `initialQuantity` opens the lot with a receipt — omit it for a lot that exists before anything arrives.' +
+            '\n\nFor a delivery, prefer `POST /inventory/receipts`: it converts units, numbers the lot, and can create the product and record the purchase in the same call.' +
+            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing. The key is bound to the body: with a different one it answers 409 `IDEMPOTENCY_KEY_REUSED`.',
         tags: ['Inventory'],
         params: TenantParams,
         body: CreateLotSchema,
         success: { status: 201, description: 'The created lot.', schema: LotRowSchema },
+        extraResponses: {
+            409: {
+                description:
+                    '`LOT_CODE_ALREADY_EXISTS` — this product already has a lot with that code; ask for another. `IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body; mint a new one. Re-reading helps with neither.',
+                content: { 'application/json': { schema: ApiErrorResponseSchema } },
+            },
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/inventory/receipts',
+        operationId: 'receiveDelivery',
+        summary: 'Record a delivery',
+        description:
+            'A product arrived. One call records it all in ONE transaction: the product when it is new (`newItem`), its lot, the RECEIPT on the ledger, and — with `recordPurchase` — the purchase in the costs. Either everything is recorded or nothing is.' +
+            '\n\nRequires the INVENTORY module; with `recordPurchase` also the GRAIN module, as `POST /grain/costs` does.' +
+            '\n\n**Units.** `quantity` and `unitCostAmount` are in `unitId` and are converted to the unit the product is kept in: 100 kg at 0.80 €/kg of a product kept in tonnes is 0.1 t at 800 €/t. Without `unitId` they are in the product’s own unit. A unit of another measure is 400 `DELIVERY_UNIT_NOT_CONVERTIBLE`. Everything in the answer is in the product’s unit.' +
+            '\n\n**Money** is euro. Send `unitCostAmount` OR `totalCostAmount`, or neither for a delivery without a price; `0` means it was free. The receipt and the purchase carry the exact total; the price per unit on the lot is rounded to 4 decimals, and refused with `DELIVERY_COST_OUT_OF_RANGE` when that would change it by more than 1%.' +
+            '\n\n**Lot code.** Without `lotCode` the lot is named after the day it arrived in Bulgaria and the next free number of that day, `2026-05-04 · 1`.' +
+            '\n\n`locationId` must be a storage location (`BIN` or `STORAGE`).' +
+            '\n\nRefusal codes: `PRODUCT_NOT_FOUND` (404); `DELIVERY_UNIT_NOT_CONVERTIBLE`, `DELIVERY_QUANTITY_OUT_OF_RANGE`, `DELIVERY_COST_OUT_OF_RANGE`, `PURCHASE_NEEDS_PRICE`, `STORAGE_LOCATION_NOT_FOUND`, `STORAGE_LOCATION_REQUIRED` (400); for `newItem` also `PRODUCT_NAME_REQUIRED`, `PRODUCT_UNIT_NOT_FOUND`, `PESTICIDE_REGULATORY_FIELDS_REQUIRED` (400).' +
+            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with the FIRST result, whatever has moved since, and records nothing. The key is bound to the body: with a different one it answers 409 `IDEMPOTENCY_KEY_REUSED`.',
+        tags: ['Inventory'],
+        params: TenantParams,
+        body: ReceiveDeliverySchema,
+        success: { status: 201, description: 'What was recorded, and the product’s stock before and after.', schema: DeliveryReceiptSchema },
+        extraResponses: {
+            409: {
+                description:
+                    '`LOT_CODE_ALREADY_EXISTS` — this product already has a lot with the `lotCode` sent; ask for another. `ITEM_NAME_ALREADY_EXISTS` — `newItem` is already in the catalogue; send its `itemId` instead. `IDEMPOTENCY_KEY_REUSED` — the key belongs to a different body; mint a new one. Re-reading helps with none of them.',
+                content: { 'application/json': { schema: ApiErrorResponseSchema } },
+            },
+        },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/inventory/count',
+        operationId: 'getStockCount',
+        summary: 'What there is to count',
+        description:
+            'The products to count, the days a count can start from, and the day the diary deducts from now. Requires the INVENTORY module; 404 while «Преброяване» is not on for the caller.',
+        tags: ['Inventory'],
+        params: TenantParams,
+        success: { status: 200, description: 'The count form.', schema: StockCountViewSchema },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/inventory/count',
+        operationId: 'recordStockCount',
+        summary: 'Record what is on the shelf',
+        description:
+            'The books take the counted quantities, and from `from` on every use the diary records comes off the stock. A product left out stays as it is; `0` means none is left. All of it is ONE transaction.' +
+            '\n\n`quantity` is what there was at the START of `from`: for today, before the day’s work; for tomorrow, what is left after today’s. Uses recorded for `from` or later are deducted right away (`settledUses`). Uses before it never change the counted stock, whether they are corrected, deleted or added later.' +
+            '\n\nA count corrects lots with ADJUSTMENT entries, and makes one lot for a product that has none. It is not a delivery: no RECEIPT and nothing in the costs. `unitCostAmount` is euro per `unitId` and is used only for such a first lot. Without `unitId` figures are in the product’s own unit.' +
+            '\n\nRefusal codes: `PRODUCT_NOT_FOUND` (404, also for harvested produce); `STOCK_COUNT_DAY_NOT_ALLOWED`, `DELIVERY_UNIT_NOT_CONVERTIBLE`, `DELIVERY_QUANTITY_OUT_OF_RANGE` (400).' +
+            '\n\nSending the same count again changes nothing, so it takes no `Idempotency-Key`. Requires the INVENTORY module; 404 while «Преброяване» is not on for the caller.',
+        tags: ['Inventory'],
+        params: TenantParams,
+        body: StockCountSchema,
+        success: { status: 200, description: 'The first day, and each counted product before and after.', schema: StockCountResultSchema },
     });
 
     op(registry, {
@@ -276,33 +481,34 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         method: 'patch',
         path: '/api/t/{tenantSlug}/inventory/lots/{lotId}',
         operationId: 'updateInventoryLot',
-        summary: 'Move a lot to another location',
+        summary: 'Move a lot, or correct its price',
         description:
-            'ONE field is updatable: `locationId`. Quantity is never edited — it only ever moves through the ledger, via receive and adjust.' +
-            '\n\nRefusal code: `LOT_NOT_FOUND` (404).',
+            'Two fields are updatable, `locationId` and `unitCostAmount`; send one or both. Quantity is never edited — it only ever moves through the ledger, via receive and adjust.' +
+            '\n\nA price is euro per unit of the lot, `null` to say there is none. It applies to what is read from the lot from now on: movements already on the ledger keep the cost they were posted with. It is rounded to 4 decimals, and the answer carries the rounded price; one that rounding would change by more than 1% is refused.' +
+            '\n\nRefusal codes: `LOT_NOT_FOUND` (404); `STORAGE_LOCATION_NOT_FOUND`, `STORAGE_LOCATION_REQUIRED`, `DELIVERY_COST_OUT_OF_RANGE` (400).',
         tags: ['Inventory'],
         params: LotParams,
         body: UpdateLotSchema,
         success: {
             status: 200,
             description:
-                'The id, the resulting location, and whether anything actually moved.',
+                'The id, the resulting location and price, and whether the lot actually moved.',
             schema: z
                 .object({
                     id: z.string(),
                     /** Where the lot is NOW. Null when it has no location. */
                     locationId: z.string().nullable(),
+                    unitCostAmount: z.number().nullable().openapi({ description: LOT_PRICE }),
                     /**
-                     * FALSE when the requested location was the one it already
-                     * had — the call succeeded and no ledger entry was written.
-                     * A client refreshing on every 200 refreshes for nothing;
-                     * this is how to tell.
+                     * About the LOCATION only: FALSE when it was not sent, or
+                     * was the one the lot already had — the call succeeded and
+                     * the lot stayed where it was.
                      */
                     moved: z.boolean(),
                 })
                 .openapi('InventoryLotMoveAck', {
                     description:
-                        'A move acknowledgement. `moved: false` means the lot was already there — the request succeeded and changed nothing, which is different from a failure and different from a move.',
+                        'What the lot looks like after the change. `moved` is about the location only: `false` means the lot was already there or no location was sent. A price-only change answers `moved: false` and the new `unitCostAmount`.',
                 }),
         },
     });
@@ -314,7 +520,8 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         summary: 'Receive stock into a lot',
         description:
             'Appends a RECEIPT to the ledger. `quantity` must be POSITIVE — receiving a negative amount is an adjustment, and it has its own route so that the reason is required.' +
-            '\n\nRefusal code: `LOT_NOT_FOUND` (404).',
+            '\n\nRefusal codes: `LOT_NOT_FOUND` (404), `LOT_WITHDRAWN` (409 — the harvest behind the lot was withdrawn).' +
+            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing.',
         tags: ['Inventory'],
         params: LotParams,
         body: ReceiveSchema,
@@ -329,11 +536,47 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         description:
             'Appends a signed ADJUSTMENT. `delta` may not be ZERO and `reason` is required — the ledger is append-only, so an adjustment of nothing would be a permanent record that someone touched the stock and changed nothing. ' +
             '\n\nCorrections are new entries, never edits: there is no route that rewrites history because the database blocks it.' +
-            '\n\nRefusal code: `LOT_NOT_FOUND` (404).',
+            '\n\nRefusal codes: `LOT_NOT_FOUND` (404), `LOT_WITHDRAWN` (409 — the harvest behind the lot was withdrawn).' +
+            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing.',
         tags: ['Inventory'],
         params: LotParams,
         body: AdjustSchema,
         success: { status: 200, description: 'The new balance and chain head.', schema: MovementAckSchema },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/inventory/lots/{lotId}/withdraw',
+        operationId: 'withdrawHarvestLot',
+        summary: 'Withdraw a harvest recorded by mistake',
+        description:
+            'For a lot a harvest made (`isHarvest` on `GET /lots/{lotId}`) when that harvest never happened, or happened on another field. Nothing is deleted, because the ledger and the genealogy are append-only: the stock still on hand is written off with an ADJUSTMENT carrying `reason`, the lot is stamped `withdrawnAt`, and it stops ending its field’s season — so harvests recorded after it are linked at once to the inputs it had cut them off from. ' +
+            '\n\nStock that already left the lot stays as recorded. The journal entry stays too; it can be deleted only when nothing had left the lot, a correction downwards included (else 409 `JOURNAL_HARVEST_WITHDRAWN`). A withdrawn lot takes no more stock: `receive` and `adjust` answer 409 `LOT_WITHDRAWN`.' +
+            '\n\nNeeds write access, like `adjust`. **Safe to repeat**: a second call changes nothing and answers `alreadyWithdrawn: true`.' +
+            '\n\nRefusal codes: `LOT_NOT_FOUND` (404), `LOT_NOT_A_HARVEST` (409), `WITHDRAW_REASON_REQUIRED` (400 — a reason that is empty once trimmed).',
+        tags: ['Inventory'],
+        params: LotParams,
+        body: WithdrawHarvestSchema,
+        success: {
+            status: 200,
+            description: 'What the withdrawal left behind.',
+            schema: z
+                .object({
+                    id: z.string(),
+                    withdrawnAt: z.string().datetime(),
+                    quantityOnHand: z.number(),
+                    /** How much stock THIS call wrote off; 0 on a repeat. */
+                    writtenOff: z.number(),
+                    alreadyWithdrawn: z.boolean(),
+                    yieldRecordId: z.string().nullable().openapi({
+                        description:
+                            'The yield record made from the same harvest, when there is one. It is NOT removed: the farm’s production total still counts it until somebody deletes it.',
+                    }),
+                })
+                .openapi('InventoryHarvestWithdrawal', {
+                    description: 'The result of withdrawing a harvest: the lot’s final balance, what was written off, and what still counts it.',
+                }),
+        },
     });
 
     op(registry, {
@@ -362,7 +605,8 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         description:
             'The FOOD-SAFETY RECALL query. Walks the genealogy graph up to the seed and input lots this one derives from, and down to the harvest lots derived from it, annotating every node with the fields it touched. ' +
             '\n\n"Given this seed lot, which fields and which harvest lots are implicated?" — and its inverse, "given this harvest, what went into it?". `edges` carries the parent/child links so a client can draw the graph rather than infer it from the arrays.' +
-            '\n\nThe walk is BOUNDED — 12 levels and 500 links a level in each direction — and says when a bound cut it: `completeness.upstream` / `completeness.downstream` are `COMPLETE` or `TRUNCATED` with the reason (`DEPTH`, `WIDTH`). A cut trace is a partial recall, and a client must not present it as the whole one.' +
+            '\n\nThe walk is BOUNDED — 12 levels and 500 links a level in each direction — and says when a bound cut it: `completeness.upstream` / `completeness.downstream` are `COMPLETE` or `TRUNCATED` with the reason (`DEPTH`, `WIDTH`, `DERIVATION`, `MISSING_LOT`). A cut trace is a partial recall, and a client must not present it as the whole one. `fieldsTruncated` says the same about the `fields` lists.' +
+            '\n\n`unharvestedUses` names the fields a lot was used on where the linked harvests may not hold what it went into. DOCUMENTS ARE NOT PART OF A TRACE: a lot has no document link in this product, so nothing here says whether a certificate, invoice or delivery note exists or is missing. There is no export of a trace.' +
             '\n\nRefusal code: `LOT_NOT_FOUND` (404).',
         tags: ['Inventory'],
         params: LotParams,
@@ -381,6 +625,11 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
                             parentLotId: z.string(),
                             childLotId: z.string(),
                             type: z.string(),
+                            linkId: z.string().optional(),
+                            seasonState: z.string().nullable().optional().openapi({
+                                description: 'As on `TraceWitnessStep`. Absent from servers that predate it.',
+                            }),
+                            origin: TraceLinkOriginSchema,
                         }),
                     ),
                     completeness: z
@@ -393,6 +642,29 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
                             description:
                                 'Per direction, whether the walk read every reachable lot. Always sent by this server; ABSENT from servers that predate it, which a client must read as UNKNOWN — never as complete.',
                         }),
+                    fieldsTruncated: z.boolean().optional().openapi({
+                        description:
+                            '`true` when more than 5,000 (lot, field) pairs were recorded across the traced lots, so some `fields` lists are short; the traced lot’s own come first. `completeness` is about lots and says nothing about fields. Absent from servers that predate it, which a client must read as UNKNOWN.',
+                    }),
+                    unharvestedUses: z
+                        .array(
+                            z.object({
+                                /** The traced lot, or one of `descendants`. */
+                                lotId: z.string(),
+                                field: z.object({ id: z.string(), name: z.string() }),
+                                lastUsedAt: z.string().datetime(),
+                                harvestedSince: z.boolean(),
+                                harvestedSameDay: z.boolean().optional(),
+                            }),
+                        )
+                        .optional()
+                        .openapi({
+                            description:
+                                'Where the traced lot, or a lot made from it, was used on a field and the linked harvests may not hold what it went into, the traced lot’s own first. `harvestedSince: false` — no harvest from the field has gone into stock, or been done as field work, on or after the day of the use. It does NOT say the crop is still standing: a yield typed on the yield page, a diary entry that names no field work, and a harvest recorded while the INVENTORY module was off are not read here. `true` — a harvest is recorded, but none linked to this lot holds the use (it made no stock, or belongs to another season). `harvestedSameDay: true`, only beside `harvestedSince: false` — the field’s latest harvest is linked, and the lot was used there later on that same farm day, so a crop sown after that harvest is not covered. In a recall these are fields to check by hand: `descendants` cannot show their produce. Not asked of `ancestors`. Absent from servers that predate it, which a client must read as UNKNOWN, never as none.',
+                        }),
+                    unharvestedUsesTruncated: z.boolean().optional().openapi({
+                        description: '`true` when there were more than 500 of them.',
+                    }),
                 })
                 .openapi('TraceLotResult', {
                     description:

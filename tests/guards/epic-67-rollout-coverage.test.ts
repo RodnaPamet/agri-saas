@@ -86,6 +86,30 @@ const SITE_CONTRACTS: ReadonlyArray<SiteContract> = [
         name: 'Agriculture event delete (events console)',
         handlers: ['handleDelete'],
     },
+    {
+        // #3802 — removing a farm's public LOGO. The removal takes an image
+        // off a public page, so the window is where a mis-tap is undone; the
+        // deferred commit re-reads the current logo so a newer one is never
+        // the thing it removes.
+        file: 'src/app/t/[tenantSlug]/(app)/admin/public-profile/PublicProfileLogoField.tsx',
+        name: 'Public-profile logo removal (profile editor)',
+        handlers: ['remove'],
+    },
+    {
+        // #3853 — an author's own channel post or reply, on the feed and the
+        // permalink page alike. The words are overwritten and the photograph
+        // destroyed, with no restore, so the window is the whole recovery.
+        file: 'src/app/t/[tenantSlug]/(app)/channels/channel-post-safety.tsx',
+        name: 'Own channel post delete (feed and permalink)',
+        handlers: ['removePost'],
+    },
+    {
+        // #3857: one's own direct message. The words, the photograph and the
+        // link card are destroyed for both people, with no restore.
+        file: 'src/app/t/[tenantSlug]/(app)/exchange/threads/dm/[conversationId]/DmConversationClient.tsx',
+        name: 'Own direct message delete',
+        handlers: ['removeMessage'],
+    },
 ];
 
 function loadFile(file: string): string {
@@ -253,6 +277,14 @@ describe('Epic 67 — every destructive flow answers for itself (#2193)', () => 
      */
     const EXEMPT: ReadonlyArray<{ file: string; reason: string }> = [
         {
+            file: 'src/app/t/[tenantSlug]/(app)/inventory/InventoryClient.tsx',
+            reason:
+                'Withdrawing a harvest asks first, in a dialog of its own that says it ' +
+                'cannot be undone and will not submit without a written reason, which goes ' +
+                'on the stock movement and in the audit trail. ConfirmDialog has no field ' +
+                'for one, and five seconds is no time to notice a wrong stock write-off.',
+        },
+        {
             file: 'src/components/trust-safety/BlockPersonButton.tsx',
             reason:
                 'Its only DELETE is an UN-BLOCK — `DELETE /api/social/blocks` removes a ' +
@@ -278,6 +310,13 @@ describe('Epic 67 — every destructive flow answers for itself (#2193)', () => 
                 'moderation decision would also be wrong in kind — the decision, its ' +
                 'action row and its audit-chain entry commit together, and a window that ' +
                 'silently discarded a recorded decision is worse than none (#2735).',
+        },
+        {
+            file: 'src/app/t/[tenantSlug]/(app)/channels/[channelId]/ChannelMuteSwitch.tsx',
+            reason:
+                'Its only DELETE is an UN-MUTE (#3857): it lets a channel\'s alerts ' +
+                'through again and removes nothing else. The same switch sets it back, so ' +
+                'an undo window would only delay the first alert.',
         },
     ];
 

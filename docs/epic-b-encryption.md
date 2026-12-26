@@ -61,7 +61,7 @@
 |---|---|
 | `Risk.description` / `Policy.description` / `Evidence.content` | Searched via `contains` LIKE in their repositories. Moving them requires a product decision to drop substring search. |
 | Titles, statuses, categories, enums, dates, FKs, numbers | Load-bearing for filters, indexes, dashboards |
-| `AuditLog.*` | Hash-chained immutability — encryption would break `entryHash` |
+| `AuditLog.*` | Hash-chained immutability — encryption would break `entryHash`. So values of encrypted columns do not go IN: see "The audit trail holds names, not values" |
 | `Tenant`, `User`, `Framework`, `Clause`, `ControlTemplate`, `PolicyTemplate`, etc. | Global / non-tenant / no breach value |
 | `*Json` columns | Queryable JSON; structured keys would need per-key encryption |
 
@@ -126,6 +126,26 @@ The system tolerates mixed state at every stage. A given environment can sit at 
            Do NOT use "zero v1 rows" as the condition — see below.
 ```
 
+## The audit trail holds names, not values
+
+An audit row is plaintext, immutable and outlives an erasure, so it never
+carries the value of a column in `ENCRYPTED_FIELDS` or the PII map. It
+records the field in `changedFields`. `src/lib/audit-redact.ts` reads both
+manifests, so declaring a field encrypted is what covers it; there is no
+second list. `redactProtectedValues` runs inside `appendAuditEntry` (before
+the hash is computed) and `logEvent`, and works by KEY — a value
+interpolated into `details` is the call site's to avoid. Use the record's
+id, a field name or a boolean such as `hasResolution`, and
+`invitedDomainOf` for an invited address.
+`tests/guards/audit-calls-carry-no-protected-values.test.ts` reads every
+audit call for that half.
+
+Rows written before 2026-12-22 can hold such values. `details`, `diffJson`
+and `metadataJson` are outside the hash, and `dist/redact-audit-log.mjs`
+applies the same redaction to them (`docs/runbooks/audit-log-cleanup.md`).
+`detailsJson` is inside the hash and is never rewritten; the audit-log read
+selects no payload column for that reason.
+
 ## Runbooks
 
 ### Deploying the middleware
@@ -133,8 +153,9 @@ The system tolerates mixed state at every stage. A given environment can sit at 
 The middleware auto-registers at Next.js startup via
 `src/lib/prisma.ts` (for the web process) and `scripts/worker.ts` (for
 the BullMQ worker). No manual wiring per route. Install order is
-`PII → soft-delete → audit → RLS tripwire`; the Epic B encryption
-middleware is installed alongside.
+`audit → soft-delete → field encryption → PII → RLS tripwire`, outermost
+first: `$extends` runs the first-declared query extension first. Audit
+therefore sees PLAINTEXT args and results.
 
 Sanity check after deploy:
 
@@ -181,8 +202,9 @@ npx tsx scripts/generate-tenant-deks.ts --execute        # write
 Verify:
 
 ```sql
-SELECT COUNT(*) FROM "Tenant" WHERE "encryptedDek" IS NULL;
--- Expected: 0 after the run.
+SELECT COUNT(*) FROM "Tenant" WHERE "encryptedDek" IS NULL AND "erasedAt" IS NULL;
+-- Expected: 0 after the run. An erased farm has no key on purpose, and the
+-- script skips it.
 ```
 
 ### Rotating keys safely
@@ -310,7 +332,7 @@ Grep the structured log stream for these keys when troubleshooting:
 
 ## Remaining non-blocking caveats
 
-1. **`AuditLog` is not encrypted.** It carries the hash-chained integrity contract; encrypting the fields would break `entryHash` and our immutability trigger. Investigation needs plaintext audit entries anyway.
+1. **`AuditLog` is not encrypted.** It carries the hash-chained integrity contract; encrypting the fields would break `entryHash` and our immutability trigger. Investigation needs plaintext audit entries anyway — which is why encrypted columns are redacted before they are written there.
 
 2. **Per-tenant DEK rotation is not yet implemented.** Master-KEK rotation is shipped; rotating a tenant's DEK (generating new DEK, re-encrypting every v2 ciphertext for that tenant) requires a schema column to hold old + new DEKs atomically. Deferred.
 

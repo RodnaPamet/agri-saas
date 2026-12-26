@@ -13,6 +13,7 @@ import { getTenantCtx } from '@/app-layer/context';
 import { keyPointsForMzhDocument } from '@/app-layer/usecases/mzh-key-points';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedNotFound } from '@/lib/errors/types';
+import { MZH_KEY_POINTS_LIMIT } from '@/lib/security/rate-limit';
 import { jsonResponse } from '@/lib/api-response';
 
 export const runtime = 'nodejs';
@@ -28,4 +29,5 @@ export const POST = withApiErrorHandling(
             { headers: { 'Cache-Control': 'no-store' } },
         );
     },
+    { rateLimit: { config: MZH_KEY_POINTS_LIMIT, scope: 'mzh-key-points' } },
 );

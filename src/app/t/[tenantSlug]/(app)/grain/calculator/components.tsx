@@ -16,6 +16,7 @@
  *
  * @module grain/calculator/components
  */
+import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
@@ -23,7 +24,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { Heading, TextLink } from '@/components/ui/typography';
 import { useExactMoneyFormatter } from '@/lib/tenant-context-provider';
-import { formatDecimal } from '@/lib/number-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { UNCERTAINTY, type UncertaintyState } from '@/lib/grain/uncertainty';
 import type { BreakEvenFigures } from '@/lib/grain/break-even';
 import type { MarginScaleGroup, MarginScaleResult } from '@/lib/grain/margin-scale';
@@ -31,7 +32,12 @@ import { ProgressBar } from '@/components/ui/progress-bar';
 import { DivergingBar } from '@/components/ui/diverging-bar';
 import { cn } from '@/lib/cn';
 
-import type { CalculatorExclusions, ExclusionEntry } from './CalculatorClient';
+import type {
+    CalculatorExclusions,
+    CalculatorRow,
+    CalculatorStockUse,
+    ExclusionEntry,
+} from './CalculatorClient';
 
 /**
  * There is nothing left to describe.
@@ -150,6 +156,193 @@ export function SumLine({ sign, label, badge, details, amount, unavailableText, 
                 )}
             </dd>
         </div>
+    );
+}
+
+// ─── Used from the store ────────────────────────────────────────────
+
+/** One name and its money, as every other list on this page draws it. */
+function AmountRow({ label, amount }: { label: string; amount: string }) {
+    return (
+        <div className="flex items-baseline justify-between gap-tight">
+            <dt className="text-content-muted">{label}</dt>
+            <dd className="font-medium tabular-nums text-content-emphasis">{amount}</dd>
+        </div>
+    );
+}
+
+/**
+ * One line that opens to its kinds: «Използвано от склада», for the farm and
+ * for one crop. Closed by default, because the kinds explain a cost already
+ * counted above and are not a further term of it.
+ */
+function StockUseLine({
+    byCategory,
+    format,
+    children,
+}: {
+    byCategory: CalculatorRow['stockUseByCategory'];
+    format: (amount: number) => string;
+    children?: ReactNode;
+}) {
+    const t = useTranslations('grainEnums');
+    const tc = useTranslations('grain.calculator');
+    // In cents: this is money printed beside its own parts.
+    const total = byCategory.reduce((sum, c) => sum + Math.round(c.amount * 100), 0) / 100;
+
+    return (
+        <Accordion type="single" collapsible>
+            <AccordionItem value="stock-use" density="compact">
+                <AccordionTrigger size="sm">
+                    <span className="flex grow items-baseline justify-between gap-tight pr-2">
+                        <span className="text-left">{tc('stockUseLabel')}</span>
+                        <span className="tabular-nums">{format(total)}</span>
+                    </span>
+                </AccordionTrigger>
+                <AccordionContent size="sm">
+                    <dl className="space-y-tight pt-2 text-sm">
+                        {byCategory.map((c) => (
+                            <AmountRow
+                                key={c.category}
+                                label={t(`costCategory.${c.category}`)}
+                                amount={format(c.amount)}
+                            />
+                        ))}
+                        {children}
+                    </dl>
+                </AccordionContent>
+            </AccordionItem>
+        </Accordion>
+    );
+}
+
+/**
+ * What a typed cost stands in for. Shown rather than dropped: the farmer sees
+ * the measured figure go missing from the crop and is told where it went.
+ */
+function ReplacedByTyped({
+    rows,
+    format,
+}: {
+    rows: ReadonlyArray<{ key: string; label: string; amount: number }>;
+    format: (amount: number) => string;
+}) {
+    const tc = useTranslations('grain.calculator');
+    if (rows.length === 0) return null;
+    return (
+        <div className="space-y-tight">
+            <p className="text-xs text-content-muted">{tc('stockUseReplaced')}</p>
+            <dl className="space-y-tight text-sm">
+                {rows.map((r) => (
+                    <AmountRow key={r.key} label={r.label} amount={format(r.amount)} />
+                ))}
+            </dl>
+        </div>
+    );
+}
+
+/** The stock one crop used, inside that crop's cost. Absent when it used none. */
+export function CropStockUse({
+    byCategory,
+    replaced,
+}: {
+    byCategory: CalculatorRow['stockUseByCategory'];
+    replaced: CalculatorStockUse['replacedByTyped'];
+}) {
+    const t = useTranslations('grainEnums');
+    const money = useExactMoneyFormatter();
+    if (byCategory.length === 0 && replaced.length === 0) return null;
+    return (
+        <div className="space-y-tight">
+            {byCategory.length > 0 && <StockUseLine byCategory={byCategory} format={money} />}
+            <ReplacedByTyped
+                rows={replaced.map((r) => ({
+                    key: r.category,
+                    label: t(`costCategory.${r.category}`),
+                    amount: r.amount,
+                }))}
+                format={money}
+            />
+        </div>
+    );
+}
+
+/**
+ * The farm's used stock, directly above what it PAID. The same bag is in both
+ * figures, so they sit apart and nothing on the page adds them.
+ */
+export function StockUseCard({
+    stockUse,
+    cropLabel,
+    hrefFor,
+}: {
+    stockUse: CalculatorStockUse;
+    cropLabel: (slug: string) => string;
+    /** Tenant-scoped href builder, passed in so this stays presentational. */
+    hrefFor: (path: string) => string;
+}) {
+    const t = useTranslations('grainEnums');
+    const tc = useTranslations('grain.calculator');
+    const { formatDecimal } = useNumberFormat();
+    // The CODE, as the paid figure below prints it: this total is in the
+    // currency it names, not in whichever sign the tenant is set to.
+    const format = (amount: number) => `${formatDecimal(amount, 2)} ${stockUse.currency}`;
+    const withoutCrop = stockUse.byCrop.find((c) => c.commodity == null)?.amount ?? 0;
+    const { unpriced, otherCurrencies } = stockUse;
+
+    if (stockUse.byCategory.length === 0 && unpriced.count === 0 && otherCurrencies.length === 0) return null;
+    return (
+        <Card as="section" density="compact" className="space-y-default border-border-subtle">
+            {stockUse.byCategory.length > 0 ? (
+                <StockUseLine byCategory={stockUse.byCategory} format={format}>
+                    {/* The part no crop above carries, so the crops and this
+                        still add up to the line that was opened. */}
+                    {withoutCrop > 0 && (
+                        <AmountRow label={tc('stockUseWithoutCrop')} amount={format(withoutCrop)} />
+                    )}
+                    {stockUse.withoutParcel > 0 && (
+                        <AmountRow label={tc('stockUseWithoutParcel')} amount={format(stockUse.withoutParcel)} />
+                    )}
+                </StockUseLine>
+            ) : (
+                // Something was used and none of it has a price. No figure is
+                // printed, because 0 would be a claim.
+                <Heading level={3} as="h2" tone="muted">
+                    {tc('stockUseLabel')}
+                </Heading>
+            )}
+            <ReplacedByTyped
+                rows={stockUse.replacedByTyped.map((r) => ({
+                    key: `${r.commodity}-${r.category}`,
+                    label: `${cropLabel(r.commodity)} · ${t(`costCategory.${r.category}`)}`,
+                    amount: r.amount,
+                }))}
+                format={format}
+            />
+            {unpriced.count > 0 && (
+                <div className="space-y-tight">
+                    <p className="text-xs text-content-attention">
+                        {tc('stockUseUnpriced', { count: unpriced.count })}
+                    </p>
+                    <ul className="space-y-tight text-xs text-content-muted">
+                        {unpriced.lots.map((lot) => (
+                            <li key={lot.lotId}>
+                                {lot.productName} · {lot.lotCode}{' '}
+                                <TextLink tone="link" href={hrefFor(`/inventory?lotId=${lot.lotId}`)}>
+                                    {tc('exclOpenLot')}
+                                </TextLink>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+            {otherCurrencies.length > 0 && (
+                <p className="text-xs text-content-attention">
+                    {tc('stockUseOtherCurrencies', { currencies: otherCurrencies.join(', ') })}
+                </p>
+            )}
+            <p className="text-xs text-content-subtle">{tc('stockUseNote')}</p>
+        </Card>
     );
 }
 
@@ -332,6 +525,7 @@ interface CommodityStripProps {
  */
 export function CommodityStrip({ items, selected, onSelect }: CommodityStripProps) {
     const tc = useTranslations('grain.calculator');
+    const { formatDecimal } = useNumberFormat();
 
     return (
         <Card as="section" density="compact" className="space-y-default border-border-subtle">
@@ -423,6 +617,7 @@ export function BreakEvenRow({
     figures: BreakEvenFigures;
 }) {
     const tc = useTranslations('grain.calculator');
+    const { formatDecimal } = useNumberFormat();
 
     if (figures.refusalCode != null) {
         // Absent-and-named. A crop with no yield estimate must not simply
@@ -563,6 +758,7 @@ function MarginScaleGroupRows({
     labelFor: (commodity: string) => string;
 }) {
     const tc = useTranslations('grain.calculator');
+    const { formatDecimal } = useNumberFormat();
 
     return (
         <div className="space-y-tight">

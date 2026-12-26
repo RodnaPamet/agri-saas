@@ -101,6 +101,7 @@ describe('tenant-key-manager — per-tenant DEK rotation', () => {
             expect(updateArgs.where).toEqual({
                 id: TENANT_ID,
                 previousEncryptedDek: null,
+                encryptedDek: oldWrapped,
             });
             expect(updateArgs.data.previousEncryptedDek).toBe(oldWrapped);
             expect(updateArgs.data.encryptedDek).not.toBe(oldWrapped);

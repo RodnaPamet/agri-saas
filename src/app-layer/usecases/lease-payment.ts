@@ -9,15 +9,21 @@
  * The payment's `unit` defaults to the lease's canonical `rentUnit` — rent paid
  * in grain settles a grain obligation, never a money one, so the roll can keep
  * its per-unit books straight.
+ *
+ * A contract whose парцели and owners are in the «Аренда» register takes no
+ * payment here: its rent is paid out per person (`rent-payouts.ts`; owner,
+ * 2026-12-22). What was recorded before that stays, counts and can be removed.
  */
 import { Prisma } from '@prisma/client';
 import type { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
+import { lockReplayKey } from '@/lib/db/replay-lock';
 import { logEvent } from '../events/audit';
 import { sanitizePlainText } from '@/lib/security/sanitize';
-import { codedNotFound } from '@/lib/errors/types';
+import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
 import { canonicalRentUnit } from '@/lib/agro/rent-units';
+import { leasePaidPerPerson, PAID_PER_PERSON_SELECT } from './land-rent';
 import { assertRecordableRentUnit } from './parcel-lease';
 
 export interface LeasePaymentInput {
@@ -73,14 +79,29 @@ export async function recordLeasePayment(
     ctx: RequestContext,
     leaseId: string,
     input: LeasePaymentInput,
+    idempotencyKey?: string | null,
 ) {
     assertCanWrite(ctx);
     return runInTenantContext(ctx, async (db) => {
+        if (idempotencyKey) {
+            // A re-send returns the payment it already recorded, removed since
+            // or not. Scoped to the lease: the same key on another lease is a
+            // different payment, and the unique index refuses it.
+            await lockReplayKey(db, ctx.tenantId, idempotencyKey);
+            const recorded = await db.leasePayment.findFirst({
+                where: { tenantId: ctx.tenantId, leaseId, clientMutationId: idempotencyKey },
+                select: PAYMENT_SELECT,
+            });
+            if (recorded) return recorded;
+        }
         const lease = await db.parcelLease.findFirst({
             where: { id: leaseId, tenantId: ctx.tenantId, deletedAt: null },
-            select: { id: true, lessorName: true, rentUnit: true },
+            select: { id: true, lessorName: true, parcel: { select: { deletedAt: true } }, ...PAID_PER_PERSON_SELECT },
         });
         if (!lease) throw codedNotFound('LEASE_NOT_FOUND', 'Lease not found');
+        if (leasePaidPerPerson(lease)) {
+            throw codedBadRequest('LEASE_PAID_PER_PERSON', 'The rent on this contract is paid out per person.');
+        }
 
         // Default to the lease's own unit so a payment can't drift dimensionally.
         const supplied = input.unit ? canonicalRentUnit(sanitizePlainText(input.unit.trim())) : null;
@@ -110,6 +131,7 @@ export async function recordLeasePayment(
                 unit,
                 paidAt: toDate(input.paidAt),
                 note: input.note ? sanitizePlainText(input.note.trim()) : null,
+                clientMutationId: idempotencyKey ?? null,
             },
             select: PAYMENT_SELECT,
         });
@@ -118,12 +140,17 @@ export async function recordLeasePayment(
             action: 'LEASE_PAYMENT_RECORDED',
             entityType: 'LeasePayment',
             entityId: payment.id,
-            details: `Recorded rent payment to ${lease.lessorName} for season ${input.seasonYear}`,
+            // The lease by its id, never by the lessor: `lessorName` is
+            // encrypted because it names a third party.
+            details: `Recorded a rent payment on lease ${leaseId} for season ${input.seasonYear}`,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'LeasePayment',
                 operation: 'created',
                 summary: `Recorded a rent payment for season ${input.seasonYear}`,
+                // Under `after`: the lifecycle schema is strict and has no
+                // `leaseId` of its own (#2109).
+                after: { leaseId },
             },
         });
         return payment;

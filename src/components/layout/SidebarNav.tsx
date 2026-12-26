@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useTenantContext, useTenantHref, usePermissions } from '@/lib/tenant-context-provider';
+import { isSwitchedOff } from '@/lib/permissions';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useKeyboardShortcut } from '@/lib/hooks/use-keyboard-shortcut';
 import { StartTourButton } from '@/components/ui/OnboardingTour';
@@ -38,7 +39,7 @@ import {
     NotebookPen,
     PanelLeftClose,
     PanelLeftOpen,
-    Paperclip,
+    FolderOpen,
     ScrollText,
     Settings,
     ToggleRight,
@@ -343,7 +344,7 @@ export function useNavSections(): NavSectionDef[] {
         },
         {
             // The former "Comply" section was folded into Manage — its two
-            // surfaces (Schedule, Docs) are governance/reporting work like the
+            // surfaces (Schedule, Documents) are governance/reporting work like the
             // rest of this group, and a two-item section didn't earn its own
             // eyebrow. They lead the section so their existing position above
             // Schemes / Knowledge is preserved.
@@ -356,7 +357,16 @@ export function useNavSections(): NavSectionDef[] {
                     icon: CalendarIcon,
                     badge: calendarBadge,
                 },
-                { href: tenantHref('/evidence'), label: t('docs'), icon: Paperclip },
+                // The farm's library, as on the phone (#3898). The evidence page
+                // had this name here until the website had a library. It left the
+                // menu (owner, 2026-12-25) and is reached by search and through
+                // the assistant.
+                {
+                    href: tenantHref('/documents'),
+                    label: t('documents'),
+                    icon: FolderOpen,
+                    visible: !isSwitchedOff(tenant.role, tenant.appPermissions, 'documents.view'),
+                },
                 // R13-PR12 — Frameworks dropped from the sidebar.
                 // The page stays reachable via the Frameworks pill on
                 // the Audits page header (R13-PR9) and via the command
@@ -429,8 +439,9 @@ export function useNavSections(): NavSectionDef[] {
                     icon: KeyRound,
                     visible: tenant.isPlatformTenant === true,
                 },
-                // «Заявки за достъп» (P10.5 §1b) — invited would-be farm owners
-                // waiting for a call about a key. Next to the keys because
+                // «Заявки за обаждане» (P10.5 §1b) — invited would-be farm owners
+                // waiting for a call (about a key, while registration is
+                // closed). Next to the keys because
                 // that is what the call ends in. Same `=== true`; the page
                 // `notFound()`s and the route asserts platform support itself.
                 {

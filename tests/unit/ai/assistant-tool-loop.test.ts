@@ -12,6 +12,11 @@ jest.mock('@/app-layer/usecases/parcel-risk', () => ({
     analyzeBlockRisk: (...a: unknown[]) => analyzeBlockRisk(...a),
 }));
 
+const listPromotionsForAssistant = jest.fn<Promise<unknown[]>, unknown[]>();
+jest.mock('@/app-layer/usecases/promotions', () => ({
+    listPromotionsForAssistant: (...a: unknown[]) => listPromotionsForAssistant(...a),
+}));
+
 const listTasks = jest.fn<Promise<unknown[]>, unknown[]>();
 jest.mock('@/app-layer/usecases/task', () => ({
     listTasks: (...a: unknown[]) => listTasks(...a),
@@ -51,6 +56,9 @@ import {
     runToolLoop,
     TOOL_PHASE_BUDGET_MS,
 } from '@/app-layer/ai/assistant/tool-loop';
+import { ASSISTANT_TOOLS } from '@/app-layer/ai/assistant/tools';
+import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
+import { ASSISTANT_SCREENS } from '@/lib/assistant/screens';
 import { makeRequestContext } from '../../helpers/make-context';
 
 /**
@@ -96,7 +104,7 @@ describe('the assistant tool loop (#2578)', () => {
     it('records a stage timing through the mocked store, never the database', async () => {
         const h = harness();
         const complete = jest.fn().mockResolvedValue({ text: 'Нищо спешно.' });
-        await runToolLoop({ ctx, complete, send: h.send }, []);
+        await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send }, []);
         expect(recordStageTiming).toHaveBeenCalledTimes(1);
         // The tenant is the first argument — the FK that had no row.
         expect(recordStageTiming.mock.calls[0][0]).toBe('t1');
@@ -105,7 +113,7 @@ describe('the assistant tool loop (#2578)', () => {
     it('no tool calls: one answer, no halt, no tool events', async () => {
         const h = harness();
         const complete = jest.fn().mockResolvedValue({ text: 'Нищо спешно.' });
-        const r = await runToolLoop({ ctx, complete, send: h.send }, []);
+        const r = await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send }, []);
         expect(r).toMatchObject({ text: 'Нищо спешно.', halt: null, toolCallsMade: 0 });
         expect(h.types()).toEqual([]);
         expect(complete).toHaveBeenCalledTimes(1);
@@ -117,7 +125,7 @@ describe('the assistant tool loop (#2578)', () => {
             .fn()
             .mockResolvedValueOnce({ text: '', toolCalls: [call('list_farm_tasks')] })
             .mockResolvedValueOnce({ text: 'Имате една задача.' });
-        const r = await runToolLoop({ ctx, complete, send: h.send }, []);
+        const r = await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send }, []);
         expect(h.types()).toEqual(['tool_call', 'tool_result']);
         expect(h.events()[0]).toEqual({ type: 'tool_call', name: 'list_farm_tasks' });
         expect(h.events()[1]).toMatchObject({ name: 'list_farm_tasks', ok: true, truncated: false });
@@ -129,7 +137,7 @@ describe('the assistant tool loop (#2578)', () => {
         // Always asks for a tool, so only the cap can stop it.
         const complete = jest.fn().mockResolvedValue({ text: '', toolCalls: [call('list_farm_tasks')] });
         complete.mockResolvedValueOnce({ text: '', toolCalls: [call('list_farm_tasks')] });
-        const r = await runToolLoop({ ctx, complete, send: h.send }, []);
+        const r = await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send }, []);
         expect(r.halt).toBe('ASSISTANT_TOOL_BUDGET');
         expect(r.toolCallsMade).toBe(MAX_TOOL_CALLS);
         // The decisive part: the LAST call passed no tools, so the model could
@@ -150,7 +158,7 @@ describe('the assistant tool loop (#2578)', () => {
         const complete = jest
             .fn()
             .mockResolvedValue({ text: 'Частичен отговор.', toolCalls: [call('list_farm_tasks')] });
-        const r = await runToolLoop({ ctx, complete, send: h.send, now }, []);
+        const r = await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send, now }, []);
         expect(r.halt).toBe('ASSISTANT_TIME_BUDGET');
         expect(r.text).toBe('Частичен отговор.');
         expect(complete.mock.calls[complete.mock.calls.length - 1][1]).toBeUndefined();
@@ -174,7 +182,7 @@ describe('the assistant tool loop (#2578)', () => {
             .mockResolvedValueOnce({ text: '', toolCalls: [call('analyze_block_risk', '{"locationId":"loc-1"}')] })
             // The model answers without the numbers — the exact case.
             .mockResolvedValueOnce({ text: 'Нищо не е под стрес.' });
-        const r = await runToolLoop({ ctx, complete, send: h.send }, []);
+        const r = await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send }, []);
         expect(r.partialAny).toBe(true);
         expect(r.halt).toBe('ASSISTANT_PARTIAL_DATA');
         // The answer still reaches the person; the halt says it is incomplete.
@@ -194,7 +202,7 @@ describe('the assistant tool loop (#2578)', () => {
             .fn()
             .mockResolvedValueOnce({ text: '', toolCalls: [call('analyze_block_risk', '{"locationId":"loc-1"}')] })
             .mockResolvedValueOnce({ text: 'Нищо не е под стрес.' });
-        const r = await runToolLoop({ ctx, complete, send: h.send }, []);
+        const r = await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send }, []);
         expect({ partialAny: r.partialAny, halt: r.halt }).toEqual({ partialAny: false, halt: null });
     });
 
@@ -223,7 +231,7 @@ describe('the assistant tool loop (#2578)', () => {
             .fn()
             .mockResolvedValueOnce({ text: '', toolCalls: [call('analyze_block_risk', '{"locationId":"loc-1"}')] })
             .mockResolvedValueOnce({ text: 'Част от парцелите.' });
-        const r = await runToolLoop({ ctx, complete, send: h.send }, []);
+        const r = await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send }, []);
         expect({ truncatedAny: r.truncatedAny, partialAny: r.partialAny, halt: r.halt }).toEqual({
             truncatedAny: true,
             partialAny: true,
@@ -251,7 +259,7 @@ describe('the assistant tool loop (#2578)', () => {
             .fn()
             .mockResolvedValueOnce({ text: 'Проверявам.', toolCalls: [call('list_farm_tasks')] })
             .mockResolvedValueOnce({ text: 'Имате една задача.' });
-        await runToolLoop({ ctx, complete, send: h.send }, []);
+        await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send }, []);
 
         // The history handed to the SECOND call is the one that matters.
         const history = complete.mock.calls[1][0] as Array<Record<string, unknown>>;
@@ -278,7 +286,7 @@ describe('the assistant tool loop (#2578)', () => {
                 toolCalls: [call('list_farm_tasks'), call('list_blocks')],
             })
             .mockResolvedValueOnce({ text: 'Готово.' });
-        await runToolLoop({ ctx, complete, send: h.send }, []);
+        await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send }, []);
         const history = complete.mock.calls[1][0] as Array<Record<string, unknown>>;
         const assistants = history.filter((m) => m.role === 'assistant' && m.toolCalls);
         expect(assistants).toHaveLength(1);
@@ -318,7 +326,7 @@ describe('the assistant tool loop (#2578)', () => {
             text: 'Частичен отговор.',
             toolCalls: [call('analyze_block_risk', '{"locationId":"loc-1"}')],
         });
-        const r = await runToolLoop({ ctx, complete, send: h.send, now }, []);
+        const r = await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send, now }, []);
         // The HALT is the higher-precedence one…
         expect(r.halt).toBe('ASSISTANT_TIME_BUDGET');
         // …and the partial fact is still reported, which is what the route
@@ -335,7 +343,7 @@ describe('the assistant tool loop (#2578)', () => {
             .fn()
             .mockResolvedValueOnce({ text: '', toolCalls: [call('list_farm_tasks')] })
             .mockResolvedValueOnce({ text: 'Част от задачите.' });
-        const r = await runToolLoop({ ctx, complete, send: h.send }, []);
+        const r = await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send }, []);
         expect(r.truncatedAny).toBe(true);
         expect(r.halt).toBe('ASSISTANT_TRUNCATED_RESULT');
         expect(h.events()[1]).toMatchObject({ truncated: true });
@@ -358,7 +366,7 @@ describe('the assistant tool loop (#2578)', () => {
             return calls <= 2 ? 0 : TOOL_PHASE_BUDGET_MS + 1;
         };
         const complete = jest.fn().mockResolvedValue({ text: 'x', toolCalls: [call('list_farm_tasks')] });
-        const r = await runToolLoop({ ctx, complete, send: h.send, now }, []);
+        const r = await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send, now }, []);
         expect(r.halt).toBe('ASSISTANT_TIME_BUDGET');
         // Not lost — the caller puts it on `done`.
         expect(r.truncatedAny).toBe(true);
@@ -371,7 +379,7 @@ describe('the assistant tool loop (#2578)', () => {
             .fn()
             .mockResolvedValueOnce({ text: '', toolCalls: [call('no_such_tool')] })
             .mockResolvedValueOnce({ text: 'Не виждам тези данни.' });
-        const r = await runToolLoop({ ctx, complete, send: h.send }, []);
+        const r = await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send }, []);
         expect(h.events()[1]).toMatchObject({ ok: false });
         expect(r).toMatchObject({ text: 'Не виждам тези данни.', halt: null });
         // The failure went into the conversation rather than ending the turn.
@@ -392,7 +400,7 @@ describe('the assistant tool loop (#2578)', () => {
             .mockResolvedValueOnce({ text: '', toolCalls: [call('list_farm_tasks')] })
             .mockResolvedValueOnce({ text: '', toolCalls: [call('list_farm_tasks')] })
             .mockResolvedValueOnce({ text: 'Две задачи.' });
-        const r = await runToolLoop({ ctx, complete, send: h.send }, []);
+        const r = await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send }, []);
         // `a1` came back twice and appears once — de-duplicated by ROUTE.
         expect(r.links.map((l) => l.route)).toEqual(['/farm-tasks/a1', '/farm-tasks/a2']);
     });
@@ -400,7 +408,7 @@ describe('the assistant tool loop (#2578)', () => {
     it('a turn with no tool calls offers no links', async () => {
         const h = harness();
         const complete = jest.fn().mockResolvedValue({ text: 'Нищо спешно.' });
-        const r = await runToolLoop({ ctx, complete, send: h.send }, []);
+        const r = await runToolLoop({ ctx, access: { farmData: true }, complete, send: h.send }, []);
         expect(r.links).toEqual([]);
     });
 
@@ -466,7 +474,7 @@ describe('one round runs its tools in PARALLEL, and folds them in order (#2670)'
             .mockResolvedValueOnce({ text: 'готово' });
 
         const started = Date.now();
-        const out = await runToolLoop({ ctx, send: h.send, complete } as never, []);
+        const out = await runToolLoop({ ctx, access: { farmData: true }, send: h.send, complete } as never, []);
         const elapsed = Date.now() - started;
 
         expect(out.toolCallsMade).toBe(2);
@@ -548,7 +556,7 @@ describe('one round runs its tools in PARALLEL, and folds them in order (#2670)'
             .mockResolvedValueOnce({ toolCalls: [call('list_farm_tasks'), call('analyze_block_risk', '{"locationId":"loc-1"}')] })
             .mockResolvedValueOnce({ text: 'готово' });
 
-        await runToolLoop({ ctx, send: h.send, complete } as never, []);
+        await runToolLoop({ ctx, access: { farmData: true }, send: h.send, complete } as never, []);
 
         const results = h
             .events()
@@ -570,7 +578,7 @@ describe('one round runs its tools in PARALLEL, and folds them in order (#2670)'
             .mockResolvedValueOnce({ toolCalls: [call('list_farm_tasks'), call('analyze_block_risk', '{"locationId":"loc-1"}')] })
             .mockResolvedValueOnce({ text: 'готово' });
 
-        await runToolLoop({ ctx, send: h.send, complete } as never, []);
+        await runToolLoop({ ctx, access: { farmData: true }, send: h.send, complete } as never, []);
 
         const types = h.types();
         const lastCall = types.lastIndexOf('tool_call');
@@ -599,7 +607,7 @@ describe('one round runs its tools in PARALLEL, and folds them in order (#2670)'
             .mockResolvedValueOnce({ toolCalls: many })
             .mockResolvedValueOnce({ text: 'частично' });
 
-        const out = await runToolLoop({ ctx, send: h.send, complete } as never, []);
+        const out = await runToolLoop({ ctx, access: { farmData: true }, send: h.send, complete } as never, []);
 
         expect(out.toolCallsMade).toBe(MAX_TOOL_CALLS);
         expect(out.halt).toBe('ASSISTANT_TOOL_BUDGET');
@@ -619,7 +627,7 @@ describe('one round runs its tools in PARALLEL, and folds them in order (#2670)'
             .mockResolvedValueOnce({ toolCalls: [call('list_farm_tasks')] })
             .mockResolvedValueOnce({ text: 'готово' });
 
-        const out = await runToolLoop({ ctx, send: h.send, complete } as never, []);
+        const out = await runToolLoop({ ctx, access: { farmData: true }, send: h.send, complete } as never, []);
 
         expect(out.timing.providerCalls).toBe(2);
         expect(out.timing.totalMs).toBeGreaterThanOrEqual(
@@ -650,7 +658,7 @@ describe('the PICKING rounds use their own call, the answer does not (#2670 item
             .mockResolvedValue({ text: 'готово' });
 
         const out = await runToolLoop(
-            { ctx, send: h.send, complete: answerer, completeForToolSelection: picker } as never,
+            { ctx, access: { farmData: true }, send: h.send, complete: answerer, completeForToolSelection: picker } as never,
             [],
         );
 
@@ -677,7 +685,7 @@ describe('the PICKING rounds use their own call, the answer does not (#2670 item
             .mockResolvedValue({ text: 'готово' });
 
         await runToolLoop(
-            { ctx, send: h.send, complete: answerer, completeForToolSelection: picker } as never,
+            { ctx, access: { farmData: true }, send: h.send, complete: answerer, completeForToolSelection: picker } as never,
             [],
         );
 
@@ -698,7 +706,7 @@ describe('the PICKING rounds use their own call, the answer does not (#2670 item
             .mockResolvedValueOnce({ toolCalls: [call('list_farm_tasks')] })
             .mockResolvedValueOnce({ text: 'готово' });
 
-        const out = await runToolLoop({ ctx, send: h.send, complete: only } as never, []);
+        const out = await runToolLoop({ ctx, access: { farmData: true }, send: h.send, complete: only } as never, []);
 
         expect(only).toHaveBeenCalledTimes(2);
         expect(out.text).toBe('готово');
@@ -724,7 +732,7 @@ describe('the PICKING rounds use their own call, the answer does not (#2670 item
             .mockResolvedValue({ text: 'готово' });
 
         const out = await runToolLoop(
-            { ctx, send: h.send, complete: answerer, completeForToolSelection: picker } as never,
+            { ctx, access: { farmData: true }, send: h.send, complete: answerer, completeForToolSelection: picker } as never,
             [],
         );
 
@@ -765,7 +773,7 @@ describe('a PICKER must never write the answer (#2751)', () => {
         });
 
         const out = await runToolLoop(
-            { ctx, send: h.send, complete: answerer, completeForToolSelection: picker } as never,
+            { ctx, access: { farmData: true }, send: h.send, complete: answerer, completeForToolSelection: picker } as never,
             [],
         );
 
@@ -792,12 +800,64 @@ describe('a PICKER must never write the answer (#2751)', () => {
         const answerer = jest.fn(async () => ({ text: 'BY THE ANSWERER' }));
 
         const out = await runToolLoop(
-            { ctx, send: h.send, complete: answerer, completeForToolSelection: picker } as never,
+            { ctx, access: { farmData: true }, send: h.send, complete: answerer, completeForToolSelection: picker } as never,
             [],
         );
 
         expect(out.halt).toBe('ASSISTANT_TOOL_BUDGET');
         expect(out.text).toBe('BY THE ANSWERER');
         expect(answerer).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('opening a screen (#3897)', () => {
+    const access = { farmData: true, screens: ASSISTANT_SCREENS };
+    const open = (screen: string) => call('open_screen', JSON.stringify({ screen }));
+    const turn = async (...rounds: ReturnType<typeof call>[][]) => {
+        const complete = jest.fn();
+        for (const toolCalls of rounds) complete.mockResolvedValueOnce({ text: '', toolCalls });
+        complete.mockResolvedValueOnce({ text: 'Отварям.' });
+        return runToolLoop({ ctx, access, complete, send: harness().send }, []);
+    };
+
+    it('the last screen asked for wins', async () => {
+        const r = await turn([open('account.open')], [open('account.security')]);
+        expect(r.open).toMatchObject({ key: 'account.security', mode: 'now' });
+        expect(r.choices).toEqual([]);
+    });
+
+    it('a turn that read text from outside the farm shows a button instead', async () => {
+        // A listing or an advert can say «отвори…»; the person did not.
+        for (const reader of ['list_exchange_listings', 'list_promotions']) {
+            expect(ASSISTANT_TOOLS[reader]?.strangersText).toBe(true);
+        }
+        listPromotionsForAssistant.mockResolvedValue([]);
+        const r = await turn([call('list_promotions')], [open('account.open')]);
+        expect(r.open).toMatchObject({ key: 'account.open', mode: 'tap' });
+    });
+});
+
+describe('a form after somebody else’s text (#3891)', () => {
+    // An advert can say «пиши на…»; the person did not.
+    const listing = () => call('propose_listing', JSON.stringify({ side: 'SELL', commodity: 'пшеница', quantityTonnes: 20 }));
+    const turn = async (...rounds: ReturnType<typeof call>[][]) => {
+        const complete = jest.fn();
+        for (const toolCalls of rounds) complete.mockResolvedValueOnce({ text: '', toolCalls });
+        complete.mockResolvedValueOnce({ text: 'Готово.' });
+        listPromotionsForAssistant.mockResolvedValue([]);
+        const out = await runToolLoop({ ctx, access: { farmData: true, proposals: PROPOSAL_KINDS }, complete, send: harness().send }, []);
+        return { out, told: JSON.stringify(complete.mock.calls.at(-1)) };
+    };
+
+    it('is not prepared once that text has been read', async () => {
+        const { out, told } = await turn([call('list_promotions')], [listing()]);
+        expect(out.proposal).toBeNull();
+        expect(told).toContain('Not prepared: this answer has already read text written by other people');
+    });
+
+    it('is prepared when it was asked for before anything was read', async () => {
+        for (const rounds of [[[listing()]], [[call('list_promotions'), listing()]], [[listing()], [call('list_promotions')]]]) {
+            expect((await turn(...rounds)).out.proposal).toMatchObject({ kind: 'listing' });
+        }
     });
 });

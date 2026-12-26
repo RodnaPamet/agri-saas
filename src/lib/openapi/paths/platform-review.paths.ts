@@ -115,7 +115,7 @@
  *
  * `decision` is `createdAt` → the first `ModerationAction`: how fast we
  * DECIDE. `answer` is `createdAt` → the first delivered statement: the Art 17
- * duty to tell the notifier. Neither subsumes the other and both are reported
+ * duty to tell the AFFECTED person why (not the reporter, #3848). Neither subsumes the other and both are reported
  * with their own denominator.
  *
  * **`n: 0` means the figures say nothing**, and `medianSeconds` is then NULL
@@ -150,6 +150,7 @@ import {
 import { ReviewSupportSchemeSchema } from '@/app-layer/schemas/support-scheme.schemas';
 
 import { op } from './helpers';
+import { ReopenFarmClaimSchema, VerifyFarmClaimSchema } from '@/app-layer/schemas/farm-claim.schemas';
 
 const TAGS = ['Platform review'];
 
@@ -322,7 +323,8 @@ export function registerPlatformReviewPaths(registry: OpenAPIRegistry): void {
             + '`/api/t/{tenantSlug}/admin/farm-claims` and serves the console — a browser '
             + 'holds no platform key, and shipping one into the bundle would inline a '
             + 'platform credential.\n\n'
-            + 'Keyset-paginated on `before`; `limit` is capped at 200. Filter with '
+            + 'Keyset-paginated on `before`; `limit` is capped at 200. The rows are the '
+            + 'twin\'s: see `FarmIdentityClaimForReview`. Filter with '
             + '`status` to inspect history rather than the pending inbox.',
         tags: TAGS,
         security: PLATFORM_KEY,
@@ -357,21 +359,26 @@ export function registerPlatformReviewPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/admin/farm-claims/{claimId}/verify',
         operationId: 'verifyFarmClaimAsPlatformAdmin',
-        summary: 'Verify a farm-identity claim against the register',
+        summary: 'Verify a farm-identity claim against the register or a document',
         description:
-            '**`eik` is the number the reviewer found in the commercial register, and is '
+            'Send `eik` for a claim of `kind: EIK`, or `urn` with `documentSeen` for a claim '
+            + 'of `kind: URN`, whose number comes from a document because there is no '
+            + 'register of УРН numbers.\n\n'
+            + '**`eik` is the number the reviewer found in the commercial register, and is '
             + 'never read from the claim row** — the row stores a blind index. The reviewer '
             + 'looks the farm up independently and types what they find, and that input '
             + 'shape is the single thing preventing a claim from being promoted without '
             + 'the lookup. A one-click approve control is therefore not coherent here.\n\n'
-            + '**Seven outcomes, six statuses** — the operation does not answer 200 for '
+            + '**Every outcome has a status** — the operation does not answer 200 for '
             + 'everything:\n\n'
             + '  · `VERIFIED` / `ALREADY_VERIFIED` → 200\n'
-            + '  · `EIK_INVALID` → 400 — a malformed number; retype it\n'
+            + '  · `EIK_INVALID` / `URN_INVALID` / `URN_LOOKS_LIKE_EGN` → 400 — not a number '
+            + 'of that kind; retype it\n'
             + '  · `NOT_FOUND` → 404\n'
             + '  · `DISPUTED_COLLISION` / `ALREADY_DISPUTED` → 409\n'
-            + '  · `EIK_MISMATCH` → 422 — a WELL-FORMED number that disagrees with the '
-            + 'claim. A finding, not a typo, which is why it is not a 400.\n\n'
+            + '  · `EIK_MISMATCH` / `URN_MISMATCH` → 422 — a WELL-FORMED number that '
+            + 'disagrees with the claim. A finding, not a typo, which is why it is not a 400.\n'
+            + '  · `WRONG_NUMBER_KIND` → 422 — an ЕИК for a УРН claim, or the other way round\n\n'
             + 'An outcome the map does not know answers **500** with '
             + '`{ error: "unclassified_outcome", result }`: defaulting an unrecognised '
             + 'outcome to 200 would report a decision that may not have been made. Add an '
@@ -379,15 +386,11 @@ export function registerPlatformReviewPaths(registry: OpenAPIRegistry): void {
         tags: TAGS,
         security: PLATFORM_KEY,
         params: z.object({ claimId: z.string() }),
-        body: z
-            .object({
-                eik: z.string().max(32).openapi({
-                    description:
-                        'From the register, not from the row. Trimmed. Malformed is a 400; '
-                        + 'well-formed-but-different is a 422.',
-                }),
-            })
-            .openapi('VerifyFarmClaimRequest'),
+        body: VerifyFarmClaimSchema.openapi('VerifyFarmClaimRequest', {
+            description:
+                'Exactly one of `eik` and `urn`; `documentSeen` is required with `urn`. '
+                + 'Malformed is a 400; well-formed-but-different is a 422.',
+        }),
         success: {
             status: 200,
             description:
@@ -396,13 +399,13 @@ export function registerPlatformReviewPaths(registry: OpenAPIRegistry): void {
             schema: z.object({ result: z.string() }).passthrough(),
         },
         extraResponses: {
-            400: { description: '`EIK_INVALID`, or a malformed body.' },
+            400: { description: '`EIK_INVALID`, `URN_INVALID`, `URN_LOOKS_LIKE_EGN`, or a malformed body.' },
             404: { description: '`NOT_FOUND`.' },
             409: { description: '`DISPUTED_COLLISION` or `ALREADY_DISPUTED`.' },
             422: {
                 description:
-                    '`EIK_MISMATCH` — the supplied number is well formed and does not match '
-                    + 'the claim.',
+                    '`EIK_MISMATCH` or `URN_MISMATCH` — the supplied number is well formed and '
+                    + 'does not match the claim; or `WRONG_NUMBER_KIND`.',
             },
             500: {
                 description:
@@ -429,7 +432,7 @@ export function registerPlatformReviewPaths(registry: OpenAPIRegistry): void {
             + '**`ALREADY_VERIFIED` is a 409 here**, not a success: a verified claim is not '
             + 'disputable through the queue, because unwinding one must also unwind '
             + '`FarmProfile.eik` and whatever has been filed from it. That is an operator '
-            + 'action, not a queue button.',
+            + 'action, not a queue button. A verified УРН is taken back with `reopen`.',
         tags: TAGS,
         security: PLATFORM_KEY,
         params: z.object({ claimId: z.string() }),
@@ -448,13 +451,40 @@ export function registerPlatformReviewPaths(registry: OpenAPIRegistry): void {
             schema: z.object({ result: z.string() }).passthrough(),
         },
         extraResponses: {
-            400: { description: 'A malformed body.' },
+            400: { description: 'A malformed body, or `REASON_LOOKS_LIKE_EGN` — the reason holds a personal identity number; nothing was recorded.' },
             404: { description: '`NOT_FOUND`.' },
             409: {
                 description:
                     '`ALREADY_VERIFIED` — unwinding a verified claim is an operator action.',
             },
             500: { description: '`unclassified_outcome`, as on the verify.' },
+            ...GATE_REFUSALS,
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/admin/farm-claims/{claimId}/reopen',
+        operationId: 'reopenFarmClaimAsPlatformAdmin',
+        summary: 'Put a DISPUTED farm-identity claim, or a VERIFIED УРН, back in the queue',
+        description:
+            'DISPUTED goes back to PENDING (`REOPENED`). Nothing is verified by it, and the farm is '
+            + 'not notified. A VERIFIED claim of `kind: URN` goes back too (`WITHDRAWN`): the number '
+            + 'leaves the farm profile and the owners are told. `reason` is required and stays in '
+            + 'the audit trail.',
+        tags: TAGS,
+        security: PLATFORM_KEY,
+        params: z.object({ claimId: z.string() }),
+        body: ReopenFarmClaimSchema.openapi('ReopenFarmClaimAsPlatformAdminRequest'),
+        success: {
+            status: 200,
+            description: '`REOPENED` or `WITHDRAWN`.',
+            schema: z.object({ result: z.enum(['REOPENED', 'WITHDRAWN']) }),
+        },
+        extraResponses: {
+            400: { description: 'A malformed body, raw `{ "error": "invalid_request" }`; or `REASON_LOOKS_LIKE_EGN`, and nothing was recorded.' },
+            404: { description: '`NOT_FOUND`.' },
+            409: { description: '`NOT_DISPUTED` — the claim is PENDING, or a VERIFIED ЕИК.' },
             ...GATE_REFUSALS,
         },
     });
@@ -675,8 +705,10 @@ export function registerPlatformReviewPaths(registry: OpenAPIRegistry): void {
         description:
             '**Two clocks measuring two different duties.** `decision` runs from the '
             + 'notice arriving to the first moderation action — how fast we DECIDE. '
-            + '`answer` runs to the first DELIVERED statement — the Art 17 duty to tell '
-            + 'the notifier. Neither subsumes the other, and each carries its own `n`.\n\n'
+            + '`answer` runs to the first DELIVERED statement of reasons — the Art 17 duty '
+            + 'to tell the person the measure falls on. It says nothing about the REPORTER, '
+            + 'who is told separately. Neither subsumes the other, and each carries its own '
+            + '`n`.\n\n'
             + '**Read `n` before reading a median.** `n: 0` means the figures say nothing, '
             + 'and `medianSeconds` is then NULL rather than 0 — guarded on the denominator '
             + 'rather than the value, because a percentile that returned 0 for an empty set '

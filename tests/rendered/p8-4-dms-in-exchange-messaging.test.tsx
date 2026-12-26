@@ -46,6 +46,8 @@ jest.mock('next/navigation', () => ({
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
     useTenantHref: () => (p: string) => `/t/acme${p}`,
+    // The farm a DM send speaks AS (2026-12-22) — sent as `tenantSlug`.
+    useTenantContext: () => ({ tenantSlug: 'acme' }),
 }));
 
 const apiGet = jest.fn();
@@ -210,12 +212,43 @@ describe('ThreadsClient — one screen, two kinds', () => {
         expect(screen.queryByText('awaitingYourReply')).not.toBeInTheDocument();
     });
 
-    it('falls back to a neutral label when the counterparty has no public name', () => {
-        plainSwr.mockReturnValue(loaded({ items: [{ ...DM_ITEM, title: null }] }));
+    it('names the counterparty by their PUBLISHED name, with the preview under it', () => {
+        plainSwr.mockReturnValue(loaded({
+            items: [{
+                ...DM_ITEM,
+                title: 'Имате ли пшеница?',
+                counterparty: { userId: THEM, displayName: 'Иван Петров', farmName: null },
+            }],
+        }));
         render(<ThreadsClient exchange={false} directMessages />);
-        // A null title is a real state — the other party has no public
-        // profile — so an empty row would look like a failed render.
-        expect(screen.getByText('directConversation')).toBeInTheDocument();
+        expect(screen.getByText('Иван Петров')).toBeInTheDocument();
+        expect(screen.getByText('Имате ли пшеница?')).toBeInTheDocument();
+    });
+
+    it('names the counterparty by the farm alone when they published no name', () => {
+        plainSwr.mockReturnValue(loaded({
+            items: [{
+                ...DM_ITEM,
+                counterparty: { userId: THEM, displayName: null, farmName: 'ЗК Победа' },
+            }],
+        }));
+        render(<ThreadsClient exchange={false} directMessages />);
+        expect(screen.getByText('ЗК Победа')).toBeInTheDocument();
+        expect(screen.queryByText('personUnknown')).not.toBeInTheDocument();
+    });
+
+    it('falls back to a neutral label when neither a name nor a farm is known', () => {
+        plainSwr.mockReturnValue(loaded({
+            items: [{
+                ...DM_ITEM,
+                title: null,
+                counterparty: { userId: THEM, displayName: null, farmName: null },
+            }],
+        }));
+        render(<ThreadsClient exchange={false} directMessages />);
+        // Never an id, never an empty row (owner ruling 2026-12-22).
+        expect(screen.getByText('personUnknown')).toBeInTheDocument();
+        expect(screen.queryByText(THEM)).not.toBeInTheDocument();
     });
 
     it('renders the same rows on a DESKTOP, where ListPageShell behaves differently', () => {
@@ -269,14 +302,11 @@ function conversation(over: Record<string, unknown> = {}) {
     };
 }
 
-function mountConversation(over: Record<string, unknown> = {}) {
+function mountConversation(over: Record<string, unknown> = {}, blockedUserIds: string[] = []) {
     const mutate = jest.fn();
-    plainSwr.mockReturnValue({
-        data: conversation(over),
-        error: undefined,
-        isLoading: false,
-        mutate,
-    });
+    plainSwr.mockImplementation((key: string | null) => key === '/api/social/blocks'
+        ? loaded({ blocks: blockedUserIds.map((id) => ({ blockedUserId: id, createdAt: '2026-11-07T09:00:00.000Z', name: null })) })
+        : { data: conversation(over), error: undefined, isLoading: false, mutate });
     // `TooltipProvider` is part of this screen's REAL environment, not
     // scaffolding: `src/app/providers.tsx` mounts one around the whole app, and
     // since #2833 every bubble from the other party carries an `<IconAction>`
@@ -314,6 +344,15 @@ describe('DmConversationClient', () => {
         expect(screen.getByText('Имате ли още пшеница?')).toBeInTheDocument();
     });
 
+    it('offers «Отблокирай» for a person I have blocked, and «Блокирай» otherwise (#3849)', () => {
+        const { view } = mountConversation({}, [THEM]);
+        expect(screen.getByRole('button', { name: 'unblockTrigger' })).toBeInTheDocument();
+        view.unmount();
+        mountConversation({}, ['somebody-else']);
+        expect(screen.getByRole('button', { name: 'trigger' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'unblockTrigger' })).toBeNull();
+    });
+
     it('offers accept/decline and NO composer on a request somebody else opened', () => {
         mountConversation({ state: 'REQUEST', initiatedByUserId: THEM });
         expect(screen.getByRole('button', { name: 'requestAccept' })).toBeInTheDocument();
@@ -336,6 +375,20 @@ describe('DmConversationClient', () => {
         expect(screen.queryByRole('button', { name: 'requestAccept' })).not.toBeInTheDocument();
     });
 
+    it('heads the screen with WHO it is with — the published name', () => {
+        mountConversation({
+            counterparty: { userId: THEM, displayName: 'Иван Петров', farmName: null },
+        });
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Иван Петров');
+    });
+
+    it('heads the screen with the neutral label when nothing is known, never an id', () => {
+        mountConversation({ counterparty: { userId: THEM, displayName: null, farmName: null } });
+        const heading = screen.getByRole('heading', { level: 1 });
+        expect(heading).toHaveTextContent('personUnknown');
+        expect(heading).not.toHaveTextContent(THEM);
+    });
+
     it('sends through the social route and refetches', async () => {
         const { mutate } = mountConversation();
         const box = screen.getByLabelText('composerPlaceholder');
@@ -344,7 +397,7 @@ describe('DmConversationClient', () => {
 
         await waitFor(() => expect(apiPost).toHaveBeenCalledWith(
             '/api/social/conversations/c1/messages',
-            { body: 'да, имам' },
+            { body: 'да, имам', tenantSlug: 'acme' },
         ));
         await waitFor(() => expect(mutate).toHaveBeenCalled());
     });
@@ -507,7 +560,7 @@ describe('DmConversationClient', () => {
         await waitFor(() =>
             expect(apiPost).toHaveBeenCalledWith(
                 '/api/social/conversations/c1/messages',
-                { body: 'да, имам', replyToMessageId: 'm1' },
+                { body: 'да, имам', replyToMessageId: 'm1', tenantSlug: 'acme' },
             ));
     });
 
@@ -521,7 +574,7 @@ describe('DmConversationClient', () => {
         await waitFor(() =>
             expect(apiPost).toHaveBeenCalledWith(
                 '/api/social/conversations/c1/messages',
-                { body: 'здравей' },
+                { body: 'здравей', tenantSlug: 'acme' },
             ));
     });
 
@@ -673,7 +726,7 @@ describe('DmConversationClient', () => {
         await waitFor(() =>
             expect(apiPost).toHaveBeenCalledWith(
                 '/api/social/conversations/c1/messages',
-                { body: 'все пак отговарям' },
+                { body: 'все пак отговарям', tenantSlug: 'acme' },
             ));
     });
 

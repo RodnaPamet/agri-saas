@@ -1,20 +1,21 @@
 import type { ComboboxOption } from '@/components/ui/combobox';
+import { buildAssetCriticalityLabels, buildAssetStatusLabels } from '../filter-defs';
 
 /**
  * Shared dropdown option sets for the asset create + edit forms
  * (agricultural assets — machines, buildings, equipment).
  *
- * `criticality` (LOW/MEDIUM/HIGH) and `status` are stored on the Asset
- * directly; the options constrain the UI to the canonical enum values.
+ * Built from the same translated vocabulary as the list page's filters, so a
+ * farmer picks the words they will later filter by. `t` is
+ * `useTranslations('assets')`.
  */
-export const ASSET_CRITICALITY_OPTIONS: ComboboxOption[] = [
-    { value: 'LOW', label: 'Low' },
-    { value: 'MEDIUM', label: 'Medium' },
-    { value: 'HIGH', label: 'High' },
-];
+type T = (key: string) => string;
 
-export const ASSET_STATUS_OPTIONS: ComboboxOption[] = [
-    { value: 'ACTIVE', label: 'Active' },
-    { value: 'IN_MAINTENANCE', label: 'In maintenance' },
-    { value: 'RETIRED', label: 'Retired' },
-];
+const toOptions = (labels: Record<string, string>): ComboboxOption[] =>
+    Object.entries(labels).map(([value, label]) => ({ value, label }));
+
+export const buildAssetCriticalityOptions = (t: T): ComboboxOption[] =>
+    toOptions(buildAssetCriticalityLabels(t));
+
+export const buildAssetStatusOptions = (t: T): ComboboxOption[] =>
+    toOptions(buildAssetStatusLabels(t));

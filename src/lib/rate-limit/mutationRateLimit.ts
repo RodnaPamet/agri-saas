@@ -87,10 +87,13 @@ function limiterFor(config: RateLimitConfig): Ratelimit | null {
  * Returns the SAME `RateLimitResult` shape the in-memory limiter returns, so
  * the middleware wire contract (429 + Retry-After + X-RateLimit-*) is
  * unchanged regardless of backend.
+ *
+ * `record: false` answers without counting the attempt or storing anything.
  */
 export async function checkRateLimitDistributed(
     key: string,
     config: RateLimitConfig,
+    record = true,
 ): Promise<RateLimitResult> {
     const limiter = limiterFor(config);
     if (!limiter) {
@@ -105,14 +108,22 @@ export async function checkRateLimitDistributed(
         // Map rather than fail open, matching the posture below: a limiter that
         // still counts locally beats no limiter.
         if (redisRateLimitAvailable()) {
-            const viaRedis = await checkRateLimitRedis(key, config);
+            const viaRedis = await checkRateLimitRedis(key, config, record);
             if (viaRedis) return viaRedis;
         }
         // No Redis either — in-process Map (tests, or a self-host without one).
-        return checkRateLimitInMemory(key, config);
+        return checkRateLimitInMemory(key, config, record);
     }
 
     try {
+        if (!record) {
+            const { remaining, reset } = await limiter.getRemaining(key);
+            return {
+                allowed: remaining > 0,
+                remaining: Math.max(0, remaining),
+                retryAfterMs: remaining > 0 ? 0 : Math.max(0, reset - Date.now()),
+            };
+        }
         const r = await limiter.limit(key); // ← single round-trip
         const retryAfterMs = r.success ? 0 : Math.max(0, r.reset - Date.now());
         return {
@@ -127,7 +138,7 @@ export async function checkRateLimitDistributed(
             component: 'rate-limit',
             err: String(err),
         });
-        return checkRateLimitInMemory(key, config);
+        return checkRateLimitInMemory(key, config, record);
     }
 }
 

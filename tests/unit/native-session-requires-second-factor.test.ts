@@ -241,6 +241,27 @@ describe('/api/auth/native/complete — no code while a factor is owed', () => {
         expect(res.headers.get('location') ?? '').toContain('/t/strict-farm/auth/mfa');
     });
 
+    it('past the 50-farm cap, sends the browser to the owing farm the claim cannot list', async () => {
+        // The owing farm is beyond the capped `memberships` claim, so only
+        // `mfaOwingSlug` names it. The primary's code page could not clear it,
+        // and `next` would lead straight back here.
+        getToken.mockResolvedValue({
+            userSessionId: 'sess-1',
+            userId: 'user-1',
+            tenantId: 'tenant-1',
+            tenantSlug: 'my-farm',
+            mfaPending: true,
+            mfaPendingTenantIds: ['tenant-far'],
+            mfaOwingSlug: 'far-farm',
+            memberships: [{ slug: 'my-farm', role: 'OWNER', tenantId: 'tenant-1' }],
+            membershipsTruncated: true,
+        });
+
+        const res = await call();
+        expect(issueAuthCode).not.toHaveBeenCalled();
+        expect(new URL(res.headers.get('location') ?? 'http://x/').pathname).toBe('/t/far-farm/auth/mfa');
+    });
+
     it('refuses rather than falling through when there is no slug to send them to', async () => {
         getToken.mockResolvedValue({
             userSessionId: 'sess-1',

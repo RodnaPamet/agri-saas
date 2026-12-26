@@ -55,13 +55,14 @@ jest.mock('@/components/ui/hooks', () => {
 
 import { readCatalogue } from '../helpers/catalogue';
 import * as React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NextIntlClientProvider } from 'next-intl';
 
 import { restoreViewport, setViewport } from './viewport';
 
+let mockSearch = new URLSearchParams();
 jest.mock('next/navigation', () => ({
     useRouter: () => ({
         push: jest.fn(),
@@ -72,7 +73,7 @@ jest.mock('next/navigation', () => ({
         prefetch: jest.fn(),
     }),
     usePathname: () => '/t/acme/grain/costs',
-    useSearchParams: () => new URLSearchParams(),
+    useSearchParams: () => mockSearch,
     useParams: () => ({ tenantSlug: 'acme' }),
 }));
 
@@ -148,22 +149,29 @@ function renderPage(rows: CostRow[] = [costRow()], canWrite = true, truncated = 
  * first version of these tests failed on CI and passed locally.
  */
 function renderModal(record: CostRow | null = null) {
-    const qc = new QueryClient({
+    return render(modal(record, true));
+}
+
+function modal(
+    record: CostRow | null,
+    open: boolean,
+    qc = new QueryClient({
         defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
-    });
-    return render(
+    }),
+) {
+    return (
         <NextIntlClientProvider locale="en" messages={enMessages}>
             <QueryClientProvider client={qc}>
                 <TooltipProvider>
                     <CostEntryFormModal
-                        open
+                        open={open}
                         setOpen={() => {}}
                         tenantSlug="acme"
                         record={record}
                     />
                 </TooltipProvider>
             </QueryClientProvider>
-        </NextIntlClientProvider>,
+        </NextIntlClientProvider>
     );
 }
 
@@ -416,6 +424,150 @@ describe('grain costs — the allocation basis (PHONE)', () => {
 });
 
 /**
+ * Opening a cost and saving it untouched must change nothing.
+ *
+ * The form fills itself with `reset()` in an effect, and three more effects
+ * tidy it when the category, the link kind or the basis moves. On the first
+ * pass those three still see the EMPTY form's values, so what they tidied away
+ * was the entry just loaded: its planting, its lease, its crop. The case above
+ * ("reads a saved subset back") only asks whether a picker is on the screen,
+ * which it is, with nothing in it.
+ *
+ * What is asserted is the request, because that is what the server stores.
+ */
+describe('grain costs — an edit nobody touched sends the same cost back (PHONE)', () => {
+    const LINKS = {
+        plantingId: null, seasonId: null, locationId: null, parcelId: null, leaseId: null, itemId: null,
+    };
+
+    /** Opened the way the page opens it: mounted closed, then given the row. */
+    async function saveAfter(
+        record: CostRow,
+        touch: (user: ReturnType<typeof userEvent.setup>) => Promise<void> = async () => {},
+    ) {
+        setViewport('mobile');
+        const sent: Array<Record<string, unknown>> = [];
+        global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+            if (init?.method === 'PATCH') {
+                sent.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+                return { ok: true, json: async () => ({ id: record.id }) };
+            }
+            if (url.endsWith(`/grain/costs/${record.id}`)) {
+                return { ok: true, json: async () => ({ description: 'Note' }) };
+            }
+            return { ok: true, json: async () => [] };
+        }) as unknown as typeof fetch;
+
+        const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const view = render(modal(null, false, qc));
+        view.rerender(modal(record, true, qc));
+        const user = userEvent.setup();
+        // The stored note arrives from its own read; saving before it lands is
+        // a different question.
+        await screen.findByDisplayValue('Note');
+        // The form moves the caret to the amount 60 ms after it opens. A picker
+        // opened before that is closed by the move, and its option is clicked
+        // on the way out: no hand is that quick, but this test is.
+        await waitFor(() => expect(document.getElementById('cost-amount-input')).toHaveFocus());
+        await touch(user);
+        await user.click(screen.getByRole('button', { name: COPY.form.saveCost }));
+        await waitFor(() => expect(sent).toHaveLength(1));
+        return sent[0];
+    }
+
+    it.each([
+        ['a planting', 'FUEL', { plantingId: 'pl-1' }],
+        ['a season', 'FUEL', { seasonId: 'se-1' }],
+        ['a field', 'FUEL', { locationId: 'lo-1' }],
+        ['a parcel', 'FUEL', { parcelId: 'pa-1' }],
+        ['a lease', 'RENT', { leaseId: 'le-1' }],
+    ])('keeps the link to %s', async (_name, category, link) => {
+        const body = await saveAfter(costRow({ category, ...link }));
+        expect(body).toMatchObject({ ...LINKS, ...link, allocationBasis: 'TARGET' });
+    });
+
+    it('keeps the link to a product', async () => {
+        expect(await saveAfter(costRow({ itemId: 'it-1' }))).toMatchObject({ ...LINKS, itemId: 'it-1' });
+    });
+
+    // Old payroll rows could name a planting AND a season. The server refuses
+    // two links on every save, so leaving the links out of the request would
+    // lock such a row for good; it goes back with the one the form shows.
+    it('sends an old row that has two links back with one', async () => {
+        const body = await saveAfter(costRow({ category: 'PAYROLL', plantingId: 'pl-1', seasonId: 'se-1' }));
+        expect(body).toMatchObject({ ...LINKS, plantingId: 'pl-1' });
+    });
+
+    it('keeps the crop a cost was typed for', async () => {
+        const body = await saveAfter(
+            costRow({ category: 'PAYROLL', allocationBasis: 'CROP', commodityCanonical: 'wheat' }),
+        );
+        expect(body).toMatchObject({ allocationBasis: 'CROP', commodityCanonical: 'Wheat' });
+    });
+
+    it('keeps the chosen parcels', async () => {
+        const body = await saveAfter(
+            costRow({ category: 'PAYROLL', allocationBasis: 'PARCEL_SUBSET', allocationParcelIds: ['pa-1', 'pa-2'] }),
+        );
+        expect(body).toMatchObject({ allocationBasis: 'PARCEL_SUBSET', allocationParcelIds: ['pa-1', 'pa-2'] });
+    });
+
+    // The other direction: a choice the farmer DOES make still retires the
+    // answer it contradicts. Without these, dropping the tidy-up altogether
+    // would pass everything above and send the server a pair it refuses.
+    const pick = (inputId: string, label: string) => async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.click(document.getElementById(inputId)!);
+        await user.click(await screen.findByRole('option', { name: label }));
+    };
+
+    it('drops the planting when the cost is spread over the whole farm', async () => {
+        const body = await saveAfter(
+            costRow({ plantingId: 'pl-1' }),
+            pick('cost-allocation-basis-input', COPY.form.allocationBasis.HOLDING),
+        );
+        expect(body).toMatchObject({ ...LINKS, allocationBasis: 'HOLDING' });
+    });
+
+    it('drops the lease when the cost stops being rent', async () => {
+        const body = await saveAfter(
+            costRow({ category: 'RENT', leaseId: 'le-1' }),
+            pick('cost-category-input', CATS.FUEL),
+        );
+        expect(body).toMatchObject({ ...LINKS, category: 'FUEL' });
+    });
+
+    it('drops the crop when the basis moves away from it', async () => {
+        const body = await saveAfter(
+            costRow({ category: 'PAYROLL', allocationBasis: 'CROP', commodityCanonical: 'wheat' }),
+            pick('cost-allocation-basis-input', COPY.form.allocationBasis.TARGET),
+        );
+        expect(body).toMatchObject({ allocationBasis: 'TARGET', commodityCanonical: null });
+    });
+
+    it('does not carry a planting id over to another kind of link', async () => {
+        const body = await saveAfter(
+            costRow({ plantingId: 'pl-1' }),
+            pick('cost-link-kind-input', COPY.form.linkKind.season),
+        );
+        expect(body).toMatchObject(LINKS);
+    });
+
+    // A column left out of the request is one the server keeps. The product was
+    // the one link this form never cleared: «none» brought it back on the next
+    // open, and a planting picked instead was refused as a second link.
+    it.each([['no link', 'none'], ['another kind of link', 'planting']] as const)(
+        'drops the product when the farmer picks %s',
+        async (_name, kind) => {
+            const body = await saveAfter(
+                costRow({ itemId: 'it-1' }),
+                pick('cost-link-kind-input', COPY.form.linkKind[kind]),
+            );
+            expect(body).toMatchObject(LINKS);
+        },
+    );
+});
+
+/**
  * Deleting an expense — agrent-ios#481.
  *
  * The owner ruled "Ask, then 5 s «Отмени»", web too, and the flow already
@@ -483,5 +635,40 @@ describe('deleting a cost entry (agrent-ios#481)', () => {
         // Rejects, so `onError` runs and the snapshot is restored. Without this
         // test, tolerating the 404 and tolerating everything are the same pass.
         await expect(lastUndoToast!.action()).rejects.toThrow('Server exploded.');
+    });
+});
+
+describe('one expense from its address (#3927)', () => {
+    afterEach(() => {
+        mockSearch = new URLSearchParams();
+    });
+    const answers = () => {
+        const asked: string[] = [];
+        global.fetch = jest.fn(async (url: string) => {
+            asked.push(String(url));
+            const one = String(url).endsWith('/grain/costs/ce-7');
+            return {
+                ok: true, status: 200, headers: new Headers(),
+                json: async () => (one ? costRow({ id: 'ce-7', supplier: 'Synthetic Supplier' }) : { rows: [], totalCount: 0, truncated: false, items: [] }),
+            } as Response;
+        }) as unknown as typeof fetch;
+        return asked;
+    };
+
+    it('opens its form filled', async () => {
+        mockSearch = new URLSearchParams('costId=ce-7');
+        const asked = answers();
+        renderPage([]);
+        expect(await screen.findByDisplayValue('Synthetic Supplier')).toBeInTheDocument();
+        // Once by the page, and once by the form, which reads its own record.
+        expect(asked.filter((url) => url.endsWith('/ce-7'))).toHaveLength(2);
+    });
+
+    it('opens nothing for somebody who may only look', async () => {
+        mockSearch = new URLSearchParams('costId=ce-7');
+        const asked = answers();
+        renderPage([], false);
+        await Promise.resolve();
+        expect(asked.filter((url) => url.endsWith('/ce-7'))).toHaveLength(0);
     });
 });

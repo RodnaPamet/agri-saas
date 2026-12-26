@@ -17,10 +17,14 @@ import { Modal } from '@/components/ui/modal';
 import { Heading } from '@/components/ui/typography';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { Plus } from '@/components/ui/icons/nucleo';
-import { apiDelete, apiPost } from '@/lib/api-client';
+import { apiDelete } from '@/lib/api-client';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startRecordId, startText, type FormStartValues } from '@/lib/assistant/form-start';
+import { useFormStart } from '@/lib/hooks/use-form-start';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { cn } from '@/lib/cn';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 export interface LandPropertyRow {
     id: string;
@@ -55,6 +59,8 @@ export function PropertiesSection({
     const apiUrl = useTenantApiUrl();
     const triggerUndoToast = useToastWithUndo();
     const [adding, setAdding] = useState(false);
+    // What the assistant left for this page (#3891).
+    const { start, done: forgetStart } = useFormStart('land_property', canWrite);
     const [hidden, setHidden] = useState<Set<string>>(new Set());
     const [error, setError] = useState<string | null>(null);
     const visible = properties.filter((p) => !hidden.has(p.id));
@@ -108,12 +114,23 @@ export function PropertiesSection({
                     ))}
                 </ul>
             )}
-            {adding ? <PropertyModal onClose={() => setAdding(false)} onSaved={() => { setAdding(false); onChanged(); }} /> : null}
+            {start ? (
+                <PropertyModal starting={start.values} onClose={forgetStart} onSaved={() => { forgetStart(); onChanged(); }} />
+            ) : adding ? (
+                <PropertyModal onClose={() => setAdding(false)} onSaved={() => { setAdding(false); onChanged(); }} />
+            ) : null}
         </section>
     );
 }
 
-function PropertyModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+function PropertyModal({
+    starting, onClose, onSaved,
+}: {
+    /** What the assistant filled in. Read once, when the modal is mounted. */
+    starting?: FormStartValues;
+    onClose: () => void;
+    onSaved: () => void;
+}) {
     const t = useTranslations('ag.landOwners');
     const apiUrl = useTenantApiUrl();
     const parcelsQ = useTenantSWR<{ parcels: ParcelOption[] }>('/leases/parcel-options');
@@ -121,11 +138,12 @@ function PropertyModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
         () => (parcelsQ.data?.parcels ?? []).map((p) => ({ value: p.id, label: `${p.name} · ${p.locationName}` })),
         [parcelsQ.data],
     );
-    const [cadastralId, setCadastralId] = useState('');
-    const [area, setArea] = useState('');
-    const [locality, setLocality] = useState('');
-    const [landCategory, setLandCategory] = useState('');
-    const [parcelId, setParcelId] = useState<string | null>(null);
+    const [cadastralId, setCadastralId] = useState(startText(starting, 'cadastralId') ?? '');
+    const [area, setArea] = useState(startText(starting, 'areaDca') ?? '');
+    const [locality, setLocality] = useState(startText(starting, 'locality') ?? '');
+    const [landCategory, setLandCategory] = useState(startText(starting, 'landCategory') ?? '');
+    const [parcelId, setParcelId] = useState<string | null>(startRecordId(starting, 'chosenParcel') ?? null);
+    const writeKey = useWriteKey();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -134,7 +152,7 @@ function PropertyModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
         setError(null);
         const areaDca = area.trim() ? Number(area.replace(',', '.')) : null;
         try {
-            await apiPost(apiUrl('/arenda/properties'), {
+            await writeKey.post(apiUrl('/arenda/properties'), {
                 cadastralId,
                 areaDca: areaDca != null && Number.isFinite(areaDca) ? areaDca : null,
                 locality: locality || null,
@@ -153,6 +171,7 @@ function PropertyModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
         <Modal showModal setShowModal={(next) => { const open = typeof next === 'function' ? next(true) : next; if (!open && !busy) onClose(); }} title={t('newPropertyTitle')}>
             <Modal.Header title={t('newPropertyTitle')} description={t('propertiesHint')} />
             <Modal.Form id="land-property-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+                <FilledByAssistant shown={starting !== undefined} />
                 <div className="space-y-default">
                     <FormField label={t('cadastralId')} required>
                         <Input id="land-property-ki" value={cadastralId} onChange={(e) => setCadastralId(e.target.value)} placeholder="ЕКАТТЕ.масив.имот" />

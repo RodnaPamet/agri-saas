@@ -110,10 +110,15 @@ export async function backfillTenantDeks(
     // SELECT excludes tenants that already have a DEK — that's the
     // idempotency gate. ORDER BY id keeps batches stable across a
     // crash-resume so we don't re-scan the same range.
+    //
+    // An ERASED farm has no DEK on purpose: the erasure destroyed both keys so
+    // that ciphertext which escaped it can be read by nobody. It holds no rows
+    // to encrypt, so it never gets a new one.
     const selectSql = `
         SELECT id
         FROM "Tenant"
         WHERE "encryptedDek" IS NULL
+          AND "erasedAt" IS NULL
         ORDER BY id
         LIMIT $1
     `;

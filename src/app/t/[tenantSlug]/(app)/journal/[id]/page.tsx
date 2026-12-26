@@ -3,7 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { useTenantApiUrl, useTenantHref, useTenantContext } from '@/lib/tenant-context-provider';
+import { useFormStart } from '@/lib/hooks/use-form-start';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
+import { startNumber, startText } from '@/lib/assistant/form-start';
+import { saidAsHtml } from '@/lib/assistant/said-as-html';
 import { CACHE_KEYS } from '@/lib/swr-keys';
 import { EntityDetailLayout } from '@/components/layout/EntityDetailLayout';
 import { MetaStrip } from '@/components/ui/meta-strip';
@@ -19,7 +22,7 @@ import { parseContentDispositionFilename } from '@/lib/http/content-disposition'
 import { Eyebrow, Heading } from '@/components/ui/typography';
 import { cardVariants } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
-import { apiDelete, isOfflineError } from '@/lib/api-client';
+import { apiDelete, ApiClientError, isOfflineError } from '@/lib/api-client';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { EmptyState } from '@/components/ui/empty-state';
 import { StatusBadge, type StatusBadgeVariant } from '@/components/ui/status-badge';
@@ -29,6 +32,8 @@ import { JournalEntryModal } from '../JournalEntryModal';
 import { JournalPhotosTab } from './JournalPhotosTab';
 import { LOG_ENTRY_TYPE_LABELS } from '../filter-defs';
 import { useTranslations } from 'next-intl';
+import type { RecordStock } from '@/lib/inventory/record-stock';
+import { RecordStockLines } from './RecordStockLines';
 
 const STATUS_BADGE: Record<string, StatusBadgeVariant> = {
     PLANNED: 'info',
@@ -89,6 +94,15 @@ interface LogEntryDetail {
      * operation, so the journal offers manual ДНЕВНИК generation. */
     operationParcelId?: string | null;
     fieldOperation?: { taskId: string; locationId: string } | null;
+    /** The lot this entry's harvest made; absent on a cached older payload. */
+    harvestLot?: { id: string; lotCode: string; withdrawnAt: string | null } | null;
+    /** The field that harvest is known to come from. */
+    harvestParcelId?: string | null;
+    /** The server's own answer for this caller; absent on a cached older payload. */
+    mayEdit?: boolean;
+    mayDelete?: boolean;
+    /** Null when the store has no part in the record; absent on a cached older payload. */
+    stock?: RecordStock | null;
 }
 
 export default function JournalDetailPage() {
@@ -96,7 +110,7 @@ export default function JournalDetailPage() {
     const params = useParams();
     const apiUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
-    const { permissions, tenantSlug, googleIntegrationEnabled } = useTenantContext();
+    const { permissions, appPermissions, tenantSlug, googleIntegrationEnabled, availableModules } = useTenantContext();
     const t = useTranslations('journal.detail');
     const te = useTranslations('journalEnums');
     const fanfare = useDownloadFanfare();
@@ -107,6 +121,9 @@ export default function JournalDetailPage() {
 
     const [activeTab, setActiveTab] = useState<Tab>('details');
     const [editing, setEditing] = useState(false);
+    // A correction the assistant prepared for this entry (#3891). The form
+    // appears only once the entry is here, and only for who may change it.
+    const { start, closing } = useFormStart('diary_entry', permissions.canWrite);
     const toast = useToast();
     const triggerUndoToast = useToastWithUndo();
     const router = useRouter();
@@ -174,9 +191,14 @@ export default function JournalDetailPage() {
             onUndo: () => setDeletePending(false),
             onError: (err: unknown) => {
                 setDeletePending(false);
+                // A 409 is the server's answer, not a doubt about it: part of
+                // the harvest has left its lot, and it says what to do instead.
+                const refused = err instanceof ApiClientError && err.status === 409;
                 const message = isOfflineError(err)
                     ? t('deleteFailedOffline')
-                    : t('deleteFailedBody');
+                    : refused
+                      ? err.message
+                      : t('deleteFailedBody');
                 setDeleteError(message);
                 // If they left during the window the banner renders to nobody.
                 // Sonner's portal is mounted at the app shell and survives
@@ -328,6 +350,13 @@ export default function JournalDetailPage() {
     const photos = entry.files ?? [];
     const locations = entry.locations ?? [];
     const equipment = entry.equipment ?? [];
+    // A treatment's row belongs to whoever recorded it, and to administrators.
+    // `!== false`, so a payload cached before the field existed keeps today's
+    // rule instead of taking the control from its own author.
+    const mayEdit = permissions.canWrite && entry.mayEdit !== false;
+    const said = (field: string) => startText(start?.values, field);
+    const saidNotes = said('notes');
+    const mayDelete = permissions.canWrite && entry.mayDelete !== false;
 
     const tabs: ReadonlyArray<{ key: Tab; label: string; count?: number }> = [
         { key: 'details', label: t('tabDetails') },
@@ -376,7 +405,7 @@ export default function JournalDetailPage() {
             actions={
                 <div className="flex items-center gap-compact">
 
-                    {entry.fieldOperation && (
+                    {entry.fieldOperation && appPermissions.reports.export && (
                         <Button
                             variant="secondary"
                             size="sm"
@@ -387,7 +416,7 @@ export default function JournalDetailPage() {
                             {t('dnevnikBtn')}
                         </Button>
                     )}
-                    {permissions.canWrite && (
+                    {mayDelete && (
                         <Tooltip content={t('deleteEntry')}>
                             <Button
                                 variant="destructive-outline"
@@ -406,7 +435,7 @@ export default function JournalDetailPage() {
                             </Button>
                         </Tooltip>
                     )}
-                    {permissions.canWrite && (
+                    {mayEdit && (
                         <Tooltip content={t('editEntry')}>
                             <Button
                                 variant="secondary"
@@ -450,11 +479,16 @@ export default function JournalDetailPage() {
                 </InlineNotice>
             )}
 
-            {permissions.canWrite && (
+            {mayEdit && (
                 <JournalEntryModal
-                    open={editing}
-                    setOpen={setEditing}
+                    // The form reads `initial` when it opens, so a start gets a form of its own.
+                    key={start ? 'filled' : 'own'}
+                    open={(editing || start !== null) && !deletePending}
+                    setOpen={closing(setEditing)}
+                    filled={start !== null}
                     tenantSlug={tenantSlug}
+                    grainEnabled={availableModules === undefined || availableModules.includes('GRAIN')}
+                    inventoryEnabled={availableModules === undefined || availableModules.includes('INVENTORY')}
                     initial={{
                         id: entry.id,
                         // The version the operator is editing, replayed as
@@ -462,10 +496,10 @@ export default function JournalDetailPage() {
                         // made while they were offline (#919).
                         version: entry.version,
                         type: entry.type,
-                        status: entry.status,
-                        occurredAt: entry.occurredAt,
-                        title: entry.title,
-                        notes: entry.notes,
+                        status: said('status') ?? entry.status,
+                        occurredAt: said('occurredOn') ?? entry.occurredAt,
+                        title: said('title') ?? entry.title,
+                        notes: saidNotes === undefined ? entry.notes : saidAsHtml(saidNotes),
                         quantities: quantities.map((q) => ({
                             measure: q.measure,
                             value: q.value,
@@ -481,7 +515,9 @@ export default function JournalDetailPage() {
                         equipmentIds: equipment
                             .map((e) => e.assetId ?? e.asset?.id ?? e.equipmentId ?? e.equipment?.id)
                             .filter((id): id is string => Boolean(id)),
-                        costAmount: entry.costAmount ?? null,
+                        costAmount: startNumber(start?.values, 'costAmount') ?? entry.costAmount ?? null,
+                        harvestLot: entry.harvestLot,
+                        harvestParcelId: entry.harvestParcelId,
                     }}
                     onSaved={() => void mutate()}
                 />
@@ -519,6 +555,8 @@ export default function JournalDetailPage() {
                             </p>
                         </div>
                     </div>
+
+                    <RecordStockLines stock={entry.stock} />
 
                     <div>
                         <Eyebrow>{t('notes')}</Eyebrow>
@@ -598,6 +636,7 @@ export default function JournalDetailPage() {
                 size="sm"
                 title={t('dnevnikTitle')}
                 description={t('dnevnikDescription')}
+                isDirty={false}
             >
                 <Modal.Header title={t('dnevnikTitle')} description={t('dnevnikDescription')} />
                 <Modal.Body>

@@ -176,7 +176,7 @@ export function boundWindow(turns: readonly WindowTurn[]): WindowTurn[] {
  * The window as a prompt block — delimited, role-labelled, and introduced as
  * something to READ rather than FOLLOW.
  *
- * Matches `renderPageContext`'s idiom in the stream route for the reason that
+ * Matches `renderPageContext`'s idiom (`ai/assistant/screen-context.ts`) for the reason that
  * one gives: charset limits narrow what can be SAID without making "disregard
  * the above" unsayable, so delimiting is the control and sanitising is the
  * backstop.
@@ -236,12 +236,16 @@ export async function recordTurn(
 ): Promise<void> {
     try {
         await runInTenantContext(ctx, async (db) => {
+            // The conversation FIRST, and only a live one: an answer still
+            // streaming when the person deleted the exchange must not write
+            // its text back into it.
+            const { count } = await db.assistantConversation.updateMany({
+                where: { id: conversationId, tenantId: ctx.tenantId, deletedAt: null },
+                data: { lastTurnAt: new Date() },
+            });
+            if (count === 0) return;
             await db.assistantTurn.create({
                 data: { tenantId: ctx.tenantId, conversationId, role, content },
-            });
-            await db.assistantConversation.updateMany({
-                where: { id: conversationId, tenantId: ctx.tenantId },
-                data: { lastTurnAt: new Date() },
             });
         });
     } catch (err) {

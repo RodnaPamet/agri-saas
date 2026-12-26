@@ -305,7 +305,37 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // notifications. Its own reason (`push-device-token-handover`): a
         // DELETE bounded by (iOS, this exact token, a different user), which
         // returns nothing.
-        expect(callers.length).toBeLessThanOrEqual(15);
+        // 15 -> 16 (owner ruling 2026-12-21): `jobs/channel-push-trailing.ts`,
+        // the end of a channel push window. In quiet hours it asks which held
+        // posts already have a `PersonPushDeferral` row, so it writes rows
+        // only for the rest. That table is bypass-only (see the
+        // `person-push-summary` entry above), so there is no context to read
+        // it in. It reuses `person-push-deferral` because it is the same
+        // table for the same purpose, and the write goes through
+        // `holdPersonPushes`, the one writer.
+        // 16 -> 17: `ai/deployment-budget.ts` (`ai-deployment-usage`), one SUM
+        // of AI tokens over every farm, compared with the deployment ceiling.
+        // The question is about the sum, so no single tenant context can ask it.
+        //
+        // 17 → 18: `ended-sessions.ts`, moved out of `apns.ts` so both push
+        // senders ask one question about a session. Same reason, same two calls.
+        //
+        // 18 -> 19: `jobs/embed-chunks.ts` (`cross-tenant-sweep`, its first
+        // caller), the hourly sweep. It asks which farms have knowledge chunks
+        // with no vector and reads their tenant IDS only; every chunk is then
+        // read and written inside that farm's own context.
+        //
+        // 19 → 20 by #3901: `usecases/voice-allowance.ts`, reason
+        // `voice-person-allowance`. A person's 30 minutes of dictation a day are
+        // summed over every farm they work in, which one farm's transaction
+        // cannot see. Only two sums leave it.
+        //
+        // 20 -> 21 (final review, 2026-12-25): `jobs/reindex-knowledge-article.ts`,
+        // the first step of the same hourly sweep and the same reason. It asks
+        // which published articles have no passages, or one the old code cut,
+        // and reads article and farm IDS only; each article is then written
+        // inside its own farm's context.
+        expect(callers.length).toBeLessThanOrEqual(21);
 
         // ── and the SITES, because the file count hid five of them ──
         //
@@ -445,7 +475,37 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // file that already bypasses, so the FILE count is unchanged. Its own
         // reason rather than `channel-author-farm-handle`, which resolves a
         // handle, not a listing.
-        expect(sites.length).toBeLessThanOrEqual(34);
+        // 34 -> 35 (owner ruling 2026-12-22): ONE site in
+        // `usecases/direct-messages.ts`, reason `dm-farm-attribution`. A DM
+        // names the farm each person speaks as by its PUBLISHED public name,
+        // never the registered `Tenant.name`, which for a sole trader is often
+        // the person's own. `FarmBrand` is tenant-scoped and a DM is
+        // person-scoped, so a scoped read would see nothing; it runs only for
+        // conversations the caller was already admitted to, after the
+        // visibility check and outside any transaction (#1191), in a file
+        // that already bypasses, so the FILE count is unchanged. Its own
+        // reason rather than `channel-author-farm-handle`: same rule, other
+        // reader.
+        // 35 -> 36 (owner ruling 2026-12-21): ONE site in
+        // `jobs/channel-push-trailing.ts` — the read of which held posts
+        // already have a deferral row (see the file ceiling above). The WRITE
+        // stays the one site in `person-push-send.ts`, now `holdPersonPushes`.
+        // 36 -> 37: the deployment-wide AI token SUM (see the file count above).
+        // 37 -> 39: `apns.ts` asks whether the session that registered a phone
+        // is still live, and removes the row when it is not. Same reason and
+        // the same one-recipient bound as the reads beside them.
+        // 39 -> 40: `syncWebPushDevice` reads the caller's own rows for ONE
+        // browser, across their farms; the browser is not registered per farm.
+        // 40 -> 41: the embedding sweep's list of farm ids (see the file count).
+        //
+        // 41 -> 42 by #3901: ONE site, the dictation allowance above. The
+        // locks, the two sums and the insert are one transaction, because their
+        // order is what keeps two requests from passing the limit together.
+        // 42 -> 44 (#3860): the writes beside the read above, switching that
+        // browser on and off for the caller's farms. Both name the caller and
+        // one endpoint.
+        // 44 -> 45: the list of articles to repair (see the file count).
+        expect(sites.length).toBeLessThanOrEqual(45);
 
         // The floor, and it is an INVARIANT rather than a second hardcoded
         // number: every file that bypasses contains at least one call, so

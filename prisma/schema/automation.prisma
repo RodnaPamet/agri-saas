@@ -115,6 +115,18 @@ model PushSubscription {
   /// Null on every WEB row by construction — Web Push has no such split.
   apnsEnvironment ApnsEnvironment?
 
+  /// The `UserSession.sessionId` (the token's `userSessionId` claim, not the
+  /// row id) that last registered this phone or browser. The sender skips and
+  /// removes a row whose session was revoked or no longer exists, so a device
+  /// that was signed out stops receiving even when it could not tell us. A
+  /// browser whose session a policy ended is skipped but kept
+  /// (`src/lib/notifications/ended-sessions.ts`).
+  ///
+  /// No relation: a row must outlive its session long enough to be recognised
+  /// as ended. NULL means "not known" (a row older than this column, or a
+  /// caller with no tracked session) and such a row keeps receiving.
+  userSessionId String?
+
   userAgent String?
   createdAt DateTime @default(now())
   tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -525,6 +537,9 @@ model PersonPushDeferral {
   /// dropping would be the only loss of the interruption.
   settledAt DateTime?
 
+  /// When the EVENT happened, where the push carried its commit instant (row
+  /// creation otherwise). For a direct message it equals the message's own
+  /// `createdAt`, which is how the summary sees one retracted overnight.
   createdAt DateTime @default(now())
 
   /// The summary read: this person's undelivered rows, oldest first.

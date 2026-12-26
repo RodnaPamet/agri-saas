@@ -23,6 +23,11 @@ import { EXCHANGE_CURRENCY } from '@/lib/exchange/currency';
  *      COST-BEARING stock transactions linked to those same LogEntries (via
  *      `StockTransaction.logEntryId`). See the movement-type policy below.
  *
+ * «Калкулатор» takes only (1) from here. A use reaches a planting through its
+ * journal entry alone, so on a farm that keeps its crop on the parcel (2) is
+ * always nothing; `stock-use-cost.ts` finds those too and prices them at the
+ * lot's price of today. Adding (2) to that read would bill every use twice.
+ *
  * ─── Movement-type policy ───────────────────────────────────────────
  *
  * Only `CONSUMPTION` counts as crop cost. The rollup used to sum EVERY
@@ -66,8 +71,12 @@ import { EXCHANGE_CURRENCY } from '@/lib/exchange/currency';
  * The movement types that are crop COST. Deliberately a whitelist: a new
  * `StockTransactionType` must be argued into this list rather than silently
  * landing in every farmer's cost total the day it is added.
+ *
+ * Exported because every cost figure that sums movements must use THIS list:
+ * `portfolio-grain.ts` once summed all of them, so a group saw each delivery
+ * and its use added together.
  */
-const COST_BEARING_MOVEMENTS = ['CONSUMPTION'] as const;
+export const COST_BEARING_MOVEMENTS = ['CONSUMPTION'] as const;
 
 /**
  * Cap on the unvalued-consumption read. This query exists to produce a
@@ -99,6 +108,10 @@ export interface PlantingCostRow {
     /** Distinct currencies the underlying costs were recorded in. Empty
      *  when nothing carried one. */
     currencies: string[];
+    /** The currencies of `logEntryCost` alone. The calculator takes that half
+     *  from here and the stock half from `stock-use-cost.ts`, so a currency
+     *  only a movement was stored in must not label what it takes. */
+    logEntryCurrencies: string[];
     /** True when costs in MORE THAN ONE currency were summed into this
      *  row. The total is then not a meaningful single figure and the UI
      *  must say so rather than print it with one of the labels. */
@@ -429,11 +442,13 @@ async function computePlantingCostRows(
     // ── Consumptions the valuation could not price ──
     //
     // `recordInputApplication` writes `costAmount: null` when it DECLINES
-    // to value a draw-down — the lot carried no `unitCostAmount`, or the
-    // lot's unit differs from the product's default unit (multiplying a
+    // to value a draw-down — the lot carried no `unitCostAmount`. Rows
+    // written before the draw-down was posted in the lot's own unit can also
+    // be null because that unit differed from the product's (multiplying a
     // quantity in one unit by a price in another is nonsense, and "a
     // missing cost is recoverable; a wrong one is a number somebody
-    // budgets against"). It logs a warning nobody reads and moves on.
+    // budgets against"). Those rows are append-only, so the second reason
+    // stays readable here although nothing writes it any more.
     //
     // Neither case is visible in the `_sum` above: null contributes 0, so
     // an input that was genuinely consumed reports as a FREE one. The
@@ -480,9 +495,9 @@ async function computePlantingCostRows(
     const unvaluedTruncated = unvaluedPage.length > UNVALUED_TAKE;
     const unvaluedTx = unvaluedPage.slice(0, UNVALUED_TAKE);
 
-    // Classification mirrors `recordInputApplication` — price first, units
-    // only when a price exists — so the two cannot drift and one
-    // transaction can never land in both buckets.
+    // Classification mirrors how `recordInputApplication` declined — price
+    // first, units only when a price exists — so one transaction can never
+    // land in both buckets.
     //
     // The third arm is load-bearing, not defensive padding. `null` means
     // "a priced lot whose units DO agree", which is not an outcome
@@ -510,6 +525,7 @@ async function computePlantingCostRows(
             logCost: number;
             stockCost: number;
             currencies: Set<string>;
+            logCurrencies: Set<string>;
             unvaluedNoUnitCost: number;
             unvaluedUnitMismatch: number;
         }
@@ -521,6 +537,7 @@ async function computePlantingCostRows(
                 logCost: 0,
                 stockCost: 0,
                 currencies: new Set<string>(),
+                logCurrencies: new Set<string>(),
                 unvaluedNoUnitCost: 0,
                 unvaluedUnitMismatch: 0,
             };
@@ -540,6 +557,7 @@ async function computePlantingCostRows(
             const row = ensure(pid);
             row.logCost += share;
             addCurrency(row.currencies, resolvedCurrency(entry.costCurrency, n));
+            addCurrency(row.logCurrencies, resolvedCurrency(entry.costCurrency, n));
         }
     }
     for (const g of stockTxGroups) {
@@ -594,6 +612,7 @@ async function computePlantingCostRows(
             logCost: 0,
             stockCost: 0,
             currencies: new Set<string>(),
+            logCurrencies: new Set<string>(),
             unvaluedNoUnitCost: 0,
             unvaluedUnitMismatch: 0,
         };
@@ -615,6 +634,7 @@ async function computePlantingCostRows(
             stockCost,
             totalCost: Math.round((logEntryCost + stockCost) * 100) / 100,
             currencies: [...row.currencies].sort(),
+            logEntryCurrencies: [...row.logCurrencies].sort(),
             currencyMixed: row.currencies.size > 1,
             unvaluedNoUnitCost: row.unvaluedNoUnitCost,
             unvaluedUnitMismatch: row.unvaluedUnitMismatch,

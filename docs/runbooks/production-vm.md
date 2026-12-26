@@ -37,7 +37,8 @@
 | Machine type | `e2-highmem-2` — 2 vCPU, 16 GiB RAM (measured 2026-12-21; this row said `e2-standard-4` until P11.1). **Shared with playerz** |
 | Boot disk | 80 GB `pd-balanced` — **the database lives on it** |
 | Stack dir | `/opt/agrent` (`docker-compose.vm.yml`, `.env`, `Caddyfile`) |
-| Public origins | `https://app.agrent.bg` and `https://35-187-80-26.sslip.io` (same Caddy site block, same app) |
+| Public origin | `https://app.agrent.bg`. The old `https://35-187-80-26.sslip.io` answers `/api/readyz` and redirects everything else there (since 2026-12-24) |
+| Deletion protection | On since 2026-12-24. Deleting the instance needs `--no-deletion-protection` first |
 | Images | `ghcr.io/rodnapamet/agri-saas` — tags `:latest` and `:sha-<short>` |
 | Containers | `agrent-app`, `agrent-worker`, `agrent-db`, `agrent-pgbouncer`, `agrent-redis`, `agrent-redis-cache` (P11.1), `agrent-caddy`, `agrent-watchtower`, `agrent-zarnoborsa`, `agrent-clamav-1`. Every one carries a memory and CPU ceiling since P11.1 |
 
@@ -188,8 +189,8 @@ deploy/apply.sh
 their caches expire.
 
 Overridable: `VM_NAME`, `VM_ZONE`, `REMOTE_DIR`, `COMPOSE_BASENAME`,
-`HEALTH_ORIGIN` (defaults to `https://35-187-80-26.sslip.io`, not
-`app.agrent.bg` — both resolve to the same app).
+`HEALTH_ORIGIN` (defaults to `https://app.agrent.bg`; the sslip.io address
+redirects the manifest and the service worker, so the check would fail there).
 
 `apply.sh` never edits `/opt/agrent/.env` and never echoes it. Env
 changes are made on the VM by hand, backed up first
@@ -306,7 +307,7 @@ full note.
 Retrieval is hybrid since 2026-12-21: the `tei` service runs
 `intfloat/multilingual-e5-base` on the internal network, pinned by image
 digest and model revision in `deploy/docker-compose.vm.yml`, with the weights
-in the `agrent-tei-data` volume. The app and worker carry the six `AI_EMBED_*`
+in the `agrent-tei-data` volume. The app and worker carry the seven `AI_EMBED_*`
 keys in their `environment:` blocks, not in `.env`.
 
 ```bash
@@ -314,28 +315,164 @@ keys in their `environment:` blocks, not in `.env`.
 sudo docker inspect --format '{{.State.Health.Status}}' agrent-tei
 sudo docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' agrent-tei
 
+# From outside: is it answering, and has any chunk lacked its vector for over
+# an hour? (expect state ok, missingVectors none)
+curl -s https://app.agrent.bg/api/readyz | jq .capabilities.embeddings
+
 # How many chunks, and how many still have no vector? (expect 0 once embedded)
 sudo docker exec agrent-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*), count(*) FILTER (WHERE embedding IS NULL) FROM \"KnowledgeChunk\""'
 
-# Embed the GLOBAL corpus chunks that have no vector. Idempotent: it fills
-# NULL vectors only. Tenant chunks are filled by the embed-chunks job.
+# Bring the GLOBAL corpus in line with the image: new passages are added,
+# corrected ones rewritten and embedded again, withdrawn ones deleted, and any
+# missing vector filled. Idempotent. Run it after a release that changes the
+# corpus. Farm chunks are filled by the embed-chunks job, and the hourly
+# embed-chunks-sweep picks up whatever a failed job left behind.
 cd /opt/agrent && sudo docker compose -f docker-compose.vm.yml exec app node dist/seed.mjs corpus
 ```
 
 If TEI is down or slow, a question is answered from the keyword branch after
 at most `QUERY_EMBED_TIMEOUT_MS` (3 s, `src/app-layer/ai/rag/retrieve.ts`),
-with one WARN in the app log. Nothing else depends on it.
+with one WARN in the app log and one count on `ai.embedding.fallback`.
+`capabilities.embeddings.state` reads `unreachable`. Indexing does need it:
+while TEI is down the `embed-chunks` job and `seed.mjs corpus` fail, and new or
+edited articles have no vector until the hourly `embed-chunks-sweep` catches
+up. Docker does NOT restart an unhealthy container, so a hung TEI stays hung
+until somebody runs `sudo docker restart agrent-tei`. A long indexing run can
+also make it read `unreachable` for a while: it has one CPU, and a question
+waits behind the batch in progress.
 
 **Changing the model, its revision or a prefix puts every stored vector in
 the wrong space.** The seed and `embed-chunks` fill NULL vectors only, so
-clear them first, in the same window as the compose change
-(`UPDATE "KnowledgeChunk" SET "embedding" = NULL;`), then run
-`deploy/apply.sh`, then the seed command above. The query cache is keyed on
-backend, model, width and query prefix, so it needs no clearing.
+clear them, in the same window as the compose change:
 
-**Rollback** to keyword-only: remove the six `AI_EMBED_*` keys from both
-services (or the `tei` service) and run `deploy/apply.sh`. Stored vectors can
-stay; nothing reads them without a query embedding.
+1. In `deploy/docker-compose.vm.yml`, change the model or `--revision` on the
+   `tei` service AND `AI_EMBED_REVISION` (and `AI_EMBED_MODEL` or the prefix)
+   on the app and the worker. `tests/guards/tei-embedding-wiring.test.ts` fails
+   if they differ. The revision is part of the query cache's key, so the cache
+   needs no clearing.
+2. Run `deploy/apply.sh`.
+3. `UPDATE "KnowledgeChunk" SET "embedding" = NULL;`
+4. Run the seed command above for the GLOBAL chunks. The hourly
+   `embed-chunks-sweep` embeds every farm's chunks; a large base takes more
+   than one run. Until a chunk has its vector it is found by keyword only, and
+   `missingVectors` says so. It leaves out deleted farms, which the sweep skips,
+   and still counts a farm whose monthly AI allowance is spent: that farm's
+   chunks wait until the allowance renews, and `refused` in the worker's
+   `embed_chunks_sweep.reading` line counts such farms.
+
+**Rollback** to keyword-only: turn the runtime flag
+`ai.keyword-only-retrieval` on, with no cohorts. It takes effect within 30
+seconds and recreates no container.
+
+```bash
+# PLATFORM_ADMIN_API_KEY must be in your shell already. Never echo it.
+curl -s -X PUT https://app.agrent.bg/api/admin/feature-flags \
+  -H "x-platform-admin-key: $PLATFORM_ADMIN_API_KEY" \
+  -H 'content-type: application/json' \
+  -d '{"key":"ai.keyword-only-retrieval","enabled":true}'
+```
+
+The same request with `"enabled":false` brings vector search back.
+`FEATURE_FLAGS_FORCE_OFF=1` also selects keyword-only, because it turns vector
+search off with everything else. Stored vectors can stay; nothing reads them
+without a query embedding.
+
+**Removing vectors for good** is a compose change, not an incident step. In
+`deploy/docker-compose.vm.yml` remove the seven `AI_EMBED_*` keys from the app
+and the worker. To drop the `tei` service too, also remove the `tei` entry under
+`depends_on` on both, or the file is invalid. Then run `deploy/apply.sh`.
+
+**One-off clean-up after the release of 2026-12-24.** Query embeddings are
+cached for an hour. Before that release they were kept for 30 days, keyed on a
+hash of the question. The old entries are never read again and expire by
+themselves; to remove them at once, delete the keys matching
+`inflect:cache:v1:ai:emb:*` from `agrent-redis-cache`. Never flush the durable
+`agrent-redis`.
+
+**Clearing what was derived from ONE farm's articles.** The articles stay; their
+vectors and the farm's cached answers go. Use it when a farm's passages were
+embedded wrongly, or an answer must not be served again. Both come back by
+themselves: the hourly `embed-chunks-sweep` embeds the passages again (until
+then they are found by keyword), and answers are cached for an hour at most.
+A withdrawn article needs none of this: its passages go when it is archived.
+
+```bash
+FARM=…   # Tenant.id
+
+sudo docker exec -i agrent-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v farm="$1"' _ "$FARM" <<'SQL'
+UPDATE "KnowledgeChunk" SET "embedding" = NULL WHERE "tenantId" = :'farm';
+SQL
+
+# Its cached answers. The key starts with the farm, so no other farm's go.
+sudo docker exec agrent-redis-cache sh -c \
+  'redis-cli --scan --pattern "inflect:cache:v1:ai:resp:$1:*" | xargs -r redis-cli del' _ "$FARM"
+```
+
+Question vectors carry no farm: a vector depends on the question's text alone,
+holds none of a farm's data and expires within the hour.
+
+### 1e. Container privileges and the metadata guard
+
+**What the compose file declares.** `app` and `worker` carry
+`no-new-privileges`. `zarnoborsa`, which runs a browser over a third party's
+pages, also runs as uid 1000 with every capability dropped, on a network of its
+own. All of it is read when a container is CREATED, so it takes effect with
+`deploy/apply.sh` and not with a Watchtower update.
+
+The fetch container writes to the `agrent-zarnoborsa` volume, which must belong
+to that uid. `deploy/apply.sh` sets the owner before it recreates anything and
+only warns if it cannot; `deploy/verify-chain.sh` Q4 reports the result. By
+hand:
+
+```bash
+sudo docker run --rm --network none --user 0:0 --entrypoint chown \
+  -v agrent-zarnoborsa:/handoff agrent-zarnoborsa:local -R 1000:1000 /handoff
+```
+
+After the first apply, run one fetch and check that the file is new. Until that
+has been done, the unprivileged browser is reviewed and not proved:
+
+```bash
+sudo docker exec agrent-zarnoborsa sh -c 'cd /opt/zarnoborsa && node dist/zarnoborsa-fetch.mjs --out /var/lib/agrent/zarnoborsa/latest.json; id -u; ls -l /var/lib/agrent/zarnoborsa'
+```
+
+**The metadata guard is installed since 2026-12-23.** The steps below are kept
+for a rebuilt VM. The VM's metadata
+server hands out the machine's own identity, and no container needs it. The
+guard is one host rule (`deploy/metadata-guard/agrent-metadata-guard`) and the
+unit that restores it after a boot or a Docker restart. It covers every
+container on the host, playerz included, so check these first and stop if any
+fails:
+
+1. **playerz does not use the metadata server.** Ask its owner, or look for
+   Google client libraries running without a key file. agrent does not: Earth
+   Engine and pgBackRest use key files.
+2. **Docker filters with iptables:** `sudo iptables -n -L DOCKER-USER` answers.
+3. **Names resolve in a container now**, so a later failure is attributable:
+   `sudo docker exec agrent-app node -e "require('dns').resolve4('example.com', console.log)"`
+
+Install, then test the rule from inside a container:
+
+```bash
+sudo install -m 0755 -o root -g root deploy/metadata-guard/agrent-metadata-guard /usr/local/sbin/
+sudo install -m 0644 -o root -g root deploy/metadata-guard/agrent-metadata-guard.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now agrent-metadata-guard
+
+# The first must print "refused"; the second is the control and must print a status.
+sudo docker exec agrent-app node -e "fetch('http://169.254.169.254/',{signal:AbortSignal.timeout(5000)}).then(r=>console.log('REACHED',r.status),()=>console.log('refused'))"
+sudo docker exec agrent-app node -e "fetch('https://example.com').then(r=>console.log(r.status),e=>console.log('NO EGRESS',e.message))"
+# And the host still has it: the ops agent and the backups depend on that.
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Metadata-Flavor: Google' http://169.254.169.254/computeMetadata/v1/instance/id
+```
+
+Repeat check 3 afterwards and check that playerz answers. The rule leaves port
+53 open on purpose: the same address is the VM's DNS resolver. To undo:
+`sudo systemctl disable --now agrent-metadata-guard`, which removes the rule.
+`deploy/check-drift.sh` prints a notice until it is installed, and reports
+drift if it is installed and the rule or a file has changed.
+
+The rule narrows who can ask. Narrowing what the identity may READ is a
+separate step: `deploy/backup/README.md`.
 
 ---
 
@@ -361,7 +498,7 @@ So the shape of the incident decides the lever:
 |---|---|
 | shipped no migration, or an **additive** one (new nullable column, new table) | [2a — pin the image back](#2a-pin-the-image-back). The old code ignores the new column. |
 | **renamed** a table / column / enum value, **dropped** or narrowed a column, or rewrote persisted data | [2b — apply the down-migration, then pin back](#2b-down-migration-then-pin-back). A pin alone puts the old image in front of a schema it cannot query — it does not degrade, it fails outright. |
-| corrupted or destroyed data, and no down-migration exists | [2c — database restore](#2c-snapshot-restore-last-resort). A point-in-time restore from the WAL archive loses everything after the chosen moment; from the dump alone, up to 24 h of farm data. Last resort. |
+| corrupted or destroyed data, and no down-migration exists | [2c — database restore](#2c-database-restore-last-resort). A point-in-time restore from the WAL archive loses everything after the chosen moment; from the dump alone, up to 24 h of farm data. Last resort. |
 
 ```bash
 # Which migrations did the current image apply, and when?
@@ -434,6 +571,12 @@ curl -s https://app.agrent.bg/api/readyz | jq -r .version
 SMOKE_URL=https://app.agrent.bg node scripts/smoke-prod.mjs
 ```
 
+**Rolling back past #3766 breaks invitations already sent.** Since
+`b52b79839` (2026-12-22) an invite row holds a digest of the emailed token.
+An older image looks the token up as it is, so every link sent since then
+answers "invalid" while that image runs. Rolling forward makes them work
+again; if the older image stays, re-send the pending invitations.
+
 **Un-pin deliberately.** A `sha-` pin left in the repo means Watchtower
 never ships anything again and nobody is told. Open an issue when you
 pin, and revert the compose file to `:latest` in the same PR that fixes
@@ -479,19 +622,29 @@ If the migration you need to undo has **no** `.down.sql`, you are in
 2c. Writing one under incident pressure, against a production database,
 untested, is a worse option than a 24-hour restore.
 
-### 2c. Snapshot restore (last resort)
+### 2c. Database restore (last resort)
 
-Full procedure: `docs/backup-restore.md` § "Recovering for real". The
-short version and its cost:
+Full procedure: `docs/backup-restore.md` § "Recovering for real" — start
+there, because its step 0 is the encryption key. The WAL leg is
+§ "Recovering to a point in time". The short version and its cost:
 
-- The backup is a **daily GCE disk snapshot** (`agrent-daily-snapshot`,
-  02:00 UTC, 14-day retention). There is no transaction-log archive.
-- **Restoring loses everything written since the last snapshot — up to
-  24 hours.** Before restoring, salvage whatever is still readable from
-  the live volume; the snapshot is the floor, not the ceiling.
-- The whole disk comes back, `DATA_ENCRYPTION_KEY` included (it is in
-  `/opt/agrent/.env`, on the same disk). A pgdata-only copy is **not** a
-  complete backup — restored ciphertext without that key is unreadable.
+- There is **no disk snapshot** (owner ruling 2026-12-21; every snapshot and
+  both schedules were deleted on 2026-10-12, #2329). This section described a
+  daily GCE snapshot until then.
+- **Point-in-time restore** from the pgBackRest WAL archive
+  (`gs://agrent-wal-hazel`): any moment inside the 7–14 day window, losing
+  everything written after the moment you choose. Measured RPO about
+  5 minutes (drilled 2026-12-21).
+- **Nightly `pg_dump`** (~01:15 UTC, `gs://agrent-db-backups-hazel/agrent/`,
+  30-day lifecycle) if the archive is broken: loses up to 24 hours.
+- Before restoring, salvage whatever is still readable from the live volume;
+  the backup is the floor, not the ceiling.
+- **Fetch the encryption key FIRST.** Neither the dump nor the WAL archive
+  holds `DATA_ENCRYPTION_KEY`; its durable copy is in Secret Manager, secret
+  `agrent-data-encryption-key` (replicated to two EU regions). Read it before
+  touching the database, as step 0 of "Recovering for real" shows, and put it
+  in the new host's env file. Restored rows without the key have every
+  encrypted column unreadable, and `/api/readyz` fails on it.
 
 ### 2d. Rolling back a structural compose change
 
@@ -532,7 +685,7 @@ gcloud compute ssh agrent --zone europe-west1-b --command \
 | pressure | lever |
 |---|---|
 | **Disk** (80 GB, shared by Postgres, uploads, Redis AOF and images) | `sudo docker image prune -a` first — a stale build cache is the usual culprit. Then grow the disk: `gcloud compute disks resize agrent --zone europe-west1-b --size <GB>` followed by an in-VM filesystem grow. Disks grow only; they never shrink. |
-| **CPU / RAM** | Resize the machine type. It requires a **stop → change → start**, i.e. real downtime, and Postgres is on the boot disk so the database goes with it: `gcloud compute instances stop agrent --zone europe-west1-b`, `gcloud compute instances set-machine-type agrent --zone europe-west1-b --machine-type <type>`, `gcloud compute instances start agrent --zone europe-west1-b`. Take a snapshot first. |
+| **CPU / RAM** | Resize the machine type. It requires a **stop → change → start**, i.e. real downtime, and Postgres is on the boot disk so the database goes with it: `gcloud compute instances stop agrent --zone europe-west1-b`, `gcloud compute instances set-machine-type agrent --zone europe-west1-b --machine-type <type>`, `gcloud compute instances start agrent --zone europe-west1-b`. Take a manual disk snapshot first — none is scheduled. |
 | **DB connections** | PgBouncer is already in transaction-pooling mode: `DEFAULT_POOL_SIZE: 25`, `MAX_CLIENT_CONN: 200`, `MAX_DB_CONNECTIONS: 50` in `deploy/docker-compose.vm.yml`. Raising them is a structural change → §1b. |
 | **Redis memory** | TWO instances since P11.1. `redis` (`--maxmemory 512mb --maxmemory-policy noeviction`) holds BullMQ, rate limits, counters and pub/sub; `noeviction` is a **BullMQ requirement**, so at 100% it *rejects writes* and enqueues fail — raise `--maxmemory` (and the container ceiling with it) in the compose file (§1b) rather than changing the policy. `redis-cache` (`256mb`, `allkeys-lru`, no persistence) holds the bulk read-through caches (map tiles, AI and geocoder results, trends) and simply forgets under pressure. Which keys live where: `tests/guards/cache-redis-boundary.test.ts`. |
 | **Queue throughput** | One worker container runs both the scheduler and the worker (`node dist/scheduler.mjs && node dist/worker.mjs`). A second worker replica is not currently a supported shape — the scheduler would run twice. Treat "add workers" as a change that needs design, not a runbook step. |
@@ -586,20 +739,23 @@ sudo journalctl -u agrent-db-backup.service -n 50 --no-pager
 ```
 
 The restore path is drilled monthly by
-`infra/scripts/restore-test-dump.sh` via
-`.github/workflows/restore-test.yml` — it restores the newest dump into a
-clean Postgres built from `deploy/postgres/Dockerfile` and runs a validation
-battery, rather than checking that a backup exists. Both products are legs of
-one matrix with `fail-fast: false`, so read both before concluding anything
-about either.
+`infra/scripts/restore-test-dump.sh` and `infra/scripts/restore-test-pitr.sh`,
+which `.github/workflows/restore-test.yml` runs as a regional Cloud Build in
+`europe-west1` (`infra/restore-drill/cloudbuild.yaml`; since 2026-12-22 the
+backups no longer reach a GitHub runner — see docs/backup-restore.md, "Where
+the drill runs"). Each leg restores into a clean Postgres built from
+`deploy/postgres/Dockerfile` and runs a validation battery, rather than
+checking that a backup exists. Only agrent is drilled here since 2026-12-04;
+the matrix keeps `fail-fast: false` for when a second target returns.
 
 **There is no longer an "exit 75 / NOT TESTED" case.** The old drill needed a
 disk and a VM and could fail with `ZONE_RESOURCE_POOL_EXHAUSTED` having said
-nothing about the backup; this one needs only a container in the runner. A red
-run now means a real answer — either the dump is missing its `.globals.sql`
-sibling, which is a BACKUP failure, or the battery failed, which means the
-dump restored into something that is not a working database. The step log
-names which.
+nothing about the backup; this one needs only containers on a Cloud Build
+worker. A red run now means a real answer — either the dump is missing its
+`.globals.sql` sibling, which is a BACKUP failure, or the battery failed,
+which means the dump restored into something that is not a working database.
+The build's log in Cloud Logging names which; the workflow's summary names
+the leg, from the build's result object.
 
 Freshness is NOT this drill's question — the daily `Backup exists` probe owns
 it, because a monthly cadence is what let a total absence go unreported for
@@ -635,4 +791,7 @@ banner says otherwise.
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | §0: one public origin; the sslip.io address redirects. Webhook routes take at most 1 MiB. Deletion protection on. §1e: the metadata guard is installed. |
+| 2026-12-21 | §1e: container privileges, and the metadata guard with its pre-checks. Tracked, not installed. |
 | 2026-09-10 | Initial VM runbook (#842). Four axes with the actual commands, rollback split into image-only vs schema-affecting vs snapshot, and an explicit inventory of what is not deployed. Values verified against the running VM and the repo, not copied from the EKS runbook this replaces. |
+| 2026-12-21 | §2c rewritten: it still described the daily disk snapshot deleted on 2026-10-12. It now points at "Recovering for real", the WAL archive (PITR) and the nightly dump, and says to fetch the encryption key from Secret Manager first. |

@@ -34,7 +34,7 @@ jest.mock('@/lib/security/totp-crypto', () => ({
 }));
 
 jest.mock('../../../src/app-layer/events/audit', () => ({
-    logEvent: jest.fn(),
+    logEventStandalone: jest.fn(),
 }));
 
 jest.mock('@/env', () => ({
@@ -47,7 +47,7 @@ import {
     decryptTotpSecret,
     verifyTotpCode,
 } from '@/lib/security/totp-crypto';
-import { logEvent } from '@/app-layer/events/audit';
+import { logEventStandalone } from '@/app-layer/events/audit';
 
 const mockFindUnique = prisma.userMfaEnrollment.findUnique as jest.MockedFunction<
     typeof prisma.userMfaEnrollment.findUnique
@@ -57,7 +57,7 @@ const mockUpdate = prisma.userMfaEnrollment.update as jest.MockedFunction<
 >;
 const mockDecrypt = decryptTotpSecret as jest.MockedFunction<typeof decryptTotpSecret>;
 const mockVerify = verifyTotpCode as jest.MockedFunction<typeof verifyTotpCode>;
-const mockLogEvent = logEvent as jest.MockedFunction<typeof logEvent>;
+const mockLogEvent = logEventStandalone as jest.MockedFunction<typeof logEventStandalone>;
 
 const enrollmentRow = {
     id: 'enrollment-1',
@@ -86,7 +86,7 @@ describe('verifyMfaChallenge', () => {
         mockFindUnique.mockResolvedValue(null);
         await expect(
             verifyMfaChallenge('user-1', 'tenant-1', '000000', 3),
-        ).rejects.toThrow(/MFA not configured/);
+        ).rejects.toMatchObject({ code: 'MFA_NOT_CONFIGURED', status: 400, message: expect.stringMatching(/MFA not configured/) });
         expect(mockVerify).not.toHaveBeenCalled();
         expect(mockLogEvent).not.toHaveBeenCalled();
     });
@@ -98,7 +98,7 @@ describe('verifyMfaChallenge', () => {
         mockFindUnique.mockResolvedValue({ ...enrollmentRow, isVerified: false });
         await expect(
             verifyMfaChallenge('user-1', 'tenant-1', '123456', 3),
-        ).rejects.toThrow(/MFA not configured/);
+        ).rejects.toMatchObject({ code: 'MFA_NOT_CONFIGURED', status: 400, message: expect.stringMatching(/MFA not configured/) });
         expect(mockVerify).not.toHaveBeenCalled();
     });
 
@@ -114,7 +114,6 @@ describe('verifyMfaChallenge', () => {
         expect(result.remaining).toBe(2);
         expect(mockUpdate).not.toHaveBeenCalled(); // lastChallengeAt NOT touched
         expect(mockLogEvent).toHaveBeenCalledWith(
-            expect.anything(),
             expect.objectContaining({ tenantId: 'tenant-1', userId: 'user-1' }),
             expect.objectContaining({ action: 'MFA_CHALLENGE_FAILED' }),
         );
@@ -136,7 +135,6 @@ describe('verifyMfaChallenge', () => {
             }),
         );
         expect(mockLogEvent).toHaveBeenCalledWith(
-            expect.anything(),
             expect.anything(),
             expect.objectContaining({ action: 'MFA_CHALLENGE_PASSED' }),
         );

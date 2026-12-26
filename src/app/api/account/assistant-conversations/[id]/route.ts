@@ -14,12 +14,10 @@
  * block and the profile verbs take for a remembered point, for the same
  * reason: these ids are about people.
  *
- * The delete is a TOMBSTONE. FIVE readers touch turns — the window replay, the
- * id resolver, the extraction sweep, recall, and the GET below — so a hard
- * delete would be a claim about every one of them, including ones not written
- * yet. A tombstone they each filter is checkable. The GET is the fifth, and it
- * filters in the `where`: a tombstoned conversation answers exactly what a
- * nonexistent id answers, so removing an exchange removes it from both.
+ * The delete REMOVES the conversation and its turns (owner ruling 2026-12-22).
+ * The GET filters `deletedAt` in the `where` as well, for tombstones written
+ * before the ruling: one of those answers exactly what a nonexistent id
+ * answers.
  */
 import type { NextRequest } from 'next/server';
 

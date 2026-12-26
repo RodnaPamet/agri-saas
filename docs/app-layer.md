@@ -161,8 +161,7 @@ The CI guard (`tests/unit/no-direct-prisma.test.ts`) scans all source files and 
 
 | Check | Scans | Violations |
 |---|---|---|
-| `prisma.*` in routes | All 60+ routes | logAudit, requireRole imports |
-| `logAudit(` in routes | All business routes | Must be in events |
+| `prisma.*` in routes | All 60+ routes | requireRole imports |
 | `requireRole(` in routes | All business routes | Must be in policies |
 | `prisma` import in repos | All repos except allowlist | Must use `PrismaTx` |
 | `prisma` import in usecases | All usecases except allowlist | Must use `runInTenantContext` |
@@ -201,6 +200,12 @@ The event writer automatically attaches:
 - `requestId` (from `ctx.requestId`)
 - `tenantId` (from `ctx.tenantId`)
 - `userId` (from `ctx.userId`)
+
+`logEvent` writes on the transaction it is given, so `db` must be one: the row
+commits or rolls back with the write it describes. With no transaction (a failed
+MFA code, a key rotation), call `logEventStandalone(ctx, payload)`. It opens one
+for the row, and reports a lost row at both audit tiers. Never pass the global
+client to `logEvent` (`tests/guards/log-event-takes-a-transaction.test.ts`).
 
 ### Choosing the `action` verb
 

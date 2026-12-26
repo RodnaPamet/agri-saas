@@ -222,6 +222,14 @@ describe('reading back what we wrote (#2020)', () => {
         expect(rows.map((r) => r.eventId)).toEqual(['g-TASK:1:task-due']);
     });
 
+    it('refuses an unreadable page instead of reading it as an empty one', async () => {
+        // Absent events are CREATED by the sync, so an empty answer here would
+        // write the farm's deadlines a second time.
+        const broken = { ok: true, status: 200, json: async () => { throw new Error('aborted'); } } as unknown as Response;
+        const { impl } = sequence([broken]);
+        await expect(listFarmEvents(TOK, CAL, { fetchImpl: impl })).rejects.toThrow(/unreadable/);
+    });
+
     it('PAGINATES, so a second page is not treated as absent', async () => {
         // A single-page read would see the remainder as missing and recreate
         // every one of them as a duplicate.

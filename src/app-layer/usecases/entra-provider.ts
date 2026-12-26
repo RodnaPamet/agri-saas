@@ -57,7 +57,6 @@ export async function upsertEntraProvider(
                       name: ENTRA_PROVIDER_NAME,
                       type: 'ENTRA_ID',
                       isEnabled: true,
-                      isEnforced: false,
                       emailDomains: config.allowedDomains ?? [],
                       configJson: config,
                   },

@@ -36,7 +36,9 @@
  *   1. Keys sorted lexicographically at EVERY depth (recursive)
  *   2. No whitespace (compact serialization)
  *   3. null values are preserved (never omitted)
- *   4. Dates must be pre-formatted as ISO-8601 strings before passing in
+ *   4. The value hashed is the value STORED: every writer passes its payload
+ *      through `toStoredJson` first, so a Date is its ISO string and a Decimal
+ *      its number string, exactly as `JSON.stringify` puts them in the row
  *   5. Numbers are serialized without unnecessary precision (1.0 → 1)
  *
  * HASH CHAIN MODEL:
@@ -124,6 +126,26 @@ export function canonicalJsonStringify(value: unknown): string {
 
     // Fallback for unknown types
     return JSON.stringify(value);
+}
+
+/**
+ * A payload as the database will hand it back: what `JSON.stringify` writes,
+ * read again.
+ *
+ * `canonicalJsonStringify` walks an object's own keys, while the INSERT goes
+ * through `JSON.stringify`, which honours `toJSON`. For a Date the two
+ * disagree (`{}` against its ISO string), so the row stored one value and its
+ * hash covered another, and the chain reported tampering on a row nobody had
+ * touched. A Decimal and a Buffer did the same. All three writers normalise
+ * here BEFORE redacting and hashing, so one object is redacted, hashed and
+ * stored.
+ *
+ * On a payload that is already plain JSON this changes nothing, and neither
+ * does its hash. `undefined` stays `undefined`, for the callers' own default.
+ */
+export function toStoredJson(value: unknown): unknown {
+    const text = JSON.stringify(value) as string | undefined;
+    return text === undefined ? undefined : JSON.parse(text);
 }
 
 // ─── Hash Computation ───────────────────────────────────────────────

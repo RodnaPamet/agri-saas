@@ -305,6 +305,49 @@ describe('VM-Redis rate-limit counter', () => {
         expect(ttl).toBeLessThanOrEqual(5_000);
     });
 
+    it('looking stores nothing, and sees a full window', async () => {
+        if (skipIfNoRedis()) return;
+        const k = key();
+        const empty = await limiterAnswer(await checkRateLimitRedis(k, cfg(), false), 'look');
+        expect(empty).toMatchObject({ allowed: true, remaining: 3 });
+        expect(await probe.exists(`rl:node:${k}`)).toBe(0);
+
+        for (let i = 0; i < 3; i++) await checkRateLimitRedis(k, cfg());
+        const full = await limiterAnswer(await checkRateLimitRedis(k, cfg(), false), 'look');
+        expect(full.allowed).toBe(false);
+        expect(full.retryAfterMs).toBeGreaterThan(0);
+        expect(await probe.zcard(`rl:node:${k}`)).toBe(3);
+    });
+
+    it('a flood of invented secrets leaves no key once the address is full (#3869)', async () => {
+        if (skipIfNoRedis()) return;
+        const savedEnabled = process.env.RATE_LIMIT_ENABLED;
+        process.env.RATE_LIMIT_ENABLED = '1'; // the suite default bypasses limiters
+        try {
+            const { limitPresentedSecret } = await import('@/lib/security/shared-address-limit');
+            const scope = key();
+            const req = new Request('http://localhost/', {
+                headers: { 'x-forwarded-for': '203.0.113.90' },
+            });
+            const statuses: Array<number | undefined> = [];
+            for (let i = 0; i < 25; i++) {
+                const r = await limitPresentedSecret(req, {
+                    scope,
+                    secret: `invented-${i}`,
+                    perSecret: cfg(),
+                    perAddress: cfg({ maxAttempts: 5 }),
+                });
+                statuses.push(r?.status);
+            }
+            expect(statuses).toEqual([...Array(5).fill(undefined), ...Array(20).fill(429)]);
+            // Five secrets that went through, and the address itself.
+            expect(await probe.keys(`rl:node:${scope}*`)).toHaveLength(6);
+        } finally {
+            if (savedEnabled === undefined) delete process.env.RATE_LIMIT_ENABLED;
+            else process.env.RATE_LIMIT_ENABLED = savedEnabled;
+        }
+    });
+
     it('reset clears the counter', async () => {
         if (skipIfNoRedis()) return;
         const k = key();

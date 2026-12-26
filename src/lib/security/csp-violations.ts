@@ -20,6 +20,7 @@
 // ─── Types ───────────────────────────────────────────────────────────
 
 import { logger } from '@/lib/observability/logger';
+import { putCounter } from '@/lib/rate-limit/bounded-store';
 
 /**
  * Normalized CSP violation record.
@@ -104,14 +105,7 @@ export function checkReportRateLimit(clientIp: string): boolean {
     }
 
     entry.count++;
-    rateLimitMap.set(clientIp, entry);
-
-    // Periodic cleanup — prevent memory leak from abandoned IPs
-    if (rateLimitMap.size > 10_000) {
-        for (const [ip, rec] of rateLimitMap) {
-            if (now > rec.resetAt) rateLimitMap.delete(ip);
-        }
-    }
+    putCounter(rateLimitMap, clientIp, entry, (r) => r.resetAt);
 
     return entry.count <= RATE_LIMIT_MAX;
 }

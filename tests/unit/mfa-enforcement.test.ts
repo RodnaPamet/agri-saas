@@ -108,32 +108,8 @@ describe('MFA Enforcement', () => {
             expect(token.mfaPending).toBe(true);
         });
 
-        it('is cleared when challenge is completed', () => {
-            const token = { mfaPending: true };
-            // Simulating challenge completion check
-            const tokenIat = Math.floor(Date.now() / 1000) - 60; // token was created 60s ago
-            const lastChallengeAt = new Date(); // challenge was just completed
-            const challengeTime = Math.floor(lastChallengeAt.getTime() / 1000);
-
-            if (challengeTime >= tokenIat) {
-                token.mfaPending = false;
-            }
-
-            expect(token.mfaPending).toBe(false);
-        });
-
-        it('remains pending if challenge is older than token', () => {
-            const token = { mfaPending: true };
-            const tokenIat = Math.floor(Date.now() / 1000); // token just created
-            const lastChallengeAt = new Date(Date.now() - 120000); // challenge 2 min ago
-            const challengeTime = Math.floor(lastChallengeAt.getTime() / 1000);
-
-            if (challengeTime >= tokenIat) {
-                token.mfaPending = false;
-            }
-
-            expect(token.mfaPending).toBe(true); // Still pending
-        });
+        // Clearing is executed against the real callback and the session row in
+        // `auth-callbacks.test.ts` and `second-factor-is-per-session.test.ts`.
     });
 
     // ─── Middleware Enforcement Behavior ─────────────────────────────

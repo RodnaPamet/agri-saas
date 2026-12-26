@@ -76,7 +76,12 @@ import { encodeCursor, decodeCursor, keysetBefore } from '@/lib/exchange/cursor'
 import { codedBadRequest } from '@/lib/errors/types';
 import type { UserContext } from '@/app-layer/types';
 
-import { whoHasBlockedMe } from './person-blocks';
+import { blockedByMe, whoHasBlockedMe } from './person-blocks';
+import {
+    counterpartyOf,
+    resolveConversationIdentities,
+    type CounterpartyView,
+} from './direct-messages';
 
 /** Matches the exchange inbox's page size, so one screen is one size. */
 export const INBOX_PAGE_SIZE = 20;
@@ -98,6 +103,13 @@ export interface InboxItem {
     readonly awaitingMyAnswer: boolean | null;
     /** Enough to render a row without a second fetch. Shape differs per source. */
     readonly title: string | null;
+    /**
+     * WHO the conversation is with, on a DM row (owner ruling 2026-12-22): the
+     * other person's PUBLISHED display name and the farm they speak as there,
+     * by `person-attribution`'s rules. Null on an exchange row, whose
+     * counterpart is a listing rather than a person.
+     */
+    readonly counterparty: CounterpartyView | null;
 }
 
 export interface InboxPage {
@@ -127,6 +139,15 @@ export async function listInbox(
          * tenant-scoped query and takes only the DM half from here.
          */
         sources?: readonly InboxSource[];
+        /**
+         * Also leave out DM conversations with people the CALLER blocked.
+         * Off by default: the inbox keeps the blocker's history (P5.2b). The
+         * «Табло» block «Чакат отговор» turns it on, because a request from
+         * somebody you blocked can never be answered — `sendDirectMessage`
+         * refuses in both directions. Applied in the QUERY, so `hasMore` and
+         * the page size stay true.
+         */
+        hideBlockedByMe?: boolean;
     } = {},
 ): Promise<InboxPage> {
     // `Number.isFinite`, not `??`: NaN is neither null nor undefined, so `??`
@@ -151,6 +172,9 @@ export async function listInbox(
     // One-directional on purpose: the blocked party loses sight of the
     // conversation, the blocker keeps their history (P5.2b).
     const blockers = await whoHasBlockedMe(prisma as never, ctx.userId);
+    const blocked = options.hideBlockedByMe ? await blockedByMe(prisma as never, ctx.userId) : [];
+    // The DM half hides both sets; the exchange half keeps its own rule.
+    const hiddenPeople = [...new Set([...blockers, ...blocked])];
     const notBlocked = blockers.length > 0 ? { notIn: blockers } : undefined;
 
     // An excluded half is NOT read at all. `Promise.all` accepts a plain
@@ -185,8 +209,8 @@ export async function listInbox(
                             // draft emptied the whole list the moment one
                             // block existed. An empty list looks exactly like
                             // having no conversations.
-                            ...(blockers.length > 0
-                                ? { none: { userId: { in: blockers } } }
+                            ...(hiddenPeople.length > 0
+                                ? { none: { userId: { in: hiddenPeople } } }
                                 : {}),
                         },
                         // A conversation with no message yet is not an inbox
@@ -257,6 +281,11 @@ export async function listInbox(
         }),
     ]);
 
+    // Every DM row's people in THREE queries for the page, never one per row.
+    // Only conversations the user-context-shaped query above already admitted
+    // — the caller's own, with the block filter applied — are asked about.
+    const people = await resolveConversationIdentities(dmRows.map((c) => c.id));
+
     const dmItems: InboxItem[] = dmRows.map((c) => {
         const lastReadAt = c.participants[0]?.lastReadAt ?? null;
         const newest = c.messages[0];
@@ -273,6 +302,7 @@ export async function listInbox(
             // A deleted newest message previews as null rather than as its
             // cleared body, so the row does not render an empty string.
             title: newest && !newest.deletedAt ? newest.body : null,
+            counterparty: counterpartyOf(people.get(c.id), ctx.userId, c.initiatedByUserId),
         };
     });
 
@@ -288,6 +318,7 @@ export async function listInbox(
             // would read as "already answered".
             awaitingMyAnswer: null,
             title: [t.listing.commodity, t.listing.regionName].filter(Boolean).join(' · ') || null,
+            counterparty: null,
         };
     });
 

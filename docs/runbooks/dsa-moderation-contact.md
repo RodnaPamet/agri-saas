@@ -99,6 +99,13 @@ success. Verify step 4 actually arrives before believing step 3.
   nothing at all — so notices filed before you configure it are still alerted
   afterwards, rather than silently skipped.
 
+## A threat to life or safety
+
+A notice suggesting a threat to someone's life or safety is not only a
+moderation decision: DSA Art 18 requires notifying the police or prosecutor
+promptly. Follow [`dsa-art-18-criminal-offence.md`](dsa-art-18-criminal-offence.md)
+— and if a person may be harmed in the next hours, call 112 first.
+
 ## Reading the queue
 
 `GET /api/admin/moderation/notices` with `x-platform-admin-key`. Oldest first
@@ -113,10 +120,49 @@ and it must not be used as one.
 difference is not cosmetic: this file and `CLAUDE.md` said the
 `ModerationAction`, while #1595's exit criterion and the statements route's
 docblock said `StatementOfReasons.deliveredAt`. They measure different duties —
-how fast we DECIDE, and how fast the notifier is ANSWERED (Art 17) — and an
-action taken but never explained leaves the notifier knowing nothing, so
-neither subsumes the other. Both are reported, separately and each with its own
+how fast we DECIDE, and how fast the AFFECTED person is told why (Art 17) — and
+an action taken but never explained leaves them knowing nothing, so neither
+subsumes the other. Both are reported, separately and each with its own
 denominator; see #1595.
+
+**Neither clock measures the REPORTER being told** (this section said it did
+until #3848). That is Art 16(5): once a notice is decided, including with «no
+action», `notice-outcome-dispatch` mails the signed-in reporter within about ten
+minutes, in their language, saying whether we acted and never what was done.
+`ContentReport.outcomeNotifiedAt` holds when. An anonymous notice stored nobody
+to tell. A row with `outcomeFailedAt` set was never delivered and is not
+retried; the reporter can still read the status under «Моите сигнали»
+(`/account/safety`).
+
+## Reading the saved copy
+
+The queue shows only WHETHER a copy of the reported item was captured. To read
+it, open one notice at a time: «Отвори запазеното копие» in the «Сигнали»
+console, or `GET /api/admin/moderation/notices/{noticeId}/snapshot` with
+`x-platform-admin-key` (#3758). The answer is the captured text, its capture
+time and its subject — never the reporter, never the conversation around it.
+
+It also lists the accounts behind the item (`accountIds`): a listing's seller,
+an exchange message's sender, a channel post's author, a farm page's active
+owners. «Попълни в решението» puts one in the account field; suspending is
+still your choice of outcome. A direct message's copy names its sender in the
+text. The list is empty when the capture did not read the item.
+
+Every opening is appended to the `moderation` chain of the platform audit log
+(`MODERATION_EVIDENCE_OPENED`: who, which notice, the subject kind — never the
+text) BEFORE the copy is returned. If that entry cannot be written, the answer
+is 503 `MODERATION_EVIDENCE_UNRECORDED` and no text: retry. A notice with no
+copy answers `state: "not_captured"` and the reason; it still has to be
+answered. Photos and voice notes are not captured (#3758, part 2).
+
+## Documents about a УРН arrive in the same mailbox
+
+A farmer who submits a УРН is asked to reply with a photo of a document that
+shows the number and the name, ЕГН covered (OD76, #3862). Compare it, decide at
+`/t/{platform}/admin/farm-claims`, then **delete the email and empty the trash**.
+Nothing else removes it: no job reads this mailbox, and erasing an account does
+not reach it. The privacy notice promises the farmer that it is deleted. If the
+ЕГН is visible, delete that email at once and ask for another photo.
 
 ## The moderator credential
 

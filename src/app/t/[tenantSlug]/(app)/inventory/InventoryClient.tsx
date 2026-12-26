@@ -4,13 +4,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { useQueryClient } from '@tanstack/react-query';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startRecordId, startText } from '@/lib/assistant/form-start';
+import { useDailyStart, useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
-import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
+import type { DailyValues } from '@/lib/assistant/daily-forms';
+import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
 import { apiGet, apiPost, apiPatch } from '@/lib/api-client';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { Eyebrow, Heading } from '@/components/ui/typography';
 import { Modal } from '@/components/ui/modal';
 import { FormField } from '@/components/ui/form-field';
@@ -23,10 +30,26 @@ import { Plus } from '@/components/ui/icons/nucleo';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Combobox } from '@/components/ui/combobox';
 import { ToggleGroup } from '@/components/ui/toggle-group';
-import { DatePicker } from '@/components/ui/date-picker';
+import { InlineNotice } from '@/components/ui/inline-notice';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
+import { formatEuroPrice } from '@/lib/inventory/euro-price';
 import { QrCode } from '@/components/ui/qr-code';
+import { harvestsWithoutField } from '@/lib/inventory/trace-gaps';
+import {
+    lotCodesOf,
+    seasonDoubtOf,
+    type TraceDirectionCompleteness,
+    type TraceLotNode,
+    type TraceLotResult,
+    type TraceLotWitness,
+} from '@/lib/inventory/trace-contract';
+import { TraceUseGaps, useLinkLabel } from './trace-parts';
 import { DomainCostEntriesPanel } from '@/components/agro/DomainCostEntriesPanel';
+import { CountDialog, type CountRequest, type CountResult, type StockCount } from './CountDialog';
+import { DeliveryDialog, type DeliveryReceipt, type DeliveryRequest } from './DeliveryDialog';
+import { LotPriceBox } from './LotPriceBox';
+import { saveErrorText } from './save-error';
 
 interface Lot {
     id: string;
@@ -35,6 +58,8 @@ interface Lot {
     unit: { id: string; symbol: string };
     location: { id: string; name: string } | null;
     quantityOnHand: number;
+    /** Euro per unit of the lot. Null = nobody typed a price, which is not 0. */
+    unitCostAmount: number | null;
     expiresAt: string | null;
     lowStock: boolean;
 }
@@ -50,58 +75,26 @@ interface LedgerRow {
 }
 interface LotDetail extends Omit<Lot, 'item'> {
     item: { id: string; name: string; category: string };
+    supplier: string | null;
     ledger: LedgerRow[];
+    /** A recorded harvest made this lot. Absent from servers that predate it. */
+    isHarvest?: boolean;
+    /** When that harvest was withdrawn as a mistake. */
+    withdrawnAt?: string | null;
 }
 
 interface ItemRow {
     id: string;
     name: string;
     category: string;
-    defaultUnit?: { symbol?: string };
+    defaultUnit: { id: string; key: string; symbol: string };
 }
 interface UnitRow {
     id: string;
+    key: string;
     name: string;
     symbol: string;
     measure: string;
-}
-
-// Lot-genealogy contract — GET /inventory/lots/{lotId}/trace.
-interface TraceLotNode {
-    id: string;
-    lotCode: string;
-    item: { id: string; name: string; category: string };
-    unitSymbol: string;
-    quantityOnHand: number;
-    fields: { id: string; name: string }[];
-    depth?: number;
-    /** One path from the traced lot to this one. Absent on the root and from servers that predate it. */
-    witness?: TraceLotWitness;
-}
-interface TraceWitnessStep {
-    linkId: string;
-    type: string;
-    parentLotId: string;
-    childLotId: string;
-    /** DERIVATION: was the harvest (child) recorded under the season window? null for MERGE / SPLIT. */
-    seasonBounded: boolean | null;
-}
-interface TraceLotWitness {
-    /** The traced lot first, this lot last; steps[i] joins lotIds[i] and lotIds[i + 1]. */
-    lotIds: string[];
-    steps: TraceWitnessStep[];
-}
-interface TraceDirectionCompleteness {
-    status: 'COMPLETE' | 'TRUNCATED';
-    reasons: ('DEPTH' | 'WIDTH')[];
-}
-interface TraceLotResult {
-    root: TraceLotNode;
-    ancestors: TraceLotNode[];
-    descendants: TraceLotNode[];
-    edges: { parentLotId: string; childLotId: string; type: string }[];
-    /** Absent from servers that predate it — unknown, so no note either way. */
-    completeness?: { upstream: TraceDirectionCompleteness; downstream: TraceDirectionCompleteness };
 }
 
 // Full editable item shape — GET /items/{itemId} (edit-product prefill).
@@ -131,19 +124,22 @@ const CATEGORIES = ['SEED', 'PESTICIDE', 'FERTILIZER', 'AMENDMENT', 'FUEL', 'HAR
 
 /**
  * Local cursor "load more" accumulator. `seed()` (re)sets page 1 — from an
- * SWR-owned first page (lot list, so create/movement `mutate()` reseeds it)
+ * SWR-owned first page (lot list, so delivery/movement `mutate()` reseeds it)
  * or a direct fetch (ledger). `loadMore()` fetches `buildPageUrl(cursor)`
  * and appends `items`, taking the next cursor + hasNextPage from `pageInfo`.
  * Mirrors `useCursorPagination`'s reseed/append contract for the `{ items,
- * pageInfo }` envelope.
+ * pageInfo }` envelope. A page asked for before a reseed is dropped: it belongs
+ * to the list, or the lot, that is no longer shown.
  */
 function useInventoryCursor<T>(buildPageUrl: (cursor: string) => string) {
     const [rows, setRows] = useState<T[]>([]);
     const [nextCursor, setNextCursor] = useState<string | null>(null);
     const [hasMore, setHasMore] = useState(false);
     const [loading, setLoading] = useState(false);
+    const generation = useRef(0);
 
     const seed = useCallback((items: T[], cursor: string | null, more: boolean) => {
+        generation.current += 1;
         setRows(items);
         setNextCursor(cursor);
         setHasMore(more);
@@ -153,20 +149,26 @@ function useInventoryCursor<T>(buildPageUrl: (cursor: string) => string) {
     const loadMore = useCallback(async () => {
         if (loading || !nextCursor) return;
         setLoading(true);
+        const asked = generation.current;
         try {
             const page = await apiGet<CursorPage<T>>(buildPageUrl(nextCursor));
+            if (generation.current !== asked) return;
             setRows((prev) => [...prev, ...page.items]);
             setNextCursor(page.pageInfo.nextCursor ?? null);
             setHasMore(page.pageInfo.hasNextPage);
         } catch {
             // Leave hasMore set so the operator can retry the same page.
         } finally {
-            setLoading(false);
+            if (generation.current === asked) setLoading(false);
         }
     }, [loading, nextCursor, buildPageUrl]);
 
     return { rows, hasMore, loading, seed, loadMore };
 }
+
+/** One empty list, so the dialog's memos hold while the units load. */
+const NO_UNITS: UnitRow[] = [];
+const NO_ITEMS: ItemRow[] = [];
 
 interface StorageLocationRow {
     id: string;
@@ -174,16 +176,35 @@ interface StorageLocationRow {
     kind: string;
 }
 
-export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
+export function InventoryClient({
+    tenantSlug,
+    canCount = false,
+}: {
+    tenantSlug: string;
+    /** «Преброяване» is on for this person, and they may write. */
+    canCount?: boolean;
+}) {
     const { formatDate } = useDateFormat();
+    const { formatDecimal } = useNumberFormat();
+    const locale = useAppLocale();
     const t = useTranslations('inventory');
+    const tTables = useTranslations('tables');
     const buildUrl = useTenantApiUrl();
-    // FLAG 5 — lot list: first page via SWR (so create-lot / movement
+    const queryClient = useQueryClient();
+    // «Разходи» belongs to the GRAIN module. No list = an older provider, and
+    // the server decides either way.
+    const { availableModules, permissions } = useTenantContext();
+    const costsAvailable = availableModules?.includes('GRAIN') ?? true;
+    // FLAG 5 — lot list: first page via SWR (so delivery / movement
     // `mutate()` reseeds it), deeper pages via the local cursor accumulator.
-    const { data: lotPage, mutate, isLoading } = useTenantSWR<CursorPage<Lot>>('/inventory/lots?limit=50');
+    // `?itemId`: one product's lots, as when the assistant opens it (#3927).
+    const searchParams = useSearchParams();
+    const onlyItemId = searchParams.get('itemId');
+    const lotsPath = `/inventory/lots?limit=50${onlyItemId ? `&itemId=${encodeURIComponent(onlyItemId)}` : ''}`;
+    const { data: lotPage, mutate, isLoading } = useTenantSWR<CursorPage<Lot>>(lotsPath);
     const buildLotPageUrl = useCallback(
-        (cursor: string) => buildUrl(`/inventory/lots?limit=50&cursor=${encodeURIComponent(cursor)}`),
-        [buildUrl],
+        (cursor: string) => buildUrl(`${lotsPath}&cursor=${encodeURIComponent(cursor)}`),
+        [buildUrl, lotsPath],
     );
     const {
         rows: lotRows,
@@ -213,6 +234,14 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
 
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
+    const writeKey = useWriteKey();
+    // Its own, so a movement posted in between cannot take the key of a
+    // delivery that is still unanswered.
+    const deliveryKey = useWriteKey();
+    // This opening of the form has already sent something.
+    const deliverySent = useRef(false);
+    // …and was told that an earlier press is already recorded.
+    const deliveryRecorded = useRef(false);
 
     // Product modal — dual-mode (create when editItemId is null, edit otherwise).
     const [showProduct, setShowProduct] = useState(false);
@@ -245,13 +274,16 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
     const pesticideFieldsMissing =
         pCategory === 'PESTICIDE' && (!pPppRegNo.trim() || !pQuarantineDays.trim());
 
-    // New lot modal
-    const [showLot, setShowLot] = useState(false);
-    const [lItemId, setLItemId] = useState<string>('');
-    const [lCode, setLCode] = useState('');
-    const [lQty, setLQty] = useState('');
-    const [lExpires, setLExpires] = useState<Date | null>(null);
-    const [lLocationId, setLLocationId] = useState<string>('');
+    // New delivery — its form lives in the dialog; the page keeps whether it is
+    // open and what the last one did to the stock.
+    const [showDelivery, setShowDelivery] = useState(false);
+    const [deliveryNo, setDeliveryNo] = useState(0);
+    const [delivered, setDelivered] = useState<DeliveryReceipt | null>(null);
+    // The count — the same: what there is to count, and what the last one did.
+    const { data: stockCount, mutate: mutateCount } = useTenantSWR<StockCount>(canCount ? '/inventory/count' : null);
+    const [showCount, setShowCount] = useState(false);
+    const [countNo, setCountNo] = useState(0);
+    const [counted, setCounted] = useState<CountResult | null>(null);
     // Move practice on the lot detail. `null` means "not yet edited" so the
     // Combobox falls back to the lot's current location.
     const [moveLocationId, setMoveLocationId] = useState<string | null>(null);
@@ -259,9 +291,9 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
 
     // Lot detail / movement modal
     const [activeLotId, setActiveLotId] = useState<string | null>(null);
+    const [showTrace, setShowTrace] = useState(false);
     // Deep-link entry (QR codes on lots): `?lotId` opens that lot's detail
-    // modal. Read once on mount.
-    const searchParams = useSearchParams();
+    // modal.
     const handledLotParam = useRef<string | null>(null);
     useEffect(() => {
         // #2036 — depends on `searchParams` rather than on mount, so a SECOND
@@ -288,14 +320,26 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
         if (lotId && handledLotParam.current !== lotId) {
             handledLotParam.current = lotId;
             setActiveLotId(lotId);
+            setShowTrace(false);
         }
     }, [searchParams]);
+    // This window stays mounted from one lot to the next, so the hook's default
+    // of keeping the last answer showed ONE lot's name, stock and genealogy
+    // under ANOTHER while it loaded, and for good when it failed to.
     const { data: lotDetail, mutate: mutateLot } = useTenantSWR<LotDetail>(
         activeLotId ? `/inventory/lots/${activeLotId}` : null,
+        { keepPreviousData: false },
     );
     const [mvMode, setMvMode] = useState<'receive' | 'adjust'>('receive');
     const [mvQty, setMvQty] = useState('');
     const [mvReason, setMvReason] = useState('');
+
+    // Withdrawing a harvest recorded by mistake.
+    const [showWithdraw, setShowWithdraw] = useState(false);
+    const [withdrawReason, setWithdrawReason] = useState('');
+    const [withdrawError, setWithdrawError] = useState<string | null>(null);
+    // The lot whose withdrawn harvest is still counted as yield.
+    const [yieldKeptFor, setYieldKeptFor] = useState<string | null>(null);
 
     // FLAG 5 — lot ledger: sourced entirely from the cursor `/ledger`
     // endpoint (the inline `lotDetail.ledger` first page carries no cursor,
@@ -313,15 +357,19 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
         seed: seedLedger,
         loadMore: loadMoreLedger,
     } = useInventoryCursor<LedgerRow>(buildLedgerPageUrl);
+    // The lot whose ledger may be shown: an answer that arrives after the window
+    // moved to another lot is dropped.
+    const ledgerLotId = useRef<string | null>(null);
     const refreshLedger = useCallback(
         async (lotId: string) => {
             try {
                 const page = await apiGet<CursorPage<LedgerRow>>(
                     buildUrl(`/inventory/lots/${lotId}/ledger?limit=50`),
                 );
+                if (ledgerLotId.current !== lotId) return;
                 seedLedger(page.items, page.pageInfo.nextCursor ?? null, page.pageInfo.hasNextPage);
             } catch {
-                seedLedger([], null, false);
+                if (ledgerLotId.current === lotId) seedLedger([], null, false);
             }
         },
         [buildUrl, seedLedger],
@@ -332,28 +380,27 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
     // any incidental identity churn of the URL builder, re-seeding an empty
     // page every render in a setState loop.
     useEffect(() => {
-        if (!activeLotId) {
-            seedLedger([], null, false);
-            return;
-        }
+        ledgerLotId.current = activeLotId;
+        seedLedger([], null, false);
+        if (!activeLotId) return;
         void refreshLedger(activeLotId);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- activeLotId is the sole reactive trigger; refreshLedger/seedLedger are stable
     }, [activeLotId]);
 
     // Lot traceability (food-safety recall walk) — fetched lazily when the
     // operator opens the genealogy section for the active lot.
-    const [showTrace, setShowTrace] = useState(false);
-    const { data: trace, isLoading: traceLoading } = useTenantSWR<TraceLotResult>(
-        showTrace && activeLotId ? `/inventory/lots/${activeLotId}/trace` : null,
-    );
+    const {
+        data: trace,
+        error: traceError,
+        isLoading: traceLoading,
+        mutate: mutateTrace,
+    } = useTenantSWR<TraceLotResult>(showTrace && activeLotId ? `/inventory/lots/${activeLotId}/trace` : null, {
+        keepPreviousData: false,
+    });
+    const fieldlessHarvests = useMemo(() => (trace ? harvestsWithoutField(trace) : []), [trace]);
     // Every lot a witness path names is a node of the same trace, so a path's
     // ids resolve to codes without another read.
-    const traceLotCodes = useMemo(() => {
-        const codes = new Map<string, string>();
-        if (!trace) return codes;
-        for (const n of [trace.root, ...trace.ancestors, ...trace.descendants]) codes.set(n.id, n.lotCode);
-        return codes;
-    }, [trace]);
+    const traceLotCodes = useMemo(() => (trace ? lotCodesOf(trace) : new Map<string, string>()), [trace]);
 
     // FLAG 6 — humanize raw enums for the UI. Static `t()` calls (no
     // dynamic template-literal keys) so next-intl's key typing holds; the
@@ -367,6 +414,21 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
             ADJUSTMENT: t('stockType.ADJUSTMENT'),
             SALE_OUT: t('stockType.SALE_OUT'),
             DISPOSAL: t('stockType.DISPOSAL'),
+        }),
+        [t],
+    );
+    // The reasons the app itself writes on a movement are codes
+    // (`StockReversalReason`). Anything else is what the farmer typed.
+    const stockReasonLabels = useMemo<Record<string, string>>(
+        () => ({
+            DIARY_RECORD_DELETED: t('stockReason.DIARY_RECORD_DELETED'),
+            DIARY_PARCEL_REMOVED: t('stockReason.DIARY_PARCEL_REMOVED'),
+            USE_CORRECTED: t('stockReason.USE_CORRECTED'),
+            USE_UNMARKED: t('stockReason.USE_UNMARKED'),
+            TASK_DELETED: t('stockReason.TASK_DELETED'),
+            STOCK_COUNT: t('stockReason.STOCK_COUNT'),
+            COUNT_STANDS: t('stockReason.COUNT_STANDS'),
+            LOT_WITHDRAWN: t('stockReason.LOT_WITHDRAWN'),
         }),
         [t],
     );
@@ -389,10 +451,6 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
         () => (storageLocations ?? []).map((l) => ({ value: l.id, label: l.name })),
         [storageLocations],
     );
-    const itemOptions = useMemo(
-        () => (items ?? []).map((i) => ({ label: `${i.name}`, value: i.id })),
-        [items],
-    );
     const unitOptions = useMemo(
         () => (units ?? []).map((u) => ({ label: `${u.name} (${u.symbol})`, value: u.id })),
         [units],
@@ -403,7 +461,9 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
         [t],
     );
 
+    const [productFilled, setProductFilled] = useState(false);
     const resetProductForm = () => {
+        setProductFilled(false);
         setEditItemId(null);
         setPName('');
         setPCategory('PESTICIDE');
@@ -420,12 +480,37 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
         setShowProduct(true);
     };
 
+    // What the assistant left for this page: a new product (#3891). As for the
+    // button that opens the same form, whether the person may add one is the
+    // server's answer.
+    const { start: productStart, done: forgetStart } = useFormStart('product', true);
+    useFillOnce(
+        productStart,
+        true,
+        (productStart) => {
+            const said = productStart.values;
+            setEditItemId(null);
+            setPName(startText(said, 'name') ?? '');
+            setPCategory(startText(said, 'category') ?? 'PESTICIDE');
+            setPUnitId(startRecordId(said, 'chosenUnit') ?? '');
+            setPReorderLevel(startText(said, 'reorderLevel') ?? '');
+            setPQuarantineDays(startText(said, 'quarantinePeriodDays') ?? '');
+            setPActiveIngredient(startText(said, 'activeIngredient') ?? '');
+            setPPppRegNo(startText(said, 'pppRegistrationNo') ?? '');
+            setError(null);
+            setProductFilled(true);
+            setShowProduct(true);
+        },
+        forgetStart,
+    );
+
     // Open the product modal in edit mode, pre-filled with the item's
     // current values (fetched from GET /items/{itemId}).
     const openEditProduct = async (itemId: string) => {
         setError(null);
         try {
             const item = await apiGet<ItemDetail>(buildUrl(`/items/${itemId}`));
+            setProductFilled(false);
             setEditItemId(item.id);
             setPName(item.name);
             setPCategory(item.category);
@@ -493,29 +578,116 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
         }
     };
 
-    const createLot = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setBusy(true);
+    /** A stock write that a second press after a lost answer cannot repeat. */
+    const postOnce = async <T,>(url: string, body: unknown): Promise<T> => {
+        const answer = await apiPost<T>(url, body, undefined, {
+            headers: { 'Idempotency-Key': writeKey.keyFor(url, body) },
+        });
+        writeKey.done();
+        return answer;
+    };
+
+    // A delivery the assistant prepared (#3903): a form of its own, like one
+    // opened by the button. `deliveryStart` stays until that form closes.
+    const { start: waitingDelivery, done: takeDelivery } = useDailyStart('stock_receipt', true);
+    const [deliveryStart, setDeliveryStart] = useState<DailyValues<'stock_receipt'> | null>(null);
+    useFillOnce(
+        waitingDelivery,
+        true,
+        (said) => {
+            openDelivery();
+            setDeliveryStart(said);
+        },
+        takeDelivery,
+    );
+
+    const openDelivery = () => {
+        setDeliveryStart(null);
+        setDelivered(null);
+        setCounted(null);
+        setDeliveryNo((n) => n + 1);
+        deliverySent.current = false;
+        if (deliveryRecorded.current) deliveryKey.done();
+        deliveryRecorded.current = false;
+        setShowDelivery(true);
+    };
+
+    /**
+     * Rejects when it was not saved; the dialog keeps the form and says why.
+     *
+     * One opening of the form is one delivery with one key, whatever is
+     * corrected between two presses. After a lost answer nobody can tell
+     * whether the first press was recorded, and a corrected body with a key of
+     * its own would be a second delivery.
+     */
+    const saveDelivery = async (body: DeliveryRequest) => {
+        const url = buildUrl('/inventory/receipts');
+        const key = deliveryKey.keyFor(url, body, deliverySent.current);
+        deliverySent.current = true;
+        let receipt: DeliveryReceipt;
+        try {
+            receipt = await apiPost<DeliveryReceipt>(url, body, undefined, { headers: { 'Idempotency-Key': key } });
+        } catch (err) {
+            // Told that it IS recorded, the person starts over on purpose. The
+            // form still open keeps the key.
+            if ((err as { code?: unknown } | null)?.code === 'IDEMPOTENCY_KEY_REUSED') deliveryRecorded.current = true;
+            // It may have been recorded after all, and the lists show it.
+            void Promise.allSettled([mutate(), mutateItems()]);
+            throw err;
+        }
+        deliveryKey.done();
+        setShowDelivery(false);
+        setDelivered(receipt);
+        // The purchase is a row of another page, whose list would otherwise
+        // read as fresh for half a minute.
+        if (receipt.costEntryId) {
+            void queryClient.invalidateQueries({ queryKey: ['grain-costs', tenantSlug] });
+        }
+        // Not awaited into the result: the delivery IS saved, and a failed
+        // re-read must not say otherwise.
+        void Promise.allSettled([mutate(), mutateItems()]);
+    };
+
+    const openCount = () => {
+        setDelivered(null);
+        setCounted(null);
+        setCountNo((n) => n + 1);
+        setShowCount(true);
+    };
+
+    /**
+     * Rejects when it was not saved. No key: a count is a state, so sending it
+     * again after a lost answer changes nothing.
+     */
+    const saveCount = async (body: CountRequest) => {
+        try {
+            const result = await apiPost<CountResult>(buildUrl('/inventory/count'), body);
+            setShowCount(false);
+            setCounted(result);
+        } finally {
+            void Promise.allSettled([mutateCount(), mutate(), mutateItems()]);
+        }
+    };
+
+    /**
+     * Add, correct or take away what a lot cost. Like a move, it changes the
+     * lot and not the ledger: stock that already went out keeps its cost.
+     */
+    const priceLot = async (lotId: string, unitCostAmount: number | null): Promise<boolean> => {
         setError(null);
         try {
-            await apiPost(buildUrl('/inventory/lots'), {
-                itemId: lItemId,
-                lotCode: lCode,
-                initialQuantity: lQty ? Number(lQty) : null,
-                expiresAt: lExpires ? lExpires.toISOString() : null,
-                locationId: lLocationId || null,
-            });
-            setShowLot(false);
-            setLItemId('');
-            setLCode('');
-            setLQty('');
-            setLExpires(null);
-            setLLocationId('');
-            await mutate();
+            await apiPatch(buildUrl(`/inventory/lots/${lotId}`), { unitCostAmount });
+            await Promise.all([mutateLot(), mutate()]);
+            return true;
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Failed to create lot');
-        } finally {
-            setBusy(false);
+            setError(
+                saveErrorText(err, {
+                    offline: t('priceOffline'),
+                    noAnswer: t('priceNoAnswer'),
+                    failed: t('priceFailed'),
+                }),
+            );
+            return false;
         }
     };
 
@@ -526,11 +698,11 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
         setError(null);
         try {
             if (mvMode === 'receive') {
-                await apiPost(buildUrl(`/inventory/lots/${activeLotId}/receive`), {
+                await postOnce(buildUrl(`/inventory/lots/${activeLotId}/receive`), {
                     quantity: Number(mvQty),
                 });
             } else {
-                await apiPost(buildUrl(`/inventory/lots/${activeLotId}/adjust`), {
+                await postOnce(buildUrl(`/inventory/lots/${activeLotId}/adjust`), {
                     delta: Number(mvQty),
                     reason: mvReason,
                 });
@@ -541,6 +713,28 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
             await refreshLedger(activeLotId);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Failed to post movement');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const withdrawHarvest = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!activeLotId) return;
+        setBusy(true);
+        setWithdrawError(null);
+        try {
+            const res = await apiPost<{ yieldRecordId: string | null }>(
+                buildUrl(`/inventory/lots/${activeLotId}/withdraw`),
+                { reason: withdrawReason },
+            );
+            setYieldKeptFor(res.yieldRecordId ? activeLotId : null);
+            setShowWithdraw(false);
+            setWithdrawReason('');
+            await Promise.all([mutate(), mutateLot(), mutateTrace()]);
+            await refreshLedger(activeLotId);
+        } catch (err) {
+            setWithdrawError(err instanceof Error ? err.message : t('withdrawHarvestFailed'));
         } finally {
             setBusy(false);
         }
@@ -576,6 +770,20 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                     meta: { mobileCard: { slot: 'meta', label: t('colOnHand') } },
                 },
                 {
+                    id: 'price',
+                    header: t('colPrice'),
+                    cell: ({ row }) => {
+                        const { unitCostAmount, unit } = row.original;
+                        return unitCostAmount == null ? (
+                            <span className="text-content-subtle">{t('noPrice')}</span>
+                        ) : (
+                            <span className="tabular-nums">{`${formatEuroPrice(unitCostAmount, locale)}/${unit.symbol}`}</span>
+                        );
+                    },
+                    // Mobile card key/value row — what a unit of the lot cost.
+                    meta: { mobileCard: { slot: 'meta', label: t('colPrice') } },
+                },
+                {
                     id: 'expires',
                     header: t('colExpires'),
                     cell: ({ row }) => (row.original.expiresAt ? formatDate(row.original.expiresAt) : '—'),
@@ -590,7 +798,7 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                     meta: { mobileCard: { slot: 'meta', label: t('colLocation') } },
                 },
             ]),
-        [t, formatDate],
+        [t, formatDate, locale],
     );
 
     const rows = lotRows;
@@ -607,11 +815,71 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                         <Heading level={1}>{t('title')}</Heading>
                         <p className="text-sm text-content-muted">{t('subtitle')}</p>
                     </div>
-                    <div className="flex items-center gap-compact">
+                    <div className="flex flex-wrap items-center justify-end gap-compact">
+                        {stockCount && (
+                            <Button variant="secondary" size="sm" onClick={openCount}>{t('count')}</Button>
+                        )}
+                        {permissions.canWrite && (
+                            <Link href={`/t/${tenantSlug}/tables`} className={buttonVariants({ variant: 'secondary', size: 'sm' })}>{tTables('title')}</Link>
+                        )}
                         <Button variant="secondary" size="sm" onClick={openNewProduct}>{t('newProduct')}</Button>
-                        <Button variant="primary" size="sm" onClick={() => setShowLot(true)} disabled={!items?.length}>{t('newLot')}</Button>
+                        <Button variant="primary" size="sm" onClick={openDelivery}>{t('newDelivery')}</Button>
                     </div>
                 </div>
+                {/* In the header, not the body: the table measures the body to fit
+                    whole rows, and would lose the last one behind this. */}
+                {delivered && (
+                    <InlineNotice
+                        variant="success"
+                        className="mt-default"
+                        data-testid="delivery-saved"
+                        title={delivered.item.name}
+                        onDismiss={() => setDelivered(null)}
+                        dismissLabel={t('close')}
+                    >
+                        {t('deliverySaved', {
+                            before: formatDecimal(delivered.onHandBefore, 3),
+                            after: formatDecimal(delivered.onHandAfter, 3),
+                            unit: delivered.item.unit.symbol,
+                            code: delivered.lot.lotCode,
+                        })}
+                        {delivered.settledUses
+                            ? ` ${t('usesSettled', {
+                                  count: delivered.settledUses.count,
+                                  quantity: formatDecimal(delivered.settledUses.quantity, 3),
+                                  unit: delivered.item.unit.symbol,
+                              })}`
+                            : ''}
+                        {delivered.costEntryId ? ` ${t('purchaseRecorded')}` : ''}
+                    </InlineNotice>
+                )}
+                {counted ? (
+                    <InlineNotice
+                        variant="success"
+                        className="mt-default"
+                        data-testid="count-saved"
+                        title={t('countSaved', { count: counted.products.length })}
+                        onDismiss={() => setCounted(null)}
+                        dismissLabel={t('close')}
+                    >
+                        {t('usesDeductFrom', { date: formatDate(counted.stockUseFrom) })}
+                        {counted.settledUses > 0 ? ` ${t('countUsesSettled', { count: counted.settledUses })}` : ''}
+                    </InlineNotice>
+                ) : stockCount?.stockUseFrom === null ? (
+                    <InlineNotice variant="info" className="mt-default" data-testid="count-needed" title={t('countNeeded')}>
+                        {t('countNeededHint')}
+                    </InlineNotice>
+                ) : stockCount ? (
+                    <p className="mt-default text-sm text-content-muted">
+                        {t('usesDeductFrom', { date: formatDate(stockCount.stockUseFrom) })}
+                    </p>
+                ) : null}
+                {onlyItemId && (
+                    <p className="mt-default text-sm" data-testid="inventory-one-product">
+                        {t('onlyProduct', { name: items?.find((i) => i.id === onlyItemId)?.name ?? '…' })}{' '}
+                        <Link className="underline" href={`/t/${tenantSlug}/inventory`}>{t('allProducts')}</Link>
+                    </p>
+                )}
             </ListPageShell.Header>
             <ListPageShell.Body>
                 <DataTable
@@ -634,7 +902,7 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                             variant="no-records"
                             title={t('emptyTitle')}
                             description={t('emptyDescription')}
-                            primaryAction={{ label: t('newProduct'), onClick: openNewProduct }}
+                            primaryAction={{ label: t('newDelivery'), onClick: openDelivery }}
                         />
                     }
                 />
@@ -668,6 +936,7 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                 />
                 <Modal.Form id="new-product-form" onSubmit={submitProduct}>
                     <Modal.Body>
+                        <FilledByAssistant shown={productFilled} />
                         {error && showProduct && (
                             <div role="alert" className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error">{error}</div>
                         )}
@@ -754,61 +1023,30 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                 </Modal.Form>
             </Modal>
 
-            {/* New lot */}
-            <Modal
-                showModal={showLot}
-                setShowModal={setShowLot}
-                size="md"
-                title={t('lotModalTitle')}
-                description={t('lotModalDescription')}
-                isDirty={
-                    lItemId.length > 0 ||
-                    lCode.trim().length > 0 ||
-                    lQty.trim().length > 0 ||
-                    lExpires !== null ||
-                    lLocationId.length > 0
-                }
-            >
-                <Modal.Header title={t('lotModalTitle')} description={t('lotModalHeaderDescription')} />
-                <Modal.Form id="new-lot-form" onSubmit={createLot}>
-                    <Modal.Body>
-                        {error && showLot && (
-                            <div role="alert" className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error">{error}</div>
-                        )}
-                        <div className="space-y-default">
-                            <FormField label={t('product')} required>
-                                <Combobox
-                                    options={itemOptions}
-                                    selected={itemOptions.find((o) => o.value === lItemId) ?? null}
-                                    setSelected={(o) => setLItemId(o?.value ?? '')}
-                                    placeholder={t('productPlaceholder')}
-                                />
-                            </FormField>
-                            <FormField label={t('lotCode')} required>
-                                <Input value={lCode} onChange={(e) => setLCode(e.target.value)} placeholder={t('lotCodePlaceholder')} />
-                            </FormField>
-                            <FormField label={t('initialQuantity')} hint={t('initialQuantityHint')}>
-                                <Input inputMode="decimal" value={lQty} onChange={(e) => setLQty(e.target.value)} placeholder="0" />
-                            </FormField>
-                            <FormField label={t('expires')} hint={t('expiresHint')}>
-                                <DatePicker value={lExpires} onChange={setLExpires} clearable placeholder={t('datePlaceholder')} />
-                            </FormField>
-                            <FormField label={t('storageLocation')} hint={t('storageLocationHint')}>
-                                <Combobox
-                                    options={locationOptions}
-                                    selected={locationOptions.find((o) => o.value === lLocationId) ?? null}
-                                    setSelected={(o) => setLLocationId(o?.value ?? '')}
-                                    placeholder={t('storageLocationPlaceholder')}
-                                />
-                            </FormField>
-                        </div>
-                    </Modal.Body>
-                    <Modal.Actions>
-                        <Button variant="secondary" size="sm" type="button" onClick={() => setShowLot(false)}>{t('cancel')}</Button>
-                        <Button variant="primary" size="sm" type="submit" loading={busy} disabled={!lItemId || !lCode || busy}>{t('createLot')}</Button>
-                    </Modal.Actions>
-                </Modal.Form>
-            </Modal>
+            {/* The one way stock comes in. A new key per opening = a new form. */}
+            <DeliveryDialog
+                key={`delivery-${deliveryNo}`}
+                open={showDelivery}
+                setOpen={setShowDelivery}
+                products={items}
+                units={units ?? NO_UNITS}
+                categoryOptions={categoryOptions}
+                locationOptions={locationOptions}
+                costsAvailable={costsAvailable}
+                start={deliveryStart}
+                onSave={saveDelivery}
+            />
+
+            {stockCount && (
+                <CountDialog
+                    key={`count-${countNo}`}
+                    open={showCount}
+                    setOpen={setShowCount}
+                    count={stockCount}
+                    allProducts={items ?? NO_ITEMS}
+                    onSave={saveCount}
+                />
+            )}
 
             {/* Lot detail + movement */}
             <Modal showModal={!!activeLotId} setShowModal={(v) => !v && setActiveLotId(null)} size="lg" title={t('lotTitle')} description={t('lotDescriptionTop')}>
@@ -869,6 +1107,15 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                             </FormField>
                         </div>
                     )}
+                    {lotDetail && (
+                        <LotPriceBox
+                            key={lotDetail.id}
+                            unitSymbol={lotDetail.unit.symbol}
+                            price={lotDetail.unitCostAmount}
+                            supplier={lotDetail.supplier}
+                            onSave={(price) => priceLot(lotDetail.id, price)}
+                        />
+                    )}
                     {activeLotId && typeof window !== 'undefined' && (
                         <div className="mb-default flex items-center gap-default rounded-lg border border-border-subtle p-3">
                             <QrCode
@@ -882,6 +1129,16 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                             </p>
                         </div>
                     )}
+                    {lotDetail?.withdrawnAt ? (
+                        <div
+                            role="note"
+                            id="lot-withdrawn-note"
+                            className="mb-default space-y-tight rounded-lg border border-border-subtle p-3 text-sm text-content-muted"
+                        >
+                            <p>{t('harvestWithdrawnOn', { date: formatDate(lotDetail.withdrawnAt) })}</p>
+                            {yieldKeptFor === lotDetail.id && <p>{t('withdrawHarvestYieldKept')}</p>}
+                        </div>
+                    ) : (
                     <form id="movement-form" onSubmit={postMovement} className="space-y-default border-b border-border-subtle pb-default">
                         <ToggleGroup
                             ariaLabel={t('movementTypeAria')}
@@ -906,6 +1163,7 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                             </FormField>
                         )}
                     </form>
+                    )}
 
                     <div className="mt-default">
                         <Heading level={3}>{t('ledger')}</Heading>
@@ -916,7 +1174,7 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                                         <span className="flex items-center gap-compact">
                                             <StatusBadge variant={entry.quantityDelta < 0 ? 'error' : 'success'}>{humanizeStockType(entry.type)}</StatusBadge>
                                             <span className="text-content-muted">{formatDate(entry.occurredAt)}</span>
-                                            {entry.reason && <span className="text-content-subtle">· {entry.reason}</span>}
+                                            {entry.reason && <span className="text-content-subtle">· {stockReasonLabels[entry.reason] ?? entry.reason}</span>}
                                         </span>
                                         <span className={entry.quantityDelta < 0 ? 'text-content-error' : 'text-content-success'}>
                                             {entry.quantityDelta > 0 ? '+' : ''}
@@ -945,7 +1203,7 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
 
                     {/* Traceability — lot genealogy both ways (recall query). */}
                     <div className="mt-default border-t border-border-subtle pt-default">
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-compact">
                             <Heading level={3}>{t('traceability')}</Heading>
                             <div className="flex flex-wrap items-center justify-end gap-compact">
                                 {/* The same trace as a page of its own, read-only and
@@ -970,12 +1228,30 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                             </div>
                         </div>
                         {showTrace && (
-                            <div className="mt-default">
-                                {traceLoading && !trace ? (
+                            <div className="mt-default space-y-default">
+                                {/* A failed read is not an empty genealogy: in a recall that is a false all-clear. */}
+                                {!trace && traceError ? (
+                                    <div role="alert" id="lot-trace-error" className="flex flex-wrap items-center gap-compact">
+                                        <p className="text-sm text-content-error">{t('traceEvidenceLoadError')}</p>
+                                        <Button
+                                            variant="secondary"
+                                            size="sm"
+                                            type="button"
+                                            loading={traceLoading}
+                                            onClick={() => void mutateTrace()}
+                                        >
+                                            {t('traceRetry')}
+                                        </Button>
+                                    </div>
+                                ) : !trace ? (
                                     <p className="text-sm text-content-subtle">{t('loadingGenealogy')}</p>
-                                ) : trace ? (
+                                ) : (
                                     trace.ancestors.length === 0 && trace.descendants.length === 0 ? (
-                                        <p className="text-sm text-content-subtle">{t('genealogyEmpty')}</p>
+                                        <div className="space-y-tight">
+                                            <p className="text-sm text-content-subtle">{t('genealogyEmpty')}</p>
+                                            <TraceCutNote direction="upstream" completeness={trace.completeness?.upstream} />
+                                            <TraceCutNote direction="downstream" completeness={trace.completeness?.downstream} />
+                                        </div>
                                     ) : (
                                         <div className="space-y-default">
                                             <TraceGroup title={t('derivedFrom')} tone="muted" nodes={trace.ancestors} lotCodeById={traceLotCodes} />
@@ -983,31 +1259,88 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                                             <TraceGroup title={t('thisLot')} tone="emphasis" nodes={[trace.root]} lotCodeById={traceLotCodes} />
                                             <TraceGroup title={t('produced')} tone="muted" nodes={trace.descendants} lotCodeById={traceLotCodes} />
                                             <TraceCutNote direction="downstream" completeness={trace.completeness?.downstream} />
+                                            {trace.fieldsTruncated && (
+                                                <p role="note" id="trace-fields-cut" className="text-sm text-content-warning">{t('traceFieldsCut')}</p>
+                                            )}
                                         </div>
                                     )
-                                ) : (
-                                    <p className="text-sm text-content-subtle">{t('genealogyEmpty')}</p>
                                 )}
+                                {fieldlessHarvests.length > 0 && (
+                                    <p role="note" id="lot-harvest-without-field" className="text-sm text-content-warning">
+                                        {t('traceHarvestWithoutField', { codes: fieldlessHarvests.join(', ') })}
+                                    </p>
+                                )}
+                                {trace && <TraceUseGaps trace={trace} idPrefix="lot" max={5} />}
                             </div>
                         )}
                     </div>
 
+                    {/* A harvest recorded by mistake is withdrawn, not deleted. */}
+                    {lotDetail?.isHarvest && !lotDetail.withdrawnAt && (
+                        <div className="mt-default border-t border-border-subtle pt-default">
+                            <Button
+                                id="lot-withdraw-harvest"
+                                variant="secondary"
+                                size="sm"
+                                type="button"
+                                onClick={() => {
+                                    setWithdrawError(null);
+                                    setShowWithdraw(true);
+                                }}
+                            >
+                                {t('withdrawHarvest')}
+                            </Button>
+                        </div>
+                    )}
                 </Modal.Body>
                 <Modal.Actions>
                     <Button variant="secondary" size="sm" type="button" onClick={() => setActiveLotId(null)}>{t('close')}</Button>
                 </Modal.Actions>
             </Modal>
 
+            {/* Withdraw a harvest recorded by mistake */}
+            <Modal
+                showModal={showWithdraw && !!activeLotId}
+                setShowModal={(v) => !v && setShowWithdraw(false)}
+                size="md"
+                title={t('withdrawHarvestTitle')}
+                description={t('withdrawHarvestBody')}
+                preventDefaultClose={busy}
+            >
+                <Modal.Header title={t('withdrawHarvestTitle')} description={t('withdrawHarvestBody')} />
+                <Modal.Form id="withdraw-harvest-form" onSubmit={withdrawHarvest}>
+                    <Modal.Body>
+                        {withdrawError && (
+                            <div role="alert" className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error">{withdrawError}</div>
+                        )}
+                        <FormField label={t('reason')} required>
+                            <Input
+                                id="withdraw-harvest-reason"
+                                value={withdrawReason}
+                                maxLength={500}
+                                onChange={(e) => setWithdrawReason(e.target.value)}
+                                placeholder={t('withdrawHarvestReasonPlaceholder')}
+                            />
+                        </FormField>
+                    </Modal.Body>
+                    <Modal.Actions>
+                        <Button variant="secondary" size="sm" type="button" onClick={() => setShowWithdraw(false)}>{t('cancel')}</Button>
+                        <Button variant="destructive" size="sm" type="submit" loading={busy} disabled={!withdrawReason.trim() || busy}>
+                            {t('withdrawHarvest')}
+                        </Button>
+                    </Modal.Actions>
+                </Modal.Form>
+            </Modal>
+
             {/* Mobile-only FAB — the primary create action in the thumb zone
                 (md:hidden; the header buttons are the desktop affordance).
-                Opens the New product flow: a product is the foundational
-                record (the empty state's primary action too — a lot can't
-                exist without one). */}
+                Opens «Нова доставка», like the header and the empty state: it
+                adds the product too when the farm does not have it yet. */}
             <PullToRefresh onRefresh={() => mutate()} />
             <ScrollToTop />
             <Fab
-                onClick={openNewProduct}
-                label={t('fabLabel')}
+                onClick={openDelivery}
+                label={t('newDelivery')}
                 icon={<Plus aria-hidden className="h-6 w-6" />}
             />
         </ListPageShell>
@@ -1015,10 +1348,11 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
 }
 
 /**
- * Says that one direction of the trace was cut, and by which bound. A cut
- * trace is a partial recall: presenting it like a whole one is the failure
- * this note exists to prevent. Renders nothing when the direction is
- * complete or the server did not say (older servers send no completeness).
+ * Says that one direction of the trace was cut and by which bound, or that the
+ * server did not say. A cut trace is a partial recall: presenting it like a
+ * whole one is the failure this note exists to prevent, and silence about an
+ * older server's answer would present it just so. Renders nothing only when the
+ * direction is complete.
  */
 function TraceCutNote({
     direction,
@@ -1028,12 +1362,22 @@ function TraceCutNote({
     completeness: TraceDirectionCompleteness | undefined;
 }) {
     const t = useTranslations('inventory');
-    if (!completeness || completeness.status !== 'TRUNCATED') return null;
+    const up = direction === 'upstream';
+    if (!completeness) {
+        return (
+            <p role="note" className="text-sm text-content-warning">
+                {up ? t('traceStatusUpstreamUnknown') : t('traceStatusDownstreamUnknown')}
+            </p>
+        );
+    }
+    if (completeness.status !== 'TRUNCATED') return null;
     return (
         <p role="note" className="text-sm text-content-warning">
-            {direction === 'upstream' ? t('traceIncompleteUpstream') : t('traceIncompleteDownstream')}
+            {up ? t('traceIncompleteUpstream') : t('traceIncompleteDownstream')}
             {completeness.reasons.includes('DEPTH') ? ` ${t('traceCutDepth')}` : ''}
             {completeness.reasons.includes('WIDTH') ? ` ${t('traceCutWidth')}` : ''}
+            {completeness.reasons.includes('DERIVATION') ? ` ${t('traceCutDerivation')}` : ''}
+            {completeness.reasons.includes('MISSING_LOT') ? ` ${t('traceCutMissingLot')}` : ''}
         </p>
     );
 }
@@ -1090,9 +1434,11 @@ function TraceGroup({
                             className={`rounded-lg border px-3 py-2 ${tone === 'emphasis' ? 'border-border-emphasis bg-bg-muted' : 'border-border-subtle'}`}
                         >
                             <div className="flex items-center justify-between gap-compact">
-                                <span className="flex items-center gap-compact">
+                                {/* Wraps: with two badges a phone has no room left for the quantity. */}
+                                <span className="flex flex-wrap items-center gap-compact">
                                     <span className="font-medium text-content-emphasis">{n.lotCode}</span>
                                     <StatusBadge variant="neutral">{humanizeCategory(n.item.category)}</StatusBadge>
+                                    {n.withdrawnAt && <StatusBadge variant="warning">{t('traceWithdrawnLabel')}</StatusBadge>}
                                 </span>
                                 <span className="text-sm text-content-muted">
                                     {n.quantityOnHand} {n.unitSymbol}
@@ -1137,9 +1483,10 @@ function TraceGroup({
 /**
  * One witness path — how the trace reached a lot, from the traced lot to it:
  * each lot's code, and between two lots the kind of link that joins them. It
- * is ONE path, not every path (`edges` holds those). A DERIVATION step whose
- * harvest predates the season window gets a note: that harvest's source lots
- * may include inputs from earlier seasons.
+ * is ONE path, not every path (`edges` holds those). A DERIVATION step that is
+ * not vouched for as an input of its harvest's own season gets a note saying
+ * why: no earlier harvest on record, left outside by a correction, or a harvest
+ * recorded before the rule.
  */
 function WitnessPath({
     id,
@@ -1153,16 +1500,15 @@ function WitnessPath({
     lotCodeById: Map<string, string>;
 }) {
     const t = useTranslations('inventory');
-    const linkLabels = useMemo<Record<string, string>>(
-        () => ({
-            DERIVATION: t('traceLinkType.DERIVATION'),
-            MERGE: t('traceLinkType.MERGE'),
-            SPLIT: t('traceLinkType.SPLIT'),
-        }),
-        [t],
-    );
-    const codeOf = (lotId: string) => lotCodeById.get(lotId) ?? lotId;
-    const unbounded = witness.steps.filter((s) => s.type === 'DERIVATION' && s.seasonBounded === false);
+    const linkLabel = useLinkLabel();
+    const codeOf = (lotId: string) => lotCodeById.get(lotId) ?? t('traceLotNotFound');
+    const doubts = witness.steps.flatMap((s) => {
+        const doubt = seasonDoubtOf(s);
+        const code = codeOf(s.childLotId);
+        if (doubt === 'NO_EARLIER_HARVEST') return [{ id: s.linkId, text: t('traceNoEarlierHarvest', { code }) }];
+        if (doubt === 'OUTSIDE_SEASON') return [{ id: s.linkId, text: t('traceOutsideSeason', { code }) }];
+        return doubt === 'NOT_BOUNDED' ? [{ id: s.linkId, text: t('traceNotSeasonBounded', { code }) }] : [];
+    });
     return (
         <div id={id} className="mt-1 space-y-tight rounded-lg border border-border-subtle px-3 py-2">
             <ol aria-label={t('tracePathLabel', { code: lotCode })} className="space-y-tight text-sm">
@@ -1173,7 +1519,7 @@ function WitnessPath({
                             {step && (
                                 <p className="text-xs text-content-subtle">
                                     <span aria-hidden>{step.parentLotId === lotId ? '↑ ' : '↓ '}</span>
-                                    {linkLabels[step.type] ?? step.type}
+                                    {linkLabel(step)}
                                 </p>
                             )}
                             <p className="font-medium text-content-emphasis">{codeOf(lotId)}</p>
@@ -1181,9 +1527,9 @@ function WitnessPath({
                     );
                 })}
             </ol>
-            {unbounded.map((s) => (
-                <p key={s.linkId} role="note" className="text-xs text-content-warning">
-                    {t('traceNotSeasonBounded', { code: codeOf(s.childLotId) })}
+            {doubts.map((d) => (
+                <p key={d.id} role="note" className="text-xs text-content-warning">
+                    {d.text}
                 </p>
             ))}
         </div>

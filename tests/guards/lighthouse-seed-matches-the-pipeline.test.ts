@@ -25,6 +25,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { FARM_MEDIA_THUMB_DIMENSION } from '@/app-layer/usecases/farm-brand-media';
+import { FIRST_CONSENT_VERSION_NAMING_PHOTOS } from '@/lib/public-profile/consent';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const SEED = path.join(REPO_ROOT, 'scripts/seed-lighthouse-media.mjs');
@@ -52,18 +53,13 @@ describe('the Lighthouse seeding matches the image pipeline (#2062)', () => {
         });
     });
 
-    it('publishes the THUMBNAIL hashes, not the originals', () => {
+    it("publishes the LOGO's THUMBNAIL hash, not the original (#3802)", () => {
         // The decision `projectFarmBrand` makes. This script writes the
         // projection directly — going through that function would need a
         // tenant, a membership and an admin context — so it reproduces the
         // decision, and a reproduction can diverge.
-        //
-        // Pinned on the expression that selects what crosses. If somebody
-        // changes it back to `p.original.sha256` the page serves 2601 KB
-        // again, the budget fails, and without this the failure looks like a
-        // performance regression in the product rather than a broken fixture.
-        expect(source).toContain('photos.map((p) => p.thumb.sha256)');
-        expect(source).not.toContain('photos.map((p) => p.original.sha256)');
+        expect(source).toContain('[logoThumb.sha256, HANDLE]');
+        expect(source).not.toContain('[logo.sha256, HANDLE]');
     });
 
     it('sets the pairing the projection writer reads', () => {
@@ -71,12 +67,15 @@ describe('the Lighthouse seeding matches the image pipeline (#2062)', () => {
         // and falls back to the original — the correct fallback, and the wrong
         // thing to measure.
         expect(source).toContain('derivedFromSha256');
+        expect(source).toContain('[logo.sha256, logoThumb.sha256]');
     });
 
-    it('seeds the CEILING, so the budget bounds the worst real case', () => {
-        // `FARM_BRAND_MAX_PHOTOS` is 6. A seeding of two would pass while the
-        // cap allowed something that fails.
-        const m = source.match(/const PHOTO_COUNT = (\d+);/);
-        expect(m && Number(m[1])).toBe(6);
+    it('publishes NO photographs, because the product publishes none (#3802)', () => {
+        // `FIRST_CONSENT_VERSION_NAMING_PHOTOS` is null, so a gallery here
+        // would measure a page nobody can be served. When that constant is
+        // set, this assertion is the one to revisit, together with the seed.
+        expect(FIRST_CONSENT_VERSION_NAMING_PHOTOS).toBeNull();
+        expect(source).toContain(`"photoMediaHashes" = '{}'`);
+        expect(source).not.toMatch(/PHOTO_COUNT/);
     });
 });

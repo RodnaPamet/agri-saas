@@ -4,11 +4,10 @@
  * The assertions here are about the two rules that are easiest to break by
  * writing the obvious code:
  *
- *   · rule 5 — «Изтрий» must TOMBSTONE, not delete. `delete` is what a reader
- *     writes for "forget this", and it would let the next conversation that
- *     mentioned the same thing re-learn it from the same evidence, so the
- *     person's decision would not stick. The call SHAPE is the property, which
- *     is why this is asserted on the query rather than on a row count.
+ *   · rule 5 — «Изтрий» DELETES the row (owner ruling 2026-12-22; it used
+ *     to tombstone). The call SHAPE is the property: a delete scoped by
+ *     `userId`, which is the authorisation, asserted on the query rather than
+ *     on a row count.
  *   · rule 6 — an edit must set `editedByPerson`. Without it the extractor
  *     overwrites the correction and correcting a point is pointless, so the
  *     flag is the real effect of the verb and the new text is the side effect.
@@ -24,6 +23,7 @@ const findFirstOrThrow = jest.fn<Promise<unknown>, unknown[]>();
 const deleteMany = jest.fn<Promise<{ count: number }>, unknown[]>();
 const deleteOne = jest.fn<Promise<unknown>, unknown[]>();
 
+const convStamp = jest.fn<Promise<{ count: number }>, unknown[]>(async () => ({ count: 0 }));
 jest.mock('@/lib/prisma', () => ({
     prisma: {
         assistantMemoryFact: {
@@ -37,6 +37,12 @@ jest.mock('@/lib/prisma', () => ({
             deleteMany: (...a: unknown[]) => deleteMany(...a),
             delete: (...a: unknown[]) => deleteOne(...a),
         },
+        // forget-all runs both deletes in one transaction.
+        $transaction: (cb: (tx: unknown) => unknown) =>
+            cb({
+                assistantMemoryFact: { deleteMany: (...a: unknown[]) => deleteMany(...a) },
+                assistantConversation: { updateMany: (...a: unknown[]) => convStamp(...a) },
+            }),
     },
 }));
 jest.mock('@/lib/db-context', () => ({
@@ -59,6 +65,8 @@ const AT = new Date('2026-11-01T10:00:00.000Z');
 beforeEach(() => {
     jest.clearAllMocks();
     updateMany.mockResolvedValue({ count: 1 });
+    deleteMany.mockReset();
+    deleteMany.mockResolvedValue({ count: 1 });
     findMany.mockResolvedValue([{ id: 'f1', text: 'отглежда пшеница', sourceAt: AT }]);
     findFirstOrThrow.mockResolvedValue({ id: 'f1', text: 'поправено', sourceAt: AT });
 });
@@ -71,8 +79,9 @@ describe('listRememberedPoints', () => {
             orderBy: { sourceAt: string };
             take: number;
         };
-        // BOTH columns. `deletedAt` is the person's «Изтрий» (rule 5);
-        // `supersededAt` is the extractor retiring a point under rule 4. They
+        // BOTH columns. `deletedAt` was the person's «Изтрий» (rule 5) and
+        // `supersededAt` the extractor retiring a point under rule 4, before
+        // both became real deletes (2026-12-22); rows from then remain. They
         // are separate facts and separate columns, and a filter naming only
         // one shows points that have already been replaced.
         expect(args.where).toEqual({ userId: ME, deletedAt: null, supersededAt: null });
@@ -95,38 +104,40 @@ describe('listRememberedPoints', () => {
     });
 });
 
-describe('forget — rule 5, a tombstone and not a delete', () => {
-    it('sets deletedAt and calls NO delete', async () => {
+describe('forget — a real delete (owner ruling 2026-12-22)', () => {
+    it('deletes the row and writes NO tombstone', async () => {
         await forgetRememberedPoint(ME, 'f1');
-        const args = updateMany.mock.calls[0][0] as {
-            where: Record<string, unknown>;
-            data: { deletedAt: Date };
-        };
+        const args = deleteMany.mock.calls[0][0] as { where: Record<string, unknown> };
         expect(args.where).toEqual({ id: 'f1', userId: ME, deletedAt: null, supersededAt: null });
-        expect(args.data.deletedAt).toBeInstanceOf(Date);
-        // THE rule-5 assertion. Both doubles exist, so this can fail.
-        expect(deleteOne).not.toHaveBeenCalled();
-        expect(deleteMany).not.toHaveBeenCalled();
+        expect(updateMany).not.toHaveBeenCalled();
     });
 
     it('a point that is not mine is NOT FOUND, never forbidden', async () => {
         // A 403 would confirm the id exists, and these ids are about people.
-        updateMany.mockResolvedValue({ count: 0 });
+        deleteMany.mockResolvedValue({ count: 0 });
         await expect(forgetRememberedPoint(ME, 'someone-elses')).rejects.toThrow(
             /not found/i,
         );
     });
 
-    it('forget-all scopes by userId and reports the count', async () => {
-        updateMany.mockResolvedValue({ count: 4 });
+    it('forget-all deletes every row of the person but reports the VISIBLE count', async () => {
+        deleteMany
+            .mockResolvedValueOnce({ count: 4 }) // visible
+            .mockResolvedValueOnce({ count: 2 }); // superseded leftovers
         expect(await forgetAllRememberedPoints(ME)).toBe(4);
-        const args = updateMany.mock.calls[0][0] as { where: Record<string, unknown> };
-        // BOTH columns. `deletedAt` is the person's «Изтрий» (rule 5);
-        // `supersededAt` is the extractor retiring a point under rule 4. They
-        // are separate facts and separate columns, and a filter naming only
-        // one shows points that have already been replaced.
-        expect(args.where).toEqual({ userId: ME, deletedAt: null, supersededAt: null });
-        expect(deleteMany).not.toHaveBeenCalled();
+        const first = deleteMany.mock.calls[0][0] as { where: Record<string, unknown> };
+        const second = deleteMany.mock.calls[1][0] as { where: Record<string, unknown> };
+        // The count is what the person could see: BOTH columns narrow it.
+        expect(first.where).toEqual({ userId: ME, deletedAt: null, supersededAt: null });
+        // «Everything» leaves no older version behind.
+        expect(second.where).toEqual({ userId: ME });
+        expect(updateMany).not.toHaveBeenCalled();
+        // The person's conversations not yet read are marked read, in the
+        // same transaction, so none of them can bring a point back.
+        expect(convStamp).toHaveBeenCalledWith({
+            where: { userId: ME, extractedAt: null },
+            data: { extractedAt: expect.any(Date) },
+        });
     });
 });
 

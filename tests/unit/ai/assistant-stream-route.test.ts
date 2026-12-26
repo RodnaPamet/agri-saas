@@ -6,7 +6,12 @@
  * byte the route emitted for the fixture key. That is also what gives
  * `scanEgress` a caller — it shipped in #2584 with none, which #2578 records.
  */
+import { PAGE_FORMS } from '@/lib/assistant/page-forms';
 import { NextRequest } from 'next/server';
+import { makeRequestContext } from '../../helpers/make-context';
+import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
+import { MESSAGE_TARGETS, PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
+import { ASSISTANT_TOOLS } from '@/app-layer/ai/assistant/tools';
 
 // Both declare a rest parameter, because the factories below SPREAD into
 // them. `jest.fn(async () => undefined)` takes no arguments, so the spread is
@@ -27,11 +32,14 @@ const assertFeatureEnabled = jest.fn<Promise<undefined>, unknown[]>(async () => 
  * tests/unit/ai rather than trusting the issue's population.
  */
 // The AI-consent gate (owner ruling 2026-12-21) reads the person's row; this
-// suite is about the route past that gate, so the person has agreed.
+// suite is about the route past that gate, so the person has agreed — with
+// the SECOND switch ON by default, which is what every older test here was
+// written against. The «farm data» describe below turns it off.
 // tests/unit/ai-consent-route.test.ts covers the gate itself.
+const assertAiConsent = jest.fn<Promise<{ extraData: boolean }>, unknown[]>(async () => ({ extraData: true }));
 jest.mock('@/lib/legal/ai-consent', () => ({
     ...jest.requireActual('@/lib/legal/ai-consent'),
-    assertAiConsent: jest.fn(async () => undefined),
+    assertAiConsent: (...a: unknown[]) => assertAiConsent(...a),
 }));
 
 jest.mock('@/app-layer/ai/assistant/stage-timing-store', () => ({
@@ -43,6 +51,12 @@ jest.mock('@/app-layer/ai/routing', () => ({
 }));
 jest.mock('@/lib/feature-flags', () => ({
     assertFeatureEnabled: (...a: unknown[]) => assertFeatureEnabled(...a),
+}));
+/** Whether the farm is Agrent's own, which alone has the staff's forms. */
+const isPlatformTenant = jest.fn<boolean, unknown[]>(() => false);
+jest.mock('@/lib/auth/platform-support', () => ({
+    ...jest.requireActual('@/lib/auth/platform-support'),
+    isPlatformTenant: (...a: unknown[]) => isPlatformTenant(...a),
 }));
 jest.mock('@/app-layer/context', () => ({
     getTenantCtx: jest.fn(async () => ({
@@ -138,13 +152,13 @@ jest.mock('@/app-layer/usecases/assistant-conversation', () => ({
 // rule is that prose describes the value and never repeats it.
 const AWS_EXAMPLE = 'AKIAIOSFODNN7EXAMPLE'; // pragma: allowlist secret -- AWS's published example
 
-const ask = (body: unknown): [NextRequest, { params: Promise<{ tenantSlug: string }> }] => [
+const ask = (body: unknown, headers: Record<string, string> = {}): [NextRequest, { params: Promise<{ tenantSlug: string }> }] => [
     {
         json: async () => body,
         signal: { addEventListener: () => {} },
         nextUrl: { pathname: '/api/t/acme/assistant/stream', searchParams: new URLSearchParams() },
         method: 'POST',
-        headers: new Headers(),
+        headers: new Headers(headers),
         url: 'http://test/api/t/acme/assistant/stream',
     } as unknown as NextRequest,
     { params: Promise.resolve({ tenantSlug: 'acme' }) },
@@ -181,6 +195,7 @@ describe('POST /api/t/{slug}/assistant/stream (#2578)', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         assertFeatureEnabled.mockResolvedValue(undefined);
+        assertAiConsent.mockResolvedValue({ extraData: true });
     });
 
     it('streams thinking → answer → done for a clean answer', async () => {
@@ -251,12 +266,29 @@ describe('POST /api/t/{slug}/assistant/stream (#2578)', () => {
     });
 
     it('a budget refusal mid-call ends as the SPEND_CEILING halt', async () => {
-        completeWithRouting.mockRejectedValue(new Error('ai_budget_exceeded: monthly cap'));
+        const { AppError } = await import('@/lib/errors/types');
+        completeWithRouting.mockRejectedValue(
+            new AppError('monthly cap reached', 'AI_BUDGET_EXCEEDED', 403),
+        );
         const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
         const res = await POST(...ask({ question: 'нещо' }));
         const { events } = await drain(res);
         expect(payload(events).code).toBe('ASSISTANT_SPEND_CEILING');
         expect(payload(events).type).toBe('halt');
+    });
+
+    it('tells an unverified farm that a verified one gets more, and only that farm', async () => {
+        const { codedForbidden } = await import('@/lib/errors/types');
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        const saidFor = async (params: Record<string, string>) => {
+            completeWithRouting.mockRejectedValue(codedForbidden('AI_BUDGET_EXCEEDED', 'spent', params));
+            const { events } = await drain(await POST(...ask({ question: 'нещо' })));
+            expect(payload(events).code).toBe('ASSISTANT_SPEND_CEILING');
+            return String(payload(events).message);
+        };
+        const verified = /Потвърдено стопанство|verified farm/;
+        expect(await saidFor({ reason: 'unverified_farm' })).toMatch(verified);
+        expect(await saidFor({})).not.toMatch(verified);
     });
 
     /**
@@ -317,8 +349,25 @@ describe('POST /api/t/{slug}/assistant/stream (#2578)', () => {
             // test runs FIRST, and this asserts the order rather than trusting
             // the comment that explains it.
             const { AppError } = await import('@/lib/errors/types');
-            const budget = new AppError('ai_budget_exceeded: monthly cap', 'AI_BUDGET_EXCEEDED', 403);
+            const budget = new AppError('monthly cap reached', 'AI_BUDGET_EXCEEDED', 403);
             expect(await endingFor(budget)).toBe('ASSISTANT_SPEND_CEILING');
+        });
+
+        it.each([
+            ['AI_BUDGET_IN_USE', 409, 'ASSISTANT_BUDGET_IN_USE'],
+            ['AI_DEPLOYMENT_LIMIT_REACHED', 503, 'ASSISTANT_PAUSED'],
+        ])('%s has an ending of its own', async (code, status, expected) => {
+            // The spend-ceiling sentence says the farm used its month and the
+            // unavailable one says the model was not reached; both are false
+            // here. The message says "budget" to prove it is not what decides.
+            const { AppError } = await import('@/lib/errors/types');
+            expect(await endingFor(new AppError('monthly budget', code, status))).toBe(expected);
+        });
+
+        it('an ordinary failure that mentions a budget is not a spend ceiling', async () => {
+            expect(await endingFor(new Error('retry budget exhausted'))).toBe(
+                'ASSISTANT_PROVIDER_UNAVAILABLE',
+            );
         });
 
         it('the two codes carry OPPOSITE claims about the records', async () => {
@@ -600,6 +649,36 @@ describe('POST /api/t/{slug}/assistant/stream (#2578)', () => {
         expect(screen).toContain('selected: 1 row(s)');
     });
 
+    /**
+     * «Приключи тази задача» (#909). The model learns that a task is open and
+     * nothing that identifies it; the id stays with the tools.
+     */
+    it('an open task is named by its kind, and its id does not leave', async () => {
+        completeWithRouting.mockResolvedValue({ text: 'ок' });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        await POST(
+            ...ask({
+                question: 'приключи тази задача',
+                pageContext: { route: '/t/[tenantSlug]/farm-tasks/[taskId]', selectedIds: ['task-7'] },
+            }),
+        );
+        const [, , opts] = completeWithRouting.mock.calls[0] as [unknown, unknown, { messages: { role: string; content: string }[] }];
+        const screen = opts.messages.map((m) => m.content).join('\n');
+        expect(screen).toContain('openRecord: task');
+        expect(screen).not.toContain('task-7');
+    });
+
+    it('several ticked rows, and any other page, are not one open record', async () => {
+        const { openRecordOf, OPEN_RECORD_ROUTES } = await import('@/app-layer/ai/assistant/open-record');
+        const { PAGE_ROUTE_TEMPLATE_SET } = await import('@/lib/assistant/generated/page-routes');
+        const [route] = OPEN_RECORD_ROUTES as [string];
+        expect(openRecordOf({ route, selectedIds: ['a'] })).toEqual({ kind: 'task', id: 'a' });
+        expect(openRecordOf({ route, selectedIds: ['a', 'b'] })).toBeUndefined();
+        expect(openRecordOf({ route })).toBeUndefined();
+        expect(openRecordOf({ route: '/t/[tenantSlug]/farm-tasks', selectedIds: ['a'] })).toBeUndefined();
+        for (const served of OPEN_RECORD_ROUTES) expect(PAGE_ROUTE_TEMPLATE_SET.has(served)).toBe(true);
+    });
+
     it('PARCEL_DETAIL_ROUTE still names a route this app serves', async () => {
         const { PARCEL_DETAIL_ROUTE } = await import('@/app-layer/schemas/assistant');
         const { PAGE_ROUTE_TEMPLATE_SET } = await import('@/lib/assistant/generated/page-routes');
@@ -840,5 +919,210 @@ describe('answer_delta — streamed answer text', () => {
         const { events } = await drain(await POST(...ask({ question: 'и?' })));
         expect(events.filter((e) => e.type === 'answer_delta')).toHaveLength(0);
         expect(events.find((e) => e.type === 'answer')).toMatchObject({ text: 'Без точка накрая' });
+    });
+});
+
+/*
+ * The SECOND AI switch (owner ruling 2026-12-22), «Агрент да вижда данните на
+ * стопанството», asserted on what the route actually SENDS to the provider —
+ * every message and every tool definition of every call — rather than on
+ * which helpers it called. Each direction has a positive control: with the
+ * switch ON the same request carries the profile, the window, the screen and
+ * the farm tools, so an "off" assertion cannot pass because the fixture
+ * produced nothing to leak.
+ */
+describe('the second AI switch decides what reaches the provider (owner, 2026-12-22)', () => {
+    const PROFILE = 'PROFILE: grows wheat on 40 ha near Плевен';
+    const WINDOW = 'EARLIER: we sprayed block «Север» last Tuesday';
+    /*
+     * DERIVED from the registry, so a new tool is in this test the day it
+     * exists: `farmData` is required on every entry, ON must offer every
+     * tool and OFF exactly the `farmData: false` ones. And the OFF side is
+     * also held against a REVIEWED list — moving a tool to the side that is
+     * sent without the second switch costs an edit here, with its reason.
+     */
+    const ALL_TOOLS = Object.keys(ASSISTANT_TOOLS).sort();
+    const FARM_TOOLS = ALL_TOOLS.filter((n) => ASSISTANT_TOOLS[n]!.farmData);
+    const BASIC_TOOLS = ALL_TOOLS.filter((n) => !ASSISTANT_TOOLS[n]!.farmData);
+    const REVIEWED_BASIC: Record<string, string> = {
+        agrent_services: "the product's own guide; without the switch it is static — no module gate is read, so every farm gets the same answer",
+        soil_guide: 'the «Почва» guide, the same text for every farm',
+        list_promotions: 'the platform catalogue, narrowed only by a product word from the question',
+        lunar_calendar: 'computed from the date alone',
+        price_trends: 'market prices, the same for every farm',
+        propose_activity: 'a draft built from the question alone; it reads nothing',
+        propose_cost_entry: 'a draft built from the question alone; it reads nothing',
+        propose_listing: 'a draft built from the question alone; it reads no stock and no yields',
+        propose_offer_request: 'a draft over the published promotions, the same for every farm',
+        propose_staff_form: 'what Agrent\'s own staff publish to every farm; it reads no farm, and only the platform farm is offered it',
+        propose_stock_receipt: 'a draft built from the question alone; it reads no stock',
+        open_screen: 'the app\'s own screens; without the switch it looks up only books and channels, the same for every farm',
+    };
+
+    it('every registered tool is placed, and the basic side is the reviewed list', () => {
+        expect(ALL_TOOLS.length).toBeGreaterThanOrEqual(18);
+        for (const n of ALL_TOOLS) expect(typeof ASSISTANT_TOOLS[n]!.farmData).toBe('boolean');
+        expect(BASIC_TOOLS).toEqual(Object.keys(REVIEWED_BASIC).sort());
+        expect(FARM_TOOLS.length).toBeGreaterThan(0);
+    });
+
+    /** Offered on Agrent's own farm alone, whatever the app says it can open. */
+    const STAFF_TOOLS = ['propose_staff_form'];
+    const forAnyFarm = (tools: string[]) => tools.filter((n) => !STAFF_TOOLS.includes(n));
+
+    type Sent = { messages: { role: string; content: string }[]; tools?: { name: string }[] };
+    /** Everything the route handed the provider, across every call. */
+    function sent(): { text: string; toolNames: Set<string> } {
+        const calls = completeWithRouting.mock.calls.map((c) => c[2] as Sent);
+        expect(calls.length).toBeGreaterThan(0);
+        return {
+            text: calls.flatMap((c) => c.messages.map((m) => `${m.role}: ${m.content}`)).join('\n'),
+            toolNames: new Set(calls.flatMap((c) => (c.tools ?? []).map((t) => t.name))),
+        };
+    }
+
+    // An app that opens every form and screen, so the switch is the only thing that decides.
+    const request = () =>
+        ask(
+            {
+                question: 'Какво пръскахме миналата седмица?',
+                pageContext: { route: '/t/[tenantSlug]/journal', filters: { status: 'DRAFT' } },
+            },
+            {
+                'X-Agrent-Proposals': ['files',
+                    ...PROPOSAL_KINDS,
+                    ...CHANGE_SUBJECTS.map((s) => `change.${s}`),
+                    ...MESSAGE_TARGETS.map((t) => `message.${t}`),
+                    ...PAGE_FORMS.map((f) => `page_form.${f}`),
+                ].join(', '),
+                'X-Agrent-Actions': 'web',
+            },
+        );
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        isPlatformTenant.mockReturnValue(false);
+        assertFeatureEnabled.mockResolvedValue(undefined);
+        buildProfileBlock.mockResolvedValue(PROFILE);
+        loadWindow.mockResolvedValue([{ role: 'user', content: 'x' }, { role: 'user', content: 'now' }]);
+        renderWindow.mockReturnValue(WINDOW);
+        completeWithRouting.mockResolvedValue({ text: 'ок' });
+    });
+
+    afterAll(() => {
+        buildProfileBlock.mockResolvedValue(null);
+        loadWindow.mockResolvedValue([]);
+        renderWindow.mockReturnValue('');
+    });
+
+    it('ON: the profile, the window, the screen and the farm tools are sent', async () => {
+        assertAiConsent.mockResolvedValue({ extraData: true });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        await drain(await POST(...request()));
+
+        const out = sent();
+        expect(out.text).toContain(PROFILE);
+        expect(out.text).toContain(WINDOW);
+        expect(out.text).toMatch(/DRAFT/);
+        expect([...out.toolNames].sort()).toEqual(forAnyFarm(ALL_TOOLS));
+        expect(out.text).not.toContain('has NOT allowed');
+    });
+
+    it('Agrent\'s own farm is offered its staff\'s forms as well (#3891)', async () => {
+        isPlatformTenant.mockReturnValue(true);
+        assertAiConsent.mockResolvedValue({ extraData: true });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        await drain(await POST(...request()));
+        expect([...sent().toolNames].sort()).toEqual(ALL_TOOLS);
+    });
+
+    it('OFF: only the question and fixed instructions — no profile, window, screen or farm tool', async () => {
+        assertAiConsent.mockResolvedValue({ extraData: false });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        await drain(await POST(...request()));
+
+        const out = sent();
+        expect(out.text).toContain('Какво пръскахме миналата седмица?');
+        expect(out.text).not.toContain(PROFILE);
+        expect(out.text).not.toContain(WINDOW);
+        expect(out.text).not.toMatch(/DRAFT/);
+        expect(out.text).not.toContain('/journal');
+        // Exactly the basic tools — every farm tool, current and future, absent.
+        expect([...out.toolNames].sort()).toEqual(forAnyFarm(BASIC_TOOLS));
+        // Not READ either, so nothing farm-derived exists in the request.
+        expect(buildProfileBlock).not.toHaveBeenCalled();
+        expect(loadWindow).not.toHaveBeenCalled();
+        // And the model is told to say why, and where to turn it on.
+        expect(out.text).toContain('has NOT allowed');
+        expect(out.text).toContain('Асистентът да вижда данните на стопанството');
+        expect(out.text).toMatch(/do not see the earlier messages of this\s+conversation/);
+        // A follow-up question cannot work — ask for everything in one message.
+        expect(out.text).toMatch(/Do not ask a follow-up\s+question/);
+        expect(out.text).toContain('ONE message');
+        // And the English name, for an English answer.
+        expect(out.text).toContain("Let the assistant see the farm's data");
+        expect(out.text).toContain('«Профил» → «Функции с изкуствен интелект»');
+    });
+
+    it('OFF: a farm tool the model asks for anyway is not run', async () => {
+        assertAiConsent.mockResolvedValue({ extraData: false });
+        completeWithRouting
+            .mockResolvedValueOnce({
+                text: '',
+                toolCalls: [{ id: 'c1', name: 'list_journal_entries', arguments: '{}' }],
+            } as never)
+            .mockResolvedValue({ text: 'ок' });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        const { events } = await drain(await POST(...request()));
+        expect(events.find((e) => e.type === 'tool_result')).toMatchObject({
+            name: 'list_journal_entries',
+            ok: false,
+        });
+        // Refused as a tool that does not exist — not run and failed, which a
+        // missing database would also produce in this suite.
+        expect(sent().text).toContain('No such tool: list_journal_entries');
+    });
+
+    it('an app that names its forms is offered those, and one that says nothing the first three (#3886)', async () => {
+        assertAiConsent.mockResolvedValue({ extraData: true });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        const proposing = () => [...sent().toolNames].flatMap((n) => ASSISTANT_TOOLS[n]!.proposes ?? []).sort();
+
+        await drain(await POST(...ask({ question: 'кога' }, { 'x-agrent-proposals': 'cost, something_newer' })));
+        expect(proposing()).toEqual(['cost']);
+
+        completeWithRouting.mockClear();
+        await drain(await POST(...ask({ question: 'кога' })));
+        expect(proposing()).toEqual(['activity', 'cost', 'treatment']);
+    });
+
+    it('a screen the model opens reaches the app that can open one, and no other (#3897)', async () => {
+        assertAiConsent.mockResolvedValue({ extraData: false });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        const { getTenantCtx } = await import('@/app-layer/context');
+        const asked = () => {
+            // Whether the page may be opened is read from the person's rights.
+            jest.mocked(getTenantCtx).mockResolvedValueOnce(
+                makeRequestContext('EDITOR', { userId: 'u1', tenantId: 't1' }) as never,
+            );
+            completeWithRouting
+                .mockResolvedValueOnce({
+                    text: '',
+                    toolCalls: [{ id: 'c1', name: 'open_screen', arguments: '{"screen":"account.open"}' }],
+                } as never)
+                .mockResolvedValue({ text: 'Отварям.' });
+        };
+
+        asked();
+        const web = await drain(await POST(...ask({ question: 'отвори профила ми' }, { 'X-Agrent-Actions': 'web' })));
+        expect(web.events.find((e) => e.type === 'answer')).toMatchObject({
+            open: { key: 'account.open', mode: 'now', web: expect.stringMatching(/^\//) },
+        });
+
+        completeWithRouting.mockReset();
+        asked();
+        const other = await drain(await POST(...ask({ question: 'отвори профила ми' })));
+        expect(other.events.find((e) => e.type === 'answer')).not.toHaveProperty('open');
+        expect(sent().toolNames.has('open_screen')).toBe(false);
     });
 });

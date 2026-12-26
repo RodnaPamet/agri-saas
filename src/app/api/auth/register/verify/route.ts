@@ -34,7 +34,9 @@
 import { NextRequest } from 'next/server';
 
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { assertPasswordAccountsOpen } from '@/lib/auth/password-accounts';
 import { jsonResponse } from '@/lib/api-response';
+import { retireAccessBeforeAddressProof } from '@/lib/auth/first-address-proof';
 import { hashPassword, validatePasswordPolicy } from '@/lib/auth/passwords';
 import { checkPasswordAgainstHIBP } from '@/lib/security/password-check';
 import { AuthRegisterVerifySchema } from '@/lib/schemas';
@@ -55,6 +57,8 @@ const SAME_FAILURE = { error: 'invalid_code' } as const;
 
 export const POST = withApiErrorHandling(
     async (req: NextRequest) => {
+        // It sets the password, so it closes with step 1.
+        assertPasswordAccountsOpen();
         let body: unknown;
         try {
             body = await req.json();
@@ -75,21 +79,18 @@ export const POST = withApiErrorHandling(
         // into a verified account whose password the attacker knew. Whoever
         // proves the mailbox here sets the password, checked exactly as at
         // `register/start`, before the code is spent.
-        let newPasswordHash: string | null = null;
-        if (password !== undefined) {
-            const policy = validatePasswordPolicy(password);
-            if (!policy.ok) {
-                return jsonResponse({ error: 'invalid_request' }, { status: 400 });
-            }
-            const hibp = await checkPasswordAgainstHIBP(password);
-            if (hibp.breached) {
-                return jsonResponse(
-                    { error: 'This password appears in known data breaches. Please choose a different password.' },
-                    { status: 400 },
-                );
-            }
-            newPasswordHash = await hashPassword(password);
+        const policy = validatePasswordPolicy(password);
+        if (!policy.ok) {
+            return jsonResponse({ error: 'invalid_request' }, { status: 400 });
         }
+        const hibp = await checkPasswordAgainstHIBP(password);
+        if (hibp.breached) {
+            return jsonResponse(
+                { error: 'This password appears in known data breaches. Please choose a different password.' },
+                { status: 400 },
+            );
+        }
+        const newPasswordHash = await hashPassword(password);
 
         const email = normaliseEmail(rawEmail);
         const supplied = code.trim();
@@ -121,12 +122,25 @@ export const POST = withApiErrorHandling(
         // and the call needs no row to exist — if the user vanished between
         // issue and verify, count is 0 and the response is still the uniform
         // failure rather than a 500.
-        const { count } = await prisma.user.updateMany({
-            where: {
-                emailHash: { in: hashForLookupCandidates(email) },
-                emailVerified: null,
-            },
-            data: { emailVerified: new Date(), ...(newPasswordHash ? { passwordHash: newPasswordHash } : {}) },
+        //
+        // The same transaction retires every other way in that predates the
+        // proof (see `first-address-proof`).
+        const count = await prisma.$transaction(async (tx) => {
+            const unproved = await tx.user.findFirst({
+                where: {
+                    emailHash: { in: hashForLookupCandidates(email) },
+                    emailVerified: null,
+                },
+                select: { id: true },
+            });
+            if (!unproved) return 0;
+            const now = new Date();
+            const claimed = await tx.user.updateMany({
+                where: { id: unproved.id, emailVerified: null },
+                data: { emailVerified: now, passwordHash: newPasswordHash },
+            });
+            if (claimed.count === 1) await retireAccessBeforeAddressProof(tx, unproved.id, now);
+            return claimed.count;
         });
 
         if (count === 0) {

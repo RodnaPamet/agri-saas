@@ -285,11 +285,14 @@ export async function createYieldRecord(
  * arrives exactly where it is least likely to have been tested. The
  * typechecker caught this one: `tPerHa` is computed by `toDto` and was
  * missing from the replay.
+ *
+ * Deleted since or not: the deleted row still holds the key, so a new one could
+ * not be written under it, and a retry must not undo a deletion.
  */
 async function findByClientMutationId(ctx: RequestContext, clientMutationId: string) {
     const row = await runInTenantContext(ctx, (db) =>
         db.yieldRecord.findFirst({
-            where: { tenantId: ctx.tenantId, clientMutationId, deletedAt: null },
+            where: { tenantId: ctx.tenantId, clientMutationId },
             include: YIELD_INCLUDE,
         }),
     );
@@ -412,6 +415,12 @@ export interface HarvestYieldInput {
     plantingIds?: string[];
     /** The entry's occurrence date — the harvest date. */
     occurredAt: Date;
+    /**
+     * The entry's earlier harvest was withdrawn. The yield that one minted gives
+     * way to this one: a withdrawal leaves it for a person to settle, and asking
+     * for the real harvest to be counted settles it.
+     */
+    replacesWithdrawn?: boolean;
 }
 
 export interface HarvestYieldResult {
@@ -475,9 +484,9 @@ export async function recordYieldFromHarvest(
     // guarantee; this read turns the collision into a clean no-op.
     const existing = await db.yieldRecord.findFirst({
         where: { logEntryId: input.logEntryId, tenantId: ctx.tenantId },
-        select: { id: true, grossTonnes: true },
+        select: { id: true, grossTonnes: true, deletedAt: true },
     });
-    if (existing) {
+    if (existing && !input.replacesWithdrawn) {
         return {
             ...empty,
             yieldRecordId: existing.id,
@@ -534,6 +543,19 @@ export async function recordYieldFromHarvest(
         locationId = parcel?.locationId ?? null;
     }
 
+    // One entry holds one yield, deleted ones included, so the old row lets go of
+    // it. It is kept, deleted, rather than written over: what somebody typed on
+    // it (moisture, area) was measured on another harvest.
+    if (existing) {
+        await db.yieldRecord.updateMany({
+            where: { id: existing.id, tenantId: ctx.tenantId },
+            data: {
+                logEntryId: null,
+                ...(existing.deletedAt ? {} : { deletedAt: new Date(), deletedByUserId: ctx.userId ?? null }),
+            },
+        });
+    }
+
     const commodity = sanitizePlainText(item.name);
     const record = await db.yieldRecord.create({
         data: {
@@ -567,13 +589,65 @@ export async function recordYieldFromHarvest(
             category: 'entity_lifecycle',
             entityName: 'YieldRecord',
             operation: 'created',
-            after: { commodity, grossTonnes, seasonId, logEntryId: input.logEntryId },
+            after: {
+                commodity,
+                grossTonnes,
+                seasonId,
+                logEntryId: input.logEntryId,
+                ...(existing ? { replacedYieldRecordId: existing.id } : {}),
+            },
             summary: `Recorded ${grossTonnes} t of ${commodity} from a journal harvest`,
             source: 'journal_harvest',
         },
     });
 
     return { yieldRecordId: record.id, grossTonnes, commodity, plantingId, seasonId };
+}
+
+/**
+ * The yield made from a harvest follows the harvest's corrected date, but only
+ * while it still carries the entry's old one: a date somebody typed on the yield
+ * page is theirs. `entries` hold the dates from BEFORE the correction.
+ *
+ * Writes an audit row, so call it after the stock lock (`lockStockLedger`).
+ */
+export async function moveHarvestYieldDates(
+    db: PrismaTx,
+    ctx: RequestContext,
+    entries: ReadonlyArray<{ id: string; occurredAt: Date }>,
+    harvestedAt: Date,
+): Promise<void> {
+    const was = new Map(
+        entries.filter((e) => e.occurredAt.getTime() !== harvestedAt.getTime()).map((e) => [e.id, e.occurredAt]),
+    );
+    if (was.size === 0) return;
+    const yields = await db.yieldRecord.findMany({
+        where: { tenantId: ctx.tenantId, logEntryId: { in: [...was.keys()] }, deletedAt: null },
+        select: { id: true, logEntryId: true, harvestedAt: true },
+    });
+    const ids = yields
+        .filter((y) => y.logEntryId !== null && y.harvestedAt?.getTime() === was.get(y.logEntryId)?.getTime())
+        .map((y) => y.id);
+    if (ids.length === 0) return;
+    await db.yieldRecord.updateMany({
+        // The old dates again: a person may save one between the read and this.
+        where: { tenantId: ctx.tenantId, id: { in: ids }, harvestedAt: { in: [...was.values()] } },
+        data: { harvestedAt },
+    });
+    await logEvent(db, ctx, {
+        action: 'UPDATE',
+        entityType: 'YieldRecord',
+        entityId: ids[0],
+        details: 'Yield record re-dated with its harvest',
+        detailsJson: {
+            category: 'entity_lifecycle',
+            entityName: 'YieldRecord',
+            operation: 'updated',
+            changedFields: ['harvestedAt'],
+            after: { harvestedAt: harvestedAt.toISOString(), yieldRecordIds: ids.slice(0, 50), yieldRecords: ids.length },
+            summary: 'Yield record re-dated: the date of its harvest was corrected',
+        },
+    });
 }
 
 export async function updateYieldRecord(ctx: RequestContext, id: string, input: UpdateYieldRecordInput) {

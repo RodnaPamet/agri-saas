@@ -63,7 +63,6 @@ jest.mock('@/lib/audit/org-audit-writer', () => ({
 }));
 
 import {
-    addOrgMember,
     changeOrgMemberRole,
     removeOrgMember,
 } from '@/app-layer/usecases/org-members';
@@ -125,75 +124,6 @@ function callsByAction(action: string): OrgAuditCall[] {
         .map((call) => call[0] as OrgAuditCall)
         .filter((arg) => arg.action === action);
 }
-
-// ── addOrgMember ──────────────────────────────────────────────────
-
-describe('addOrgMember — org audit emission', () => {
-    function setupHappyPath(role: 'ORG_ADMIN' | 'ORG_READER', provisioningCount = 0) {
-        userUpsertMock.mockResolvedValue({ id: 'user-target', email: 'x@y.com' });
-        orgMembershipFindUniqueMock.mockResolvedValue(null);
-        orgMembershipCreateMock.mockResolvedValue({
-            id: 'mem-1',
-            organizationId: 'org-1',
-            userId: 'user-target',
-            role,
-        });
-        if (role === 'ORG_ADMIN') {
-            const tenantIds = Array.from({ length: provisioningCount }, (_, i) => `t-${i + 1}`);
-            provisionOrgAdminMock.mockResolvedValue({
-                created: provisioningCount,
-                skipped: 0,
-                totalConsidered: provisioningCount,
-                tenantIds,
-            });
-        }
-    }
-
-    it('emits ORG_MEMBER_ADDED with role + provisioning summary in detailsJson', async () => {
-        setupHappyPath('ORG_ADMIN', 3);
-        await addOrgMember(ctxFor(), { userEmail: 'x@y.com', role: 'ORG_ADMIN' });
-
-        const added = callsByAction('ORG_MEMBER_ADDED');
-        expect(added).toHaveLength(1);
-        expect(added[0].organizationId).toBe('org-1');
-        expect(added[0].actorUserId).toBe('caller-1');
-        expect(added[0].targetUserId).toBe('user-target');
-        expect(added[0].detailsJson).toMatchObject({
-            role: 'ORG_ADMIN',
-            provisionedTenantCount: 3,
-        });
-    });
-
-    it('also emits ORG_ADMIN_PROVISIONED_TO_TENANTS with the tenant list when fan-out fires', async () => {
-        setupHappyPath('ORG_ADMIN', 2);
-        await addOrgMember(ctxFor(), { userEmail: 'x@y.com', role: 'ORG_ADMIN' });
-
-        const provisioned = callsByAction('ORG_ADMIN_PROVISIONED_TO_TENANTS');
-        expect(provisioned).toHaveLength(1);
-        expect(provisioned[0].targetUserId).toBe('user-target');
-        expect(provisioned[0].detailsJson).toMatchObject({
-            trigger: 'org_member_added',
-            tenantCount: 2,
-            tenantIds: ['t-1', 't-2'],
-            role: 'AUDITOR',
-        });
-    });
-
-    it('does NOT emit ORG_ADMIN_PROVISIONED_TO_TENANTS for ORG_READER', async () => {
-        setupHappyPath('ORG_READER');
-        await addOrgMember(ctxFor(), { userEmail: 'x@y.com', role: 'ORG_READER' });
-        expect(callsByAction('ORG_ADMIN_PROVISIONED_TO_TENANTS')).toHaveLength(0);
-        expect(callsByAction('ORG_MEMBER_ADDED')).toHaveLength(1);
-    });
-
-    it('does NOT emit ORG_ADMIN_PROVISIONED_TO_TENANTS when fan-out created 0 rows', async () => {
-        setupHappyPath('ORG_ADMIN', 0);
-        await addOrgMember(ctxFor(), { userEmail: 'x@y.com', role: 'ORG_ADMIN' });
-        expect(callsByAction('ORG_ADMIN_PROVISIONED_TO_TENANTS')).toHaveLength(0);
-        // ORG_MEMBER_ADDED still fires because the privilege was granted.
-        expect(callsByAction('ORG_MEMBER_ADDED')).toHaveLength(1);
-    });
-});
 
 // ── removeOrgMember ──────────────────────────────────────────────
 

@@ -28,7 +28,7 @@
  * `if (recipientUserId)` cannot distinguish three different things, and all
  * three take the same branch:
  *
- *   1. a kind that legitimately has no recipient — `PROFILE`, `THREAD`. Fine.
+ *   1. a kind that legitimately has no recipient — `THREAD`. Fine.
  *   2. a kind whose arm nobody wrote. A compliance gap, and silent.
  *   3. a real id that resolved to nothing — a deleted row.
  *
@@ -40,9 +40,10 @@
  *
  * ## It derives from `REMOVABLE_SUBJECT_KINDS`, not from the enum
  *
- * `PROFILE` and `THREAD` are reportable and deliberately recipientless — a
- * profile's removable surface is P6's `FarmBrand`, and a thread is a collection
- * whose removal shape nobody has decided. Ranging over `ReportSubjectKind`
+ * `THREAD` is reportable and deliberately recipientless — a thread is a
+ * collection whose removal shape nobody has decided. (`PROFILE` was here too
+ * until the 2026-12-21 takedown ruling made a farm page removable, with every
+ * active owner as its recipient.) Ranging over `ReportSubjectKind`
  * would force an arm for both and the guard would be wrong rather than strict.
  * `DIRECT_MESSAGE` is the same: reportable, and NOT removable by owner ruling
  * (2026-11-08 — suspension is the remedy there).
@@ -118,7 +119,9 @@ describe('#2955 — a removable kind cannot ship without a way to explain the re
         ...bodyOf(moderation, 'async function removeSubjectOnTx').matchAll(/case '([A-Z_]+)'/g),
     ].map((m) => m[1]);
     const recipientArms = [
-        ...bodyOf(queue, 'export async function resolveContentRecipient').matchAll(
+        // The PLURAL holds the arms since the 2026-12-21 profile takedown
+        // (a farm page has several owners); the singular delegates to it.
+        ...bodyOf(queue, 'export async function resolveContentRecipients(').matchAll(
             /subjectKind === '([A-Z_]+)'/g,
         ),
     ].map((m) => m[1]);
@@ -135,8 +138,10 @@ describe('#2955 — a removable kind cannot ship without a way to explain the re
         // And the extraction must not have swallowed a comment: `DIRECT_MESSAGE`
         // appears in the prose beside the constant and must NOT be in the list.
         expect(removable).not.toContain('DIRECT_MESSAGE');
-        expect(removable).not.toContain('PROFILE');
         expect(removable).not.toContain('THREAD');
+        // And PROFILE IS in it — owner ruling 2026-12-21, a moderator can take
+        // a public farm page down. A positive control on the extraction too.
+        expect(removable).toContain('PROFILE');
 
         console.log(
             `[removable-recipient-arms] removable=${removable.length} `
@@ -161,9 +166,9 @@ describe('#2955 — a removable kind cannot ship without a way to explain the re
     it('does NOT demand an arm for a kind that is deliberately recipientless', () => {
         // The positive control in the other direction. A guard ranging over the
         // whole enum would pass every assertion above and be WRONG — it would
-        // demand a recipient for `PROFILE`, `THREAD` and `DIRECT_MESSAGE`,
+        // demand a recipient for `THREAD` and `DIRECT_MESSAGE`,
         // which is the owner's ruling inverted.
-        for (const kind of ['PROFILE', 'THREAD', 'DIRECT_MESSAGE']) {
+        for (const kind of ['THREAD', 'DIRECT_MESSAGE']) {
             expect(removable).not.toContain(kind);
         }
         expect(recipientArms).not.toContain('DIRECT_MESSAGE');

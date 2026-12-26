@@ -3,11 +3,16 @@ import { toSlug } from '@/lib/bg-transliterate';
 import { KnowledgeRepository, KnowledgeFilters } from '../repositories/KnowledgeRepository';
 import { KnowledgeVersionRepository } from '../repositories/KnowledgeVersionRepository';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
+import { assertActiveMembers } from '../policies/member.policies';
 import { logEvent } from '../events/audit';
 import { badRequest, forbidden, codedNotFound } from '@/lib/errors/types';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { runInTenantContext } from '@/lib/db-context';
+import { recipientLocaleForUser } from '@/lib/email/recipient-locale';
+import { articleLanguageFromText } from '@/lib/knowledge/article-language';
 import { sanitizePlainText, sanitizeRichTextHtml } from '@/lib/security/sanitize';
 import { enqueue } from '../jobs/queue';
+import { syncArticleChunks } from '../services/knowledge-chunks';
 import { logger } from '@/lib/observability/logger';
 import {
     soilGuide,
@@ -119,10 +124,10 @@ function assertValidBbchRange(min: number | null | undefined, max: number | null
 }
 
 /**
- * Fire-and-forget enqueue of the reindex job (S4/S5) — publish makes an
- * article's content retrievable, archive/unpublish must remove it from
- * retrieval (an archived SOP must never keep being cited as current). A
- * queue failure must never fail the publish/archive request itself, so
+ * Fire-and-forget enqueue of the reindex job (S4/S5). The article's chunks
+ * already changed inside the caller's transaction (`syncArticleChunks`), so a
+ * lost job never leaves old text citable; what waits for it is the vectors of
+ * the new text. A queue failure must never fail the publish/archive request itself, so
  * this only logs on error, as the (since retired) `classify-photo` enqueue
  * in `journal.ts` did.
  */
@@ -138,6 +143,14 @@ async function enqueueReindex(ctx: RequestContext, articleId: string): Promise<v
         });
     }
 }
+
+/**
+ * The fields `reindex-knowledge-article` copies onto every chunk. Retrieval
+ * reads the copy, so an edit to one of them on a PUBLISHED article changes
+ * nothing until the chunks are rewritten. The title is here because it names
+ * the source when the article states none.
+ */
+const CHUNK_MIRRORED_FIELDS = ['title', 'language', 'cropTags', 'regions', 'bbchStageMin', 'bbchStageMax'] as const;
 
 // ─── Reads ───
 
@@ -166,7 +179,17 @@ export async function getArticle(ctx: RequestContext, id: string) {
     return runInTenantContext(ctx, async (db) => {
         const article = await KnowledgeRepository.getById(db, ctx, id);
         if (!article) throw codedNotFound('ARTICLE_NOT_FOUND', 'That article was not found.');
-        const versions = await KnowledgeVersionRepository.listByArticle(db, ctx, id);
+        // The list's status floor, on the single read too: a reader who holds
+        // the id of an unreviewed or retired article gets the same not-found.
+        if (!ctx.permissions.canWrite && article.status !== 'PUBLISHED') {
+            throw codedNotFound('ARTICLE_NOT_FOUND', 'That article was not found.');
+        }
+        const allVersions = await KnowledgeVersionRepository.listByArticle(db, ctx, id);
+        // A version above the current one is a draft of the next edition.
+        const current = allVersions.find((v) => v.id === article.currentVersionId);
+        const versions = ctx.permissions.canWrite
+            ? allVersions
+            : allVersions.filter((v) => current && v.versionNumber <= current.versionNumber);
         let acknowledged = false;
         if (article.currentVersionId) {
             const ack = await db.knowledgeAcknowledgement.findUnique({
@@ -196,10 +219,28 @@ export interface CreateArticleInput {
     content?: string | null;
 }
 
-export async function createArticle(ctx: RequestContext, data: CreateArticleInput) {
+export async function createArticle(ctx: RequestContext, data: CreateArticleInput, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
     assertValidBbchRange(data.bbchStageMin, data.bbchStageMax);
-    return runInTenantContext(ctx, async (db) => {
+    // No dialog asks for the language: the text's own when it says enough to
+    // tell, else the language the author uses the app in. Read before the
+    // transaction opens, because it uses the global client.
+    const language =
+        data.language ||
+        articleLanguageFromText(data.title, data.summary, data.content) ||
+        (await recipientLocaleForUser(ctx.userId));
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'knowledge-article',
+        body: { ...data },
+        read: (db, id) =>
+            db.knowledgeArticle.findFirst({
+                where: { id, tenantId: ctx.tenantId, deletedAt: null },
+                select: { id: true, slug: true, title: true },
+            }),
+        recordId: (row) => row.id,
+    }, async (db) => {
+        await assertActiveMembers(db, ctx, data.ownerUserId);
         // Unique slug per tenant (collision-checked, mirrors createPolicy).
         let base = slugify(data.title) || 'article';
         let slug = base;
@@ -218,7 +259,7 @@ export async function createArticle(ctx: RequestContext, data: CreateArticleInpu
             summary: data.summary != null ? sanitizePlainText(data.summary) : null,
             category: data.category != null ? sanitizePlainText(data.category) : null,
             ownerUserId: data.ownerUserId,
-            language: data.language,
+            language,
             source: data.source != null ? sanitizePlainText(data.source) : null,
             cropTags: sanitizeTagArray(data.cropTags),
             regions: sanitizeTagArray(data.regions),
@@ -272,6 +313,10 @@ export interface UpdateArticleMetadataInput {
  * `currentVersionId` or `status`. WRITE-gated: any editor may correct
  * metadata, the same floor as drafting a new version; publish/archive
  * stay ADMIN-gated separately.
+ *
+ * On a PUBLISHED article, a change to a field the retrieval chunks copy
+ * rewrites them in the same transaction, and enqueues the reindex after the
+ * commit like publish and archive.
  */
 export async function updateArticleMetadata(
     ctx: RequestContext,
@@ -283,10 +328,17 @@ export async function updateArticleMetadata(
     // together (see assertValidBbchRange) — a lone field is ambiguous
     // against whatever half of the range is already stored.
     assertValidBbchRange(data.bbchStageMin, data.bbchStageMax);
-    return runInTenantContext(ctx, async (db) => {
+    let chunksAreStale = false;
+    const result = await runInTenantContext(ctx, async (db) => {
         const article = await KnowledgeRepository.getById(db, ctx, articleId);
         if (!article) throw codedNotFound('ARTICLE_NOT_FOUND', 'That article was not found.');
         assertTenantOwned(article);
+        // The owner's name is read back with the article, so the person named
+        // has to be one this farm already knows (#3208). An owner who has
+        // since left is not re-checked: only a CHANGE is a claim.
+        if (data.ownerUserId !== article.ownerUserId) {
+            await assertActiveMembers(db, ctx, data.ownerUserId);
+        }
 
         const title = data.title !== undefined ? sanitizePlainText(data.title) : undefined;
         if (title !== undefined && !title) throw badRequest('Title is required');
@@ -295,7 +347,7 @@ export async function updateArticleMetadata(
             (k) => data[k] !== undefined,
         );
 
-        await KnowledgeRepository.updateMetadata(db, ctx, articleId, {
+        const update = {
             title,
             summary: sanitizeOptional(data.summary),
             category: sanitizeOptional(data.category),
@@ -305,7 +357,14 @@ export async function updateArticleMetadata(
             regions: sanitizeTagArray(data.regions),
             bbchStageMin: data.bbchStageMin,
             bbchStageMax: data.bbchStageMax,
-        });
+        };
+        await KnowledgeRepository.updateMetadata(db, ctx, articleId, update);
+        chunksAreStale =
+            article.status === 'PUBLISHED' &&
+            CHUNK_MIRRORED_FIELDS.some(
+                (f) => update[f] !== undefined && JSON.stringify(update[f]) !== JSON.stringify(article[f]),
+            );
+        if (chunksAreStale) await syncArticleChunks(db, ctx.tenantId, articleId);
 
         await logEvent(db, ctx, {
             action: 'KNOWLEDGE_ARTICLE_UPDATED',
@@ -323,6 +382,8 @@ export async function updateArticleMetadata(
 
         return KnowledgeRepository.getById(db, ctx, articleId);
     });
+    if (chunksAreStale) await enqueueReindex(ctx, articleId);
+    return result;
 }
 
 export interface CreateArticleVersionInput {
@@ -389,6 +450,7 @@ export async function publishArticle(ctx: RequestContext, articleId: string, ver
 
         await KnowledgeRepository.setCurrentVersion(db, ctx, articleId, versionId, true);
         await KnowledgeRepository.updateStatus(db, ctx, articleId, 'PUBLISHED');
+        await syncArticleChunks(db, ctx.tenantId, articleId);
 
         await logEvent(db, ctx, {
             action: 'KNOWLEDGE_ARTICLE_PUBLISHED',
@@ -408,8 +470,8 @@ export async function publishArticle(ctx: RequestContext, articleId: string, ver
         return KnowledgeRepository.getById(db, ctx, articleId);
     });
 
-    // S4/S5 — publishing makes the article's content retrievable: chunk
-    // the newly-current version + embed it. Enqueued AFTER the transaction
+    // S4/S5 — the chunks changed with the status, above; this asks for their
+    // vectors and repairs anything that drifted. Enqueued AFTER the transaction
     // commits (not inside the callback above) so the worker never races a
     // still-open transaction and reads the pre-publish row.
     await enqueueReindex(ctx, articleId);
@@ -424,6 +486,7 @@ export async function archiveArticle(ctx: RequestContext, articleId: string) {
         if (!article) throw codedNotFound('ARTICLE_NOT_FOUND', 'That article was not found.');
         assertTenantOwned(article);
         await KnowledgeRepository.updateStatus(db, ctx, articleId, 'ARCHIVED');
+        await syncArticleChunks(db, ctx.tenantId, articleId);
         await logEvent(db, ctx, {
             action: 'KNOWLEDGE_ARTICLE_ARCHIVED',
             entityType: 'KnowledgeArticle',
@@ -439,9 +502,9 @@ export async function archiveArticle(ctx: RequestContext, articleId: string) {
         return { success: true };
     });
 
-    // S4/S5 — archive must REMOVE the article's chunks, or an archived SOP
-    // keeps being cited as current retrieval content. Same commit-then-
-    // enqueue ordering as publishArticle above.
+    // The chunks went with the status, above, so an archived SOP is not cited
+    // even if this enqueue is lost. Same commit-then-enqueue ordering as
+    // publishArticle above.
     await enqueueReindex(ctx, articleId);
 
     return result;
@@ -475,6 +538,7 @@ export async function unarchiveArticle(ctx: RequestContext, articleId: string) {
         const restoredStatus = article.lifecycleVersion > 1 ? 'PUBLISHED' : 'DRAFT';
         restoredToPublished = restoredStatus === 'PUBLISHED';
         await KnowledgeRepository.updateStatus(db, ctx, articleId, restoredStatus);
+        await syncArticleChunks(db, ctx.tenantId, articleId);
 
         await logEvent(db, ctx, {
             action: 'KNOWLEDGE_ARTICLE_UNARCHIVED',

@@ -19,6 +19,7 @@ jest.mock('@/app-layer/usecases/promotions', () => ({
     hasVisiblePromotions: () => hasVisiblePromotions(),
 }));
 
+import { PAGE_FORMS } from '@/lib/assistant/page-forms';
 import {
     AGRENT_SERVICE_NAMES,
     AGRENT_SERVICES,
@@ -27,7 +28,10 @@ import {
     listAgrentServices,
 } from '@/app-layer/ai/assistant/agrent-services';
 import { linkTemplateIsReal, linksFromPages } from '@/app-layer/ai/assistant/links';
+import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { runTool, TOOL_RESULT_MAX_CHARS } from '@/app-layer/ai/assistant/tools';
+/** The second AI switch on: these suites test what the tools do once allowed. */
+const FULL_TOOL_ACCESS = { farmData: true } as const;
 import { INSURANCE_PRODUCTS } from '@/lib/insurance/products';
 import { readCatalogue } from '../../helpers/catalogue';
 import { makeRequestContext } from '../../helpers/make-context';
@@ -66,7 +70,10 @@ describe('the guide matches the app', () => {
     });
 
     it('the whole guide fits one tool result, so asking for all of it is never truncated', async () => {
-        const all = JSON.stringify(await answerAgrentServices(ctx));
+        // With every sentence about what the assistant prepares, the longest it gets.
+        const all = JSON.stringify(
+            await answerAgrentServices(ctx, undefined, { perFarm: true, proposals: PROPOSAL_KINDS, pageForms: PAGE_FORMS }),
+        );
         console.log(`[agrent-services] full guide ${all.length} of ${TOOL_RESULT_MAX_CHARS} chars`);
         expect(all.length).toBeLessThanOrEqual(TOOL_RESULT_MAX_CHARS);
     });
@@ -123,6 +130,28 @@ describe('filtered for the farm', () => {
     });
 });
 
+describe('what the assistant can prepare here', () => {
+    const warehouse = async (proposals?: readonly (typeof PROPOSAL_KINDS)[number][]) =>
+        (await listAgrentServices(ctx, { perFarm: true, proposals })).find((r) => r.name === 'Склад')!.what;
+
+    it('is said to an app that has the form, and not to one that does not', async () => {
+        expect(await warehouse(PROPOSAL_KINDS)).toContain('Подготвям: доставка.');
+        expect(await warehouse(['treatment', 'activity', 'cost'])).not.toContain('Подготвям');
+        // An app from before the header says nothing, and has the cost form.
+        expect(await warehouse()).not.toContain('Подготвям');
+        const costs = (await listAgrentServices(ctx)).find((r) => r.name === 'Разходи')!.what;
+        expect(costs).toContain('Подготвям: разход.');
+    });
+
+    it('through the dispatcher the calling app decides', async () => {
+        const asked = JSON.stringify({ names: ['Склад'] });
+        const withForm = await runTool(ctx, 'agrent_services', asked, { farmData: true, proposals: PROPOSAL_KINDS });
+        const without = await runTool(ctx, 'agrent_services', asked, { farmData: true });
+        expect(withForm.content).toContain('Подготвям: доставка.');
+        expect(without.content).not.toContain('Подготвям');
+    });
+});
+
 describe('asking about named services', () => {
     it('returns just those, case-blind, and marks the answer linked', async () => {
         const out = await answerAgrentServices(ctx, ['застраховка на посев']);
@@ -167,11 +196,57 @@ describe('links to the screens', () => {
     });
 
     it('through the dispatcher: the tool answers and the link reaches the outcome', async () => {
-        const out = await runTool(ctx, 'agrent_services', JSON.stringify({ names: ['Застраховка на посев'] }));
+        const out = await runTool(ctx, 'agrent_services', JSON.stringify({ names: ['Застраховка на посев'] }), FULL_TOOL_ACCESS);
         expect(out.ok).toBe(true);
         expect(out.content).toContain('не е застраховател');
         expect(out.links).toEqual([{ route: '/farm-risk', label: 'Застраховка на посев' }]);
         // And an unknown key is refused, as for every tool.
-        expect((await runTool(ctx, 'agrent_services', '{"topic":"x"}')).ok).toBe(false);
+        expect((await runTool(ctx, 'agrent_services', '{"topic":"x"}', FULL_TOOL_ACCESS)).ok).toBe(false);
+    });
+});
+
+/*
+ * Without «Асистентът да вижда данните на стопанството» the guide is STATIC:
+ * which modules THIS farm has switched on is farm configuration, so it is not
+ * read, nothing is reported as switched off here, and two farms with
+ * different modules get byte-identical content.
+ */
+describe('without the second switch the guide is the same for every farm', () => {
+    const asked = JSON.stringify({ names: ['Дневник', 'Борса', 'Склад'] });
+    const farmA = makeRequestContext('EDITOR', { tenantId: 'farm-a' });
+    const farmB = makeRequestContext('EDITOR', { tenantId: 'farm-b' });
+    // Farm A has every module; farm B has none.
+    const modulesFor = async (c: unknown) => (c as { tenantId: string }).tenantId === 'farm-a';
+
+    it('two farms with different modules get identical content, and no module is read', async () => {
+        isModuleAvailable.mockImplementation(modulesFor);
+        const a = await runTool(farmA, 'agrent_services', asked, { farmData: false });
+        const b = await runTool(farmB, 'agrent_services', asked, { farmData: false });
+        expect(a.ok).toBe(true);
+        expect(a.content).toBe(b.content);
+        expect(JSON.parse(a.content).unavailableHere).toEqual([]);
+        expect(isModuleAvailable).not.toHaveBeenCalled();
+    });
+
+    it('control: with the switch on, the same two farms differ', async () => {
+        isModuleAvailable.mockImplementation(modulesFor);
+        const a = await runTool(farmA, 'agrent_services', asked, FULL_TOOL_ACCESS);
+        const b = await runTool(farmB, 'agrent_services', asked, FULL_TOOL_ACCESS);
+        expect(a.content).not.toBe(b.content);
+        expect(JSON.parse(b.content).unavailableHere.length).toBeGreaterThan(0);
+    });
+
+    it('a basic tool that fails reports one fixed sentence, not the error', async () => {
+        // A failure inside the tool body: the argument JSON is valid, the run throws.
+        const spy = jest
+            .spyOn(await import('@/app-layer/ai/assistant/agrent-services'), 'answerAgrentServices')
+            .mockRejectedValueOnce(new Error('module GRAIN is off for farm-b'));
+        try {
+            const off = await runTool(farmB, 'agrent_services', '{}', { farmData: false });
+            expect(off.ok).toBe(false);
+            expect(off.content).toBe('This tool could not answer.');
+        } finally {
+            spy.mockRestore();
+        }
     });
 });

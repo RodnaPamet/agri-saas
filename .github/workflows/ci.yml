@@ -790,6 +790,11 @@ jobs:
       - name: "Page routes: generated list matches src/app"
         run: npm run page-routes:check
 
+      # The phone copies this one, so a stale file is an app that does not know
+      # about an action the server already has.
+      - name: "Assistant actions: generated list matches its source"
+        run: npm run assistant-actions:check
+
       # Same shape as the tokens check above, for the same reason and one more.
       #
       # `public/maplibre/*.mjs` are checked-in copies of files in
@@ -905,10 +910,13 @@ jobs:
   #  MCQ/contains scoring + the safety-behaviour cases (real advisor with
   #  stubbed RAG/routing/product-safety). NO AI secrets required — the
   #  LLM-judge stays skipped unless AI_EVAL_LLM_JUDGE=1 + a backend is
-  #  configured. `continue-on-error: true` keeps it advisory: it reports
-  #  (artifact + job summary) and never fails the build.
+  #  configured. The runner exits 1 when it crashes or a safety case fails,
+  #  so this job goes red; `continue-on-error: true` keeps it advisory, and
+  #  it never fails the build.
   #  The retrieval-recall suite (roadmap A4) needs a database with the
   #  GLOBAL corpus ingested; this job has none, so it reports NOT ASSESSED.
+  #  The `test` job holds keyword recall over that corpus to fixed floors
+  #  (tests/integration/retrieval-recall-corpus.test.ts).
   # ═══════════════════════════════════════════════════════════════
   ai-evals:
     name: AI evals (non-blocking)

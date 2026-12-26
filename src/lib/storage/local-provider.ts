@@ -11,6 +11,7 @@ import crypto from 'crypto';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { env } from '@/env';
+import { assertFarmPrefix } from './types';
 import type {
     StorageProvider,
     WriteResult,
@@ -19,6 +20,7 @@ import type {
     DownloadUrlOptions,
     UploadUrlOptions,
     SignedUploadTarget,
+    ByteRange,
 } from './types';
 
 const FILE_STORAGE_ROOT = env.FILE_STORAGE_ROOT || env.UPLOAD_DIR || '/tmp/uploads';
@@ -95,9 +97,10 @@ export class LocalStorageProvider implements StorageProvider {
         }
     }
 
-    readStream(pathKey: string): Readable {
+    readStream(pathKey: string, range?: ByteRange): Readable {
         const absPath = resolveStoragePath(pathKey);
-        return createReadStream(absPath);
+        // `start`/`end` are inclusive in `createReadStream`, as in HTTP.
+        return range ? createReadStream(absPath, { start: range.start, end: range.end }) : createReadStream(absPath);
     }
 
     async createSignedDownloadUrl(_pathKey: string, _opts?: DownloadUrlOptions): Promise<string> {
@@ -143,6 +146,20 @@ export class LocalStorageProvider implements StorageProvider {
         } catch (err: unknown) {
             if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
         }
+    }
+
+    async deletePrefix(prefix: string): Promise<number> {
+        assertFarmPrefix(prefix);
+        const dir = resolveStoragePath(prefix);
+        let entries;
+        try {
+            entries = await fs.readdir(dir, { recursive: true, withFileTypes: true });
+        } catch (err: unknown) {
+            if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+            throw err;
+        }
+        await fs.rm(dir, { recursive: true, force: true });
+        return entries.filter((e) => !e.isDirectory()).length;
     }
 
     async copy(srcKey: string, destKey: string): Promise<void> {

@@ -25,16 +25,15 @@
  *
  * ## Rate limiting
  *
- * The default `API_MUTATION_LIMIT` from `withApiErrorHandling`, which since
- * #1161 keys by `u:<sub>` with no opt-in from the route — so one farmer on a
- * carrier-NAT address cannot spend another subscriber's budget. A dedicated
- * tighter bucket for farm creation is arguable (a farm is expensive to make),
- * but it would be a new policy rather than a preset, and the per-user key is
- * what actually bounds abuse here.
+ * `FARM_CREATE_LIMIT` (10/hour) per person, in a scope shared with
+ * `POST /api/org/{slug}/tenants`, which creates the same thing. How many farms
+ * a person may own AT ONCE is a separate bound, in the usecase
+ * (`FARM_LIMIT_REACHED`).
  */
 import type { NextRequest } from 'next/server';
 
 import { getUserCtx } from '@/app-layer/context';
+import { accountEmailOf } from '@/lib/auth/account-email';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import {codedBadRequest } from '@/lib/errors/types';
@@ -46,6 +45,7 @@ import { CreateFarmSchema } from '@/lib/schemas';
 import { attributeReferral } from '@/app-layer/usecases/referrals';
 import { REFERRAL_COOKIE } from '@/lib/referrals/code';
 import { logger } from '@/lib/observability/logger';
+import { FARM_CREATE_LIMIT } from '@/lib/security/rate-limit';
 
 
 
@@ -75,13 +75,13 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
     // `account` surface, so a MECHANISATOR is correctly NOT refused.
     const ctx = await getUserCtx(req);
     await assertFeatureEnabled(FARM_REGISTRATION_FLAG, ctx.userId);
-    // `createTenantWithOwner` resolves the OWNER by email, so a session with no
-    // email cannot create a farm. Refused rather than defaulted: a placeholder
-    // would mint a User row nobody can ever sign in as, and make it the owner.
-    // `getUserCtx` returns `''` for a principal with no email — a BEARER
-    // session deliberately carries none — and `''` is falsy, so this refusal
-    // behaves exactly as it did against `session.user.email`.
-    if (!ctx.email) throw codedBadRequest('ACCOUNT_HAS_NO_EMAIL', 'Your account has no email address.');
+    // `createTenantWithOwner` resolves the OWNER by email. A bearer session
+    // carries none, so the phone's is read from the caller's own row; the
+    // refusal is left for an account that really has no address. Refused rather
+    // than defaulted: a placeholder would mint a User row nobody can ever sign
+    // in as, and make it the owner.
+    const userEmail = await accountEmailOf({ id: ctx.userId, email: ctx.email });
+    if (!userEmail) throw codedBadRequest('ACCOUNT_HAS_NO_EMAIL', 'Your account has no email address.');
 
     const parsed = CreateFarmSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) throw codedBadRequest('INVALID_FARM_PAYLOAD', 'Invalid farm payload.');
@@ -97,9 +97,14 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
         {
             requestId: getRequestContext()?.requestId ?? crypto.randomUUID(),
             userId: ctx.userId,
-            userEmail: ctx.email,
+            userEmail,
         },
-        { name: parsed.data.name, eik: parsed.data.eik ?? null },
+        {
+            name: parsed.data.name,
+            eik: parsed.data.eik ?? null,
+            urn: parsed.data.urn ?? null,
+            idempotencyKey: req.headers.get('Idempotency-Key'),
+        },
     );
 
     const response = jsonResponse(result, { status: 201 });
@@ -126,7 +131,7 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
         response.cookies.delete(REFERRAL_COOKIE);
     }
     return response;
-});
+}, { rateLimit: { config: FARM_CREATE_LIMIT, scope: 'farm-create' } });
 
 /**
  * GET /api/me/farms — the farms the caller belongs to, for a farm switcher.

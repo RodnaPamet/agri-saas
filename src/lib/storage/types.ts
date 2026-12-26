@@ -15,6 +15,14 @@ export interface WriteResult {
     sizeBytes: number;
 }
 
+// ─── Byte range ───
+
+/** An inclusive byte range: `{ start: 0, end: 0 }` is the first byte. */
+export interface ByteRange {
+    start: number;
+    end: number;
+}
+
 // ─── Head Result ───
 
 export interface HeadResult {
@@ -83,8 +91,12 @@ export interface StorageProvider {
     /**
      * Read a file as a stream.
      * Throws if file does not exist.
+     *
+     * `range` reads only bytes `start..end`, BOTH INCLUSIVE — the HTTP
+     * `Range` convention, so `parseByteRange` hands it over unchanged. A
+     * caller serving a 206 passes it; every other caller omits it.
      */
-    readStream(pathKey: string): Readable;
+    readStream(pathKey: string, range?: ByteRange): Readable;
 
     /**
      * Get a time-limited signed download URL.
@@ -110,9 +122,25 @@ export interface StorageProvider {
     delete(pathKey: string): Promise<void>;
 
     /**
+     * Delete every object under a key prefix, and return how many. THROWS when
+     * any could not be deleted, so the caller tries again rather than believing
+     * the prefix empty. Only a farm's whole prefix is accepted
+     * (`tenants/<id>/`, see `assertFarmPrefix`): a shorter one would reach
+     * another farm's files.
+     */
+    deletePrefix(prefix: string): Promise<number>;
+
+    /**
      * Copy an object within the same storage backend.
      */
     copy(srcKey: string, destKey: string): Promise<void>;
+}
+
+/** Refuses anything but one farm's whole key prefix. */
+export function assertFarmPrefix(prefix: string): void {
+    if (!/^tenants\/[A-Za-z0-9_-]+\/$/.test(prefix)) {
+        throw new Error('deletePrefix accepts only one farm\'s prefix, tenants/<id>/');
+    }
 }
 
 // ─── Provider Type ───

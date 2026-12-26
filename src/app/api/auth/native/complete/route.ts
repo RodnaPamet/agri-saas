@@ -29,6 +29,8 @@ import { getToken, type JWT } from 'next-auth/jwt';
 import { env } from '@/env';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
+import { isUsableSessionToken } from '@/lib/auth/usable-session-token';
+import { pendingFarmsForClaims } from '@/lib/auth/pending-farms';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import {
     HANDOFF_COOKIE,
@@ -82,7 +84,7 @@ async function handleComplete(req: NextRequest): Promise<NextResponse> {
     }
 
     const token = await getToken({ req, secret: env.AUTH_SECRET });
-    if (!token) return NextResponse.json({ error: 'not_authenticated' }, { status: 401 });
+    if (!isUsableSessionToken(token)) return NextResponse.json({ error: 'not_authenticated' }, { status: 401 });
 
     // The IdP-verified-email property, preserved. `src/auth.ts` sets
     // `emailVerifiedByIdp: account.provider !== 'credentials'` because the
@@ -97,7 +99,10 @@ async function handleComplete(req: NextRequest): Promise<NextResponse> {
 
     const sessionRow = await prisma.userSession.findUnique({
         where: { sessionId: externalSessionId },
-        select: { id: true, userId: true, tenantId: true, revokedAt: true, expiresAt: true },
+        select: {
+            id: true, userId: true, tenantId: true, revokedAt: true, expiresAt: true,
+            mfaEnrollmentIds: true, mfaByPasskey: true,
+        },
     });
     if (!sessionRow || sessionRow.revokedAt || sessionRow.expiresAt.getTime() <= Date.now()) {
         return NextResponse.json({ error: 'session_invalid' }, { status: 401 });
@@ -111,16 +116,18 @@ async function handleComplete(req: NextRequest): Promise<NextResponse> {
     // exchange, every refresh — inherits from the decision made here, so a
     // code must not exist until the factor is satisfied.
     //
-    // Why not gate further down instead: `buildSessionClaims` mints a fresh
-    // token with a new `iat`, and the cookie's clearing rule compares the
-    // enrollment's `lastChallengeAt` against `iat`. A requirement applied to
-    // a freshly-minted token is therefore one that can never clear — every
-    // refresh would re-challenge, which is a lockout rather than a gate.
+    // Asked of the DATABASE for every farm, and not only of the claims: they
+    // were computed at sign-in for the primary farm alone.
     //
     // Why not rely on the middleware: `/api/auth/*` is a public path and
     // returns before §4, and §4 only covers tenant and person paths anyway.
     // It cannot see this route.
-    if (token.mfaPending === true) {
+    const pending = await pendingFarmsForClaims(token, {
+        enrollmentIds: sessionRow.mfaEnrollmentIds,
+        byPasskey: sessionRow.mfaByPasskey || token.mfaByPasskey === true,
+    });
+    const owed = pending === 'refuse' ? (token.mfaPendingTenantIds ?? []) : pending;
+    if (token.mfaPending === true || pending === 'refuse' || owed.length > 0) {
         // Send them to the challenge, carrying this path as `next` so the
         // flow resumes here afterwards. The PKCE challenge and redirect_uri
         // do NOT need to ride along: they live in the HttpOnly handoff cookie
@@ -135,7 +142,7 @@ async function handleComplete(req: NextRequest): Promise<NextResponse> {
         // clears per farm, so sending a member whose primary farm has no
         // policy to that farm's challenge page asked for a code that could
         // never clear the farm actually holding them — a loop back to here.
-        const slug = owedFarmSlug(token);
+        const slug = owedFarmSlug(token, owed);
         if (slug) {
             const next = req.nextUrl.pathname;
             const mfa = new URL(`/t/${slug}/auth/mfa`, req.nextUrl.origin);
@@ -183,9 +190,8 @@ export const GET = withApiErrorHandling(handleComplete, {
     // This line read `rateLimit: { config: LOGIN_LIMIT, scope: … }`, which
     // `resolveRateLimitScope` discards for any non-mutation method: the
     // control was declared and never ran. It is enforced at the EDGE instead,
-    // where `classifyEndpoint` puts the three native handoff GETs in the
-    // 'high' tier — 10/min per (IP, ua-hash). Keyed there rather than here
-    // because the route is unauthenticated, so a handler-level LOGIN_LIMIT
+    // in the sign-in tier (`authRateLimit.ts`): a ceiling on the address with
+    // no lockout. The route is unauthenticated, so a handler-level LOGIN_LIMIT
     // would key on IP alone and lock a whole shared egress out of signing in.
     rateLimit: false,
 });
@@ -195,11 +201,15 @@ export const GET = withApiErrorHandling(handleComplete, {
  * per-farm pending list, else the primary farm (a session held by the
  * single-tenant check alone carries no list).
  */
-function owedFarmSlug(token: JWT): string | null {
-    const pending = token.mfaPendingTenantIds ?? [];
+function owedFarmSlug(token: JWT, pending: readonly string[]): string | null {
     for (const tenantId of pending) {
         const membership = (token.memberships ?? []).find((m) => m.tenantId === tenantId);
         if (membership?.slug) return membership.slug;
     }
+    // Past the 50-farm cap the owing farm may not be in `memberships` at all.
+    // `mfaOwingSlug` is read from the database with the list, so it names it;
+    // falling to the primary instead sent the person to a code page that could
+    // not clear the farm holding them, and `next` led back here.
+    if (typeof token.mfaOwingSlug === 'string' && token.mfaOwingSlug) return token.mfaOwingSlug;
     return typeof token.tenantSlug === 'string' ? token.tenantSlug : null;
 }

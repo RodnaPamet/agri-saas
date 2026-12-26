@@ -27,8 +27,8 @@ import { runMarketPricesPull } from '@/app-layer/jobs/market-prices-pull';
 
 /**
  * Minimal DB stub. `MarketDbClient` is
- * `Pick<PrismaClient, 'marketPriceSeries' | 'marketPricePoint' | 'exchangeListing'>`
- * — exactly three models, so the stub is small and its shape is checked by the
+ * `Pick<PrismaClient, 'marketPriceSeries' | 'marketPricePoint' | 'exchangeListing' | 'tenantMembership'>`
+ * — exactly four models, so the stub is small and its shape is checked by the
  * job itself rather than guessed.
  */
 function fakeDb() {
@@ -41,6 +41,9 @@ function fakeDb() {
             upsert: jest.fn().mockResolvedValue({}),
         },
         exchangeListing: {
+            findMany: jest.fn().mockResolvedValue([]),
+        },
+        tenantMembership: {
             findMany: jest.fn().mockResolvedValue([]),
         },
     } as never;

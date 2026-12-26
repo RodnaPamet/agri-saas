@@ -23,12 +23,13 @@
  * ## What is NEVER emitted
  *   - Plaintext passwords (obviously)
  *   - Raw verification / password-reset tokens
- *   - The plaintext email address in structured metadata — only a
- *     deterministic SHA-256 hash, so log pipelines can still count
- *     per-identifier volume without leaking the identifier itself
+ *   - The plaintext email address in structured metadata. A log line
+ *     carries a KEYED hash (`hashEmailForLog`), so log pipelines can still
+ *     count per-identifier volume; an audit row carries neither, only the
+ *     user id, because it outlives an erasure.
  */
 
-import crypto from 'node:crypto';
+import { hashForLog } from '@/lib/security/encryption';
 
 import prisma from '@/lib/prisma';
 import { appendAuditEntry } from '@/lib/audit';
@@ -84,13 +85,21 @@ export interface LoginFailurePayload extends AuthEventBase {
 // ── Helpers ────────────────────────────────────────────────────────────
 
 /**
- * Deterministic hash of the normalised email for metadata / logs. Same
- * value every time so Grafana can count per-identifier attempts without
- * ever seeing the raw address.
+ * Correlation hash of the normalised email for LOG lines, never audit rows.
+ * Same value every time under one lookup key, so attempts per identifier can
+ * be counted without the raw address.
+ *
+ * KEYED (2026-12-22): it was an unkeyed SHA-256, which anyone holding the
+ * address could recompute. `hashForLog` is an HMAC under the lookup key. It
+ * never throws: a sign-in must not fail because a log field could not be
+ * computed, so a missing key yields a fixed marker instead.
  */
 export function hashEmailForLog(email: string): string {
-    const normalised = (email ?? '').trim().toLowerCase();
-    return crypto.createHash('sha256').update(normalised).digest('hex').slice(0, 16);
+    try {
+        return hashForLog(email ?? '');
+    } catch {
+        return 'unavailable';
+    }
 }
 
 async function resolvePrimaryTenantId(userId: string): Promise<string | null> {
@@ -129,9 +138,9 @@ async function writeAudit(params: {
                 category: 'custom',
                 auth: {
                     method: params.method,
-                    // Never write the raw email into the audit row — the
-                    // hash is enough for correlation across events.
-                    identifierHash: hashEmailForLog(params.email),
+                    // No address and no hash of one: the row carries the user
+                    // id, and it outlives an erasure. The log line keeps the
+                    // keyed correlation hash.
                     reason: params.reason,
                     ...params.extra,
                 },

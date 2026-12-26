@@ -109,8 +109,12 @@ export async function getSharePointClient(
 
         const { accessToken } = await resolveSharePointAccessToken(secret, {
             persist: async (rotated) => {
-                await db.integrationConnection.update({
-                    where: { id: conn.id },
+                // Only onto a connection still switched on and still holding a
+                // secret: an account erasure that committed while this refresh
+                // was in flight switches it off and clears the secret, and the
+                // rotated token must not put it back.
+                await db.integrationConnection.updateMany({
+                    where: { id: conn.id, isEnabled: true, secretEncrypted: { not: null } },
                     data: { secretEncrypted: encryptField(JSON.stringify(rotated)) },
                 });
             },
@@ -246,6 +250,7 @@ export async function browseSharePoint(
 ): Promise<{ items: SpBrowseItem[]; nextPageToken?: string }> {
     if (!input.driveId) throw badRequest('driveId is required');
     const client = await getSharePointClient(ctx, input.connectionId, deps);
+    await client.assertDriveAllowed(input.driveId);
     const page = await client.listChildren(input.driveId, input.itemId, input.pageToken);
     const items: SpBrowseItem[] = page.items.map((it) => ({
         id: it.id,

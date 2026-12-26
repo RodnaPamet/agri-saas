@@ -1,4 +1,8 @@
 {
+    "appMeta": {
+        "title": "Agrent — The agriculture agent",
+        "description": "Agrent — the agriculture agent: spray prescriptions, parcel maps, and field operations for the farm."
+    },
     "legal": {
         "privacy": "Privacy policy",
         "terms": "Terms of use",
@@ -7,6 +11,7 @@
     "notFound": {
         "title": "Page not found",
         "body": "Sorry, we couldn't find the page you're looking for. It might have been removed or the link is incorrect.",
-        "returnToDashboard": "Return to Dashboard"
+        "returnToDashboard": "Return to Dashboard",
+        "signOut": "Sign out"
     }
 }

@@ -1,6 +1,5 @@
 'use client';
 import { useEffect, useState, Suspense } from 'react';
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { getProviders, signIn } from 'next-auth/react';
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
@@ -11,9 +10,11 @@ import { messageKeyForErrorParam } from '@/lib/auth/redirect-error-codes';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { InlineNotice } from '@/components/ui/inline-notice';
+import { DeletionRequestedNotice } from './DeletionRequestedNotice';
 import { Heading } from '@/components/ui/typography';
 import { AgrentLogoMark } from '@/components/layout/AgrentLogo';
 import { resolveLoginCallback } from '@/lib/auth/safe-redirect';
+import { registerHref } from '@/lib/auth/registration-path';
 /**
  * Reserves the credentials-form footprint while the provider list is
  * still resolving (`credentialsEnabled === null`). The login card is
@@ -47,7 +48,7 @@ function extractErrorMessage(value: unknown, fallback: string): string {
     return fallback;
 }
 
-type VerifyStatus = 'verified' | 'invalid' | 'expired';
+type VerifyStatus = 'verified' | 'invalid' | 'expired' | 'confirm';
 
 
 function LoginForm() {
@@ -63,11 +64,13 @@ function LoginForm() {
         searchParams?.get('callbackUrl') ?? searchParams?.get('next'),
         typeof window === 'undefined' ? '' : window.location.origin,
     );
+    const registration = registerHref(callbackUrl);
     const verifyStatusParam = searchParams?.get('verifyStatus');
     const verifyStatus: VerifyStatus | null =
         verifyStatusParam === 'verified' ||
         verifyStatusParam === 'invalid' ||
-        verifyStatusParam === 'expired'
+        verifyStatusParam === 'expired' ||
+        verifyStatusParam === 'confirm'
             ? verifyStatusParam
             : null;
     const t = useTranslations('login');
@@ -85,9 +88,9 @@ function LoginForm() {
      * Is Sign in with Apple actually available? (#1673)
      *
      * Asked rather than assumed, which is what separates this button from its
-     * two neighbours. Google and Microsoft are hardcoded because their
-     * credentials have always been present; Apple's four `APPLE_*` variables
-     * are genuinely optional, and `src/auth.ts` registers the provider ONLY
+     * neighbour. Google is hardcoded because its credentials have always been
+     * present (Microsoft was too, until the 2026-12-21 ruling hid it); Apple's
+     * four `APPLE_*` variables are genuinely optional, and `src/auth.ts` registers the provider ONLY
      * when `mintAppleClientSecret()` succeeds AND `APPLE_SERVICES_ID` is set.
      *
      * Resolved from the `getProviders()` call the effect below ALREADY makes —
@@ -98,8 +101,8 @@ function LoginForm() {
      * reintroduce that for one button.
      *
      * Defaults to false, so a failed lookup HIDES it. A sign-in option that
-     * cannot complete is worse than one that is absent, and the other two
-     * remain either way.
+     * cannot complete is worse than one that is absent, and Google and the
+     * password form remain either way.
      */
     const [appleAvailable, setAppleAvailable] = useState(false);
     /** #3478 — the server offers passkeys AND this browser can make one. */
@@ -124,6 +127,26 @@ function LoginForm() {
     // Bumped after any failed register submit. A Turnstile token is
     // single-use, so without a reset the person retries with a dead token and
     // is refused forever by `timeout-or-duplicate`.
+
+    // Opening the emailed link spends nothing (a mail scanner may be first), so
+    // an account without a password is confirmed by this press.
+    const [confirming, setConfirming] = useState(false);
+    const confirmEmail = async () => {
+        setConfirming(true);
+        try {
+            const res = await fetch('/api/auth/verify-email', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: searchParams?.get('verifyToken') ?? '' }),
+            });
+            if (!res.ok) throw new Error('verify_email_refused');
+            const { status } = (await res.json()) as { status: VerifyStatus };
+            window.location.href = new URL(`/login?verifyStatus=${status}`, window.location.origin).href;
+        } catch {
+            // Not answered: the link still works, so leave the button.
+            setConfirming(false);
+        }
+    };
 
     useEffect(() => {
         let cancelled = false;
@@ -322,6 +345,24 @@ function LoginForm() {
                         </div>
                     ) : null}
 
+                    {verifyStatus === 'confirm' && (
+                        <InlineNotice variant="info" className="mb-4" icon={null}>
+                            <p>{t('verifyConfirmBody')}</p>
+                            <Button
+                                variant="primary"
+                                className="mt-3"
+                                disabled={confirming}
+                                onClick={confirmEmail}
+                            >
+                                {t('verifyConfirm')}
+                            </Button>
+                        </InlineNotice>
+                    )}
+                    {/* After the deletion screen signs the person out. */}
+                    <DeletionRequestedNotice
+                        deletion={searchParams?.get('deletion')}
+                        erasesAt={searchParams?.get('erasesAt')}
+                    />
                     {verifyStatus === 'verified' && (
                         <InlineNotice variant="success" className="mb-4" icon={null}>
                             {t('verifyVerified')}
@@ -338,6 +379,12 @@ function LoginForm() {
                         </InlineNotice>
                     )}
 
+                    {/* From a password page or an old password link (OD71). */}
+                    {searchParams?.get('passwords') === 'closed' && (
+                        <InlineNotice variant="info" className="mb-4" icon={null}>
+                            {t('passwordsClosed')}
+                        </InlineNotice>
+                    )}
                     {searchParams?.get('reset') === 'success' && (
                         <InlineNotice variant="success" className="mb-4" icon={null}>
                             {t('passwordReset')}
@@ -368,15 +415,15 @@ function LoginForm() {
                             >
                                 {t('continueWithGoogle')}
                             </Button>
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                onClick={() => handleOAuthSignIn('microsoft-entra-id')}
-                                disabled={loading}
-                                className="w-full"
-                            >
-                                {t('continueWithMicrosoft')}
-                            </Button>
+                            {/* No «Вход с Microsoft» (owner ruling 2026-12-21).
+                                Production's Entra app admits ONE directory
+                                (#2140), so most farmers who tapped it failed.
+                                The provider stays registered in `src/auth.ts`
+                                and the Entra provider rows and group mappings
+                                are kept, but nothing STARTS a Microsoft
+                                sign-in while this is hidden: the native
+                                handoff redirects here, and this page no longer
+                                offers it. Reverting the change brings it back. */}
                             {/* Apple (#1673). Rendered only when the provider
                                 is registered — see `appleAvailable` above.
 
@@ -403,6 +450,9 @@ function LoginForm() {
                                 >
                                     {t('continueWithApple')}
                                 </Button>
+                            ) : null}
+                            {appleAvailable ? (
+                                <p className="text-xs text-content-muted">{t('appleExistingAccount')}</p>
                             ) : null}
                             {/* «Вход с passkey» (#3478). Existing accounts only —
                                 a passkey is added on the security page after
@@ -462,34 +512,36 @@ function LoginForm() {
                                     {loading ? t('pleaseWait') : t('submitLogin')}
                                 </Button>
                             </form>
+                        </>
+                    ) : null}
 
-                            {/* The legacy in-page register form is gone: it
-                                posted to `/api/auth/register`, which created a
-                                user AND a tenant in one call and recorded no
-                                terms acceptance (#1376). Registration is the
-                                `/start` wizard now.
+                    {/* Outside the password form, and waiting only for the
+                        answer about it: production can hide that form
+                        (`credentialsFormHidden`), and that says nothing about
+                        whether a new farmer may register.
 
-                                Conditional on the flag for the reason the
-                                landing page is: `/start` calls `notFound()`
-                                when `social.farm-registration` is off, so an
-                                offer made while it is off leads to a 404 — a
-                                broken site rather than an unlaunched feature.
-                                With it off, this renders nothing and sign-in is
-                                the only thing on offer, which is honest. */}
-                            {registrationOpen && (
-                                <div className="mt-6 text-center text-sm text-content-muted">
-                                    <span>
-                                        {t('noAccount')}{' '}
-                                        <Link
-                                            href="/start"
-                                            className="text-content-emphasis underline underline-offset-2 hover:text-[var(--brand-default)]"
-                                        >
-                                            {t('registerLink')}
-                                        </Link>
-                                    </span>
-                                </div>
-                            )}
+                        Conditional on the flag for the reason the landing page
+                        is: `/start` calls `notFound()` when
+                        `social.farm-registration` is off, so an offer made
+                        while it is off leads to a 404 — a broken site rather
+                        than an unlaunched feature.
 
+                        A plain link, not next/link: this page is sent only its
+                        own strings, and a client-side navigation would keep
+                        them, so the wizard would show its keys. */}
+                    {!awaitingVerification && registrationOpen && registration ? (
+                        <p className="mt-6 text-center text-sm text-content-muted">
+                            {t('noAccount')}{' '}
+                            <a
+                                href={registration}
+                                className="text-content-emphasis underline underline-offset-2 hover:text-[var(--brand-default)]"
+                            >
+                                {t('registerLink')}
+                            </a>
+                        </p>
+                    ) : null}
+                    {!awaitingVerification && credentialsEnabled ? (
+                        <>
                             {/* Resend verification — shown unconditionally because
                                 the endpoint returns a uniform response regardless
                                 of whether the email is registered / verified / rate-

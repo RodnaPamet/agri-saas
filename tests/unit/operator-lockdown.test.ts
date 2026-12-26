@@ -5,7 +5,7 @@
  * A machine-operator persona may reach ONLY their "My work" screen + the
  * field-operation completion flow, and only the task/field-op data APIs.
  */
-import { isOperatorAllowedPath } from '@/lib/auth/guard';
+import { isOperatorAllowedPath, isOperatorSecondFactorPath } from '@/lib/auth/guard';
 
 const slug = 'acme';
 
@@ -43,6 +43,37 @@ describe('isOperatorAllowedPath — allowed surfaces', () => {
         expect(isOperatorAllowedPath('/api/t/acme/map-markersx', slug)).toBe(false);
     });
 
+    it('allows the second factor by method, and nothing else under security', () => {
+        for (const [method, p] of [
+            ['GET', '/t/acme/auth/mfa'],
+            ['GET', '/t/acme/security/mfa'],
+            ['GET', '/api/t/acme/security/mfa/enroll'],
+            ['HEAD', '/api/t/acme/security/mfa/enroll'],
+            ['HEAD', '/t/acme/auth/mfa'],
+            ['POST', '/api/t/acme/security/mfa/enroll/start'],
+            ['POST', '/api/t/acme/security/mfa/enroll/verify'],
+            ['POST', '/api/t/acme/security/mfa/challenge/verify'],
+        ]) {
+            expect([method, p, isOperatorSecondFactorPath(p, slug, method)]).toEqual([method, p, true]);
+            // The method-blind gate stays closed; only the method-aware one opens.
+            expect([p, isOperatorAllowedPath(p, slug)]).toEqual([p, false]);
+        }
+        for (const [method, p] of [
+            ['DELETE', '/api/t/acme/security/mfa/enroll'],
+            ['HEAD', '/api/t/acme/security/mfa/enroll/start'],
+            ['POST', '/api/t/acme/security/mfa/enroll'],
+            ['GET', '/t/acme/auth/mfa/other'],
+            ['GET', '/t/acme/security'],
+            ['GET', '/t/acme/security/mfa-policy'],
+            ['GET', '/t/other/auth/mfa'],
+            ['GET', '/api/t/acme/security/mfa'],
+            ['PUT', '/api/t/acme/security/mfa/policy'],
+            ['GET', '/api/t/acme/security/mfa/enrollments'],
+            ['GET', '/api/t/acme/security/sessions'],
+        ]) {
+            expect([method, p, isOperatorSecondFactorPath(p, slug, method)]).toEqual([method, p, false]);
+        }
+    });
 });
 
 describe('isOperatorAllowedPath — blocked surfaces', () => {

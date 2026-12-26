@@ -260,6 +260,9 @@ export const GLOBAL_KEK_MODELS: ReadonlySet<string> = new Set([
     // P10.5 §1b — a would-be farm owner's contact request. No tenant: the
     // person has no farm yet, and the only reader is the platform console.
     'ReferralLead',
+    // The diary kept from an erased farm. The farm's own key is destroyed at
+    // the end of the same erasure, so it could not be under that one.
+    'FarmDiaryArchive',
     // P5.5b (#1596). Tenantless and encrypted, written by a scheduled job with
     // no tenant in scope and read only by a human evaluating the scorer. No
     // tenant's DEK could serve either side — and unlike the four above there
@@ -432,6 +435,26 @@ function encryptDataNodeAllModels(
  * on the hot path for every write.
  */
 let relationTargets: Map<string, string> | null = null;
+/** `"Model.field"` for every `Json` column, built with the map above. */
+const jsonColumns = new Set<string>();
+
+/**
+ * Is this field a `Json` column whose content is data, not a relation?
+ *
+ * Its keys belong to whoever wrote the document (task metadata, a webhook
+ * payload, an imported file's attributes), so a key called `description`
+ * inside one is not the manifest's `description`. Walking it would decrypt an
+ * envelope this extension never put there — the read half of what #3204
+ * closed on the write side.
+ *
+ * No `Json` column is encrypted by design (the manifest names string columns
+ * only), and the audit extension's `diffJson` / `detailsJson` snapshot is no
+ * exception: it records values the caller submitted, under the same key names.
+ */
+function isOpaqueJson(model: string, field: string): boolean {
+    relationTargetFor(model, field); // builds both lookups on first use
+    return jsonColumns.has(`${model}.${field}`);
+}
 
 function relationTargetFor(parentModel: string, field: string): string | undefined {
     if (parentModel === '*') return undefined;
@@ -442,6 +465,8 @@ function relationTargetFor(parentModel: string, field: string): string | undefin
                 for (const f of model.fields ?? []) {
                     if (f.kind === 'object' && typeof f.type === 'string') {
                         relationTargets.set(`${model.name}.${f.name}`, f.type);
+                    } else if (f.type === 'Json') {
+                        jsonColumns.add(`${model.name}.${f.name}`);
                     }
                 }
             }
@@ -490,6 +515,8 @@ function walkWriteArgument(
     //    only when that lookup misses.
     for (const [key, value] of Object.entries(node)) {
         if (!value || typeof value !== 'object') continue;
+        // A document with a `create` key is not a nested write.
+        if (isOpaqueJson(modelName, key)) continue;
         const nested = value as Record<string, unknown>;
         const target = relationTargetFor(modelName, key) ?? '*';
         if ('create' in nested) walkWriteArgument(nested.create, target, dek);
@@ -607,16 +634,23 @@ function decryptResultNodeAllModels(
  * Accepts `null` as a shorthand for "no DEKs available" — same
  * semantics as `{ primary: null, previous: null }` (callers that
  * passed plain `null` before the dual-DEK refactor still work).
+ *
+ * `shape` is the model the node really is, kept apart from
+ * `modelName` because an included relation is still DECRYPTED by the `'*'`
+ * fan-out: narrowing that to the manifest would strand any ciphertext left on
+ * an undeclared field, which needs a measurement first (`preflight:fanout`).
+ * Knowing the shape is enough to leave the relation's `Json` columns alone.
  */
 function walkReadResult(
     result: unknown,
     modelName: string,
     deks: TenantDekPair | null,
+    shape: string = modelName,
 ): void {
     const pair = deks ?? NO_DEK_PAIR;
     if (result === null || result === undefined) return;
     if (Array.isArray(result)) {
-        for (const item of result) walkReadResult(item, modelName, pair);
+        for (const item of result) walkReadResult(item, modelName, pair, shape);
         return;
     }
     if (typeof result !== 'object') return;
@@ -644,7 +678,8 @@ function walkReadResult(
         ) {
             continue;
         }
-        walkReadResult(value, '*', pair);
+        if (isOpaqueJson(shape, key)) continue;
+        walkReadResult(value, '*', pair, relationTargetFor(shape, key) ?? '*');
     }
 }
 

@@ -223,6 +223,61 @@ describeFn('searchPublicFarms', () => {
         expect(hits[0].score).toBeGreaterThanOrEqual(hits[hits.length - 1].score);
     });
 
+    // #3861: a farm that published its full registered name. `similarity`
+    // compares the query with the WHOLE name, so «Победа» scored 0.24 here,
+    // under pg_trgm's 0.3, and the farm looked as if it was not on Agrent.
+    describe('a long registered name, by the name everybody uses — #3861', () => {
+        const LONG = 'Земеделска кооперация Победа';
+
+        it.each(['Победа', 'победа', 'ПОБЕДА', 'Pobeda', 'pobeda', 'обеда', 'Кооперация Победа'])(
+            'is found by «%s», and an unrelated farm is not',
+            async (q) => {
+                const long = await seed(LONG);
+                const other = await seed('Съвсем Друго Име');
+                const found = mine(await searchPublicFarms({ q, limit: 50 })).map((x) => x.handle);
+                expect(found).toContain(long);
+                expect(found).not.toContain(other);
+            },
+        );
+
+        it('shares «Земеделска кооперация» with other farms, and does not bring them', async () => {
+            const cooperative = await seed('Земеделска кооперация Изгрев');
+            const found = mine(await searchPublicFarms({ q: 'Победа', limit: 50 }));
+            expect(found.map((x) => x.handle)).not.toContain(cooperative);
+        });
+
+        it('the shorter name comes first, then the long one', async () => {
+            const long = await seed(LONG);
+            const short = await seed('Победа');
+            const order = mine(await searchPublicFarms({ q: 'Победа', limit: 50 })).map((x) => x.handle);
+            expect(order.indexOf(short)).toBeGreaterThanOrEqual(0);
+            expect(order.indexOf(long)).toBeGreaterThan(order.indexOf(short));
+        });
+
+        it('oblast and crop still narrow it', async () => {
+            const here = await seed(LONG, { oblast: 'Плевен', crops: ['Пшеница'] });
+            const elsewhere = await seed(LONG, { oblast: 'Варна', crops: ['Пшеница'] });
+            const otherCrop = await seed(LONG, { oblast: 'Плевен', crops: ['Овес'] });
+            const found = mine(
+                await searchPublicFarms({ q: 'победа', oblast: 'Плевен', crop: 'пшеница', limit: 50 }),
+            ).map((x) => x.handle);
+            expect(found).toContain(here);
+            expect(found).not.toContain(elsewhere);
+            expect(found).not.toContain(otherCrop);
+        });
+
+        it('LIKE wildcards in the query are ordinary characters', async () => {
+            await seed(LONG);
+            const percent = await seed('Агро 100% Био');
+            for (const q of ['%', '_', '%%', '_____', '\\']) {
+                const names = mine(await searchPublicFarms({ q, limit: 50 })).map((x) => x.displayName);
+                expect(names).not.toContain(LONG);
+            }
+            const found = mine(await searchPublicFarms({ q: '100%', limit: 50 })).map((x) => x.handle);
+            expect(found).toContain(percent);
+        });
+    });
+
     it('returns projection fields only — no PII, no tenantId', async () => {
         await seed('Проверка Полета');
         const hits = mine(await searchPublicFarms({ q: 'Проверка' }));

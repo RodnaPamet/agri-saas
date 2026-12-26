@@ -129,19 +129,21 @@ export async function scanBuffer(buffer: Buffer): Promise<ScanResult> {
             const durationMs = Math.round(performance.now() - startTime);
             const cleaned = response.replace(/\0/g, '').trim();
 
-            if (cleaned.includes('OK')) {
-                resolve({
-                    status: 'CLEAN',
-                    engine: 'clamav',
-                    durationMs,
-                    rawOutput: cleaned,
-                });
-            } else if (cleaned.includes('FOUND')) {
+            // A finding wins over everything else in the reply, so it is asked
+            // first: the text beside it is a name the scanner chose.
+            if (cleaned.includes('FOUND')) {
                 // Extract virus name: "stream: Eicar-Signature FOUND"
                 const match = cleaned.match(/stream:\s*(.+?)\s*FOUND/);
                 resolve({
                     status: 'INFECTED',
                     threat: match?.[1] || 'unknown',
+                    engine: 'clamav',
+                    durationMs,
+                    rawOutput: cleaned,
+                });
+            } else if (cleaned.includes('OK')) {
+                resolve({
+                    status: 'CLEAN',
                     engine: 'clamav',
                     durationMs,
                     rawOutput: cleaned,
@@ -255,6 +257,18 @@ export function isDownloadAllowed(scanStatus: ScanStatus | string | null): boole
 
     // Permissive: allow pending downloads
     return true;
+}
+
+/**
+ * The scan statuses `isDownloadAllowed` would serve under the current mode,
+ * for a `where` clause — #3802. A reader looking a file up by content hash
+ * must select among SERVABLE rows: the same bytes uploaded twice give two
+ * rows, and a lookup that found the older, unservable one first would refuse
+ * bytes a later clean upload made servable. Derived from the gate rather than
+ * listed beside it, so the two cannot disagree.
+ */
+export function servableScanStatuses(): ScanStatus[] {
+    return (['CLEAN', 'SKIPPED', 'PENDING', 'INFECTED'] as const).filter((s) => isDownloadAllowed(s));
 }
 
 /**

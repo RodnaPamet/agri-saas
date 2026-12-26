@@ -52,6 +52,7 @@ export const MAIN_PAGES: readonly string[] = [
     '/assets',
     '/calendar',
     '/dashboard',
+    '/documents',
     '/evidence',
     '/farm-tasks',
     '/grain/bins',
@@ -119,6 +120,9 @@ export const SUBPAGES: readonly string[] = [
 
     // Locations
     '/locations/[locationId]',
+
+    // A table into stock, expenses and fields: opened from each of the three.
+    '/tables',
 
     // Onboarding
     '/onboarding',

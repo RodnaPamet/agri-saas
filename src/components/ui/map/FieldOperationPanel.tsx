@@ -14,6 +14,7 @@ import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import type { Geometry } from 'geojson';
 import { Button } from '@/components/ui/button';
+import { InlineNotice } from '@/components/ui/inline-notice';
 import { AgStatusBadge } from '@/components/ag/ag-status';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
@@ -59,6 +60,18 @@ interface FieldOpView {
     progress: { total: number; done: number };
 }
 
+/** What this panel reads of the PATCH answer: why the store was left alone. */
+interface MarkResult {
+    application?: { note?: string } | null;
+}
+
+type StockNotice = 'stockUnitMismatch' | 'stockBeforeStart' | 'stockFailed';
+const STOCK_NOTICES: Record<string, StockNotice | undefined> = {
+    unit_mismatch: 'stockUnitMismatch',
+    before_start: 'stockBeforeStart',
+    stock_failed: 'stockFailed',
+};
+
 export interface FieldOperationPanelProps {
     taskId: string;
 }
@@ -81,6 +94,13 @@ export function FieldOperationPanel({ taskId }: FieldOperationPanelProps) {
     // 403 while fully online. That, not the offline case, is the common
     // failure here. (#887)
     const [markError, setMarkError] = useState<{ lineId: string; message: string } | null>(null);
+
+    // Lines completed here whose use did not reach the stock, with the notice
+    // that says why. The mark is good and nothing was taken off, so the row says
+    // so until it is marked again. By line, because one job usually has the same
+    // product on every parcel. The treatment's own page keeps the answer after a
+    // reload.
+    const [stockUntouched, setStockUntouched] = useState<ReadonlyMap<string, StockNotice>>(new Map());
 
     const doneIds = useMemo(
         () => (data?.lines ?? [])
@@ -114,7 +134,7 @@ export function FieldOperationPanel({ taskId }: FieldOperationPanelProps) {
             // degrades to the previous behaviour, which is what a cached
             // payload from an older build will do.
             const line = data?.lines?.find((l) => l.id === lineId);
-            await apiPatch(
+            const result = await apiPatch<MarkResult | null>(
                 buildUrl(`/field-operations/${taskId}/parcels/${lineId}`),
                 { status },
                 undefined,
@@ -122,6 +142,14 @@ export function FieldOperationPanel({ taskId }: FieldOperationPanelProps) {
                     ? { headers: { 'If-Match': String(line.version) } }
                     : undefined,
             );
+            setMarkError((prev) => (prev?.lineId === lineId ? null : prev));
+            setStockUntouched((prev) => {
+                const next = new Map(prev);
+                const notice = STOCK_NOTICES[result?.application?.note ?? ''];
+                if (notice) next.set(lineId, notice);
+                else next.delete(lineId);
+                return next;
+            });
             // Sensory confirmation — a DONE feels weightier than a skip/reopen.
             const kind = status === 'DONE' ? 'success' : 'tap';
             haptic(kind);
@@ -235,6 +263,11 @@ export function FieldOperationPanel({ taskId }: FieldOperationPanelProps) {
                             <div role="alert" className="mt-2 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error">
                                 {markError.message}
                             </div>
+                        )}
+                        {stockUntouched.has(l.id) && (
+                            <InlineNotice variant="warning" className="mt-2">
+                                {t(`fieldOp.${stockUntouched.get(l.id)!}`)}
+                            </InlineNotice>
                         )}
                     </li>
                 ))}

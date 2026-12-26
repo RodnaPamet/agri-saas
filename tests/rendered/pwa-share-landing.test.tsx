@@ -24,9 +24,11 @@ jest.mock('@/lib/tenant-context-provider', () => ({
 jest.mock('@/lib/telemetry/usage-client', () => ({ recordUsageEvent: jest.fn() }));
 // The one-time AI consent (owner ruling 2026-12-21) is asked before the photo
 // leaves; it is covered by tests/rendered/ai-consent-gate.test.tsx. Here the
-// person has agreed, so `fetch` sees only the photo-hint POST.
+// person has agreed, so `fetch` sees only the photo-hint POST — unless a test
+// holds the check open.
+let mockEnsure: () => Promise<boolean> = async () => true;
 jest.mock('@/components/ai/ai-consent', () => ({
-    useAiConsentGate: () => ({ ensure: async () => true, dialog: null }),
+    useAiConsentGate: () => ({ ensure: () => mockEnsure(), dialog: null }),
 }));
 jest.mock('@/lib/pwa/share-stash', () => ({
     readSharedPhoto: jest.fn(),
@@ -50,17 +52,12 @@ const HINT = {
     withheld: 0,
 };
 
-beforeAll(() => {
-    // jsdom implements neither.
-    (URL as unknown as { createObjectURL: () => string }).createObjectURL = () => 'blob:preview';
-    (URL as unknown as { revokeObjectURL: () => void }).revokeObjectURL = () => undefined;
-});
-
 afterEach(() => {
     restoreViewport();
     read.mockReset();
     discard.mockClear();
     push.mockClear();
+    mockEnsure = async () => true;
     (global as { fetch?: unknown }).fetch = undefined;
 });
 
@@ -102,6 +99,70 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         });
         expect(await screen.findByRole('alert')).toHaveTextContent('used its AI budget');
         expect(discard).not.toHaveBeenCalled();
+    });
+
+    describe('while the consent check waits on the network (#3838)', () => {
+        /** Renders the page with the check held open; `answer` lets it go. */
+        async function askAndHold() {
+            read.mockResolvedValue({ file: PHOTO, sharedAt: Date.now() });
+            const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => HINT });
+            (global as { fetch?: unknown }).fetch = fetchMock;
+            const waiting: ((agreed: boolean) => void)[] = [];
+            const ensure = jest.fn(() => new Promise<boolean>((resolve) => waiting.push(resolve)));
+            mockEnsure = ensure;
+            const view = render(<ShareClient tenantSlug="acme" photoHint={{ available: true }} arrival={null} />);
+            const ask = await screen.findByRole('button', { name: 'AI suggestion' });
+            // Two taps in ONE frame: neither sees the other's state.
+            act(() => {
+                ask.click();
+                ask.click();
+            });
+            const answer = (agreed: boolean) => act(async () => waiting.forEach((resolve) => resolve(agreed)));
+            return { answer, ensure, fetchMock, view };
+        }
+        const askButton = () => document.getElementById('share-photo-hint');
+
+        it('shows it is working, and a second tap sends nothing', async () => {
+            const { answer, ensure, fetchMock } = await askAndHold();
+            expect(askButton()).toBeDisabled();
+            expect(ensure).toHaveBeenCalledTimes(1);
+
+            await answer(true);
+            await waitFor(() => expect(screen.getByText(/Powdery mildew/)).toBeInTheDocument());
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+        });
+
+        it('sends nothing when the person cancelled meanwhile', async () => {
+            const { answer, fetchMock } = await askAndHold();
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+            });
+            expect(discard).toHaveBeenCalled();
+            expect(push).toHaveBeenCalledWith('/t/acme/dashboard');
+
+            await answer(true);
+            expect(fetchMock).not.toHaveBeenCalled();
+        });
+
+        it('sends nothing when the person left the page meanwhile', async () => {
+            const { answer, fetchMock, view } = await askAndHold();
+            view.unmount();
+            await answer(true);
+            expect(fetchMock).not.toHaveBeenCalled();
+        });
+
+        it('«not now» puts the page back as it was, and it can be asked again', async () => {
+            const { answer, ensure, fetchMock } = await askAndHold();
+            await answer(false);
+            expect(fetchMock).not.toHaveBeenCalled();
+            expect(discard).not.toHaveBeenCalled();
+            expect(askButton()).toBeEnabled();
+
+            fireEvent.click(askButton()!);
+            expect(ensure).toHaveBeenCalledTimes(2);
+            await answer(true);
+            await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+        });
     });
 
     it('offers no destination it cannot use', async () => {

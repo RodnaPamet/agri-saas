@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useTenantSWR, usePrefetchTenant } from '@/lib/hooks/use-tenant-swr';
-import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
+import { usePermissions, useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
 import { PullToRefresh, useCursorPagination, useDownloadFanfare, useToast, useToastWithUndo } from '@/components/ui/hooks';
 import { ScrollToTop } from '@/components/ui/scroll-to-top';
 import { CACHE_KEYS } from '@/lib/swr-keys';
@@ -37,7 +37,9 @@ import {
     JOURNAL_FILTER_KEYS,
     LOG_ENTRY_TYPE_LABELS,
 } from './filter-defs';
+import { useDailyStart } from '@/lib/hooks/use-form-start';
 import { TreatmentEntryModal, type TreatmentSaved } from './TreatmentEntryModal';
+import { JOURNAL_PAGE_SIZE } from './page-size';
 
 /** List-row shape returned by GET /journal (see JournalRepository.list). */
 interface JournalRow {
@@ -85,12 +87,6 @@ interface JournalRow {
     } | null;
 }
 
-/**
- * Roadmap-6 P3 — the bounded first-page size. Server-renders this many
- * rows and each "Load more" fetches another page over the cursor path,
- * replacing the old flat take:200 nested-row cold-start payload.
- */
-export const JOURNAL_PAGE_SIZE = 50;
 
 /** Paginated shape the `/journal?limit&cursor` route returns. */
 interface JournalPageResponse {
@@ -140,6 +136,8 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
     const fanfare = useDownloadFanfare();
     const toast = useToast();
     const [isCreateOpen, setIsCreateOpen] = useState(false);
+    // A treatment the assistant prepared opens the form filled (#3903).
+    const { start: treatmentStart, closing } = useDailyStart('treatment', permissions.canWrite);
 
     const filterCtx = useFilters();
     const { state, search, hasActive } = filterCtx;
@@ -260,6 +258,9 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
      * default-OFF.
      */
     const { googleIntegrationEnabled } = useTenantContext();
+    // Every document below is an export, which the server refuses to a role
+    // whose `reports.export` is off.
+    const canExport = usePermissions().reports.export;
     const driveExportEnabled = !!googleIntegrationEnabled && permissions.canAdmin;
     const onResolveConflict = useCallback(
         async (id: string, resolution: ConflictResolution) => {
@@ -709,7 +710,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                         // Only a row that STANDS FOR a treatment. On a
                         // free-hand entry the route would 404, so offering
                         // the button there would be offering a failure.
-                        if (!tr || tr.parcelCount === 0) return null;
+                        if (!canExport || !tr || tr.parcelCount === 0) return null;
                         const busy = pdfBusyFor === tr.treatmentGroupId;
                         const driveBusy = driveBusyFor === tr.treatmentGroupId;
                         return (
@@ -769,7 +770,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                 },
             ]),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- read 2026-10-17 for #1730: no state value is omitted. `pdfBusyFor` and `downloadTreatmentPdf` ARE listed, which is what keeps the per-row PDF button from firing a stale handler (#2033 is the sibling that was not so lucky)
-        [tenantSlug, t, te, pdfBusyFor, downloadTreatmentPdf, driveBusyFor, exportTreatmentToDrive, driveExportEnabled],
+        [tenantSlug, t, te, pdfBusyFor, downloadTreatmentPdf, driveBusyFor, exportTreatmentToDrive, driveExportEnabled, canExport],
     );
 
     return (
@@ -893,8 +894,9 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                         with different semantics — which is the web/phone
                         divergence this closes, reproduced inside the web. */}
                     <TreatmentEntryModal
-                        open={isCreateOpen}
-                        setOpen={setIsCreateOpen}
+                        open={isCreateOpen || treatmentStart !== null}
+                        setOpen={closing(setIsCreateOpen)}
+                        start={treatmentStart}
                         offlineSubmit={offlineSubmit}
                         onSaved={handleTreatmentSaved}
                     />
@@ -917,7 +919,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                             queueGrowing={queueGrowing} foreign={foreign}
                             storagePersisted={durability?.persisted ?? null}
                             onSyncNow={() => void flush()}
-                            className="fixed inset-x-0 bottom-0 z-40 md:left-auto md:right-4 md:bottom-4 md:max-w-sm"
+                            className="fixed inset-x-0 bottom-0 z-40 md:left-auto md:right-[calc(1rem+var(--assistant-dock,0px))] md:bottom-4 md:max-w-sm"
                         />
                     )}
                     <PullToRefresh onRefresh={() => page1Query.mutate()} />

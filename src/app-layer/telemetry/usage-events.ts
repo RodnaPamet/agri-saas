@@ -179,6 +179,13 @@ export const USAGE_EVENT_NAMES = [
     'photo_hint_requested',
     'photo_hint_shown',
 
+    // ── knowledge answers (A5.2) ──
+    // The two buttons under an answer. Stored like every name here: a row with
+    // the person, the farm and the time, kept 90 days. Never the question, the
+    // answer or a source, so a row says only that some answer helped or did not.
+    'knowledge_answer_useful',
+    'knowledge_answer_not_useful',
+
     // ── misc ──
     'notification_opened',
     /**

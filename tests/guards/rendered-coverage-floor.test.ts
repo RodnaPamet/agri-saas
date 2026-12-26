@@ -459,10 +459,87 @@ const ROOT = path.resolve(__dirname, '../..');
 // notice already decided refreshes the queue and says so, not a generic error.
 // 305 → 306 (AI consent): `ai-consent-gate` — the consent question before the
 // first AI request, at both viewports.
-// Lowered 306 → 305 when the bottom-bar trial was retired (owner ruling
-// 2026-12-21): `nav-trial-card.test.tsx` went with the layout switch it
+// 305 → 306 (P10.4): `home-blocks.test.tsx` — the person blocks on «Табло»,
+// banked for an `off` block rendering nothing and `unavailable` never reading
+// as an empty list, at both viewports.
+// Lowered 306 → 305 before that, when the bottom-bar trial was retired (owner
+// ruling 2026-12-21): `nav-trial-card.test.tsx` went with the layout switch it
 // rendered, which nothing mounts any more.
-const RENDERED_TEST_FLOOR = 305;
+// 306 → 307: `channel-post-safety-and-media` — «Сигнализирай», «Блокирай
+// потребителя» and attachments on channel posts, at both viewports.
+// 307 → 308: `referral-landing-open-registration` — `/r/{code}` leads to
+// `/start` once registration is open nationally, and back on a rollback.
+// 308 → 312 (P11.9): `use-write-key`, `role-switches-hide-controls` (a control a custom role
+// switched off is not drawn), `org-drilldown-needs-permission` and
+// `tenant-picker-entra-gate`, each at both viewports.
+// 308 → 309: `warning-explanation-errors` — «Обясни» says offline, timeout,
+// a rate limit and a bare 502 in Bulgarian, waits for the server's chain, and
+// sends one request on a double tap.
+// 313 → 314: `moderation-notice-evidence` — a moderator opens a notice's saved
+// copy once, recorded first, and the queue shows a decision's action id.
+// 314 → 315: `field-briefing-consent-reask` — the «Табло» briefing asks again
+// after a refusal and invites the second AI switch with its own words.
+// 315 → 316: `not-found-offers-sign-out` — the 404 page offers a signed-in
+// person a way to sign out.
+// 316 → 317: `mfa-enrol-page-remove` — «Remove» is not offered to a machine
+// operator, and a refused removal says so, at both viewports.
+// 317 → 319 (sole-owner handover, owner decision 2026-12-22):
+// `account-delete-section` — the deletion screen: the notice's own wording, a
+// farm handed over or explicitly left before the confirm step, the typed word,
+// and the pending state with its cancel; and `account-data-export` —
+// «Изтеглете данните си»: the file under the server's name, one request per
+// press, and the rate-limit, failure and signed-out lines, at both viewports.
+// 319 → 320: `ai-consent-refusal-asks-again` — a server refusal for lack of AI
+// consent makes the next press ask, on every surface that sends to the provider.
+// 320 → 323: numbers, form options and dates, each rendered in BOTH languages
+// (#3854, #3855, #3864).
+// 323 → 324: `push-opt-in` — the alerts switch shows the server's answer for
+// this person and farm, and switches off.
+// 324 → 326: `account-safety` — a person's own notices and blocks, with a failed
+// load never read as «nothing»; and `exchange-thread-person-block` — the header
+// offers to lift a PERSON block, never confused with the farm's.
+// 326 → 328 (#3741): `sign-in-method-list` — adding, moving and removing Google
+// and Apple; `relay-account-notice` — who is told they may have an account.
+// 328 → 329 (#3741): `passkey-list-refusals` — what the passkey list says when
+// the server asks for a new sign-in, or keeps the last way in.
+// 329 → 330: `upload-refusal-sentence` — a refused upload shows the server's
+// sentence on every form that sends a file, at both viewports.
+// 330 → 331: `ledger-integrity-client` — lots below zero read as missing
+// deliveries, never as a balance somebody changed; a real drift stays an alarm.
+// 331 → 332: `journal-record-stock-lines` — each product of a diary record says
+// what it took from the stock, or why it took nothing.
+// 332 → 333: `count-dialog` — counting the shelf shows what was on the books
+// beside what was counted, and says from which day the diary deducts.
+// 333 → 334: `farm-profile-stale-save` — the farm profile is saved against the
+// version it was filled from, and a stale one says so instead of overwriting.
+// 334 → 335: `assistant-form-start` — a form the assistant filled says so,
+// saves nothing by itself, and keeps what a correction did not name.
+// 329 → 330 (#3864): `for-you-dates-follow-the-language` — «За Вас» dates its
+// rows in the reader's language.
+// 330 → 332 (#3861): `exchange-farm-search` and `message-farm` — farms above the
+// offers, and «Пиши» opening a conversation only when pressed.
+// 332 → 333 (#3860): `notification-preferences-card` — a choice that was not
+// stored goes back, and quick changes are stored in order.
+// 338 → 339: `journal-harvest-output-only-when-recorded` — the harvest fields
+// are offered only where the server acts on them.
+// 339 → 340: `inventory-lot-window-switch` — a lot's window never shows another
+// lot, and a trace that failed to load is never an empty genealogy.
+// 340 → 341: `offline-conflict-banner-harvest` — a harvest that has its lot is
+// not shown as an edit somebody else overtook.
+// 333 → 334 (#3857): `channel-questions-and-answers` — a question, its answers
+// and «Решено», with one sentence for a refusal on both screens.
+// 333 → 334 (#3857): `channels-unread-mute-search` — what is unread and muted,
+// when a channel is marked read, «Без известия», and the search.
+// 333 → 334 (#3857): `dm-photo-quote-card-delete` — the photo, the quote, the
+// link card and «Изтрий» in a direct conversation.
+// 342 → 343 (#3903): `filter-context-follows-address` — a link filters a list
+// that is already open, and two quick changes never jump back.
+// 342 → 343 (#3903): `unsaved-changes` — what counts as an unsaved form: open
+// windows on both surfaces, the message box, the deliveries sheet, and the
+// parcel sheet.
+// 353 → 354: `swr-saved-lists-hydration` — a list saved on the phone does not
+// contradict the HTML the server sent, and still shows without the network.
+const RENDERED_TEST_FLOOR = 355;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
@@ -557,7 +634,16 @@ const RENDERED_TEST_FLOOR = 305;
 //
 // 65 → 66 (A3): `ag-inventory-trace-evidence.spec.ts` — opens a lot's trace
 // page from the modal and checks its evidence labels in a real browser.
-const E2E_SPEC_FLOOR = 66;
+//
+// 66 → 67: `ag-inventory-delivery.spec.ts` — «Нова доставка» from a phone, from
+// a product the farm did not have to the stock and the purchase it records.
+//
+// 67 → 68: `mobile/trace-evidence.spec.ts` — the season label stays inside its
+// card at 360 px in Bulgarian. jsdom has no layout, so only a browser can say.
+//
+// 68 → 69 (#3903): `assistant-panel.spec.ts` — the assistant beside the page,
+// an unsaved form in a window, and the sheet of a phone.
+const E2E_SPEC_FLOOR = 69;
 const REGISTRY_FLOOR = 5;
 
 /** Max a live count may exceed its floor before the floor must rise. */

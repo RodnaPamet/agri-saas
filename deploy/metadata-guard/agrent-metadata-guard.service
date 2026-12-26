@@ -1,0 +1,16 @@
+[Unit]
+Description=agrent: keep containers away from the VM metadata server
+Documentation=https://github.com/RodnaPamet/agri-saas/blob/main/docs/runbooks/production-vm.md
+# After Docker, which creates the chain, and PartOf it, so a Docker restart
+# re-runs this. Nothing REQUIRES this unit: if it fails, the stack still runs.
+After=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/agrent-metadata-guard apply
+ExecStop=/usr/local/sbin/agrent-metadata-guard remove
+
+[Install]
+WantedBy=multi-user.target docker.service

@@ -28,8 +28,11 @@ import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
 import {
-    UPLOAD_BODY_LIMIT_413,
+    BYTE_RANGE_DESCRIPTION,
+    BYTE_RANGE_RESPONSES,
+    CHAT_MEDIA_413,
     UPLOAD_LENGTH_REQUIRED_411,
+    UPLOAD_SERVER_BUSY_503,
     codedErrorResponses,
     op,
 } from './helpers';
@@ -716,9 +719,12 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             + 'state both change, and a channel is the surface a farmer refreshes rather '
             + 'than one they carry offline.',
         tags: TAGS,
-        extraResponses: codedErrorResponses({
+        extraResponses: {
+            ...BYTE_RANGE_RESPONSES,
+            ...codedErrorResponses({
             404: 'CHANNEL_POST_NOT_FOUND — no such post, or the flag is off.',
-        }),
+            }),
+        },
         success: {
             status: 200,
             description:
@@ -844,6 +850,33 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
     });
 
     op(registry, {
+        method: 'delete',
+        path: '/api/social/channel-posts/{postId}',
+        operationId: 'deleteChannelPost',
+        summary: 'Delete your own post or reply',
+        description:
+            'THE AUTHOR ONLY. Works for a top-level post and for a reply, by its own id.\n\n'
+            + 'The post stays in the feed and in its thread as `deleted: true` with an empty '
+            + 'body, no `author` and no `attachment`, so replies keep their parent. The words '
+            + 'are overwritten and the photograph or recording is deleted; there is no '
+            + 'restore, so a client should ask or offer an undo BEFORE calling.\n\n'
+            + 'Idempotent: deleting an already deleted post of yours is `204` again. '
+            + 'Allowed for a banned member, in an archived channel and on a post a moderator '
+            + 'already hid.\n\n'
+            + 'A reply also sent to the channel (`alsoToChannel`) is TWO posts; delete '
+            + 'the copy by its own id.\n\n'
+            + 'A notice already filed about the post keeps the copy of its text.',
+        tags: TAGS,
+        extraResponses: codedErrorResponses({
+            403: 'CHANNEL_NOT_THE_AUTHOR — the post is somebody else\'s. Also '
+                + 'ACCOUNT_DELETION_PENDING while the caller\'s own account deletion is '
+                + 'pending, as for every write.',
+            404: 'CHANNEL_POST_NOT_FOUND, or the flag is off.',
+        }),
+        success: { status: 204, description: 'Deleted. No body.' },
+    });
+
+    op(registry, {
         method: 'put',
         path: '/api/social/channel-posts/{postId}/resolved',
         operationId: 'setChannelQuestionResolved',
@@ -940,12 +973,22 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
                 .optional()
                 .openapi({ description: 'Required with `voice`. Milliseconds, 1–120000.' }),
             body: z.string().optional().openapi({ description: 'Optional caption.' }),
+            kind: z.enum(['POST', 'QUESTION']).optional().openapi({
+                description:
+                    '«Публикация» or «Въпрос», as on `POST /posts`. Any other value is `INVALID_BODY`.',
+            }),
+            tenantSlug: z.string().optional().openapi({
+                description:
+                    'The farm to post as, as on `POST /posts`. Omitted, the post shows no farm, '
+                    + 'and nothing at all where the author has published no name.',
+            }),
         }),
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
-            413: UPLOAD_BODY_LIMIT_413,
+            413: CHAT_MEDIA_413,
+            503: UPLOAD_SERVER_BUSY_503,
             400: 'INVALID_BODY, FILE_TOO_LARGE, FILE_EMPTY, FILE_TYPE_NOT_ALLOWED, IMAGE_UNREADABLE, IMAGE_ANIMATED_NOT_ALLOWED (an animated or multi-page photograph — its metadata is not stripped frame by frame), VOICE_NOTE_DURATION_REQUIRED, VOICE_NOTE_TOO_LONG, VOICE_NOTE_HAS_LOCATION or CHANNEL_ARCHIVED.',
-            403: 'CHANNEL_NOT_A_MEMBER, CHANNEL_BANNED or CHANNEL_SLOW_MODE.',
+            403: 'CHANNEL_NOT_A_MEMBER, CHANNEL_BANNED or CHANNEL_SLOW_MODE; or NOT_A_MEMBER_OF_THAT_FARM, as on `POST /posts`.',
             404: 'CHANNEL_NOT_FOUND, or the flag is off.',
         }),
         success: {
@@ -981,10 +1024,11 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             + 'in a shared cache on a phone that may be lost, sold or handed on, and no '
             + 'entry is added to the persistent-SWR allowlist. The content type is the '
             + 'SNIFFED one recorded at upload, served with `X-Content-Type-Options: '
-            + 'nosniff`.',
+            + 'nosniff`.'
+            + '\n\n' + BYTE_RANGE_DESCRIPTION,
         tags: TAGS,
         extraResponses: codedErrorResponses({
-            404: 'CHANNEL_POST_NOT_FOUND — no such post, it carries no attachment, it was removed, the caller is not a member, or the flag is off.',
+                404: 'CHANNEL_POST_NOT_FOUND — no such post, it carries no attachment, it was removed, the caller is not a member, or the flag is off.',
         }),
         success: {
             status: 200,

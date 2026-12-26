@@ -663,9 +663,11 @@ describe('JournalRepository — createLogEntry', () => {
         expect(data).not.toHaveProperty('quantities');
     });
 
-    it('passes tenantId on the location and equipment joins', async () => {
-        // These two join rows DO carry tenantId explicitly. Break:
-        // omitting it violates the composite FK.
+    it('links the blocks and machines without a tenantId', async () => {
+        // Prisma takes it from the entry through the composite relation and
+        // refuses the whole write when it is passed. This used to assert the
+        // opposite, and no entry with a block or a machine could be saved;
+        // tests/integration/journal-block-and-machine.test.ts runs the write.
         await JournalRepository.createLogEntry(asTx(db), ctx, {
             type: 'SPRAY',
             title: 'x',
@@ -675,20 +677,16 @@ describe('JournalRepository — createLogEntry', () => {
 
         const data = dataOf();
         expect(data.locations.create).toEqual([
-            { tenantId: 'tenant-1', locationId: 'loc-1' },
+            { locationId: 'loc-1' },
         ]);
         expect(data.equipment.create).toEqual([
-            { tenantId: 'tenant-1', assetId: 'eq-1' },
+            { assetId: 'eq-1' },
         ]);
     });
 
     it('does NOT pass tenantId on the quantity and planting joins', async () => {
-        // The deliberate asymmetry with the two above, and the subtlest
-        // contract in this file. Prisma populates tenantId on these from
-        // the parent via the composite [logEntryId, tenantId] relation
-        // FK and REJECTS it if passed ("Unknown argument tenantId"). A
-        // tidy-up that makes all four nested creates look alike breaks
-        // journal creation at runtime, not at compile time.
+        // The same rule as the two above: Prisma answers "Unknown argument
+        // tenantId", at runtime and not at compile time.
         await JournalRepository.createLogEntry(asTx(db), ctx, {
             type: 'SPRAY',
             title: 'x',
@@ -758,11 +756,11 @@ describe('JournalRepository — updateLogEntry', () => {
 
         expect(dataOf().locations).toEqual({
             deleteMany: {},
-            create: [{ tenantId: 'tenant-1', locationId: 'loc-2' }],
+            create: [{ locationId: 'loc-2' }],
         });
     });
 
-    it('full-replaces the equipment join with its tenant stamp', async () => {
+    it('full-replaces the equipment join', async () => {
         // The equipment arm is a separate branch from the locations one
         // above; covering only one leaves the other free to drift.
         await JournalRepository.updateLogEntry(asTx(db), ctx, 'e-1', {
@@ -771,7 +769,7 @@ describe('JournalRepository — updateLogEntry', () => {
 
         expect(dataOf().equipment).toEqual({
             deleteMany: {},
-            create: [{ tenantId: 'tenant-1', assetId: 'eq-9' }],
+            create: [{ assetId: 'eq-9' }],
         });
     });
 
@@ -785,7 +783,7 @@ describe('JournalRepository — updateLogEntry', () => {
         expect(dataOf().locations).toEqual({ deleteMany: {}, create: [] });
     });
 
-    it('keeps the tenantId asymmetry on replace as well as create', async () => {
+    it('passes no tenantId on replace either', async () => {
         // Break: same rejected-argument failure as on create, but on
         // the edit path.
         await JournalRepository.updateLogEntry(asTx(db), ctx, 'e-1', {
@@ -853,6 +851,28 @@ describe('JournalRepository — cursor pagination', () => {
         await JournalRepository.listPaginated(asTx(db), ctx, { cursor: 'not-a-cursor' });
 
         expect(whereOf(db.logEntry.findMany)).not.toHaveProperty('AND');
+    });
+
+    it('reads one record by any of its entries, under the handle they share', async () => {
+        // Break: matching on the entry's own id misses the treatment whose
+        // fold shows another of its entries.
+        db.logEntry.findFirst.mockResolvedValue({ treatmentGroupId: 'g-7' });
+
+        await JournalRepository.listPaginated(asTx(db), ctx, { filters: { entryId: 'e-9' } });
+
+        expect(argOf(db.logEntry.findFirst).where).toEqual({ id: 'e-9', tenantId: 'tenant-1', deletedAt: null });
+        const where = whereOf(db.logEntry.findMany);
+        expect(where.AND).toEqual([{ treatmentGroupId: 'g-7' }]);
+        expect(where.tenantId).toBe('tenant-1');
+    });
+
+    it('answers an empty page for a record that is gone, never the whole diary', async () => {
+        db.logEntry.findFirst.mockResolvedValue(null);
+
+        const result = await JournalRepository.listPaginated(asTx(db), ctx, { filters: { entryId: 'e-9' } });
+
+        expect(result.items).toEqual([]);
+        expect(db.logEntry.findMany).not.toHaveBeenCalled();
     });
 });
 

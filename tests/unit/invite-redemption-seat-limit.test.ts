@@ -17,7 +17,7 @@ jest.mock('@/lib/billing/entitlements', () => ({
 
 jest.mock('@/lib/prisma', () => ({
     prisma: {
-        tenantInvite: { findUnique: jest.fn(), findFirst: jest.fn(), updateMany: jest.fn() },
+        tenantInvite: { findFirst: jest.fn(), updateMany: jest.fn() },
         tenant: { findUnique: jest.fn(), findFirst: jest.fn() },
         tenantMembership: { upsert: jest.fn() },
         $transaction: jest.fn(),
@@ -31,13 +31,13 @@ import { redeemInvite } from '@/app-layer/usecases/tenant-invites';
 import { prisma } from '@/lib/prisma';
 
 const mocked = prisma as unknown as {
-    tenantInvite: { findUnique: jest.Mock; updateMany: jest.Mock };
+    tenantInvite: { findFirst: jest.Mock; updateMany: jest.Mock };
     $transaction: jest.Mock;
 };
 
 function arrangeClaim() {
     mocked.tenantInvite.updateMany.mockResolvedValueOnce({ count: 1 });
-    mocked.tenantInvite.findUnique.mockResolvedValueOnce({
+    mocked.tenantInvite.findFirst.mockResolvedValueOnce({
         id: 'invite-1',
         tenantId: 't1',
         email: 'me@example.test',
@@ -49,6 +49,8 @@ function arrangeClaim() {
 function arrangeTx(existingStatus: string | null) {
     const upsert = jest.fn().mockResolvedValue({ id: 'm-1' });
     const tx = {
+        // `lockUserRowForWrite` (#3815).
+        $queryRaw: jest.fn().mockResolvedValue([]),
         tenantMembership: {
             upsert,
             findUnique: jest

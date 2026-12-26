@@ -2,7 +2,7 @@
  * POST /api/t/[tenantSlug]/reports/year-on-farm
  *
  * Generates the "Year on the farm" season-recap PDF and returns it as
- * `application/pdf`. Read-only data (authorised via `assertCanRead`
+ * `application/pdf`. Read-only data (authorised via `assertCanExport` and `assertCanRead`
  * inside `getSeasonRecap`), matching the reports/pdf/generate privilege
  * model (usecase-layer policy, not `requirePermission`).
  *

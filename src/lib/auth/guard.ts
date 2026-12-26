@@ -7,6 +7,12 @@ import { NextResponse } from 'next/server';
 import { CSP_REPORT_PATH } from '@/lib/security/csp';
 import { sanitizeRedirectPath } from './safe-redirect';
 
+/**
+ * The path being served, stated by the middleware for server components, which
+ * are given no request. Always overwritten there, so a client cannot supply it.
+ */
+export const REQUEST_PATHNAME_HEADER = 'x-agrent-pathname';
+
 // ─── Public path allowlist ───
 
 export const PUBLIC_PATH_PREFIXES = [
@@ -182,8 +188,8 @@ export const PUBLIC_PATH_PREFIXES = [
     // runs. Spelled with the trailing slash for children; the path itself is in
     // PUBLIC_PATH_EXACT below.
     '/api/admin/key-rotation/',
-    // The farm-claim review queue's CHILDREN — `/:claimId/verify` and
-    // `/:claimId/dispute` (P3.9). Same gate and same reachability argument as
+    // The farm-claim review queue's CHILDREN — `/:claimId/verify`,
+    // `/:claimId/dispute` (P3.9) and `/:claimId/reopen` (OD76). Same gate and same reachability argument as
     // the two above: `verifyPlatformApiKey` fails closed in every direction,
     // and WITHOUT this entry the Edge 401s an `x-platform-admin-key` request
     // before the handler runs, so staff verification would have been
@@ -781,6 +787,11 @@ export function isPersonPath(pathname: string): boolean {
         // uses. It is deliberately NOT added to
         // `isOperatorBlockedPersonPath` — that path shape was chosen so a
         // MECHANISATOR reaches it.
+        // `/social/message/{handle}` (#3861), the page half of `/api/social/`:
+        // without it a session still owing its second factor, or an account
+        // not let in yet, would reach a social page.
+        pathname === '/social' ||
+        pathname.startsWith('/social/') ||
         pathname === '/library' ||
         pathname.startsWith('/library/') ||
         pathname === '/api/library' ||
@@ -799,7 +810,7 @@ export function isPersonPath(pathname: string): boolean {
  * So `/account/` and `/onboarding/` stay open to them and the social graph does
  * not.
  *
- * `/social/` (the web surface) is listed although no such route exists yet, for
+ * `/social/` (the web surface) was listed before any route existed there, for
  * the same gate-before-routes reason as `isPersonPath`. Adding the page later
  * must not silently open it to a persona confined to one screen.
  */
@@ -836,6 +847,25 @@ export function isOrgPath(pathname: string): boolean {
 }
 
 /**
+ * Paths the three person-level holds apply to: the access key, the terms and
+ * the age declaration.
+ *
+ * Everything that is USING the product — a farm, one's own account, and the
+ * organization layer above the farms. `/api/org` itself is named because
+ * `isOrgPath` wants the trailing slash (it exists to find a slug) and creating
+ * an organization is a use of the product like any other. The public
+ * organization-invite routes never get here: `isPublicPath` answers first.
+ */
+export function isPersonHoldPath(pathname: string): boolean {
+    return (
+        isTenantPath(pathname) ||
+        isPersonPath(pathname) ||
+        isOrgPath(pathname) ||
+        pathname === '/api/org'
+    );
+}
+
+/**
  * Check if a path should remain accessible when MFA is pending.
  * These routes are allowed so users can complete MFA enrollment/challenge.
  */
@@ -862,9 +892,9 @@ export function isMfaAllowedPath(pathname: string): boolean {
     // routes already allowed above.
     //
     // Safe because enrolling does NOT clear the gate: `mfaPending` falls only
-    // when `UserMfaEnrollment.lastChallengeAt >= token.iat`, and the
-    // enrolment usecase never writes `lastChallengeAt` (verified: zero
-    // occurrences in `mfa-enrollment.ts`). So somebody who enrols a fresh
+    // when the enrolment is on this session's own list
+    // (`UserSession.mfaEnrollmentIds`), and only a passed challenge writes
+    // that. So somebody who enrols a fresh
     // authenticator must still complete a challenge afterwards, and cannot
     // use this door to skip one. Found by agrent-ios on #1649.
     if (/^\/t\/[^/]+\/security\/mfa\/?$/.test(pathname)) return true;
@@ -876,7 +906,8 @@ export function isMfaAllowedPath(pathname: string): boolean {
 /**
  * Paths an UNCONSENTED session may still reach (P3.1).
  *
- * The consent gate holds a signed-in user whose `acceptedTermsAt` is null.
+ * The consent gate holds a signed-in user who has not accepted the CURRENT
+ * terms: `acceptedTermsAt` null, or (#3846) a version no longer current.
  * Three classes have to stay open or the hold becomes a trap:
  *
  *   1. the consent page and the route that records the acceptance — the way
@@ -911,6 +942,11 @@ export function isTermsAllowedPath(pathname: string): boolean {
     // escape rule in reverse: the route out must never be behind the thing it
     // lets you escape.
     if (pathname === '/api/account/deletion') return true;
+    // The sole-owner steps the deletion asks for first (#3792): which farms
+    // need a new owner, and the handover itself. Without them the way out is
+    // a button that refuses everybody who owns a farm alone.
+    if (pathname === '/api/account/deletion/farms') return true;
+    if (pathname === '/api/account/deletion/handover') return true;
     if (pathname === '/api/account/export') return true;
     if (LEGAL_POLICY_PATHS.includes(pathname)) return true;
     if (pathname === '/dsa-contact') return true;
@@ -933,6 +969,11 @@ export function isAccessKeyAllowedPath(pathname: string): boolean {
     if (pathname === '/access-key') return true;
     if (pathname.startsWith('/api/auth/')) return true;
     if (pathname === '/api/account/deletion') return true;
+    // The sole-owner steps the deletion asks for first (#3792): which farms
+    // need a new owner, and the handover itself. Without them the way out is
+    // a button that refuses everybody who owns a farm alone.
+    if (pathname === '/api/account/deletion/farms') return true;
+    if (pathname === '/api/account/deletion/handover') return true;
     if (pathname === '/api/account/export') return true;
     if (LEGAL_POLICY_PATHS.includes(pathname)) return true;
     if (pathname === '/dsa-contact') return true;
@@ -1046,9 +1087,13 @@ export type ForbiddenCode =
  * there is nothing to switch on. If a second cause ever appears it wants this
  * treatment too.
  */
-export function forbiddenJson(code: ForbiddenCode, message: string): NextResponse {
+export function forbiddenJson(
+    code: ForbiddenCode,
+    message: string,
+    params?: Readonly<Record<string, string>>,
+): NextResponse {
     return NextResponse.json(
-        { error: { code, message } },
+        { error: params ? { code, message, params } : { code, message } },
         { status: 403 }
     );
 }
@@ -1145,6 +1190,9 @@ export function checkTenantAccess(
  *     operator's own phone is the one this page measures, so locking them out
  *     of it put the instrument out of reach of its subject. Matched EXACTLY,
  *     not by `/diagnostics/` prefix.
+ *   - The second factor is NOT here: it is `isOperatorSecondFactorPath`
+ *     below, which needs the METHOD (`DELETE …/enroll` is not a step towards
+ *     presenting a code), so every caller of this gate also asks that one.
  *   - APIs: the queue (`farm-tasks`), the field-operation data + parcel
  *     marking (`field-operations`), task status changes (`tasks`), the
  *     locations data + map tiles (`locations`), and vegetation-index tile
@@ -1202,6 +1250,38 @@ export function isOperatorAllowedPath(pathname: string, slug: string): boolean {
         pathname === `/t/${slug}/diagnostics/offline` ||
         pathname === `/t/${slug}/diagnostics/offline/`
     );
+}
+
+/**
+ * The second-factor steps a MECHANISATOR may reach in their own farm (#3798).
+ *
+ * A farm that REQUIRES a code requires it of the operator too, so the
+ * operator must be able to reach the steps that present or set one up — and
+ * nothing else beyond the lockdown above. Without them the code page sent
+ * them to `/my-work` and `/my-work` sent them back to the code page: a loop
+ * with no way out. Exactly these, by method:
+ *
+ * - the code page and the enrolment page;
+ * - `POST …/security/mfa/challenge/verify`, `POST …/enroll/start`,
+ *   `POST …/enroll/verify`, and `GET …/enroll` (the code page reads it to know
+ *   whether a code is set up).
+ *
+ * NOT the farm's policy, and NOT removing an enrolment (`DELETE …/enroll`):
+ * neither is a step towards presenting a code. Exact matches, for the reason
+ * `/diagnostics/offline` is exact: a prefix grants routes nobody considered.
+ */
+export function isOperatorSecondFactorPath(pathname: string, slug: string, method: string): boolean {
+    // HEAD is a GET without the body, and Next answers it by running GET.
+    const m = method.toUpperCase() === 'HEAD' ? 'GET' : method.toUpperCase();
+    const page = (p: string) => pathname === p || pathname === `${p}/`;
+    if (m === 'GET' && (page(`/t/${slug}/auth/mfa`) || page(`/t/${slug}/security/mfa`))) return true;
+    const api = `/api/t/${slug}/security/mfa`;
+    if (m === 'POST') {
+        return pathname === `${api}/challenge/verify`
+            || pathname === `${api}/enroll/start`
+            || pathname === `${api}/enroll/verify`;
+    }
+    return m === 'GET' && pathname === `${api}/enroll`;
 }
 
 // ── Org-route gate (mirror of the tenant gate) ───────────────────────

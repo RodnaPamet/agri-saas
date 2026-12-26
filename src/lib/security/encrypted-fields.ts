@@ -81,7 +81,8 @@
  *     breach value.
  *   - `AuditLog.*` — append-only hash-chained audit trail. Encrypting
  *     would break `entryHash` integrity; investigation needs
- *     plaintext anyway.
+ *     plaintext anyway. The other side of that: a value declared HERE
+ *     never enters the trail. `audit-redact.ts` reads this manifest.
  *
  * **Per-tenant keys (later Epic B phase):** the manifest shape is
  * stable across that change; only the envelope emitted by
@@ -210,6 +211,11 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
     // global KEK (see `GLOBAL_KEK_MODELS`).
     ReferralLead: ['contactName', 'contactPhone', 'contactEmail'],
 
+    // The diary kept three years from an erased farm: a whole register, with
+    // the farm's ЕИК and people's certificate numbers. Global KEK, because the
+    // farm's own key no longer exists.
+    FarmDiaryArchive: ['farmName', 'pdfBase64'],
+
     // ─── Tenant security settings ──────────────────────
     //  Epic C.4 — audit-stream HMAC secret. URL stays plaintext so DBAs
     //  can audit which tenants are forwarding to which SIEM without
@@ -298,6 +304,9 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
     // The «Аренда» register's people (#3636): third parties named on a farm's
     // land records — the `ParcelLease.lessorName` reasoning. No ЕГН is stored.
     LandOwner: ['fullName', 'address', 'phone', 'notes'],
+    // A rent payout (#3636): the name of whoever took the money in the
+    // owner's place, and the farmer's note about it.
+    OwnerRentPayout: ['receivedBy', 'note'],
     // A farm's map marker note (#3661) — farm free text, like a journal note.
     FarmMarker: ['note'],
     // A farm's task template (#3656) — its description is copied from, and

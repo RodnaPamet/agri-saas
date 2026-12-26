@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 
 import { getTenantCtx } from '@/app-layer/context';
+import { ownFarmHandles } from '@/app-layer/usecases/direct-messages';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { PostPermalinkClient } from './PostPermalinkClient';
 
@@ -47,12 +48,25 @@ export default async function ChannelPostPermalinkPage({
 
     if (!(await isFeatureEnabled('social.channels', ctx.userId))) notFound();
 
+    // Resolved HERE and passed down: there is no client-side flags hook, and
+    // `BlockPersonButton`'s docblock records why one must not be invented.
+    // The report control beside it is NOT gated — filing a notice is a DSA
+    // Art 16 duty.
+    const personBlocksEnabled = await isFeatureEnabled('social.person-blocks', ctx.userId);
+
+    // «Пиши» to the author's farm (#3861), never to a farm of one's own.
+    const directMessagesEnabled = await isFeatureEnabled('social.direct-messages', ctx.userId);
+    const myFarmHandles = directMessagesEnabled ? await ownFarmHandles(ctx.userId) : [];
+
     return (
         <PostPermalinkClient
             tenantSlug={tenantSlug}
             channelId={channelId}
             postId={postId}
             myUserId={ctx.userId}
+            personBlocksEnabled={personBlocksEnabled}
+            directMessagesEnabled={directMessagesEnabled}
+            myFarmHandles={myFarmHandles}
         />
     );
 }

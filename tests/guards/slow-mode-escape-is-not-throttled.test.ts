@@ -16,7 +16,7 @@
  *   - `verify-email/route.ts` is a bare `GET`. The mutation limiter only
  *     covers POST/PUT/PATCH/DELETE, so it is doubly outside.
  *   - `verify-email/resend/route.ts` is a bare `POST` with its OWN per-email
- *     limiter (`checkCredentialsAttempt`, sharing the login bucket). That
+ *     limiter (`VERIFICATION_RESEND_LIMIT`). That
  *     absence is the DESIGN, not an oversight — its docblock says the response
  *     must be uniform whether or not the rate limit tripped, because any
  *     variation leaks whether an address is registered, and
@@ -136,6 +136,7 @@ describe('slow mode — the resend route keeps its own limiter', () => {
         // "deliberately outside the tier" and start meaning "an email-sending
         // POST with no ceiling" — an amplifier pointed at third-party inboxes.
         const src = read('src/app/api/auth/verify-email/resend/route.ts');
-        expect(src).toContain('checkCredentialsAttempt');
+        // The CALL, with its own preset: an import alone limits nothing.
+        expect(src).toMatch(/checkRateLimitDistributed\([^;]*VERIFICATION_RESEND_LIMIT/);
     });
 });

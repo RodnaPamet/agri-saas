@@ -171,6 +171,13 @@ function queueFor(name: JobName): Queue {
 }
 
 /**
+ * Build a BullMQ custom `jobId`. Lives in `./job-id` and is re-exported here.
+ * It has its own module because 35 suites mock this one with `enqueue` alone,
+ * and a helper defined here would be `undefined` under every one of them.
+ */
+export { jobIdFor } from './job-id';
+
+/**
  * Enqueue a typed job.
  *
  * @param name — job name (must be a key of JobPayloadMap)
@@ -190,6 +197,17 @@ export async function enqueue<T extends JobName>(
     // Routing by job name, the mechanism the soil queue introduced (`queueFor`).
     const queue = queueFor(name);
     const defaults = JOB_DEFAULTS[name];
+
+    // Refused HERE, with the job's name, rather than by BullMQ's bare `Custom
+    // Id cannot contain :`, which names neither the job nor the id. BullMQ
+    // accepts a three-part colon id, but that is an accident of its
+    // repeatable-job compatibility, so this refuses every colon. Build ids
+    // with `jobIdFor`.
+    if (typeof options?.jobId === 'string' && options.jobId.includes(':')) {
+        throw new Error(
+            `enqueue(${name}): jobId ${JSON.stringify(options.jobId)} contains ':' — build it with jobIdFor()`,
+        );
+    }
 
     const job = await queue.add(name, payload, {
         attempts: defaults.attempts,

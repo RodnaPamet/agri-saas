@@ -11,8 +11,7 @@
  * and never holds an ЕПОРД password.
  */
 import { useMemo, useState } from 'react';
-import { useLocale, useTranslations } from 'next-intl';
-import { bg as bgDays, enUS } from 'date-fns/locale';
+import { useTranslations } from 'next-intl';
 import { ArrowUpRight, Plus } from '@/components/ui/icons/nucleo';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -35,6 +34,10 @@ import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { EPORD_URL } from '@/lib/regulatory/epord';
 import { dayKeyOf, epordInstant } from '@/lib/regulatory/epord-time';
 import { cn } from '@/lib/cn';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startDay, startNumber, startText, type FormStartValues } from '@/lib/assistant/form-start';
+import { useFormStart } from '@/lib/hooks/use-form-start';
 
 export interface EpordProduct {
     productName: string;
@@ -103,6 +106,11 @@ export function EpordClient({ initialNotices, canWrite }: { initialNotices: Epor
     const tenantHref = useTenantHref();
     const [notices, setNotices] = useState(initialNotices);
     const [creating, setCreating] = useState(false);
+    const { start, done: forgetStart } = useFormStart('epord', canWrite);
+    const closeNew = () => {
+        setCreating(false);
+        forgetStart();
+    };
     const [error, setError] = useState<string | null>(null);
     const triggerUndoToast = useToastWithUndo();
 
@@ -185,11 +193,13 @@ export function EpordClient({ initialNotices, canWrite }: { initialNotices: Epor
                     />
                 ))
             )}
-            {creating ? (
+            {creating || start !== null ? (
                 <NewNoticeModal
-                    onClose={() => setCreating(false)}
+                    key={start ? 'filled' : 'empty'}
+                    starting={start?.values}
+                    onClose={closeNew}
                     onSaved={() => {
-                        setCreating(false);
+                        closeNew();
                         void reload();
                     }}
                 />
@@ -347,17 +357,34 @@ const HOURS: ComboboxOption[] = Array.from({ length: 25 }, (_, h) => ({
     label: `${String(h % 24).padStart(2, '0')}:00`,
 }));
 
-function NewNoticeModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+function NewNoticeModal({
+    starting,
+    onClose,
+    onSaved,
+}: {
+    /** What the assistant prepared. The parcels are never in it: the person marks them. */
+    starting?: FormStartValues;
+    onClose: () => void;
+    onSaved: () => void;
+}) {
     const t = useTranslations('journal.epord');
-    const locale = useLocale();
     const apiUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
     const [day, setDay] = useState<Date | null>(() => {
+        const said = startDay(starting, 'sprayDay');
+        if (said) return said;
         const d = new Date();
         return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + 4));
     });
-    const [from, setFrom] = useState(7);
-    const [to, setTo] = useState(12);
-    const [products, setProducts] = useState<ProductDraft[]>([{ name: '', dose: '', unit: 'мл' }]);
+    const [from, setFrom] = useState(startNumber(starting, 'fromHour') ?? 7);
+    const [to, setTo] = useState(startNumber(starting, 'toHour') ?? 12);
+    const [products, setProducts] = useState<ProductDraft[]>([
+        {
+            name: startText(starting, 'productName') ?? '',
+            dose: startNumber(starting, 'dosePerDka')?.toString() ?? '',
+            unit: startText(starting, 'doseUnit') ?? 'мл',
+        },
+    ]);
     const [crop, setCrop] = useState<string | null>(null);
     const [selected, setSelected] = useState<string[]>([]);
     const [preview, setPreview] = useState<EpordPreview | null>(null);
@@ -400,7 +427,7 @@ function NewNoticeModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
             if (what === 'preview') {
                 setPreview(await apiPost<EpordPreview>(apiUrl('/agro/epord-notices/preview'), input));
             } else {
-                await apiPost(apiUrl('/agro/epord-notices'), input);
+                await writeKey.post(apiUrl('/agro/epord-notices'), input);
                 onSaved();
             }
         } catch (e) {
@@ -458,12 +485,12 @@ function NewNoticeModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
                     </div>
                 ) : (
                     <div className="space-y-default">
+                        <FilledByAssistant shown={starting !== undefined} />
                         <FormField label={t('day')} required>
                             <DatePicker
                                 id="epord-day"
                                 value={day}
                                 onChange={(v) => setDay(v)}
-                                locale={locale === 'bg' ? bgDays : enUS}
                             />
                         </FormField>
                         <div className="grid grid-cols-2 gap-default">

@@ -33,6 +33,12 @@
  * alive anywhere, and an attacker resetting a compromised account must
  * not keep the victim's (or their own) session past the reset.
  *
+ * ## A reset also proves the address
+ * The link reaches only the mailbox, so on an account nobody had verified it
+ * is the first proof of who owns it: `emailVerified` is set and the terms and
+ * age declarations are asked again. The address-confirmation link relies on
+ * this — see `email-verification.ts`.
+ *
  * ## Enumeration safety
  * `issuePasswordReset` returns `void` whether or not the email maps to
  * a credentials user — the caller always responds with the same 200.
@@ -51,8 +57,8 @@
  * mailbox is the same bar a forgotten password clears.
  *
  * An account WITH a linked OAuth account stays a no-op: it already has a way
- * in, and for an Entra account a password would bypass the farm's Entra
- * group gate, which is checked only at an Entra sign-in. If tenant SSO is
+ * in, and the farm's Entra group gate is re-evaluated only at an Entra
+ * sign-in, so with a password its last verdict would go stale. If tenant SSO is
  * ever turned back on, the exception closes with it, because a password
  * would then let an SSO-provisioned person go around their farm's IdP.
  *
@@ -76,6 +82,7 @@ import { isLocale } from '@/lib/i18n/locales';
 import { escapeHtml } from '@/lib/security/escape-html';
 import { RECIPIENT_FALLBACK_LOCALE } from '@/lib/email/recipient-locale';
 import {
+    recordEmailVerified,
     recordPasswordResetRequested,
     recordPasswordResetCompleted,
     recordPasswordChanged,
@@ -105,6 +112,15 @@ function normaliseEmail(email: string): string {
     return (email ?? '').trim().toLowerCase();
 }
 
+/** Does this account have a password to change? */
+export async function accountHasPassword(userId: string): Promise<boolean> {
+    const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { passwordHash: true },
+    });
+    return Boolean(user?.passwordHash);
+}
+
 // ── Issue (forgot-password) ────────────────────────────────────────────
 
 export interface IssuePasswordResetOptions {
@@ -122,6 +138,33 @@ async function mayIssueFirstPassword(userId: string): Promise<boolean> {
     if (await isTenantSsoEnabled()) return false;
     const linked = await prisma.account.count({ where: { userId } });
     return linked === 0;
+}
+
+/**
+ * Mint the one live reset token for a user and return it raw.
+ *
+ * Exported for the address-confirmation link, which proves the mailbox and
+ * then has the person choose their password here rather than activating one
+ * that was typed before the proof.
+ */
+export async function mintPasswordResetToken(userId: string): Promise<string> {
+    const raw = generateRawToken();
+    await prisma.$transaction([
+        // Drop the user's prior reset tokens (a new request invalidates
+        // the old link) plus any globally-expired rows — opportunistic
+        // cleanup, issuance is rare enough to make a cron unnecessary.
+        prisma.passwordResetToken.deleteMany({
+            where: { OR: [{ userId }, { expiresAt: { lt: new Date() } }] },
+        }),
+        prisma.passwordResetToken.create({
+            data: {
+                userId,
+                tokenHash: hashToken(raw),
+                expiresAt: new Date(Date.now() + PASSWORD_RESET_TOKEN_TTL_MS),
+            },
+        }),
+    ]);
+    return raw;
 }
 
 /**
@@ -157,21 +200,7 @@ export async function issuePasswordReset(
     if (!user) return;
     if (!user.passwordHash && !(await mayIssueFirstPassword(user.id))) return;
 
-    const raw = generateRawToken();
-    const tokenHash = hashToken(raw);
-    const expiresAt = new Date(Date.now() + PASSWORD_RESET_TOKEN_TTL_MS);
-
-    await prisma.$transaction([
-        // Drop the user's prior reset tokens (a new request invalidates
-        // the old link) plus any globally-expired rows — opportunistic
-        // cleanup, issuance is rare enough to make a cron unnecessary.
-        prisma.passwordResetToken.deleteMany({
-            where: { OR: [{ userId: user.id }, { expiresAt: { lt: new Date() } }] },
-        }),
-        prisma.passwordResetToken.create({
-            data: { userId: user.id, tokenHash, expiresAt },
-        }),
-    ]);
+    const raw = await mintPasswordResetToken(user.id);
 
     await recordPasswordResetRequested({
         userId: user.id,
@@ -256,7 +285,7 @@ export async function consumePasswordReset(
     const tokenHash = hashToken(raw);
     const record = await prisma.passwordResetToken.findUnique({
         where: { tokenHash },
-        include: { user: { select: { id: true, email: true } } },
+        include: { user: { select: { id: true, email: true, emailVerified: true } } },
     });
 
     // Missing, or already consumed — indistinguishable to the caller on
@@ -284,23 +313,47 @@ export async function consumePasswordReset(
     const passwordHash = await hashPassword(newPassword);
     const now = new Date();
 
-    await prisma.$transaction([
-        prisma.user.update({
+    const provedAddress = await prisma.$transaction(async (tx) => {
+        // The link went to the mailbox, so using it proves the address, and
+        // the password being set was chosen after that proof. On an account
+        // nobody had proved, the terms and age declarations go with the old
+        // password, because whoever made them may not be this person; they
+        // are asked again, and a passkey added before the proof goes too. On a
+        // verified account a reset leaves passkeys alone.
+        const proved = await tx.user.updateMany({
+            where: { id: record.userId, emailVerified: null },
+            data: {
+                emailVerified: now,
+                acceptedTermsAt: null,
+                acceptedTermsVersion: null,
+                ageConfirmedAt: null,
+            },
+        });
+        if (proved.count === 1) {
+            await tx.passkeyCredential.deleteMany({ where: { userId: record.userId } });
+        }
+
+        await tx.user.update({
             where: { id: record.userId },
             data: { passwordHash, sessionVersion: { increment: 1 } },
-        }),
-        prisma.userSession.updateMany({
+        });
+        await tx.userSession.updateMany({
             where: { userId: record.userId, revokedAt: null },
             data: { revokedAt: now, revokedReason: 'user:password-reset' },
-        }),
+        });
         // Defensive: invalidate any other live tokens for this user
         // (there should be none — issuance deletes priors — but a
         // raced double-request must not leave a second usable link).
-        prisma.passwordResetToken.updateMany({
+        await tx.passwordResetToken.updateMany({
             where: { userId: record.userId, usedAt: null },
             data: { usedAt: now },
-        }),
-    ]);
+        });
+        return proved.count === 1;
+    });
+
+    if (provedAddress) {
+        await recordEmailVerified({ userId: record.userId, email: record.user.email });
+    }
 
     await recordPasswordResetCompleted({
         userId: record.userId,

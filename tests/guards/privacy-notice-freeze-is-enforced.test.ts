@@ -143,6 +143,12 @@ describe('the deletion-freeze claim and its enforcement move together', () => {
 const FROZEN_ACCOUNT_MUTATIONS: Record<string, string> = {
     'PATCH /api/account/profile': 'the display name is shown to other farms',
     'POST /api/account/avatar': 'the photo is shown to other farms',
+    // #3741 — a leaving account must not take over an identity: the erasure
+    // would delete it with the account it was just moved to.
+    'POST /api/account/sign-in-methods/connect': 'a leaving account takes no new way in',
+    'POST /api/account/sign-in-methods/connect/apple': 'a leaving account takes no new way in',
+    'POST /api/account/sign-in-methods/connect/complete': 'a leaving account takes no new way in',
+    'DELETE /api/account/sign-in-methods/x': 'the person may need this very way in to cancel',
 };
 
 function accountMutations(): string[] {

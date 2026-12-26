@@ -1,8 +1,9 @@
 /**
  * Epic D — /api/org/invite/[token]/accept-redirect
  *
- * POST — redeem the org invite and 303 to /org/<slug>. This is the
- *        form-submit target on /invite/org/[token], which already renders a
+ * POST — redeem the org invite and 303 to /invite/accepted, which refreshes
+ *        the session and then opens /org/<slug>. This is the form-submit
+ *        target on /invite/org/[token], which already renders a
  *        `<form … method="POST">`, so the live path is unchanged.
  * GET  — 303 to /invite/org/<token>. It does NOT redeem, since #3347; see the
  *        GET's own docblock below.
@@ -16,19 +17,15 @@
  * On failure the caller is redirected to /invite/org/<token>?error=<CODE>, a
  * closed set the page translates. It carried `err.message` until #3348.
  *
- * Sign-in required. Rate limited per IP, mirroring the tenant flow.
+ * Sign-in required. Rate limited per invitation, mirroring the tenant flow.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { authWithSuspension } from '@/lib/auth/session-gate';
 import { recordSuspendedRefusal } from '@/lib/auth/suspended-refusal-audit';
 import { resolvePublicOrigin } from '@/lib/http/request-origin';
 import { redeemOrgInvite } from '@/app-layer/usecases/org-invites';
-import { INVITE_REDEEM_LIMIT } from '@/lib/security/rate-limit';
-import {
-    enforceRateLimit,
-    getClientIp,
-    isRateLimitBypassed,
-} from '@/lib/security/rate-limit-middleware';
+import { acceptedInvitePath } from '@/lib/invites/accepted';
+import { limitInviteStep } from '@/lib/invites/redeem-limit';
 
 /**
  * The codes an invite failure may carry, as a CLOSED set — #3348.
@@ -66,16 +63,10 @@ async function handle(
     req: NextRequest,
     routeArgs: { params: Promise<{ token: string }> },
 ) {
-    if (!isRateLimitBypassed()) {
-        const enforcement = await enforceRateLimit(req, {
-            scope: 'org-invite-redeem',
-            config: INVITE_REDEEM_LIMIT,
-            ip: getClientIp(req),
-        });
-        if (enforcement.response) return enforcement.response;
-    }
-
     const { token } = await routeArgs.params;
+    const limited = await limitInviteStep(req, 'org-invite-redeem', token);
+    if (limited) return limited;
+
     const origin = resolvePublicOrigin(req);
     // Non-throwing, for the reason given on the tenant accept-redirect: a
     // browser navigates here, so a JSON 403 would be shown as JSON (#1652).
@@ -110,8 +101,10 @@ async function handle(
             userEmail: session.user.email,
             requestId: req.headers.get('x-request-id') ?? undefined,
         });
-        const dashUrl = new URL(`/org/${result.organizationSlug}`, origin);
-        return NextResponse.redirect(dashUrl, 303);
+        return NextResponse.redirect(
+            new URL(acceptedInvitePath({ org: result.organizationSlug }), origin),
+            303,
+        );
     } catch (err) {
         const inviteUrl = new URL(`/invite/org/${token}`, origin);
         inviteUrl.searchParams.set('error', inviteErrorCode(err));

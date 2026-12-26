@@ -15,10 +15,20 @@ data leaves the box and whether PII redaction runs.
 |---|---|---|---|---|
 | `ollama` | LOCAL | self-hosted Ollama (localhost) | **No** — stays on the box | n/a (no egress) |
 | `claude` | EXTERNAL | Anthropic Messages API | Yes (Anthropic) | **Yes** |
-| `openrouter` | EXTERNAL | OpenRouter (proxies upstream models) | Yes (OpenRouter + upstream) | **Yes** |
-| `groq` | EXTERNAL | Groq | Yes (Groq) | **Yes** |
-| `together` | EXTERNAL | Together AI | Yes (Together) | **Yes** |
-| `openai-compatible` | EXTERNAL | operator-configured host | Yes (that host) | **Yes** |
+
+**Those are the only two a route may name.** A person agrees to one named
+provider (`AI_PROVIDER_NAME` in `src/lib/legal/ai-consent.ts`), so a routed
+prompt goes to Anthropic or stays on the operator's own machine, and a chain
+fails over to another Claude model rather than to another company. The table's
+type (`AiRouteBackend`) refuses anything else at compile time. The `ollama`
+target takes its address from `AI_BASE_URL`, and `providerForTarget` skips it
+unless that is a host on the operator's own machine or network (`isOwnHostUrl`):
+pointed at a hosted endpoint it is not used at all.
+
+**Dictation is not in this table** because it does not go through
+`completeWithRouting`. It is off (`assistant.voice`). On, it sends a recording
+and the farm's names to Google Speech-to-Text in the EU, unredacted: the names
+are what the list is for. It has its own agreement, `src/lib/legal/voice-consent.ts`.
 
 "EXTERNAL" means the prompt content is transmitted off-box to a hosted
 third party. "LOCAL" means it never leaves the operator's infrastructure.
@@ -89,12 +99,12 @@ request is considered sensitive when **either**:
 Precedence:
 
 1. If sensitive **and** a local backend (`ollama`) is configured
-   (`AI_BACKEND=ollama` or `AI_BASE_URL` infers to localhost), the local
+   (`AI_BASE_URL` is a host on the operator's own machine or network), the local
    target is tried **first**, ahead of the route's natural chain.
 2. Otherwise the route's natural order (primary + failover) is used.
 
 This is **best-effort and behind the existing routing**: if the local
-target hard-fails, the normal cross-provider failover chain still runs
+target hard-fails, the route's own chain of Claude models still runs
 (redaction applies to those external fallbacks), so resilience is never
 sacrificed for the preference.
 
@@ -103,12 +113,18 @@ sacrificed for the preference.
 `src/lib/cache/ai-cache.ts` caches **deterministic** completions
 (temperature ≤ 0.2, non-streaming, non-tool) and embeddings in Redis. The
 cache key is a sha256 over the normalised prompt + model; the cached
-VALUE is the model's generic answer. No tenant id is in the key — an
-identical prompt yields an identical answer regardless of tenant, and
-nothing tenant-private is derivable from the cache. Cache hits charge **0
+VALUE is the model's answer. A COMPLETION key carries the tenant id, so one
+farm's cached answer is never served to another. Cache hits charge **0
 new tokens/cost** to the budget but still write the audit + usage rows
 with `cacheHit: true`. When Redis is absent the cache is a transparent
 no-op (provider is called every time).
+
+An EMBEDDING entry is a search question's vector, kept for ONE HOUR
+(`DEFAULT_EMBED_TTL`). Its key is a sha256 of the question together with the
+backend, model, model revision and query prefix. It holds neither the question
+nor who asked it, and it is shared by every farm, because the same words give
+the same vector. That also means an account erasure cannot find it, which is
+why it is short: until 2026-12-24 it was kept for 30 days.
 
 ## Dhenu2 A/B eval hook — LICENCE NOTE
 
@@ -130,3 +146,12 @@ endpoint** the operator stands up themselves.
 > endpoint — it stays compliant even if the model's licence is
 > non-permissive / non-commercial. If you intend to *deploy* Dhenu2 (not
 > just eval it), do your own licence review first.
+
+## What is kept of an assistant conversation
+
+`AssistantConversation` and its `AssistantTurn` rows hold the questions and
+answers, encrypted under the farm's key, readable only by the person who asked.
+They stay until that person deletes the conversation (since 2026-12-22 the
+conversation and its turns are deleted at once; marker rows left by the older
+delete are removed by `personal-data-retention`) or their account is erased,
+and they are part of the personal-data export.

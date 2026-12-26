@@ -25,6 +25,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { hashForLookup } from '@/lib/security/encryption';
+import { catalogUnitId } from '../helpers/catalog-units';
 import { makeRequestContext } from '../helpers/make-context';
 import { markOperationParcel } from '@/app-layer/usecases/field-operation';
 import { runInTenantContext } from '@/lib/db-context';
@@ -41,6 +42,8 @@ const TREATMENT_DAY = new Date('2026-03-04T00:00:00.000Z');
 
 let userId = '';
 let unitId = '';
+let litreId = '';
+let litresPerHaId = '';
 let tenantId = '';
 let taskId = '';
 let operatorLine = '';   // marked done WITHOUT the option -> entry stays hidden
@@ -59,6 +62,8 @@ beforeAll(async () => {
     unitId = (await globalPrisma.unit.create({
         data: { key: `l-ha-${TAG}`, name: 'L/ha', symbol: 'L/ha', measure: 'RATE' },
     })).id;
+    litreId = await catalogUnitId(globalPrisma, 'l');
+    litresPerHaId = await catalogUnitId(globalPrisma, 'l-per-ha');
     const tenant = await globalPrisma.tenant.create({ data: { name: `T ${TAG}`, slug: `${TAG}-t` } });
     tenantId = tenant.id;
     await globalPrisma.tenantMembership.create({
@@ -81,8 +86,12 @@ beforeAll(async () => {
         data: { tenantId, locationId: location.id, name: `P3 ${TAG}`, cropType: 'Wheat', areaHa: 10 },
     });
     const item = await globalPrisma.item.create({
-        data: { tenantId, name: `Prod ${TAG}`, category: 'PESTICIDE', defaultUnitId: unitId },
+        data: { tenantId, name: `Prod ${TAG}`, category: 'PESTICIDE', defaultUnitId: litreId },
     });
+    // Kept in litres and dosed in litres per hectare, both catalogue units: a
+    // dose that cannot be expressed in the lot's unit moves no stock at all,
+    // and the operator control below would then fail for that reason.
+    //
     // A lot on the product, so `getFefoLot` finds one and a deduction is
     // POSSIBLE. Without it, "the diary did not deduct" would be
     // indistinguishable from "there was nothing to deduct from".
@@ -101,7 +110,7 @@ beforeAll(async () => {
     // than on a balance this fixture is not entitled to.
     await globalPrisma.inventoryLot.create({
         data: {
-            tenantId, itemId: item.id, quantityOnHand: 500, unitId,
+            tenantId, itemId: item.id, quantityOnHand: 500, unitId: litreId,
             lotCode: `LOT-${TAG}`, receivedAt: new Date('2026-01-01'),
         },
     });
@@ -116,7 +125,7 @@ beforeAll(async () => {
         (await globalPrisma.operationParcel.create({
             data: {
                 tenantId, taskId, parcelId, productItemId: item.id,
-                doseValue: 2, doseUnitId: unitId, status: 'PENDING',
+                doseValue: 2, doseUnitId: litresPerHaId, status: 'PENDING',
             },
         })).id;
     operatorLine = await mkLine(p1.id);
@@ -164,6 +173,11 @@ const entryFor = async (lineId: string) =>
         select: { id: true, recordedInDiary: true, operationParcelId: true },
     });
 
+/** The ledger names an entry by a plain id, with no relation to filter through. */
+const entryIdsFor = async (lineId: string) =>
+    (await globalPrisma.logEntry.findMany({ where: { tenantId, operationParcelId: lineId }, select: { id: true } }))
+        .map((e) => e.id);
+
 describeFn('recordedInDiary reaches the journal entry a mark emits (DB-backed)', () => {
     it('the OPERATOR path leaves it false, so the entry stays hidden', async () => {
         const entry = await entryFor(operatorLine);
@@ -182,7 +196,7 @@ describeFn('recordedInDiary reaches the journal entry a mark emits (DB-backed)',
         // than an absence. Without this, a farm where nothing ever deducts
         // would satisfy both.
         const tx = await globalPrisma.stockTransaction.findMany({
-            where: { tenantId, type: 'CONSUMPTION', logEntry: { operationParcelId: operatorLine } },
+            where: { tenantId, type: 'CONSUMPTION', logEntryId: { in: await entryIdsFor(operatorLine) } },
             select: { id: true, quantityDelta: true },
         });
         // Exactly one draw-down, for the operator's line. 2 L/ha over 10 ha.
@@ -236,13 +250,13 @@ describeFn('recordedInDiary reaches the journal entry a mark emits (DB-backed)',
         expect(line.completedAt!.getTime()).toBeGreaterThan(TREATMENT_DAY.getTime());
     });
 
-    it('the DIARY path does NOT deduct stock — owner ruling 2026-10-13', async () => {
-        // The Дневник is a compliance record; stock stays managed through
-        // Задачи and adjustments. The product HAS a 500-unit lot, so this is
-        // a suppression and not an empty-shelf artefact — the operator case
-        // above deducted from the same lot.
+    it('the DIARY path does NOT deduct stock on a farm that has not counted', async () => {
+        // Nobody has vouched for the numbers in the store yet; from the first
+        // count on it deducts (`stock-count.test.ts`). The product HAS a
+        // 500-unit lot, so this is a suppression and not an empty-shelf
+        // artefact — the operator case above deducted from the same lot.
         const txForDiary = await globalPrisma.stockTransaction.findMany({
-            where: { tenantId, type: 'CONSUMPTION', logEntry: { operationParcelId: diaryLine } },
+            where: { tenantId, type: 'CONSUMPTION', logEntryId: { in: await entryIdsFor(diaryLine) } },
             select: { id: true },
         });
         expect(txForDiary).toEqual([]);

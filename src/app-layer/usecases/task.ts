@@ -1,7 +1,10 @@
+import type { TaskLinkEntityType } from '@prisma/client';
+import { STOCK_REVERSAL_TX } from './stock-consumption';
+import { lockUsesOfTasks, syncInputConsumption } from './stock-use-sync';
 import { RequestContext } from '../types';
 import { WorkItemRepository, TaskLinkRepository, TaskCommentRepository, TaskFilters, TaskListParams, taskListSelect } from '../repositories/WorkItemRepository';
 import { ParcelRepository, type ParcelSummaryGeo } from '../repositories/ParcelRepository';
-import { assertCanDeleteTask, assertCanDeleteTasks,
+import { assertCanDeleteTask, assertCanDeleteTasks, assertCanEditTasks,
     assertCanReadTasks,
     assertCanWriteTasks,
     assertCanCommentOnTasks,
@@ -10,6 +13,8 @@ import { assertCanDeleteTask, assertCanDeleteTasks,
 } from '../policies/task.policies';
 import { logEvent } from '../events/audit';
 import { assertActiveMembers } from '../policies/member.policies';
+import { assertNotWithheld, isWithheld } from '../policies/common';
+import { findActiveRecipient } from '../notifications/active-recipients';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { enqueueEmail } from '../notifications/enqueue';
 import { createTaskDueNotification } from '../notifications/task-due';
@@ -48,12 +53,33 @@ import { getSlaStatus } from '../services/sla';
 
 // ─── List / Get ───
 
+/**
+ * A person's own assigned work stays readable when their custom role has the
+ * task list switched off — `setTaskStatus` lets an assignee finish their task
+ * whatever their role, and nobody can finish what they cannot open.
+ */
+async function assertMayReadTask(ctx: RequestContext, taskId: string) {
+    if (isWithheld(ctx, 'tasks.view')) {
+        const own = await runInTenantContext(ctx, (db) =>
+            db.task.findFirst({
+                where: { id: taskId, tenantId: ctx.tenantId, assigneeUserId: ctx.userId },
+                select: { id: true },
+            }),
+        );
+        if (own) return;
+    }
+    assertCanReadTasks(ctx);
+}
+
 export async function listTasks(
     ctx: RequestContext,
     filters: TaskFilters = {},
     options: { take?: number } = {},
 ) {
-    assertCanReadTasks(ctx);
+    // "Mine" and nothing wider — see `assertMayReadTask`.
+    const mineOnly =
+        filters.assigneeUserId?.length === 1 && filters.assigneeUserId[0] === ctx.userId;
+    if (!(mineOnly && isWithheld(ctx, 'tasks.view'))) assertCanReadTasks(ctx);
     const rows = await cachedListRead({
         ctx,
         entity: 'task',
@@ -162,7 +188,7 @@ export async function listTasksPaginated(ctx: RequestContext, params: TaskListPa
 }
 
 export async function getTask(ctx: RequestContext, taskId: string) {
-    assertCanReadTasks(ctx);
+    await assertMayReadTask(ctx, taskId);
     return runInTenantContext(ctx, async (db) => {
         const task = await WorkItemRepository.getById(db, ctx, taskId);
         if (!task) throw codedNotFound('TASK_NOT_FOUND', 'Task not found');
@@ -215,7 +241,11 @@ export async function createTask(ctx: RequestContext, input: {
     /** Skip the assignment email + bell — see the note above this function. */
     suppressAssignmentNotification?: boolean;
 }) {
-    assertCanWriteTasks(ctx);
+    assertCanWriteTasks(ctx, 'create');
+    // Handing the new task to somebody else is an assignment; keeping it is not.
+    if (input.assigneeUserId && input.assigneeUserId !== ctx.userId) {
+        assertCanWriteTasks(ctx, 'assign');
+    }
     const result = await runInTenantContext(ctx, async (db) => {
         await assertActiveMembers(db, ctx, input.assigneeUserId, input.reviewerUserId);
         // Validate metadataJson on write
@@ -265,6 +295,55 @@ export async function createTask(ctx: RequestContext, input: {
     return result;
 }
 
+export interface LinkedTaskInput {
+    title: string;
+    dueAt: Date | null;
+    metadataJson: Record<string, unknown>;
+    entityType: TaskLinkEntityType;
+    entityId: string;
+}
+
+/**
+ * Create FARM_TASKs in bulk, each linked to one record, on the CALLER's
+ * transaction. For a generator that must decide what is missing and create it
+ * under one lock, which `createTask` + `addTaskLink` (a transaction each)
+ * cannot do.
+ *
+ * Unassigned only: assigning is what mails and bells somebody, and a generator
+ * must not do that a thousand times. The caller bumps the task cache after it
+ * commits.
+ */
+export async function createTasksLinkedOnTx(
+    db: PrismaTx,
+    ctx: RequestContext,
+    items: readonly LinkedTaskInput[],
+): Promise<number> {
+    assertCanWriteTasks(ctx, 'create');
+    if (items.length === 0) return 0;
+    const tasks = await WorkItemRepository.createManyLinked(
+        db,
+        ctx,
+        items.map((i) => ({ ...i, metadataJson: validateTaskMetadata(i.metadataJson) })),
+    );
+    for (const task of tasks) {
+        await logEvent(db, ctx, {
+            action: 'TASK_CREATED',
+            entityType: 'Task',
+            entityId: task.id,
+            details: `Created task ${task.key}: ${task.title}, linked to ${task.entityType} ${task.entityId}`,
+            detailsJson: {
+                category: 'entity_lifecycle',
+                entityName: 'Task',
+                operation: 'created',
+                after: { linkedTo: task.entityType, linkedId: task.entityId },
+                summary: 'TASK_CREATED',
+            },
+            metadata: { type: 'FARM_TASK', entityType: task.entityType, entityId: task.entityId },
+        });
+    }
+    return tasks.length;
+}
+
 // ─── Update ───
 
 export async function updateTask(ctx: RequestContext, taskId: string, patch: {
@@ -277,7 +356,7 @@ export async function updateTask(ctx: RequestContext, taskId: string, patch: {
     reviewerUserId?: string | null;
     metadataJson?: unknown;
 }) {
-    assertCanWriteTasks(ctx);
+    assertCanWriteTasks(ctx, 'edit');
     const result = await runInTenantContext(ctx, async (db) => {
         // Creator-or-admin (#2169), decided INSIDE the transaction because it
         // needs the row. Loaded before any write so a refusal changes nothing,
@@ -306,7 +385,9 @@ export async function updateTask(ctx: RequestContext, taskId: string, patch: {
             entityId: taskId,
             details: 'Updated task fields',
             detailsJson: { category: 'entity_lifecycle', entityName: 'Task', operation: 'updated', summary: 'TASK_UPDATED' },
-            metadata: patch,
+            // Which fields, not their contents: `description` is encrypted on
+            // the task and this row is not.
+            metadata: { changedFields: Object.keys(patch) },
         });
         return task;
     });
@@ -319,18 +400,12 @@ export async function updateTask(ctx: RequestContext, taskId: string, patch: {
 
 // ─── Delete ───
 //
-// ⚠ SOFT delete, despite what the call reads like. `Task` is in
-// `SOFT_DELETE_MODELS`, and `withSoftDeleteExtension` (`src/lib/prisma.ts:459`)
-// rewrites `db.task.delete` into `update({ data: { deletedAt } })` before it
-// reaches the database. Measured through the real tenant client:
+// SOFT: `flagTasksDeleted` writes `deletedAt`, and the row stays. `Task` is in
+// `SOFT_DELETE_MODELS`, which is what hides the flagged row from every read.
 //
-//     delete     -> SOFT (deletedAt=true)
-//     deleteMany -> SOFT (deletedAt=true)
-//
-// This said "Hard delete, FOUR child models cascade" until 2026-10-24, and
-// the unit test beside it is still named "deletes the row (children cascade)"
-// — it injects a mock transaction, and a mock cannot see an extension. Both
-// were wrong in the same direction; that is #2242.
+// Until 2026-12-24 both calls said `delete` and the extension
+// (`src/lib/prisma.ts:459`) turned them into the same flag. How that read as a
+// hard delete, twice, is #2242.
 //
 // **Nothing cascades**, because an update is not a delete. `TaskComment`,
 // `TaskLink`, `TaskWatcher` and `OperationParcel` all declare
@@ -412,7 +487,7 @@ function assertTaskIsNotTreatmentShare(task: { treatmentGroupId: string | null }
 }
 
 export async function deleteTask(ctx: RequestContext, taskId: string) {
-    assertCanWriteTasks(ctx);
+    assertCanWriteTasks(ctx, 'edit');
     const result = await runInTenantContext(ctx, async (db) => {
         const existing = await WorkItemRepository.getById(db, ctx, taskId);
         if (!existing) throw codedNotFound('TASK_NOT_FOUND', 'Task not found');
@@ -424,7 +499,14 @@ export async function deleteTask(ctx: RequestContext, taskId: string) {
         // through this route" are different answers and the caller should get
         // the permission one first when both apply.
         assertTaskIsNotTreatmentShare(existing);
-        await db.task.delete({ where: { id: taskId } });
+        // Work that is not on record any more used nothing: its product goes
+        // back to the store with it.
+        const uses = await lockUsesOfTasks(db, ctx, [taskId]);
+        await flagTasksDeleted(db, ctx, [taskId]);
+        await syncInputConsumption(db, ctx, uses, {
+            reason: 'TASK_DELETED',
+            subject: { entityType: 'Task', entityId: taskId },
+        });
         await logEvent(db, ctx, {
             action: 'TASK_DELETED',
             entityType: 'Task',
@@ -434,9 +516,22 @@ export async function deleteTask(ctx: RequestContext, taskId: string) {
             metadata: { title: existing.title, type: existing.type },
         });
         return { id: taskId };
-    });
+    }, STOCK_REVERSAL_TX);
     await bumpEntityCacheVersion(ctx, 'task');
     return result;
+}
+
+/**
+ * Flag the rows, written out rather than `db.task.delete`. `Task` is in
+ * SOFT_DELETE_MODELS, and the extension answers a `delete` with an UPDATE on a
+ * connection of its OWN: outside this transaction, so it would wait for ever on
+ * the row this transaction has locked — and stay done if the transaction failed.
+ */
+async function flagTasksDeleted(db: PrismaTx, ctx: RequestContext, ids: string[]): Promise<void> {
+    await db.task.updateMany({
+        where: { id: { in: ids }, tenantId: ctx.tenantId, deletedAt: null },
+        data: { deletedAt: new Date(), deletedByUserId: ctx.userId ?? null },
+    });
 }
 
 /**
@@ -448,7 +543,7 @@ export async function bulkDeleteTask(
     ctx: RequestContext,
     taskIds: string[],
 ): Promise<{ deleted: number }> {
-    assertCanWriteTasks(ctx);
+    assertCanWriteTasks(ctx, 'edit');
     const result = await runInTenantContext(ctx, async (db) => {
         const rows = await db.task.findMany({
             where: { id: { in: taskIds }, tenantId: ctx.tenantId },
@@ -492,8 +587,12 @@ export async function bulkDeleteTask(
             );
         }
 
-        await db.task.deleteMany({
-            where: { id: { in: rows.map((r) => r.id) }, tenantId: ctx.tenantId },
+        const ids = rows.map((r) => r.id);
+        const uses = await lockUsesOfTasks(db, ctx, ids);
+        await flagTasksDeleted(db, ctx, ids);
+        await syncInputConsumption(db, ctx, uses, {
+            reason: 'TASK_DELETED',
+            subject: { entityType: 'Task', entityId: ids[0] },
         });
 
         for (const t of rows) {
@@ -507,7 +606,7 @@ export async function bulkDeleteTask(
             });
         }
         return { deleted: rows.length };
-    });
+    }, STOCK_REVERSAL_TX);
     await bumpEntityCacheVersion(ctx, 'task');
     return result;
 }
@@ -623,9 +722,7 @@ export async function setTaskStatus(ctx: RequestContext, taskId: string, status:
         // assignee self-serve rule already applied to FIELD_OPERATION parcel
         // marking in `markOperationParcel`.
         const isAssignee = !!ctx.userId && existing.assigneeUserId === ctx.userId;
-        if (!ctx.permissions.canWrite && !isAssignee) {
-            assertCanWriteTasks(ctx); // throws the canonical 403 for non-assignees
-        }
+        if (!isAssignee) assertCanWriteTasks(ctx, 'edit');
 
         const fromStatus = existing.status;
 
@@ -681,7 +778,8 @@ export async function setTaskStatus(ctx: RequestContext, taskId: string, status:
                 fromStatus,
                 toStatus: status,
             },
-            metadata: { status, resolution },
+            // `Task.resolution` holds the text, encrypted.
+            metadata: { status, hasResolution: Boolean(resolution) },
         });
         return task;
     });
@@ -692,7 +790,7 @@ export async function setTaskStatus(ctx: RequestContext, taskId: string, status:
 // ─── Assign ───
 
 export async function assignTask(ctx: RequestContext, taskId: string, assigneeUserId: string | null) {
-    assertCanWriteTasks(ctx);
+    assertCanWriteTasks(ctx, 'assign');
     const result = await runInTenantContext(ctx, async (db) => {
         await assertActiveMembers(db, ctx, assigneeUserId);
         const task = await WorkItemRepository.assign(db, ctx, taskId, assigneeUserId);
@@ -839,10 +937,10 @@ async function emitTaskDueNotification(
             // The ASSIGNEE's language — this row is rendered once, here. The
             // daily cron sibling resolves the same thing in one batched query;
             // this path handles a single task, so a lookup is the right shape.
-            const assignee = await db.user.findUnique({
-                where: { id: assigneeUserId },
-                select: { uiLanguage: true },
-            });
+            // Read through the membership, because rescheduling a task whose
+            // assignee has left the farm must not tell them about it.
+            const assignee = await findActiveRecipient(db, task.tenantId, assigneeUserId);
+            if (!assignee) return null;
             return createTaskDueNotification(
                 db,
                 {
@@ -853,7 +951,7 @@ async function emitTaskDueNotification(
                     key: task.key,
                     dueAt,
                     assigneeUserId,
-                    locale: resolveRecipientLocale(assignee?.uiLanguage),
+                    locale: resolveRecipientLocale(assignee.uiLanguage),
                 },
                 new Date(),
                 // Classify in the same zone as the daily cron so the
@@ -1069,20 +1167,19 @@ async function emitBulkSummary(
     const tenantId = ctx.tenantId;
     try {
         const outcome = await runInTenantContext(ctx, async (db) => {
-            const user = await db.user.findUnique({
-                where: { id: recipientUserId },
-                select: { uiLanguage: true },
-            });
+            // A rescheduled task may still name somebody who left the farm.
+            const user = await findActiveRecipient(db, tenantId, recipientUserId);
+            if (!user) return null;
             return createBulkTaskSummaryNotification(db, kind, {
                 tenantId,
                 tenantSlug,
                 recipientUserId,
                 taskIds,
-                locale: resolveRecipientLocale(user?.uiLanguage),
+                locale: resolveRecipientLocale(user.uiLanguage),
             });
         });
 
-        if (outcome.status === 'created' && outcome.notification) {
+        if (outcome?.status === 'created' && outcome.notification) {
             await enqueue('push-send', {
                 tenantId,
                 recipientUserId,
@@ -1108,7 +1205,7 @@ async function emitBulkSummary(
 // ─── Links ───
 
 export async function listTaskLinks(ctx: RequestContext, taskId: string) {
-    assertCanReadTasks(ctx);
+    await assertMayReadTask(ctx, taskId);
     return runInTenantContext(ctx, (db) => TaskLinkRepository.listByTask(db, ctx, taskId));
 }
 
@@ -1591,7 +1688,7 @@ export async function listTasksForParcel(
  * client ends up decoding a four-number array by observation.
  */
 export async function listTaskParcels(ctx: RequestContext, taskId: string): Promise<ParcelSummaryGeo[]> {
-    assertCanReadTasks(ctx);
+    await assertMayReadTask(ctx, taskId);
     return runInTenantContext(ctx, async (db) => {
         // The 404 belongs to the TASK and never to its parcels: a task that
         // exists and links none answers `200 []`. Conflating them would make
@@ -1609,7 +1706,7 @@ export async function listTaskParcels(ctx: RequestContext, taskId: string): Prom
 }
 
 export async function addTaskLink(ctx: RequestContext, taskId: string, entityType: string, entityId: string, relation?: string) {
-    assertCanWriteTasks(ctx);
+    assertCanWriteTasks(ctx, 'edit');
     const result = await runInTenantContext(ctx, async (db) => {
         const link = await TaskLinkRepository.link(db, ctx, taskId, entityType, entityId, relation);
         await logEvent(db, ctx, {
@@ -1642,7 +1739,7 @@ export async function addTaskLink(ctx: RequestContext, taskId: string, entityTyp
 }
 
 export async function removeTaskLink(ctx: RequestContext, linkId: string) {
-    assertCanWriteTasks(ctx);
+    assertCanWriteTasks(ctx, 'edit');
     const outcome = await runInTenantContext(ctx, async (db) => {
         const result = await TaskLinkRepository.unlink(db, ctx, linkId);
         if (!result) throw codedNotFound('TASK_LINK_NOT_FOUND', 'That task link was not found.');
@@ -1685,7 +1782,8 @@ export async function removeTaskLink(ctx: RequestContext, linkId: string) {
  * unchanged.
  */
 export async function getTaskEvidenceTab(ctx: RequestContext, taskId: string) {
-    assertCanReadTasks(ctx);
+    await assertMayReadTask(ctx, taskId);
+    assertNotWithheld(ctx, 'evidence.view');
     return runInTenantContext(ctx, async (db) => {
         const task = await db.task.findFirst({
             where: { id: taskId, tenantId: ctx.tenantId },
@@ -1711,7 +1809,8 @@ export async function linkTaskEvidence(
     taskId: string,
     data: { url: string; note?: string | null },
 ) {
-    assertCanWriteTasks(ctx);
+    assertCanWriteTasks(ctx, 'edit');
+    assertNotWithheld(ctx, 'evidence.upload');
     const url = data.url.trim();
     const note = data.note ? sanitizePlainText(data.note) : null;
     const result = await runInTenantContext(ctx, async (db) => {
@@ -1755,7 +1854,8 @@ export async function unlinkTaskEvidence(
     taskId: string,
     evidenceId: string,
 ) {
-    assertCanWriteTasks(ctx);
+    assertCanWriteTasks(ctx, 'edit');
+    assertNotWithheld(ctx, 'evidence.edit');
     const outcome = await runInTenantContext(ctx, async (db) => {
         const evidence = await db.evidence.findFirst({
             where: { id: evidenceId, taskId, tenantId: ctx.tenantId },
@@ -1782,7 +1882,7 @@ export async function unlinkTaskEvidence(
 // ─── Comments ───
 
 export async function listTaskComments(ctx: RequestContext, taskId: string) {
-    assertCanReadTasks(ctx);
+    await assertMayReadTask(ctx, taskId);
     return runInTenantContext(ctx, (db) => TaskCommentRepository.listByTask(db, ctx, taskId));
 }
 
@@ -1814,6 +1914,7 @@ export async function addTaskComment(
     idempotencyKey?: string | null,
 ) {
     assertCanCommentOnTasks(ctx);
+    await assertMayReadTask(ctx, taskId);
 
     if (idempotencyKey) {
         const existing = await runInTenantContext(ctx, (db) =>
@@ -2107,7 +2208,7 @@ export async function getTaskMetrics(ctx: RequestContext) {
  * references directly.
  */
 export async function getTaskActivity(ctx: RequestContext, taskId: string) {
-    assertCanReadTasks(ctx);
+    await assertMayReadTask(ctx, taskId);
     return runInTenantContext(ctx, (db) =>
         db.auditLog.findMany({
             where: { tenantId: ctx.tenantId, entity: 'Task', entityId: taskId },
@@ -2129,11 +2230,14 @@ export async function getTaskActivity(ctx: RequestContext, taskId: string) {
 // ─── Bulk Actions ───
 
 export async function bulkAssignTasks(ctx: RequestContext, taskIds: string[], assigneeUserId: string | null) {
-    assertCanWriteTasks(ctx);
+    assertCanWriteTasks(ctx, 'assign');
     const outcome = await runInTenantContext(ctx, async (db) => {
         await assertActiveMembers(db, ctx, assigneeUserId);
-        const result = await WorkItemRepository.bulkAssign(db, ctx, taskIds, assigneeUserId);
-        for (const id of taskIds) {
+        // The rows this farm actually has: an id that matches nothing gets no
+        // entry in the trail and no place in the summary.
+        const written = (await WorkItemRepository.listByIds(db, ctx, taskIds)).map((r) => r.id);
+        const result = await WorkItemRepository.bulkAssign(db, ctx, written, assigneeUserId);
+        for (const id of written) {
             await logEvent(db, ctx, {
                 action: 'TASK_ASSIGNED',
                 entityType: 'Task',
@@ -2143,20 +2247,6 @@ export async function bulkAssignTasks(ctx: RequestContext, taskIds: string[], as
                 metadata: { assigneeUserId, bulk: true },
             });
         }
-        // The ids that actually CARRY the new assignee, read back rather than
-        // assumed from the request. `bulkAssign` is an `updateMany` filtered
-        // on `{ id: { in: taskIds }, tenantId }`, so an id that does not exist
-        // or belongs to another tenant drops out silently — and a summary
-        // saying "20 tasks" when three were written would misreport the thing
-        // it exists to report (#2103).
-        const written = assigneeUserId
-            ? (
-                  await db.task.findMany({
-                      where: { id: { in: taskIds }, tenantId: ctx.tenantId, assigneeUserId },
-                      select: { id: true },
-                  })
-              ).map((r) => r.id)
-            : [];
         return { result, written };
     });
     // Between the commit and the cache bump, like the single-task emits: a
@@ -2168,7 +2258,7 @@ export async function bulkAssignTasks(ctx: RequestContext, taskIds: string[], as
 }
 
 export async function bulkSetTaskStatus(ctx: RequestContext, taskIds: string[], status: string, resolution?: string) {
-    assertCanWriteTasks(ctx);
+    assertCanWriteTasks(ctx, 'edit');
 
     // `resolution` is an ENCRYPTED_FIELDS column. Sanitise BEFORE the
     // terminal-status emptiness gate below, so a resolution consisting only
@@ -2228,7 +2318,7 @@ export async function bulkSetTaskStatus(ctx: RequestContext, taskIds: string[], 
                     fromStatus,
                     toStatus: status,
                 },
-                metadata: { status, resolution, bulk: true },
+                metadata: { status, hasResolution: Boolean(resolution), bulk: true },
             });
         }
         return result;
@@ -2238,10 +2328,13 @@ export async function bulkSetTaskStatus(ctx: RequestContext, taskIds: string[], 
 }
 
 export async function bulkSetTaskDueDate(ctx: RequestContext, taskIds: string[], dueAt: string | null) {
-    assertCanWriteTasks(ctx);
+    assertCanWriteTasks(ctx, 'edit');
     const outcome = await runInTenantContext(ctx, async (db) => {
-        const result = await WorkItemRepository.bulkSetDueDate(db, ctx, taskIds, dueAt);
-        for (const id of taskIds) {
+        const rows = await WorkItemRepository.listByIds(db, ctx, taskIds);
+        assertCanEditTasks(ctx, rows);
+        const written = rows.map((r) => r.id);
+        const result = await WorkItemRepository.bulkSetDueDate(db, ctx, written, dueAt);
+        for (const id of written) {
             await logEvent(db, ctx, {
                 action: 'TASK_UPDATED',
                 entityType: 'Task',
@@ -2251,15 +2344,7 @@ export async function bulkSetTaskDueDate(ctx: RequestContext, taskIds: string[],
                 metadata: { dueAt, bulk: true },
             });
         }
-        // Who to tell, read AFTER the write. A due-date change does not touch
-        // `assigneeUserId`, so reading it after is the same answer as before —
-        // and it is the set that was actually updated, for the same
-        // `updateMany`-matches-fewer reason as `bulkAssignTasks`.
-        const affected = await db.task.findMany({
-            where: { id: { in: taskIds }, tenantId: ctx.tenantId },
-            select: { id: true, assigneeUserId: true },
-        });
-        return { result, affected };
+        return { result, affected: rows };
     });
     await emitBulkRescheduledNotification(ctx, outcome.affected);
     await bumpEntityCacheVersion(ctx, 'task');

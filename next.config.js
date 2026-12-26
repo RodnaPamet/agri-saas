@@ -175,5 +175,15 @@ const nextConfig = {
         // TS errors are checked separately. Don't block production builds.
         ignoreBuildErrors: true,
     },
+    // The image optimizer is OFF, and `/_next/image` answers 404 (#3802).
+    // It fetched `/api/public/media/{hash}` server-side and kept its OWN copy
+    // for the upstream max-age, outside every route that decides whether an
+    // image is still public — so a logo withdrawn by its owner, a moderator
+    // or an erasure stayed reachable through `/_next/image?url=…` for up to a
+    // year, across restarts. The middleware matcher skips `_next/image`, so
+    // nothing in front of it could refuse either. Every `next/image` in the
+    // app already passes `unoptimized`; this makes that the only mode.
+    // Held by tests/guards/next-image-optimizer-disabled.test.ts.
+    images: { unoptimized: true },
 };
 module.exports = withNextIntl(nextConfig);

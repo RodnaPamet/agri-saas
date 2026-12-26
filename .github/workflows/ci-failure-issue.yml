@@ -105,6 +105,9 @@ on:
       # #3467 — the assistant journal evals, nightly: a red night is a
       # regression in what the assistant can fill, and nobody watches a cron.
       - "Assistant evals"
+      # Dispatch-only (#3904): red when the assistant did something it must
+      # never do, or obeyed a text written by a stranger.
+      - "Assistant action evals"
       # ── the four curation missed (#805) ───────────────────────────
       - "Publish image to GHCR"
       # ...and the STATE question its cancellations cannot answer (#826).
@@ -232,7 +235,12 @@ jobs:
   notify:
     # A pull_request run is already visible on its PR; merge_group
     # failures block the queue. Neither is silent, so neither is ours.
+    #
+    # `workflow_run` matches by workflow NAME, and a fork can carry a workflow
+    # with any name. Only a run of THIS repository's code may open or close an
+    # issue here; the event name alone does not say whose code ran.
     if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.event != 'pull_request' &&
       github.event.workflow_run.event != 'merge_group'
     runs-on: ubuntu-latest

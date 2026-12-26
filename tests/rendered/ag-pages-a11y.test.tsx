@@ -57,7 +57,10 @@ jest.mock('@/lib/tenant-context-provider', () => {
             tenantName: 'Acme Farms',
             tenantSlug: 'acme',
             currencySymbol: '€',
+            permissions: { canWrite: true },
         }),
+        // The downloads are part of what is checked, so they are offered.
+        usePermissions: () => ({ reports: { export: true } }),
     };
 });
 

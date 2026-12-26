@@ -16,10 +16,9 @@
  *
  * ## What makes this worth a gate rather than a convention
  *
- * `assertAiBudget` carries P3.5f's unverified-farm rule — a SaaS tenant whose
- * farm is not verified has NO budget, whatever its plan. That has shipped, so
- * "an unverified farm cannot spend" is a guarantee the product makes today, and
- * an ungated path is not a cost inefficiency but a false guarantee.
+ * `assertAiBudget` holds every farm to a monthly limit, and a farm that is not
+ * verified to a smaller one (OD72). An ungated path is not a cost inefficiency
+ * but a way around both.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -77,7 +76,7 @@ const CALLS_MODEL =
  * Requiring the open paren fixes it, and import lines are stripped as well so
  * a future `import { assertAiSpendAllowed as g }` cannot reintroduce it.
  */
-const GATED = /\b(assertAiSpendAllowed|assertAiBudget|completeWithRouting)\s*\(/;
+const GATED = /\b(assertAiSpendAllowed|assertAiBudget|withAiBudget|completeWithRouting)\s*\(/;
 
 /** Drop import statements before asking whether the gate is CALLED. */
 function withoutImports(src: string): string {
@@ -100,9 +99,13 @@ const DELIBERATELY_UNGATED: Readonly<Record<string, string>> = {
     'src/app-layer/ai/provider/openai-compatible-provider.ts':
         'A provider IMPLEMENTATION, same reasoning as claude-provider — the spend is attributed at the caller, which is where the tenant is known.',
     'src/app-layer/ai/invoice-reader.ts':
-        'A provider implementation for the invoice-scan surface (#482): it takes bytes and returns a parsed result, holding no RequestContext and making no budget decision. Its ONE caller, `usecases/invoice-scan.ts`, does both halves — `assertAiBudget(ctx)` before the call and `recordAiUsage(ctx, …)` after it, including when the read FAILS, since an unreadable document still spent the tokens. That is the arrangement this exemption asserts rather than assumes, and it is the difference from the pest-vision provider that used to sit beside it, whose caller (`jobs/classify-photo.ts`) gated nothing — see #2596. Both went in the P10.8 follow-ups (owner ruling 2026-12-20).',
+        'A provider implementation for the invoice-scan surface (#482): it takes bytes and returns a parsed result, holding no RequestContext and making no budget decision. Its ONE caller, `usecases/invoice-scan.ts`, does both halves — `withAiBudget(ctx, …)` around the call and `recordAiUsage(ctx, …)` inside it, including when the read FAILS, since an unreadable document still spent the tokens. That is the arrangement this exemption asserts rather than assumes, and it is the difference from the pest-vision provider that used to sit beside it, whose caller (`jobs/classify-photo.ts`) gated nothing — see #2596. Both went in the P10.8 follow-ups (owner ruling 2026-12-20).',
+    'src/app-layer/ai/file-kind-reader.ts':
+        'A provider implementation for a file attached in the conversation (#3898): bytes in, one word and its usage out, holding no RequestContext. Its ONE caller, `usecases/file-kind.ts`, wraps it in `withAiBudget(ctx, …)` and records `recordAiUsage(ctx, …)` inside, whatever was read. §5 below checks that caller.',
+    'src/app-layer/ai/delivery-note-reader.ts':
+        'A provider implementation for a delivery note (#3899): bytes in, the printed lines and their usage out, holding no RequestContext. Its ONE caller, `usecases/delivery-note.ts`, wraps it in `withAiBudget(ctx, …)` and records `recordAiUsage(ctx, …)` inside, whatever was read. §5 below checks that caller.',
     'src/app-layer/ai/photo-hint-reader.ts':
-        'A provider implementation for «Предположение на ИИ» (P10.8): takes photo bytes and a locale, returns a parsed hint plus its usage, holding no RequestContext. Its ONE caller, `usecases/photo-hint.ts`, asserts `assertAiBudget(ctx)` — which carries OD11 — before the call and records `recordAiUsage(ctx, …)` after it, parsed or not. §5 below checks that caller.',
+        'A provider implementation for «Предположение на ИИ» (P10.8): takes photo bytes and a locale, returns a parsed hint plus its usage, holding no RequestContext. Its ONE caller, `usecases/photo-hint.ts`, wraps it in `withAiBudget(ctx, …)` — which carries OD11 — and records `recordAiUsage(ctx, …)` after it, parsed or not. §5 below checks that caller.',
 
 };
 
@@ -228,8 +231,8 @@ describe('§2 every spending path is gated, or recorded as not', () => {
                     `(nor assertAiBudget / completeWithRouting).\n\n` +
                     `Either gate it, or add an entry to DELIBERATELY_UNGATED in this file ` +
                     `with the reason. An ungated path is not a cost inefficiency: ` +
-                    `assertAiBudget carries P3.5f's unverified-farm rule, so bypassing it ` +
-                    `means an unverified farm CAN spend, which the product says it cannot.`,
+                    `assertAiBudget holds every farm to its monthly limit, and an unverified ` +
+                    `farm to a smaller one, so bypassing it means unbounded spend.`,
             );
         }
         // Not both — an exemption for a file that gates anyway is a stale
@@ -381,12 +384,16 @@ describe('§4 the detector can tell gated from ungated', () => {
 const SPENDING_ENTRY_POINTS: Readonly<Record<string, string>> = {
     readInvoice: 'src/app-layer/ai/invoice-reader.ts',
     readPhotoHint: 'src/app-layer/ai/photo-hint-reader.ts',
+    readFileKind: 'src/app-layer/ai/file-kind-reader.ts',
+    readDeliveryNote: 'src/app-layer/ai/delivery-note-reader.ts',
 };
 
 /** The modules that DEFINE or orchestrate an entry point, not callers of it. */
 const ENTRY_POINT_HOMES: readonly string[] = [
     'src/app-layer/ai/invoice-reader.ts',
     'src/app-layer/ai/photo-hint-reader.ts',
+    'src/app-layer/ai/file-kind-reader.ts',
+    'src/app-layer/ai/delivery-note-reader.ts',
 ];
 
 function callersOf(fn: string): string[] {

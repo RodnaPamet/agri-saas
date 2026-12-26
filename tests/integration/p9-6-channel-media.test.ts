@@ -182,6 +182,49 @@ describeFn('P9.6 — channel media (#2940)', () => {
             expect(mine?.deleted).toBe(false);
         }, 60_000);
 
+        it('#3857 — is posted as a question and as a farm, like a text post; never as a farm one is not in', async () => {
+            const farm = await prisma.tenant.create({
+                data: { slug: `p96-${TAG}`, name: 'Ферма Снимка' },
+                select: { id: true, slug: true },
+            });
+            await prisma.user.create({ data: { id: MEMBER, email: `${MEMBER}@example.test` } });
+            try {
+                await prisma.tenantMembership.create({
+                    data: { tenantId: farm.id, userId: MEMBER, role: 'EDITOR', status: 'ACTIVE' },
+                });
+                const posted = await postChannelPhoto(ctxFor(MEMBER), channelId, {
+                    bytes: await jpegWithExif(), body: 'Каква е тази болест?', kind: 'QUESTION', tenantSlug: farm.slug,
+                });
+                const voice = await postChannelVoiceNote(ctxFor(MEMBER), channelId, {
+                    bytes: m4a(), durationMs: 1000, kind: 'QUESTION', tenantSlug: farm.slug,
+                });
+                const feed = await readChannelFeed(ctxFor(MEMBER), channelId, {});
+                for (const id of [posted.postId, voice.postId]) {
+                    expect(feed.posts.find((p) => p.id === id)).toMatchObject({
+                        kind: 'QUESTION', author: { farmName: 'Ферма Снимка' },
+                    });
+                }
+
+                // Without them, as an installed phone app sends it.
+                const plain = await postChannelPhoto(ctxFor(MEMBER), channelId, { bytes: await jpegWithExif() });
+                expect(await prisma.channelPost.findUniqueOrThrow({
+                    where: { id: plain.postId }, select: { kind: true, authorTenantId: true },
+                })).toEqual({ kind: 'POST', authorTenantId: null });
+
+                await prisma.tenantMembership.updateMany({ where: { tenantId: farm.id }, data: { status: 'DEACTIVATED' } });
+                const before = await prisma.channelPost.count({ where: { channelId } });
+                await expect(postChannelPhoto(ctxFor(MEMBER), channelId, {
+                    bytes: await jpegWithExif(), tenantSlug: farm.slug,
+                })).rejects.toMatchObject({ code: 'NOT_A_MEMBER_OF_THAT_FARM' });
+                expect(await prisma.channelPost.count({ where: { channelId } })).toBe(before);
+            } finally {
+                await prisma.channelPost.deleteMany({ where: { authorTenantId: farm.id } });
+                await prisma.tenantMembership.deleteMany({ where: { tenantId: farm.id } });
+                await prisma.user.delete({ where: { id: MEMBER } });
+                await prisma.tenant.delete({ where: { id: farm.id } });
+            }
+        }, 60_000);
+
         it('#3209 — the caption is sanitised like a post body, and an over-long one is refused before any work', async () => {
             const posted = await postChannelPhoto(ctxFor(MEMBER), channelId, {
                 bytes: await jpegWithExif(),
@@ -204,11 +247,29 @@ describeFn('P9.6 — channel media (#2940)', () => {
             const out = await readChannelAttachment(ctxFor(MEMBER), posted.postId);
 
             const chunks: Buffer[] = [];
-            for await (const c of out.stream) chunks.push(Buffer.from(c));
+            for await (const c of out.open()) chunks.push(Buffer.from(c));
             const served = Buffer.concat(chunks);
 
             expect(out.mime).toBe('image/jpeg');
             expect((await sharp(served).metadata()).exif).toBeUndefined();
+        }, 60_000);
+
+        it('fits a large photograph inside 2048 px, and never enlarges a small one', async () => {
+            const large = await sharp({
+                create: { width: 3000, height: 4000, channels: 3, background: { r: 10, g: 120, b: 40 } },
+            }).jpeg().toBuffer();
+            const dims = async (bytes: Buffer) => {
+                const posted = await postChannelPhoto(ctxFor(MEMBER), channelId, { bytes });
+                const out = await readChannelAttachment(ctxFor(MEMBER), posted.postId);
+                const chunks: Buffer[] = [];
+                for await (const c of out.open()) chunks.push(Buffer.from(c));
+                const { width, height } = await sharp(Buffer.concat(chunks)).metadata();
+                return { width, height };
+            };
+            expect(await dims(large)).toEqual({ width: 1536, height: 2048 });
+            const small = await jpegWithExif();
+            const { width, height } = await sharp(small).metadata();
+            expect(await dims(small)).toEqual({ width, height });
         }, 60_000);
 
         it('P11.9 — an ANIMATED photograph is refused rather than stored with its metadata', async () => {
@@ -258,7 +319,7 @@ describeFn('P9.6 — channel media (#2940)', () => {
             });
             const out = await readChannelAttachment(ctxFor(MEMBER), posted.postId);
             const chunks: Buffer[] = [];
-            for await (const c of out.stream) chunks.push(Buffer.from(c));
+            for await (const c of out.open()) chunks.push(Buffer.from(c));
             expect(Buffer.concat(chunks).equals(original)).toBe(true);
         }, 60_000);
     });
@@ -406,7 +467,7 @@ describeFn('P9.6 — channel media (#2940)', () => {
             const posted = await postChannelPhoto(ctxFor(MEMBER), channelId, { bytes: located });
             const out = await readChannelAttachment(ctxFor(MEMBER), posted.postId);
             const chunks: Buffer[] = [];
-            for await (const c of out.stream) chunks.push(Buffer.from(c));
+            for await (const c of out.open()) chunks.push(Buffer.from(c));
             const served = Buffer.concat(chunks);
 
             // Accepted AND stripped — the marker is gone because the EXIF is.

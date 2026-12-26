@@ -14,7 +14,7 @@ with today. It is not a roadmap for future billing features.
 | Question | Answer |
 |---|---|
 | Is Stripe required to run the app? | No. |
-| What happens with no Stripe configured? | Every tenant resolves to `ENTERPRISE`. All gated limits become unlimited. |
+| What happens with no Stripe configured? | Every tenant resolves to `ENTERPRISE`. Limits become unlimited except two: AI tokens and ACTIVE exchange listings keep an operator-set ceiling. |
 | What happens with Stripe configured? | Each tenant's effective plan is read from `BillingAccount.plan` and per-plan limits are enforced before mutations. |
 | Where is the gate enforced? | Server-side, before the DB write. Not in the UI. |
 | How does the platform decide which mode it is in? | One env var: `STRIPE_SECRET_KEY`. |
@@ -40,8 +40,19 @@ with today. It is not a roadmap for future billing features.
 * The deployment is treated as on-prem / OSS.
 * Every tenant resolves to **`ENTERPRISE`**, regardless of any
   `BillingAccount` row that may exist.
-* Per-plan limits are **not enforced** — every gated resource is
-  effectively unlimited.
+* The plan ladder is **not enforced**: `user` and `location` are
+  unlimited. Two resources keep a ceiling, because in this mode it is
+  the only one there is:
+  * `ai_tokens`: `AI_MONTHLY_TOKEN_CAP`, default 1,000,000 per farm per
+    month. Where a platform farm is configured (`PLATFORM_TENANT_SLUG`), a
+    farm that is not verified gets `AI_UNVERIFIED_MONTHLY_TOKEN_CAP`
+    instead, default 100,000 (OD72). The same allowance caps an unverified
+    farm in SaaS mode.
+  * `exchange_listing`: `EXCHANGE_MAX_ACTIVE_LISTINGS`, default 100
+    ACTIVE listings per farm. The marketplace feed is shared by every
+    farm on the deployment.
+  Unset means the default, never unlimited. Both are read per call, so a
+  restart applies a new value.
 * Self-hosted customers paid for the right to run the software; they
   did not buy a SaaS subscription, so the codebase declines to
   pretend otherwise.
@@ -117,14 +128,16 @@ after the per-resource RBAC assertion:
 // src/app-layer/usecases/location.ts
 export async function createLocation(ctx, data) {
     assertCanWrite(ctx);                              // RBAC
-    await assertWithinLimit(ctx, 'location', tx);     // GAP-18 plan gate
-    // … create the location …
+    return runInTenantContext(ctx, async (db) => {
+        await assertWithinLimit(ctx, 'location', db); // GAP-18 plan gate
+        // … create the location …
+    });
 }
 ```
 
-Pass the transaction (`tx`) where the create runs in one, so the
-check-then-act window is a single statement sequence rather than two
-round trips apart.
+Pass the transaction the create runs in. The gate then takes an advisory
+lock per (tenant, resource) that lasts until COMMIT, so concurrent creates
+queue and the cap is exact. Without the transaction it is only advisory.
 
 The gate runs **before any write** so the DB never observes a row
 that violated the plan. Read paths and UI rendering are NOT
@@ -202,16 +215,19 @@ and BEFORE any DB write:
 ```ts
 export async function createRisk(ctx, data) {
     assertCanCreateRisk(ctx);
-    await assertWithinLimit(ctx, 'risk');           // ← add
-    // … create the risk …
+    return runInTenantContext(ctx, async (db) => {
+        await assertWithinLimit(ctx, 'risk', db);   // ← add
+        // … create the risk …
+    });
 }
 ```
 
 That's the entire surface. The gate inherits SaaS-vs-self-hosted
-behaviour automatically — self-hosted is unlimited because
-`getEffectivePlan` returns `ENTERPRISE` short-circuit, which then
+behaviour automatically — self-hosted is unlimited for a new resource
+because `getEffectivePlan` returns `ENTERPRISE` short-circuit, which then
 returns `null` from `getLimit`, which short-circuits the count
-query.
+query. A resource that needs a self-hosted ceiling gets a branch in
+`getLimit`.
 
 ### What NOT to do
 
@@ -237,23 +253,24 @@ query.
 
 ## Operator runbook
 
-### "How do I run this self-hosted with no enforcement?"
+### "How do I run this self-hosted without the plan ladder?"
 
 Don't set `STRIPE_SECRET_KEY` in your deployment env. The platform
 detects the absence at boot and resolves every tenant to
-`ENTERPRISE`. No additional configuration required.
+`ENTERPRISE`. No additional configuration required. The two ceilings
+above still apply; raise them with their env vars.
 
 ### "How do I verify the platform is in self-hosted mode?"
 
 Check the running process's env: `STRIPE_SECRET_KEY` should be
 **unset or empty**. If it is, every tenant resolves to `ENTERPRISE`
-and `assertWithinLimit` returns immediately without consulting
-the DB. There is no separate "self-hosted feature flag".
+and `assertWithinLimit` returns immediately for `user` and `location`
+without consulting the DB. There is no separate "self-hosted feature flag".
 
 ### "We're self-hosted but want to enforce limits internally"
 
 Out of scope for this iteration. The intentional model is binary:
-SaaS *or* self-hosted-unlimited. If you need fine-grained quotas
+SaaS *or* self-hosted with the two ceilings above. If you need fine-grained quotas
 in a self-hosted deployment, file an issue — that is a deliberate
 new mode (e.g. "self-hosted-with-quotas") and would need its own
 config surface, not a flag flip on the existing two.

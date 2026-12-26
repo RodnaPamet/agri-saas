@@ -22,6 +22,7 @@ import { AgStatusBadge } from '@/components/ag/ag-status';
 import { toApiSearchParams } from '@/lib/filters/url-sync';
 import { buildPlanningFilters, CROP_PLAN_FILTER_KEYS } from './filter-defs';
 import { NewCropPlanModal } from './NewCropPlanModal';
+import { useFormStart } from '@/lib/hooks/use-form-start';
 
 /** List-row shape returned by GET /planning/crop-plans. */
 interface CropPlanRow {
@@ -82,6 +83,10 @@ function CropPlansPageInner({
     const tenantHref = (path: string) => `/t/${tenantSlug}${path}`;
     const router = useRouter();
     const [isCreateOpen, setIsCreateOpen] = useState(false);
+    // What the assistant left for this page: a plan, or a new variety, which is
+    // added inside the plan's own form (#3891).
+    const planStart = useFormStart('crop_plan', permissions.canWrite);
+    const varietyStart = useFormStart('variety', permissions.canWrite);
 
     const filterCtx = useFilters();
     const { state, search, hasActive } = filterCtx;
@@ -241,8 +246,10 @@ function CropPlansPageInner({
             {permissions.canWrite && (
                 <>
                     <NewCropPlanModal
-                        open={isCreateOpen}
-                        setOpen={setIsCreateOpen}
+                        open={isCreateOpen || planStart.start !== null || varietyStart.start !== null}
+                        setOpen={planStart.closing(varietyStart.closing(setIsCreateOpen))}
+                        starting={planStart.start?.values}
+                        startVariety={varietyStart.start?.values}
                         tenantSlug={tenantSlug}
                         seasons={seasons}
                         cropTypes={cropTypes}

@@ -179,7 +179,6 @@ const ctx = buildRequestContext({
 | Guard | File | What it prevents |
 |---|---|---|
 | No prisma in routes | `no-direct-prisma.test.ts` | Direct `prisma.` calls in route handlers |
-| No logAudit in routes | `no-direct-prisma.test.ts` | logAudit() calls in routes (should be in usecases) |
 | No requireRole in routes | `no-direct-prisma.test.ts` | requireRole() calls in routes (should be in policies) |
 | No useState\<any\> | `no-usestate-any.test.ts` | Untyped React state |
 | No unsafe any | `no-unsafe-any.test.ts` | `any` type in critical paths |

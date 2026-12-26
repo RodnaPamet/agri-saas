@@ -45,6 +45,20 @@ export function hasRussianOrthography(s: string): boolean {
     return RUSSIAN_ORTHOGRAPHY.test(s);
 }
 
+/** `text` with every occurrence of `names` removed, whatever its case. */
+function withoutNames(text: string, names: readonly string[]): string {
+    return names
+        .map((n) => n.trim())
+        // Only a name that would itself trip the check needs removing.
+        .filter((n) => hasRussianOrthography(n))
+        // Longest first, so «Поле ы 2» is not left in pieces by «Поле ы».
+        .sort((a, b) => b.length - a.length)
+        .reduce(
+            (rest, n) => rest.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' '),
+            text,
+        );
+}
+
 /**
  * Every string inside `value` that carries Russian orthography, as `path :: text`.
  *
@@ -52,17 +66,25 @@ export function hasRussianOrthography(s: string): boolean {
  * exotic types — model output parsed by zod is plain JSON, so strings, arrays
  * and objects are the whole domain, and inventing Map/Set/Date handling here
  * would be untested code pretending to cover a case that cannot arrive.
+ *
+ * `ownNames` are names the FARMER chose and the model was given: a block called
+ * «Поле ы» repeated back is the farmer's spelling, not the model drifting.
+ * They are taken out before the text is judged; the reported text is whole.
  */
-export function findRussianLeakage(value: unknown, path = ''): string[] {
+export function findRussianLeakage(
+    value: unknown,
+    path = '',
+    ownNames: readonly string[] = [],
+): string[] {
     if (typeof value === 'string') {
-        return hasRussianOrthography(value) ? [`${path || '<root>'} :: ${value}`] : [];
+        return hasRussianOrthography(withoutNames(value, ownNames)) ? [`${path || '<root>'} :: ${value}`] : [];
     }
     if (Array.isArray(value)) {
-        return value.flatMap((v, i) => findRussianLeakage(v, `${path}[${i}]`));
+        return value.flatMap((v, i) => findRussianLeakage(v, `${path}[${i}]`, ownNames));
     }
     if (value && typeof value === 'object') {
         return Object.entries(value as Record<string, unknown>).flatMap(([k, v]) =>
-            findRussianLeakage(v, path ? `${path}.${k}` : k),
+            findRussianLeakage(v, path ? `${path}.${k}` : k, ownNames),
         );
     }
     return [];

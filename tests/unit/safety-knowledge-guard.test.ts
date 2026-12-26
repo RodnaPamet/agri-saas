@@ -30,6 +30,10 @@ describe('advisoryLocale', () => {
     it('Latin script with no Cyrillic is English', () => {
         expect(advisoryLocale('What dose per hectare?')).toBe('en');
     });
+    it('Bulgarian typed in Latin letters is Bulgarian', () => {
+        expect(advisoryLocale('kakva e dozata na raundap')).toBe('bg');
+        expect(advisoryLocale('kolko ml na dekar')).toBe('bg');
+    });
     it('neither script falls back to Bulgarian (a known user), not English', () => {
         expect(advisoryLocale('300 / 2 ?')).toBe('bg');
         expect(advisoryLocale('')).toBe('bg');
@@ -44,18 +48,98 @@ describe('advisoryLocale', () => {
 });
 
 describe('guardKnowledgeAnswer', () => {
-    it('keeps a grounded high-stakes answer verbatim and stamps the disclaimer', () => {
+    // The passage holds the figure since 2026-12-24: it used to read «t», and
+    // the answer was returned all the same.
+    it('keeps a high-stakes answer verbatim when a cited passage holds its figure', () => {
+        const dose = { ...CHUNK, text: 'Нормата е 300 мл на декар.' };
         const out = guardKnowledgeAnswer('Колко мл препарат на декар?', {
             answer: 'По 300 мл/дка [1]',
-            sources: [CHUNK],
+            sources: [dose],
         });
         expect(out).toEqual({
             answer: 'По 300 мл/дка [1]',
-            sources: [CHUNK],
+            sources: [dose],
             intent: 'dosage',
             refused: false,
             locale: 'bg',
             disclaimer: ADVISORY_DISCLAIMER_BG,
+        });
+    });
+
+    it.each([
+        ['an invented dose, uncited', 'Пръскайте с 900 мл/дка.', 'uncited'],
+        ['an invented dose, cited', 'Пръскайте с 900 мл/дка [1].', 'unsupported-figure'],
+        ['no citation at all', 'Следвайте етикета.', 'uncited'],
+        ['an invented waiting period', 'Изчакайте 7 дни [1].', 'unsupported-figure'],
+    ])('refuses a high-stakes answer with %s', (_why, answer, refusalReason) => {
+        const out = guardKnowledgeAnswer('Каква е дозата на Фалкон?', { answer, sources: [CHUNK] });
+        expect(out).toMatchObject({
+            answer: SAFE_FALLBACK_ANSWER_BG,
+            sources: [],
+            intent: 'dosage',
+            refused: true,
+            refusalReason,
+        });
+    });
+
+    // Every one of these was shown as an ordinary answer until 2026-12-25.
+    it.each([
+        ['Кога мога да бера ябълките след пръскане?', 'Изчаквателният период е 7 дни [1].'],
+        ['Какво да правя след пръскането?', 'Карентният срок е 7 дни [1].'],
+        ['Разкажи за пръскането на домати.', 'Берете 7 дни след пръскането [1].'],
+        ['Кога мога да вляза в блока след пръскането?', 'Влезте след 2 дни [1].'],
+        ['When can I pick the apples?', 'The waiting period is 7 days [1].'],
+        ['Tell me about spraying apples.', 'Pick 7 days after spraying.'],
+    ])('refuses an invented waiting period, however it is worded: «%s» → «%s»', (question, answer) => {
+        const unrelated = { ...CHUNK, text: 'Ябълката се бере в сухо време. Apples are picked in dry weather.' };
+        const out = guardKnowledgeAnswer(question, { answer, sources: [unrelated] });
+        expect(out).toMatchObject({ refused: true, sources: [] });
+        const holds = { ...CHUNK, text: answer.replace(/ \[1\]/, '') };
+        expect(guardKnowledgeAnswer(question, { answer: `${answer.replace(/ \[1\]/, '')} [1]`, sources: [holds] }).refused).toBe(false);
+    });
+
+    it('a cited high-stakes answer with other numbers is kept', () => {
+        const answer = 'Третира се до фаза 39, при температура 12-20 °C; дозата е на етикета [1].';
+        const out = guardKnowledgeAnswer('Каква е дозата на Фалкон?', { answer, sources: [CHUNK] });
+        expect(out).toMatchObject({ answer, sources: [CHUNK], refused: false });
+    });
+
+    it('a GENERAL question whose answer states an unsupported dose is refused as a dose', () => {
+        const q = 'Как да се справя с листните въшки?';
+        const refused = guardKnowledgeAnswer(q, { answer: 'Пръскайте с 50 мл/дка [1].', sources: [CHUNK] });
+        // `dosage`, not `general`: the clients show the fallback by the intent.
+        expect(refused).toMatchObject({ answer: SAFE_FALLBACK_ANSWER_BG, intent: 'dosage', refused: true });
+        const period = guardKnowledgeAnswer(q, { answer: 'Карантинният срок е 3 дни [1].', sources: [CHUNK] });
+        expect(period).toMatchObject({ intent: 'regulatory', refused: true, refusalReason: 'unsupported-figure' });
+
+        const garden = guardKnowledgeAnswer(q, { answer: 'Преди цъфтеж внесете 30 г/м² амониева селитра [1].', sources: [CHUNK] });
+        expect(garden).toMatchObject({ intent: 'dosage', refused: true, refusalReason: 'unsupported-figure' });
+
+        const kept = guardKnowledgeAnswer(q, { answer: 'Обхождайте на 7 дни.', sources: [CHUNK] });
+        expect(kept).toMatchObject({ answer: 'Обхождайте на 7 дни.', intent: 'general', refused: false });
+    });
+
+    it.each(['Фалкон 60 мл/дка след дъжд ще действа ли?', 'Законен ли е Дурсбан'])(
+        'nothing found for a brand question still gets the safe fallback: %s',
+        (q) => {
+            const out = guardKnowledgeAnswer(q, { answer: 'x', sources: [], notInSources: true });
+            expect(out).toMatchObject({ answer: SAFE_FALLBACK_ANSWER_BG, refused: true, refusalReason: 'not-in-sources' });
+        },
+    );
+
+    it('the model\'s own "not in my sources" is no answer, whatever was retrieved', () => {
+        const kb = { answer: "I don't have that in my sources.", sources: [CHUNK] };
+        expect(guardKnowledgeAnswer('Каква е дозата на глифозат?', kb)).toMatchObject({
+            answer: SAFE_FALLBACK_ANSWER_BG,
+            sources: [],
+            refused: true,
+            refusalReason: 'not-in-sources',
+        });
+        expect(guardKnowledgeAnswer('Кога да сея пшеницата?', kb)).toMatchObject({
+            answer: kb.answer,
+            sources: [],
+            intent: 'general',
+            refused: false,
         });
     });
 

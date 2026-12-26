@@ -97,6 +97,8 @@ const mockPrisma: any = {
     organization: { findUnique: jest.fn() },
     $transaction: jest.fn(async (cb: any) =>
         cb({
+            // `lockUserRowForWrite` (#3839).
+            $queryRaw: jest.fn(async () => [{ id: 'u-redeemer', pseudonymisedAt: null }]),
             orgMembership: { upsert: mockPrisma.orgMembership.upsert },
             organization: { findUnique: mockPrisma.organization.findUnique },
         }),
@@ -121,6 +123,8 @@ import {
 } from '@/app-layer/usecases/org-invites';
 import { appendOrgAuditEntry } from '@/lib/audit/org-audit-writer';
 import { provisionOrgAdminToTenants } from '@/app-layer/usecases/org-provisioning';
+import { storedInviteToken } from '@/lib/invites/invite-token';
+import { tokenOf } from '../../helpers/invite-token';
 import type { OrgContext } from '@/app-layer/types';
 
 const orgCtx: OrgContext = {
@@ -138,7 +142,7 @@ beforeEach(() => {
     [
         mockPrisma.user.findUnique,
         mockPrisma.orgMembership.findUnique, mockPrisma.orgMembership.upsert,
-        mockPrisma.orgInvite.findUnique, mockPrisma.orgInvite.findFirst,
+        mockPrisma.orgInvite.findFirst, mockPrisma.orgInvite.findFirst,
         mockPrisma.orgInvite.findMany, mockPrisma.orgInvite.upsert,
         mockPrisma.orgInvite.update, mockPrisma.orgInvite.updateMany,
         mockPrisma.organization.findUnique,
@@ -197,7 +201,12 @@ describe('createOrgInviteToken', () => {
 
         // Email normalized to lowercase + trimmed; URL uses raw token.
         expect(mockPrisma.orgInvite.upsert.mock.calls[0][0].create.email).toBe('new@example.com');
-        expect(result.url).toBe('/invite/org/tok-abc');
+        const token = tokenOf(result.url);
+        expect(result.url).toBe(`/invite/org/${token}`);
+        const write = mockPrisma.orgInvite.upsert.mock.calls[0][0];
+        expect(write.create.token).toBe(storedInviteToken(token));
+        expect(write.update.token).toBe(storedInviteToken(token));
+        expect(result.invite).not.toHaveProperty('token');
         // Membership-lookup is skipped when the user doesn't exist.
         expect(mockPrisma.orgMembership.findUnique).not.toHaveBeenCalled();
     });
@@ -383,13 +392,13 @@ describe('listPendingOrgInvites', () => {
 // ──────────────────────────────────────────────────────────────────────
 describe('previewOrgInviteByToken', () => {
     it('returns null when no invite matches the token', async () => {
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce(null);
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce(null);
         const result = await previewOrgInviteByToken('bogus', 'user@x.y');
         expect(result).toBeNull();
     });
 
     it('returns null when the invite has been revoked', async () => {
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             email: 'x@y.z', revokedAt: new Date(), acceptedAt: null,
             expiresAt: new Date(Date.now() + 1_000_000),
             role: 'ORG_READER', organization: { name: 'X', slug: 'x' },
@@ -399,7 +408,7 @@ describe('previewOrgInviteByToken', () => {
     });
 
     it('returns null when the invite has already been accepted', async () => {
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             email: 'x@y.z', revokedAt: null, acceptedAt: new Date(),
             expiresAt: new Date(Date.now() + 1_000_000),
             role: 'ORG_READER', organization: { name: 'X', slug: 'x' },
@@ -409,7 +418,7 @@ describe('previewOrgInviteByToken', () => {
     });
 
     it('returns null when the invite has expired', async () => {
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             email: 'x@y.z', revokedAt: null, acceptedAt: null,
             expiresAt: new Date('2020-01-01'),
             role: 'ORG_READER', organization: { name: 'X', slug: 'x' },
@@ -419,7 +428,7 @@ describe('previewOrgInviteByToken', () => {
     });
 
     it('matchesSession=true when sessionEmail equals invite.email (case-insensitive)', async () => {
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             email: 'bob@example.com', revokedAt: null, acceptedAt: null,
             expiresAt: new Date(Date.now() + 1_000_000),
             role: 'ORG_ADMIN',
@@ -439,7 +448,7 @@ describe('previewOrgInviteByToken', () => {
         // invited. The domain is enough for the reader to recognise which of
         // their own mailboxes was meant, and a leak discloses a provider
         // rather than a person.
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             email: 'Bob@Example.COM', revokedAt: null, acceptedAt: null,
             expiresAt: new Date(Date.now() + 1_000_000),
             role: 'ORG_READER',
@@ -455,7 +464,7 @@ describe('previewOrgInviteByToken', () => {
     it('invitedDomain is null for a malformed stored address, never a throw', async () => {
         // Not expected, and a preview must not throw on it: the page would 500
         // for a reader whose only fault is holding a valid link.
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             email: 'not-an-address', revokedAt: null, acceptedAt: null,
             expiresAt: new Date(Date.now() + 1_000_000),
             role: 'ORG_READER',
@@ -469,7 +478,7 @@ describe('previewOrgInviteByToken', () => {
     });
 
     it('matchesSession=false when sessionEmail is null', async () => {
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             email: 'bob@example.com', revokedAt: null, acceptedAt: null,
             expiresAt: new Date(Date.now() + 1_000_000),
             role: 'ORG_READER',
@@ -480,7 +489,7 @@ describe('previewOrgInviteByToken', () => {
     });
 
     it('matchesSession=false when sessionEmail differs', async () => {
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             email: 'bob@example.com', revokedAt: null, acceptedAt: null,
             expiresAt: new Date(Date.now() + 1_000_000),
             role: 'ORG_READER',
@@ -510,7 +519,7 @@ describe('redeemOrgInvite', () => {
         // "callers don't get to distinguish" — which is a safety argument
         // that was never true.
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 0 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce(null);
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce(null);
         const unknown = await redeemOrgInvite(redeemInput).catch((e: unknown) => e);
         expect(unknown).toMatchObject({ status: 410 });
 
@@ -518,7 +527,7 @@ describe('redeemOrgInvite', () => {
         // number on its own. Asserting `410` alone would still pass if the
         // revoked branch were later changed to something else.
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 0 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             acceptedAt: null, revokedAt: new Date(), expiresAt: new Date(Date.now() + 1_000_000),
         });
         const revoked = await redeemOrgInvite(redeemInput).catch((e: unknown) => e);
@@ -529,7 +538,7 @@ describe('redeemOrgInvite', () => {
 
     it('atomic-claim-fails + revoked → gone', async () => {
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 0 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             acceptedAt: null, revokedAt: new Date(), expiresAt: new Date(Date.now() + 1_000_000),
         });
         await expect(redeemOrgInvite(redeemInput)).rejects.toThrow(/revoked/i);
@@ -537,7 +546,7 @@ describe('redeemOrgInvite', () => {
 
     it('atomic-claim-fails + expired → gone', async () => {
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 0 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             acceptedAt: null, revokedAt: null, expiresAt: new Date('2020-01-01'),
         });
         await expect(redeemOrgInvite(redeemInput)).rejects.toThrow(/expired/i);
@@ -545,7 +554,7 @@ describe('redeemOrgInvite', () => {
 
     it('atomic-claim-fails + already accepted → gone', async () => {
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 0 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             acceptedAt: new Date(), revokedAt: null, expiresAt: new Date(Date.now() + 1_000_000),
         });
         await expect(redeemOrgInvite(redeemInput)).rejects.toThrow(/already been redeemed/i);
@@ -557,7 +566,7 @@ describe('redeemOrgInvite', () => {
         // not-revoked but still failed the updateMany means a
         // concurrent claim raced.
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 0 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             acceptedAt: null, revokedAt: null,
             expiresAt: new Date(Date.now() + 1_000_000),
         });
@@ -569,7 +578,7 @@ describe('redeemOrgInvite', () => {
         // A non-recoverable state — but the surface is internal, not
         // notFound, because the burn has already committed.
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 1 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce(null);
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce(null);
         await expect(redeemOrgInvite(redeemInput)).rejects.toThrow(/disappeared/i);
     });
 
@@ -580,7 +589,7 @@ describe('redeemOrgInvite', () => {
         // is impossible (good!), and the response is forbidden, not
         // notFound, so the user gets a clear "wrong account" signal.
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 1 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             id: 'inv-1',
             organizationId: 'org-1',
             email: 'alice@example.com',
@@ -602,7 +611,7 @@ describe('redeemOrgInvite', () => {
         // member, and nothing anywhere said why. The only durable trace was a
         // 403 in a response nobody keeps.
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 1 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             id: 'inv-1',
             organizationId: 'org-1',
             email: 'alice@icloud.com',
@@ -642,7 +651,7 @@ describe('redeemOrgInvite', () => {
         // 403 still happens, which is the safe direction — the opposite would
         // let a database hiccup admit somebody holding the wrong account.
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 1 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             id: 'inv-1',
             organizationId: 'org-1',
             email: 'alice@example.com',
@@ -659,7 +668,7 @@ describe('redeemOrgInvite', () => {
 
     it('Step-4 organization missing → internal (invariant violation)', async () => {
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 1 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             id: 'inv-1', organizationId: 'org-1', email: 'bob@example.com',
             role: 'ORG_READER', invitedById: 'u-admin',
         });
@@ -671,7 +680,7 @@ describe('redeemOrgInvite', () => {
 
     it('ORG_READER happy path: upserts membership + emits 2 audit rows + NO provision call', async () => {
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 1 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             id: 'inv-1', organizationId: 'org-1', email: 'bob@example.com',
             role: 'ORG_READER', invitedById: 'u-admin',
         });
@@ -692,7 +701,7 @@ describe('redeemOrgInvite', () => {
 
     it('ORG_ADMIN happy path: fires provisioning + 3 audit rows including PROVISIONED_TO_TENANTS', async () => {
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 1 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             id: 'inv-1', organizationId: 'org-1', email: 'bob@example.com',
             role: 'ORG_ADMIN', invitedById: 'u-admin',
         });
@@ -718,7 +727,7 @@ describe('redeemOrgInvite', () => {
         (provisionOrgAdminToTenants as jest.Mock).mockResolvedValueOnce({ created: 0, tenantIds: [] });
 
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 1 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             id: 'inv-1', organizationId: 'org-1', email: 'bob@example.com',
             role: 'ORG_ADMIN', invitedById: 'u-admin',
         });
@@ -737,7 +746,7 @@ describe('redeemOrgInvite', () => {
         // Audit emission is best-effort. A failure in the audit
         // emitter must NOT undo a successful membership.
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 1 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             id: 'inv-1', organizationId: 'org-1', email: 'bob@example.com',
             role: 'ORG_READER', invitedById: 'u-admin',
         });
@@ -755,7 +764,7 @@ describe('redeemOrgInvite', () => {
         // Email is normalized at compare time; mixed case in either
         // the invite or the session must still match.
         mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 1 });
-        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+        mockPrisma.orgInvite.findFirst.mockResolvedValueOnce({
             id: 'inv-1', organizationId: 'org-1',
             email: 'BOB@example.com',
             role: 'ORG_READER', invitedById: 'u-admin',

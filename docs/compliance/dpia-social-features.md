@@ -26,7 +26,7 @@ once, which is the usual threshold for doing one:
 |---|---|---|
 | Evaluation or scoring | **Yes** | `notice-score` would ask a model to score each DSA notice for abuse likelihood — **OFF by OD32** until an LIA is signed off (shadow mode, §3.6) |
 | Innovative use of technology | **Yes** | AI photo hint and notice scoring send content to a third-party large language model |
-| Data concerning vulnerable data subjects | **Not intended** | minimum age is 18 (OD33, superseding OD20); a declaration at sign-up is being built (#3675). Until it ships, nothing stops a minor signing up |
+| Data concerning vulnerable data subjects | **Not intended** | minimum age is 18 (OD33, superseding OD20); every new account declares it at sign-up, and existing accounts are asked once behind `auth.age-confirmation` (#3675). A declaration is not verification |
 | Large scale | **Not yet** | national launch (OD29) opens all of Bulgaria; recipient numbers are ____ |
 | Matching or combining datasets | **Partly** | referral attribution links a person's code to farms that later register |
 | Communications content | **Yes** | DMs and channel posts are content of communications between natural persons |
@@ -83,6 +83,16 @@ specifically.
 - **ЕИК:** a farm-identity claim stores a blind index, not the ЕИК in clear, and
   a reviewer types the ЕИК found in the registry (`verifyFarmClaim`). OD2 notes
   that a 9-digit БУЛСТАТ of a self-insured farmer is itself personal data.
+- **УРН (OD76):** the other number a farm can be verified by. The claim stores a
+  blind index as above; the number is written to `FarmProfile.urn` (encrypted)
+  only on verification. The farmer sends a photo or scan of an official document
+  BY EMAIL to the operator mailbox, asked to cover the ЕГН first; Agrent records
+  the KIND of document (`documentSeen`) and keeps no copy. The emailed copy sits
+  in that mailbox until staff delete it: no job does, and account or farm erasure
+  does not reach it. The review page tells the reviewer to delete it after each
+  decision, and the privacy notice (`collectFarmNumber`) and the email itself tell
+  the farmer that this happens. An ЕГН typed into the field, or into a reviewer's
+  reason, is refused and is not stored, hashed or logged.
 
 ### 2.4 AI photo hint (P10.8)
 
@@ -97,8 +107,8 @@ specifically.
 - **Personal data in the photo:** incidental — a face, a hand, a number plate,
   a house in the background. Location metadata is stripped before sending.
 - **Gate:** flag `ai.photo-hint` (default OFF), permission `knowledge.view`,
-  `PHOTO_HINT_LIMIT` 10/hour per caller, and the farm's AI budget, which refuses
-  an unverified farm outright (OD11).
+  `PHOTO_HINT_LIMIT` 10/hour per caller, and the farm's AI budget, which is
+  smaller for a farm that is not verified (100,000 tokens a month, OD72).
 
 ### 2.5 Referrals and referral leads (P10.5)
 
@@ -194,12 +204,12 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
 | **R2** | Postgres RLS on every DM and channel table; `conversation_participant_select` admits the caller's own row only; block predicates in `person-blocks.ts`; property test over 8,000 pairs (P8.9); integration tests run in the production caller's context (#1664 lesson); `getSessionOrThrow` suspension gate. | Low. P11.9 adds a manual cross-user sweep before launch. |
 | **R3** | Request bucket (one message until accepted, OD13), `DM_OPEN_LIMIT` 5/hour, slow mode for unverified or <7-day-old accounts (`src/lib/security/slow-mode.ts`), person blocks, report control on every message and post, mention cap of five, channel bans that keep the membership row. | Medium. Moderation is one person — the managing director / owner (OD35); a flood, or that person's absence, puts the 24h target at risk. OD10's deputy is not appointed. |
 | **R4** | OD3 allowlist enforced by the projection (`PublicFarmProfile` has no hectares/parcel/address columns); per-field hide toggles; publish needs explicit consent recorded with text version; `noindex` default (OD15); the referral page never shows the registered name. | Medium. A sole trader who types their own name as the farm's display name publishes it by choice. The consent copy should say so (**lawyer**). |
-| **R5** | Metadata stripped and image downscaled before sending; not stored; `no-store`; one photo per call; 10/hour; unverified farms refused; flag default OFF. | Medium. Transfer to the US (§6). Anthropic's DPA is accepted (OD38) under **standard commercial API terms, NOT zero data retention** — inputs and outputs are retained for the period in Anthropic's published policy and DPA, and its Commercial Terms say it "may not train models on Customer Content from Services". Transfer mechanism per that DPA, **lawyer to confirm**. The privacy notice does not mention the photo hint or Anthropic at all (gap G-03). |
-| **R6** | Consent checkbox + `consentAt` + `consentTextVersion` stored; staff alert carries a count, never contact data; staff can delete a lead (`deleteReferralLead`); only platform OWNER/ADMIN can read leads (`admin.manage` + `assertPlatformSupport`). | **Medium — no automatic retention.** A lead nobody deletes is kept for ever. Tracked as #3653. |
+| **R5** | Metadata stripped and image downscaled before sending; not stored; `no-store`; one photo per call; 10/hour; a smaller monthly AI allowance for unverified farms; flag default OFF. | Medium. Transfer to the US (§6). Anthropic's DPA is accepted (OD38) under **standard commercial API terms, NOT zero data retention** — inputs and outputs are retained for the period in Anthropic's published policy and DPA, and its Commercial Terms say it "may not train models on Customer Content from Services". Transfer mechanism per that DPA, **lawyer to confirm**. Since #3728 the privacy notice has an AI section naming Anthropic, what is sent, the no-training term and the way out, and every AI route refuses until the person agrees once (`assertAiConsent`). The notice does not yet name the US transfer mechanism, which waits on the lawyer (G-03, #3674). |
+| **R6** | Consent checkbox + `consentAt` + `consentTextVersion` stored; staff alert carries a count, never contact data; staff can delete a lead (`deleteReferralLead`); only platform OWNER/ADMIN can read leads (`admin.manage` + `assertPlatformSupport`). | Low. Since #3696 a lead is deleted 180 days after the request whether or not staff called (`referral-lead-retention`), and the privacy notice states the period from the same constant. #3653 is closed. |
 | **R7** | Every decision is a human act with a written rationale and an Art 17 statement in the recipient's language; auto-hide needs three VERIFIED reporters and is provisional; `CONTENT_RESTORED` exists; suspension does not decrement `sessionVersion` but can be lifted; the notice score is read by nothing. | Medium. **No internal complaint-handling system (DSA Art 20)** — micro/small exemption applies if the size determination holds (see `dsa-size-determination.md`), but an appeal route is still good practice. |
 | **R8** | **Scoring is OFF (OD32)** until an LIA is signed off. When on: reporter id is never sent; anonymous flag only; `isPlatformAiSpendAllowed('notice-score')` caps spend; output unused. | Medium. Notice text may describe a third party and goes to the US. **Lawyer:** is shadow scoring proportionate before launch, or should it stay off until there is a decision to use the score? |
 | **R9** | The privacy notice already says erasure is incomplete and why (`privacy.deleteIncomplete`); the registry guards that the notice discloses every `RETAINED_MODELS` survival (`privacy-notice-matches-erasure`). | Medium. The notice does not say that **channel posts remain readable in plaintext**, attributed to nobody (gap G-04). |
-| **R10** | Being built (OD33): an 18+ Terms clause, a required declaration at sign-up recorded with a timestamp, and a one-time confirmation for existing users behind a runtime flag (#3675). | **HIGH until it ships**, then Medium: a self-declaration is not verification (no date of birth by design). |
+| **R10** | Shipped (OD33): an 18+ Terms clause (awaiting legal review), a required declaration at every sign-up recorded as `User.ageConfirmedAt`, and a one-time confirmation for existing users behind `auth.age-confirmation` (#3675). | Medium: a self-declaration is not verification (no date of birth by design). |
 | **R11** | `GET /api/account/export` built from the same registry as erasure; derived-complete guard over the DMMF; second-person-absent tests. | Low. |
 | **R12** | `sweepClientStores()` once per launch (24h); persistence allowlist; installed-PWA storage persistence. | Low–Medium. |
 | **R13** | Nightly `pg_dump` kept **30 days** by bucket lifecycle; WAL archive a **7–14 day** point-in-time window (30-day bucket soft-delete); no disk snapshot (owner ruling 2026-12-21; `docs/backup-restore.md`). | Low, accepted: an erased person's identifying content survives in database dumps for up to 30 days after the 30-day grace. The privacy notice does not say so (gap G-05). |
@@ -226,15 +236,29 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
    identifying columns are cleared or replaced with a random pseudonym that is
    stored nowhere. Notices a person FILED stay linked to them, and the platform
    audit chain is never rewritten (Art 17(3)(b), owner ruling 2026-10-11).
-4. **Backups keep erased data for up to 30 days** (nightly dumps; the WAL archive for 7–14).
+4. **Backups keep erased data for up to 44 days**: the WAL archive covers 7–14
+   days and its bucket keeps expired objects recoverable for 30 more; a nightly
+   dump is kept 30 days plus a 7-day soft-delete (`docs/backup-restore.md`).
+   After a restore, later deletions are re-applied from the old cluster (OD64);
+   after a total loss of the server, deletions from the last minutes (up to a
+   day if the archive had also failed) may be unknown — accepted for launch
+   (OD69), closed post-launch by #3762.
 5. **One person moderates** — the managing director / owner (OD35). A notice flood, or that person's absence, can push handling beyond 24h.
-6. **No age gate yet.** OD33 sets 18+; until the declaration ships (#3675), a minor can sign up. After it ships, the gate is a self-declaration.
-7. **Photos and notice text go to a US AI provider** under terms that are
-   **TO CONFIRM**.
-8. **Several retention periods are undefined** — DMs, channel posts, notices,
-   moderation actions, statements, snapshots, referral leads and attributions
-   are kept until erasure or for ever (see `records-of-processing.md` and
-   `gaps.md`).
+6. **The age gate is a self-declaration.** OD33 sets 18+, and every new account declares it (#3675); nothing verifies it, by design (no date of birth).
+7. **Photos and assistant prompts go to a US AI provider (Anthropic).** Its
+   DPA is accepted under standard commercial terms, NOT zero data retention
+   (OD38; see R5 and §6). Notice text would go too, but notice scoring is off
+   until a legitimate-interest assessment exists (OD32). What remains open is
+   the transfer mechanism (SCCs or DPF), for the lawyer (G-03, #3674).
+8. **Retention periods are decided but most sweeps are not built yet**
+   (owner rulings 2026-12-22, OD65–OD68, #3676): DMs 24 months after a
+   conversation's last message; channel content for the life of the channel;
+   DSA records six years, held cases until resolved (sweep in PR #3755);
+   sessions per OD67, outbox and AI usage per OD70 (one job,
+   `personal-data-retention`, a switch per kind, dry run first); notice
+   scores per OD67, no job yet. Until each sweep deletes, those rows are kept. Referral
+   leads are deleted after 180 days (#3696). Referral attributions remain
+   undecided.
 
 ## 8. Conclusion (to be completed by the controller)
 

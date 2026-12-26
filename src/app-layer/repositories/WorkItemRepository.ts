@@ -405,6 +405,56 @@ export class WorkItemRepository {
         });
     }
 
+    /**
+     * Unassigned FARM_TASKs in bulk, each with one link. The `TSK-N` keys come
+     * from the same counter as `create`, reserved in one increment, and are
+     * how the inserted rows are found again: `createMany` returns no ids.
+     */
+    static async createManyLinked<
+        T extends {
+            title: string;
+            dueAt: Date | null;
+            metadataJson: unknown;
+            entityType: TaskLinkEntityType;
+            entityId: string;
+        },
+    >(db: PrismaTx, ctx: RequestContext, items: readonly T[]) {
+        const seq = await db.taskKeySequence.upsert({
+            where: { tenantId: ctx.tenantId },
+            create: { tenantId: ctx.tenantId, lastValue: items.length },
+            update: { lastValue: { increment: items.length } },
+        });
+        const first = seq.lastValue - items.length + 1;
+        const keyed = items.map((item, i) => ({ ...item, key: `TSK-${first + i}` }));
+        await db.task.createMany({
+            data: keyed.map((t) => ({
+                tenantId: ctx.tenantId,
+                key: t.key,
+                title: t.title,
+                type: WorkItemType.FARM_TASK,
+                dueAt: t.dueAt,
+                createdByUserId: ctx.userId,
+                metadataJson: t.metadataJson as Prisma.InputJsonValue,
+            })),
+        });
+        const rows = await db.task.findMany({
+            where: { tenantId: ctx.tenantId, key: { in: keyed.map((t) => t.key) } },
+            select: { id: true, key: true },
+            take: keyed.length,
+        });
+        const idByKey = new Map(rows.map((r) => [r.key, r.id]));
+        const created = keyed.map((t) => ({ ...t, id: idByKey.get(t.key)! }));
+        await db.taskLink.createMany({
+            data: created.map((t) => ({
+                tenantId: ctx.tenantId,
+                taskId: t.id,
+                entityType: t.entityType,
+                entityId: t.entityId,
+            })),
+        });
+        return created;
+    }
+
     static async update(db: PrismaTx, ctx: RequestContext, id: string, data: {
         title?: string;
         description?: string | null;
@@ -556,7 +606,7 @@ export class WorkItemRepository {
      * List ROWS for a known id set, newest first (#2463).
      *
      * Distinct from {@link listByIds} below, which is the BULK status path and
-     * projects `{ id, status }` only. Same shape of input, different question:
+     * projects a handful of scalars. Same shape of input, different question:
      * that one validates transitions, this one renders a list.
      *
      * Distinct from {@link list} because the ORDER is a different contract.
@@ -670,7 +720,7 @@ export class WorkItemRepository {
                 tenantId: ctx.tenantId,
                 deletedAt: null,
             },
-            select: { id: true, status: true },
+            select: { id: true, status: true, createdByUserId: true, assigneeUserId: true },
         });
     }
 

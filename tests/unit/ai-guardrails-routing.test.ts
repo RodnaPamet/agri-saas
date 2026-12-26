@@ -163,6 +163,29 @@ describe('response cache', () => {
     });
 });
 
+describe('onAnswered (measurement only)', () => {
+    const usage = { promptTokens: 1, completionTokens: 1, totalTokens: 2 };
+    const messages = [{ role: 'user' as const, content: 'кога се жъне пшеницата' }];
+
+    it('names the model that answered, the failover one included, and a cached answer', async () => {
+        const onAnswered = jest.fn();
+        // Every attempt on the first target fails; the second target answers.
+        const down = jest.fn().mockRejectedValue(new Error('no capacity'));
+        completeQueue = [down, jest.fn().mockResolvedValue({ text: 'ok', usage })];
+        await completeWithRouting(ctx, 'rag-answer', { messages, onAnswered });
+        await completeWithRouting(ctx, 'rag-answer', { messages, onAnswered });
+
+        expect(down).toHaveBeenCalled();
+        const [first, failover] = claudeInstances.map((i) => i.model);
+        expect(failover).not.toBe(first);
+        expect(onAnswered.mock.calls).toEqual([
+            [{ model: failover, cacheHit: false, usage }],
+            // The cache keeps the route's first model as its key.
+            [{ model: first, cacheHit: true, usage }],
+        ]);
+    });
+});
+
 describe('audit + usage ledger', () => {
     it('writes an AI_COMPLETION audit with promptHash (never the raw prompt) + tokens + cacheHit', async () => {
         completeQueue = [

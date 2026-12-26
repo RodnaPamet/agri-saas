@@ -195,7 +195,7 @@ describeFn('#3020 — a held person push becomes one 06:00 summary', () => {
 
             const opts = optionsOf('person-push-summary');
             expect(opts).toHaveLength(1);
-            expect(opts[0]!.jobId).toBe(`person-push-summary:${HELD}:${nightKey}`);
+            expect(opts[0]!.jobId).toBe(`person-push-summary/${HELD}/${nightKey}`);
             // Scheduled forward to 06:00, not immediately.
             expect(opts[0]!.delay as number).toBeGreaterThan(0);
         }, 60_000);
@@ -217,7 +217,7 @@ describeFn('#3020 — a held person push becomes one 06:00 summary', () => {
             const ids = optionsOf('person-push-summary').map((o) => o.jobId);
             expect(ids).toHaveLength(2);
             expect(new Set(ids).size).toBe(1);
-            expect(ids[0]).toBe(`person-push-summary:${HELD}:${nightKey}`);
+            expect(ids[0]).toBe(`person-push-summary/${HELD}/${nightKey}`);
         }, 60_000);
 
         it('still holds a push whose payload predates the subject field', async () => {
@@ -257,6 +257,41 @@ describeFn('#3020 — a held person push becomes one 06:00 summary', () => {
     });
 
     describe('the 06:00 summary', () => {
+        // Real posts and conversations behind the rows: the summary asks
+        // whether each one may still be told about (#3793, whose own suite
+        // covers the answers).
+        const AUTHOR = `u-3020-author-${randomUUID()}`;
+        const FLAGS = ['social.channels', 'social.direct-messages'];
+
+        async function removeSubjects() {
+            await prisma.channel.deleteMany({ where: { id: 'ch-9' } });
+            await prisma.conversation.deleteMany({ where: { id: { in: ['cv-1', 'cv-2', 'cv-3', 'cv-7'] } } });
+            await prisma.featureFlag.deleteMany({ where: { key: { in: FLAGS } } });
+        }
+
+        beforeAll(async () => {
+            await removeSubjects();
+            await prisma.featureFlag.createMany({ data: FLAGS.map((key) => ({ key, enabled: true })) });
+            await prisma.channel.create({
+                data: {
+                    id: 'ch-9', key: `crop:p3020-${randomUUID()}`, nameBg: 'Тест', nameEn: 'T', kind: 'CROP',
+                    memberships: { create: { userId: HELD } },
+                    posts: {
+                        create: ['po-1', 'po-2', 'po-8', 'po-9'].map((id) => ({ id, authorUserId: AUTHOR, body: 'т' })),
+                    },
+                },
+            });
+            for (const id of ['cv-1', 'cv-2', 'cv-3', 'cv-7']) {
+                await prisma.conversation.create({
+                    data: {
+                        id, state: 'ACCEPTED', initiatedByUserId: AUTHOR,
+                        participants: { create: [{ userId: AUTHOR }, { userId: HELD }] },
+                    },
+                });
+            }
+        });
+        afterAll(removeSubjects);
+
         async function runSummary(userId: string) {
             const { runPersonPushSummary } = await import('@/app-layer/jobs/person-push-summary');
             return runPersonPushSummary({ recipientUserId: userId, nightKey: '2026-11-14' });
@@ -343,12 +378,11 @@ describeFn('#3020 — a held person push becomes one 06:00 summary', () => {
             expect(enqueuedOf('person-push-send')[0]!.farmRelativePath).toBeNull();
         }, 60_000);
 
-        it('reads EVERY unsettled row, not the two it fetched', async () => {
-            // The bug the bounded count exists to prevent. `rows` is
-            // `take: 2`, so two mentions followed by a DM looks all-channel
-            // from the fetched rows alone — and the DM is plausibly the item
-            // that mattered. Three rows, the DM third, so a kinds scan over
-            // `rows` would send this to «За Вас».
+        it('reads EVERY unsettled row, not only the first two', async () => {
+            // Two mentions followed by a DM looks all-channel from the first
+            // two rows alone — and the DM is plausibly the item that mattered.
+            // Three rows, the DM third, so a scan that stopped at two would
+            // send this to «За Вас».
             fakeNow(OUTSIDE);
             await hold(HELD, { kind: 'CHANNEL_MENTION', channelId: 'ch-9', postId: 'po-1' });
             await hold(HELD, { kind: 'CHANNEL_MENTION', channelId: 'ch-9', postId: 'po-2' });

@@ -36,6 +36,7 @@ import {
     LayoutDashboard,
     LogOut,
     Moon,
+    FolderOpen,
     Paperclip,
     Settings,
     type LucideIcon,
@@ -86,6 +87,13 @@ export function usePaletteCommands(tenantSlug: string | null): PaletteCommand[] 
                 label: t('navDashboard'),
                 icon: LayoutDashboard,
                 href: href('/dashboard'),
+            },
+            {
+                id: 'nav:documents',
+                group: 'Navigation',
+                label: t('navDocuments'),
+                icon: FolderOpen,
+                href: href('/documents'),
             },
             {
                 id: 'nav:evidence',

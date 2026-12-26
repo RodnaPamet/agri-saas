@@ -32,6 +32,13 @@ jest.mock('@/lib/tenant-context', () => ({
     resolveTenantContext: (...a: unknown[]) => resolveTenantContext(...a),
 }));
 
+// The farm's second-factor check (#3798) reads the session through `auth()`,
+// which needs a request scope these tests do not have. Its behaviour is
+// executed end to end in `tests/integration/mfa-second-factor-session-flow.test.ts`.
+jest.mock('@/lib/auth/second-factor-page', () => ({
+    redirectIfSecondFactorOwed: jest.fn(async () => undefined),
+}));
+
 import {
     SUSPENDED_PATH,
     isNextControlFlow,

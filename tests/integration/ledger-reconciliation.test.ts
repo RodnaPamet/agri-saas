@@ -12,12 +12,22 @@
  *   C. idempotency (ledger backstop) — `appendStockTransaction` with a
  *      repeated dedup key is a no-op, race-safe under the advisory lock.
  *   D. drift detection — a corrupted cache is caught by the reconciler.
+ *   E. the on-demand report carries both halves, a negative lot included.
+ *   F. what PAGES — a lot used past what was received does not; a drifted
+ *      cache still does.
  */
+jest.mock('@/lib/observability/metrics', () => ({
+    __esModule: true,
+    ...jest.requireActual('@/lib/observability/metrics'),
+    recordAgOperationMetrics: jest.fn(),
+}));
+
 import { PrismaClient, Role, MembershipStatus } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { hashForLookup } from '@/lib/security/encryption';
+import { catalogUnitId } from '../helpers/catalog-units';
 import { makeRequestContext } from '../helpers/make-context';
 import { runInTenantContext } from '@/lib/db-context';
 import {
@@ -33,6 +43,7 @@ import {
 import { createFieldOperation, markOperationParcel } from '@/app-layer/usecases/field-operation';
 import { createLogEntry } from '@/app-layer/usecases/journal';
 import { runReconcileInventoryLedgers } from '@/app-layer/jobs/reconcile-inventory-ledgers';
+import { recordAgOperationMetrics } from '@/lib/observability/metrics';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -67,10 +78,10 @@ beforeAll(async () => {
         data: { tenantId: TENANT_ID, userId: ownerId, role: Role.OWNER, status: MembershipStatus.ACTIVE },
     });
 
-    const unitL = await prisma.unit.create({ data: { key: `${TAG}-l`, name: 'Litre', symbol: 'L', measure: 'VOLUME' } });
-    const unitRate = await prisma.unit.create({ data: { key: `${TAG}-l-ha`, name: 'L/ha', symbol: 'L/ha', measure: 'RATE' } });
-    unitLId = unitL.id;
-    unitRateId = unitRate.id;
+    const unitL = await catalogUnitId(prisma, 'l');
+    const unitRate = await catalogUnitId(prisma, 'l-per-ha');
+    unitLId = unitL;
+    unitRateId = unitRate;
 
     const item = await prisma.item.create({
         data: { tenantId: TENANT_ID, name: 'Recon Herbicide', category: 'PESTICIDE', defaultUnitId: unitLId },
@@ -164,6 +175,12 @@ describeFn('stock-ledger reconciliation + idempotency (DB)', () => {
             doseUnitId: unitRateId,
         });
         const line = await prisma.operationParcel.findFirst({ where: { taskId: job.taskId }, select: { id: true } });
+
+        // The application of a DONE line; the mark that sets it is not under test.
+        await prisma.operationParcel.update({
+            where: { id: line!.id },
+            data: { status: 'DONE', completedAt: new Date() },
+        });
 
         const before = await onHand(lotId);
         // First application (direct usecase call inside a tenant tx).
@@ -271,5 +288,43 @@ describeFn('stock-ledger reconciliation + idempotency (DB)', () => {
         expect(history[0].balanceHealthy).toBe(false);
         expect(history[0].negativeCount ?? 0).toBeGreaterThanOrEqual(1);
         expect(history[0].lotsChecked ?? 0).toBeGreaterThanOrEqual(1);
+    });
+
+    // ── What pages. `ag_outcome="failure"` on this operation IS the
+    //    CRITICAL compliance alert, so the outcome is what is asserted. ──
+    const outcomes = () =>
+        (recordAgOperationMetrics as jest.Mock).mock.calls
+            .map(([m]) => m as { operation: string; success: boolean })
+            .filter((m) => m.operation === 'inventory.reconcileStockLedger')
+            .map((m) => m.success);
+
+    test('F — a lot used past what was received is counted, and pages nobody', async () => {
+        // The farm sprayed before entering the delivery. Case E left the lot at
+        // −4; nothing here is a broken chain or a wrong cache.
+        (recordAgOperationMetrics as jest.Mock).mockClear();
+
+        const recon = await runReconcileInventoryLedgers({ tenantId: TENANT_ID });
+        expect(recon.reconciliations[0].negativeCount).toBe(1);
+        expect(recon.tenantsWithDrift).toBe(0);
+        expect(recon.tenantsWithNegativeLots).toBe(1);
+        expect(recon.result.itemsActioned).toBe(0);
+        expect(recon.result.details).toMatchObject({ tenantsWithDrift: 0, tenantsWithNegativeLots: 1 });
+
+        await reconcileStockLedger(ownerCtx());
+        expect(outcomes()).toEqual([true, true]); // the job, then the admin's button
+    });
+
+    test('F — a drifted cache still pages, from the job and from the button', async () => {
+        const before = await onHand(lotId);
+        (recordAgOperationMetrics as jest.Mock).mockClear();
+        await prisma.inventoryLot.update({ where: { id: lotId }, data: { quantityOnHand: 999999 } });
+        try {
+            const recon = await runReconcileInventoryLedgers({ tenantId: TENANT_ID });
+            expect(recon.tenantsWithDrift).toBe(1);
+            await reconcileStockLedger(ownerCtx());
+            expect(outcomes()).toEqual([false, false]);
+        } finally {
+            await prisma.inventoryLot.update({ where: { id: lotId }, data: { quantityOnHand: before } });
+        }
     });
 });

@@ -18,10 +18,13 @@ import { InlineNotice } from '@/components/ui/inline-notice';
 import { useOrgPermissions } from '@/lib/org-context-provider';
 import type { TenantHealthRow, RagBadge } from '@/app-layer/schemas/portfolio';
 import { Heading } from '@/components/ui/typography';
+import { FARM_DIARY_RETENTION_YEARS, FARM_RETENTION_DAYS } from '@/lib/privacy/farm-retention';
 
 interface Props {
     rows: TenantHealthRow[];
     orgSlug: string;
+    /** `social.farm-registration`, resolved on the server: off, the create link would 404. */
+    registrationOpen: boolean;
 }
 
 const RAG_RANK: Record<RagBadge | 'PENDING', number> = {
@@ -40,7 +43,7 @@ function RagPill({ rag }: { rag: RagBadge | null }) {
     return <StatusBadge variant={variant}>{rag}</StatusBadge>;
 }
 
-export function TenantsTable({ rows, orgSlug }: Props) {
+export function TenantsTable({ rows, orgSlug, registrationOpen }: Props) {
     const perms = useOrgPermissions();
     const router = useRouter();
     const t = useTranslations('org.tenants');
@@ -213,7 +216,7 @@ export function TenantsTable({ rows, orgSlug }: Props) {
                             {t('tenantsSummary', { count: rows.length })}
                         </p>
                     </div>
-                    {perms.canManageTenants && (
+                    {perms.canManageTenants && registrationOpen && (
                         <Link
                             href={`/org/${orgSlug}/tenants/new`}
                             className={buttonVariants({ variant: 'primary', size: 'sm' })}
@@ -263,6 +266,7 @@ export function TenantsTable({ rows, orgSlug }: Props) {
             <Modal
                 showModal={deleteTarget !== null}
                 setShowModal={(o) => (o ? null : closeDelete())}
+                isDirty={false}
             >
                 <Modal.Header title={t('removeModalTitle')} />
                 <Modal.Body>
@@ -271,6 +275,8 @@ export function TenantsTable({ rows, orgSlug }: Props) {
                             <p className="text-sm text-content-default">
                                 {t.rich('removeBody', {
                                     name: deleteTarget.name,
+                                    days: FARM_RETENTION_DAYS,
+                                    diaryYears: FARM_DIARY_RETENTION_YEARS,
                                     b: (chunks) => (
                                         <span className="font-medium text-content-emphasis">
                                             {chunks}

@@ -73,7 +73,7 @@ READER  — read-only business entities. Least privileged. Default for
 
 **Permission keys added by Epic 1:**
 - `admin.tenant_lifecycle` — delete tenant, rotate DEK, transfer ownership. OWNER-only.
-- `admin.owner_management` — invite/remove OWNERs, assign OWNER role. OWNER-only.
+- `admin.owner_management` — invite/remove/deactivate/reactivate OWNERs, assign OWNER role. OWNER-only (bulk forms skip an OWNER row for anybody else).
 
 Both explicitly `false` for ADMIN and below.
 
@@ -237,6 +237,13 @@ through R-8). Five are closed by code (R-1 via JWT memberships array
 R-5 E2E spec; R-6 production Redis-required startup check). Three
 are accepted with the following written rationale:
 
+**Invite tokens are stored as a SHA-256 digest**, in the existing `token`
+column of both invite kinds (`src/lib/invites/invite-token.ts`), and are
+masked as `:token` in request logs, traces and Sentry. Links mailed before
+that change are stored in the clear and keep working until they expire.
+Rolling the app back to an image from before it makes links issued since
+stop working; re-send the invite.
+
 **R-2 — Invite cookie carries the token unencrypted.** The cookie is
 `HttpOnly`, `SameSite=Lax`, `Secure` in production, with a 10-minute
 TTL and single-use semantics. TLS protects in transit. Encrypting
@@ -330,8 +337,10 @@ MECHANISATOR without its own arm does not fail — it silently inherits
 the READER "view everything" default. The arm returns every domain
 `false` except `tasks.view` + `tasks.edit`, on only so the completion
 affordances render. Those permissions are defence-in-depth; the
-LOAD-BEARING confinement is the middleware lockdown in
-`src/middleware.ts`, which redirects any tenant path outside
+LOAD-BEARING confinement is the `isOperatorAllowedPath` lockdown, asked by
+`getTenantCtx` and `getTenantServerContext` from the membership ROW
+(`src/lib/auth/session-holds.ts`, 403 `OPERATOR_SCOPE`) and, earlier and from
+the JWT claim, by `src/middleware.ts`, which redirects any tenant path outside
 `isOperatorAllowedPath` (`src/lib/auth/guard.ts`) to `/t/{slug}/my-work`
 and returns 403 `operator_scope` on API routes. And it is never an
 SSO-mappable target — excluded from `ENTRA_MAPPABLE_ROLES` in
@@ -373,7 +382,8 @@ real-DB rollback proof now lives, retargeted onto
 The `Credentials()` provider is still registered unconditionally in
 `src/auth.ts`; what hides the sign-in form in production is
 `AUTH_CREDENTIALS_UI_HIDDEN`, a request-time flag served by
-`src/app/api/auth/ui-config/route.ts`. That same route now also serves
+`src/app/api/auth/ui-config/route.ts`. Since OD71 it also closes the routes
+that give an account a password (`src/lib/auth/password-accounts.ts`). That same route now also serves
 `registrationOpen`, because the login page is a client component and
 cannot resolve `social.farm-registration` itself — it links to
 `/start` only when the wizard is open, for the reason the landing page

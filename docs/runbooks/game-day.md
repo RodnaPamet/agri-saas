@@ -101,6 +101,7 @@ scheduled work this exercise would collide with or misread:
 | ~01:15 | `agrent-db-backup.timer` — nightly `pg_dump` |
 | 02:45 | `agrent-pgbackrest-backup.timer` — base backup |
 | 04:15 | `account-erasure-sweep` |
+| 04:50 | `farm-erasure-sweep` |
 | 05:15–06:15 (winter) | the channel digest window (07:15–08:15 Sofia) |
 
 **The launch must be CLOSED** for the whole session (`api GET /api/admin/launch`
@@ -217,11 +218,11 @@ Scenario 6 has no in-session slot; see the
 
 ---
 
-## Scenario 1 — the worker killed, then wedged
+## Scenario 1 — the worker crashed, then wedged
 
 **Hypotheses.**
 
-- *Killed:* `restart: always` brings `agrent-worker` back by itself, the
+- *Crashed:* `restart: always` brings `agrent-worker` back by itself, the
   scheduler re-registers its repeatables before the worker starts, and the
   heartbeat (`capabilities.worker`) keeps beating without a human.
 - *Wedged:* a worker process that is alive but makes no progress keeps its
@@ -242,11 +243,15 @@ notice-triage alert, the launch guard (the launch is closed), card and feed
 jobs. They wait in Redis and resume. The app, the database and playerz are
 untouched. Up to ~15 minutes of delayed background work.
 
-### 1a. Killed — [DESTRUCTIVE] [OWNER GO]
+### 1a. Crashed — [DESTRUCTIVE] [OWNER GO]
+
+Kill the process from the HOST, by its PID. **Not `docker kill`**: Docker
+counts that as a manual stop, so the restart policy does not apply and the
+worker stays `exited` until somebody starts it (measured 2026-12-22).
 
 ```bash
 date -u +%T                                   # record T_kill
-sudo docker kill agrent-worker                # SIGKILL, not a "manual stop"
+sudo kill -9 "$(sudo docker inspect -f '{{.State.Pid}}' agrent-worker)"
 watch -n 5 "sudo docker inspect -f 'restarts={{.RestartCount}} status={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{end}}' agrent-worker"
 ```
 
@@ -256,32 +261,32 @@ every 2 minutes, so the first beat is within ~2 min of the scheduler
 finishing. In the watcher, `worker` stays `beating` throughout, because the
 key's TTL outlives the gap.
 
-**If it does not come back** within 2 minutes (a `docker kill` treated as a
-manual stop would leave it `exited`):
+**If it does not come back** within 2 minutes:
 
 ```bash
 cd /opt/agrent && sudo docker compose -f docker-compose.vm.yml up -d --no-deps worker
 ```
 
 `--no-deps`, so compose does not restart `redis` too. Record that the restart
-policy did NOT cover a kill; that is a finding.
+policy did NOT cover a crash; that is a finding.
 
 **Record.** T_kill, T_running, T_healthy, restart count before/after, the
 first `Session done` / job-completion line in `sudo docker logs --since 5m agrent-worker`.
 
 ### 1b. Wedged — [DESTRUCTIVE] [OWNER GO]
 
-Freeze the worker's node process inside the container without killing it.
-PID 1 is `/bin/sh -c "… && node dist/worker.mjs"`, so the target is the
-child:
+Freeze the worker's node process without killing it, from the HOST. Node is
+PID 1 in the container, and a SIGSTOP sent to PID 1 from inside its own
+container is ignored, so `docker exec … kill -STOP` does nothing (measured
+2026-12-22):
 
 ```bash
-sudo docker exec agrent-worker sh -c 'pkill -STOP -f dist/worker.mjs && echo frozen'
+P=$(sudo docker inspect -f '{{.State.Pid}}' agrent-worker)
+sudo cat /proc/$P/cmdline | tr '\0' ' '; echo   # must read: node dist/worker.mjs
+sudo kill -STOP $P
 date -u +%T                                   # record T_wedge
 ```
 
-If the image has no `pkill`, find the PID with
-`sudo docker exec agrent-worker ps -o pid,args` and `kill -STOP <pid>` it.
 Do NOT use `docker pause`: it freezes the healthcheck's view too and tests
 Docker, not the worker.
 
@@ -307,7 +312,7 @@ date -u +%T                                   # record T_restart
 sudo docker restart -t 30 agrent-worker
 ```
 
-The stopped node child cannot handle SIGTERM, so expect Docker to wait the
+The stopped node process cannot handle SIGTERM, so expect Docker to wait the
 full 30 s grace and then SIGKILL. That is the realistic cost of a wedged
 process.
 
@@ -315,7 +320,7 @@ process.
 within ~2–4 min; queued mail and push drain (watch `sudo docker logs -f agrent-worker`).
 
 **Abort / rollback.** At **15 minutes** after T_wedge, or on any global abort:
-`sudo docker exec agrent-worker sh -c 'pkill -CONT -f dist/worker.mjs'`, then
+`sudo kill -CONT $P` (the same PID, from the host), then
 the restart above.
 
 **Record.** T_wedge, T_stale (from the watcher log), T_unhealthy, T_restart,
@@ -529,8 +534,11 @@ and is not part of the compose project. Nothing in the stack can reach it,
 and it cannot reach the live database.
 
 **Blast radius.** CPU and disk on the shared host while it restores. The
-container is capped at **0.5 CPU / 1 GiB**, and the run is abandoned past
-80% disk. It reads the WAL bucket and writes NOTHING to it: archiving is off
+container is capped at **0.5 CPU / 1 GiB** and 20 MB/s of disk each way, and
+the run is abandoned past 80% disk or a load above 3. **The disk limit matters
+most:** without it, on 2026-12-23, replaying the WAL took the host's load to 15
+and the site did not answer for about 30 s. The limits below have not been
+tried since, so watch the first minutes. It reads the WAL bucket and writes NOTHING to it: archiving is off
 three ways (the restore's `--archive-mode=off`, `-c archive_mode=off` on the
 postmaster, and no `archive_command`), which is the drill's own arrangement.
 The live database, the app and playerz are untouched.
@@ -557,6 +565,7 @@ df -h /                                       # must be ≤ 70% to start
 date -u +%T                                   # T_restore_start
 sudo docker volume create "$SIDE"
 sudo docker run --rm -u postgres --cpus 0.5 --memory 1g \
+  --device-read-bps /dev/sda:20mb --device-write-bps /dev/sda:20mb \
   -v /opt/agrent/deploy/postgres/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro \
   -v /etc/agrent-wal/gcs-key.json:/etc/pgbackrest/gcs-key.json:ro \
   -v "$SIDE":/var/lib/postgresql/data \
@@ -566,6 +575,7 @@ sudo docker run --rm -u postgres --cpus 0.5 --memory 1g \
 date -u +%T                                   # T_restore_done (files laid down)
 
 sudo docker run -d --name "$SIDE" --cpus 0.5 --memory 1g \
+  --device-read-bps /dev/sda:20mb --device-write-bps /dev/sda:20mb \
   -v /opt/agrent/deploy/postgres/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro \
   -v /etc/agrent-wal/gcs-key.json:/etc/pgbackrest/gcs-key.json:ro \
   -v "$SIDE":/var/lib/postgresql/data \
@@ -579,8 +589,9 @@ container's environment by name, never printed):
 PGU=$(sudo docker exec agrent-db printenv POSTGRES_USER)
 PGD=$(sudo docker exec agrent-db printenv POSTGRES_DB)
 until [ "$(sudo docker exec -u postgres "$SIDE" psql -U "$PGU" -d "$PGD" -Atc 'select pg_is_in_recovery()' 2>/dev/null)" = f ]; do
-  sleep 5; df -h / | tail -1
-done; date -u +%T                             # T_promoted
+  sleep 5; df -h / | tail -1; cut -d' ' -f1 /proc/loadavg
+  if awk '{exit !($1 > 3)}' /proc/loadavg; then sudo docker rm -f "$SIDE"; echo "ABORTED: load"; break; fi
+done; date -u +%T                             # T_promoted, unless ABORTED
 ```
 
 Then check the data:
@@ -761,7 +772,7 @@ Expected the next day, with no human action:
 | around | signal |
 |---|---|
 | T_notice + 24 h + 1 min | `moderationQueue.state: "breached"` in readyz; guard reading 1 → `launch-guard.breach_pending` (`sudo docker logs agrent-worker \| grep launch-guard`) |
-| + 2 min | reading 2 → `launch-guard.moderation_backlog` in the same log, reason `moderationQueue`; platform owners and admins mailed "DSA notices are waiting for triage (… still open)" |
+| + 2 min | reading 2 → `launch-guard.moderation_backlog` in the same log, reason `moderationQueue`; platform owners and admins mailed "a notice has been waiting for more than 24 hours", with the count and a link to «Сигнали» |
 | after that | **no second mail** while the breach lasts, and **no** `LAUNCH_ROLLED_BACK` in the `launch` chain |
 | + 5–20 min | the live alert **`agrent DSA notice waiting over 24h (OD10, #1202)`** emails the alert inbox |
 
@@ -866,7 +877,7 @@ Copy into the results note and fill in. Times in UTC.
 | # | scenario | hypothesis held? | key times | measured | signal seen (email / readyz / guard) | surprises | follow-up issue |
 |---|---|---|---|---|---|---|---|
 | 0 | pre-flight | | | disk %, cluster size, playerz count | | | |
-| 1a | worker killed | | T_kill → T_healthy | auto-restart: y/n | | | |
+| 1a | worker crashed | | T_kill → T_healthy | auto-restart: y/n | | | |
 | 1b | worker wedged | | T_wedge → T_stale → T_unhealthy → T_beating | detection gap, emails: 0? | | | |
 | 2a | cache Redis down | | T_down → T_up | error lines before/during, warn count | | | |
 | 2b | durable Redis memory | | T_created → T_email | usedRatio, headroom bytes | | | |

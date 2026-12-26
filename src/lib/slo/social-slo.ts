@@ -32,6 +32,8 @@
  *     rollback has five minutes to act and an hourly bucket would average a
  *     bad five minutes into a good hour. 4xx are not errors here: a 403 for a
  *     suspended account or a 404 for a blocked person is the product working.
+ *     Nor is a `ServerBusyError` 503, which is not sampled at all: one person
+ *     sending many files together can cause it.
  *   - **Oldest unhandled DSA notice** — `ContentReport` rows still `RECEIVED`
  *     or `TRIAGED`, oldest `createdAt`, against OD10's 24 hours. Read from the
  *     database every time, never cached: it is the regulator-visible one.

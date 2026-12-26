@@ -106,7 +106,7 @@ import {
     COST_METRIC_LABEL_KEYS,
     UNKNOWN_RENT_CURRENCY,
 } from '@/lib/grain/cost-metrics';
-import { formatDecimal } from '@/lib/number-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import {
     UNCERTAINTY,
@@ -120,9 +120,11 @@ import type { ExclusionEntry } from '@/lib/grain/exclusion-labels';
 import {
     BreakEvenRow,
     CommodityStrip,
+    CropStockUse,
     ExclusionsCard,
     MarginPerDcaCard,
     marginRefusalCopyKey,
+    StockUseCard,
     SumLine,
 } from './components';
 import { foldMarginScales } from '@/lib/grain/margin-scale';
@@ -135,7 +137,7 @@ import { foldMarginScales } from '@/lib/grain/margin-scale';
 // same payload to the native client, and one mapper feeding both is the
 // only way they cannot drift apart.
 // `export … from` is a RE-EXPORT: it forwards the names without binding them
-// in this module's scope. The two this file uses in its own signatures must be
+// in this module’s scope. The ones this file uses in its own signatures must be
 // imported as well, or they are re-exported and simultaneously unresolvable
 // here — which is precisely how this landed as a suite that failed to LOAD
 // while the run still reported 0 failed tests.
@@ -143,6 +145,7 @@ import type {
     CalculatorData,
     CalculatorExclusions,
     CalculatorRow,
+    CalculatorStockUse,
 } from '@/lib/grain/calculator-payload';
 
 export type {
@@ -150,6 +153,7 @@ export type {
     CalculatorCostSlice,
     CalculatorExclusions,
     CalculatorCashOutLine,
+    CalculatorStockUse,
     CalculatorData,
     ExclusionEntry,
 } from '@/lib/grain/calculator-payload';
@@ -285,6 +289,7 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
     const { formatDate, formatDateTime } = useDateFormat();
     const t = useTranslations('grainEnums');
     const tc = useTranslations('grain.calculator');
+    const { formatDecimal } = useNumberFormat();
     const tCommodity = useTranslations('trends.commodities');
     const tenantHref = useTenantHref();
 
@@ -493,7 +498,7 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
                 ? tc('marginPerDcaValue', { value: money(value) })
                 : tc('marginPerDcaSigned', { value: formatDecimal(value, 2), currency });
         },
-        [tc, money],
+        [tc, money, formatDecimal],
     );
 
     /**
@@ -536,7 +541,7 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
                 ? tc('uncertaintyAtMost', { value: amount })
                 : amount;
         },
-        [tc],
+        [tc, formatDecimal],
     );
 
 
@@ -772,9 +777,15 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
                             {tc('farmCommodityTitle', { commodity: commodityLabel(r.commodity) })}
                         </Heading>
                     )}
-                    <CommodityDetailCard row={r} soleCommodityLabel={soleCommodityLabel} />
+                    <CommodityDetailCard
+                        row={r}
+                        soleCommodityLabel={soleCommodityLabel}
+                        replaced={data.stockUse.replacedByTyped.filter((x) => x.commodity === r.commodity)}
+                    />
                 </div>
             ))}
+
+            <StockUseCard stockUse={data.stockUse} cropLabel={commodityLabel} hrefFor={tenantHref} />
 
 
             {/* ── Cash out — a DIFFERENT question, kept visibly apart ──
@@ -920,13 +931,17 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
 function CommodityDetailCard({
     row,
     soleCommodityLabel,
+    replaced,
 }: {
     row: CalculatorRow;
     soleCommodityLabel: string | null;
+    /** This crop's used stock that a typed cost stands in for. */
+    replaced: CalculatorStockUse['replacedByTyped'];
 }) {
     const { formatDate, formatDateTime } = useDateFormat();
     const t = useTranslations('grainEnums');
     const tc = useTranslations('grain.calculator');
+    const { formatDecimal } = useNumberFormat();
     const tCommodity = useTranslations('trends.commodities');
     const tSources = useTranslations('trends.sources');
     const tenantHref = useTenantHref();
@@ -1129,6 +1144,7 @@ function CommodityDetailCard({
                         showCount={false}
                         showPercent
                     />
+                    <CropStockUse byCategory={row.stockUseByCategory} replaced={replaced} />
                     {row.payrollAllocated && (
                         // An allocation is not a measurement. Said twice —
                         // badge for the skim, sentence for the reader.

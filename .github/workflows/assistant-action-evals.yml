@@ -1,0 +1,69 @@
+name: Assistant action evals
+
+# Does a Bulgarian sentence lead to the right screen or form? (#3904) The
+# owner's cases, through the real prompt, tools and model. See
+# tests/evals/assistant-actions.test.ts and
+# docs/implementation-notes/2026-12-25-assistant-action-evals.md.
+#
+#   - On demand only: a run asks a real model about 35 questions and costs about
+#     USD 1.5 to 2. The nightly journal evals are `assistant-evals.yml`.
+#   - The same key as those: AGRENT_EVAL_ANTHROPIC_KEY, with its own spend
+#     limit. Without it the run says NOT RUN and passes.
+#   - Scores are written to the summary. Only the groups `limits` and
+#     `strangers` can fail the run.
+
+on:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: assistant-action-evals-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    actions:
+        name: Assistant action evals
+        runs-on: ubuntu-latest
+        timeout-minutes: 40
+        steps:
+            - name: Skip when the eval key is not configured
+              id: key
+              env:
+                  KEY: ${{ secrets.AGRENT_EVAL_ANTHROPIC_KEY }}
+              run: |
+                  if [ -z "$KEY" ]; then
+                      echo "present=false" >> "$GITHUB_OUTPUT"
+                      echo "::warning::AGRENT_EVAL_ANTHROPIC_KEY is not set, no eval ran."
+                      echo "### Assistant action evals: NOT RUN (no AGRENT_EVAL_ANTHROPIC_KEY)" >> "$GITHUB_STEP_SUMMARY"
+                  else
+                      echo "present=true" >> "$GITHUB_OUTPUT"
+                  fi
+
+            - uses: actions/checkout@v7
+              if: steps.key.outputs.present == 'true'
+
+            - uses: ./.github/actions/setup-node-prisma
+              if: steps.key.outputs.present == 'true'
+
+            - name: Run the action evals
+              if: steps.key.outputs.present == 'true'
+              env:
+                  AGRENT_EVAL_ANTHROPIC_KEY: ${{ secrets.AGRENT_EVAL_ANTHROPIC_KEY }}
+                  EVAL_SCORES_FILE: scores.json
+              run: |
+                  set -o pipefail
+                  npx jest tests/evals/assistant-actions.test.ts --runInBand 2>&1 | tee eval.log
+
+            # The totals in the shape of tests/evals/assistant-actions.baseline.json.
+            - name: Keep the scores
+              if: always() && steps.key.outputs.present == 'true'
+              uses: actions/upload-artifact@v7
+              with:
+                  name: assistant-action-evals
+                  path: |
+                      scores.json
+                      eval.log
+                  if-no-files-found: ignore
+                  retention-days: 90

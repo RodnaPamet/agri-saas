@@ -81,6 +81,7 @@ function row(over: Partial<CommodityNetWorthRow> = {}): CommodityNetWorthRow {
         grainOnHandLotIds: ['l1'],
         grainOnHandValue: 1_680,
         attributedCropCost: 800,
+        stockUseByCategory: [],
         attributedCropCostCurrencies: ['BGN'],
         attributedCropCostCurrencyMixed: false,
     // #1530's fourth cashCostTotal slice. Zero here: this fixture is about the
@@ -142,6 +143,21 @@ function result(rows: CommodityNetWorthRow[]): GrainNetWorthResult {
         },
         unvalued: { noUnitCost: 0, unitMismatch: 0 },
         cashOut: [],
+        stockUse: {
+            total: 60,
+            currency: 'EUR',
+            byCategory: [{ category: 'FERTILIZER', amount: 60 }],
+            byCrop: [{ commodity: 'wheat', amount: 40 }, { commodity: null, amount: 15 }],
+            unpriced: {
+                count: 1,
+                products: ['Product'],
+                lots: [{ lotId: 'lot-1', lotCode: 'L-1', productName: 'Product' }],
+            },
+            withoutParcel: 5,
+            replacedByTyped: [{ commodity: 'wheat', category: 'FERTILIZER', amount: 40 }],
+            otherCurrencies: [],
+            capped: false,
+        },
         unallocatedToCrop: { amount: 0, areaHa: 0, parcelIds: [], currencies: [] },
         imputedLandCharge: { perHa: null, areaHa: 0, totalAmount: null, refusalCode: null },
         truncated: false,
@@ -212,6 +228,15 @@ describe('buildCalculatorPayload', () => {
         expect(slices.map((s) => s.value)).toEqual([800, 300, 150]);
     });
 
+    it('sends the used stock beside the slices, not as one of them', () => {
+        const used = [{ category: 'SEED' as const, amount: 30 }];
+        const r = toCalculatorRow(row({ stockUseByCategory: used }));
+        // The `field` slice already holds this money, so a slice of its own
+        // would make the slices exceed the printed total.
+        expect(r.stockUseByCategory).toEqual(used);
+        expect(r.costBreakdown).toEqual(toCalculatorRow(row()).costBreakdown);
+    });
+
     it('keeps every top-level key the consumers read', () => {
         const payload = buildCalculatorPayload(result([row()]));
         expect(Object.keys(payload).sort()).toEqual(
@@ -223,6 +248,7 @@ describe('buildCalculatorPayload', () => {
                 'imputedLandCharge',
                 'rows',
                 'seasonId',
+                'stockUse',
                 'truncated',
                 'unallocatedToCrop',
                 'unvalued',

@@ -81,8 +81,8 @@ interface OutboxItemBase {
      * The status that refused this write, kept alongside `blocked: 'refused'`.
      *
      * The client sees only a number and must not pretend otherwise: a 404 means
-     * the parent record is gone (re-entry is pointless, removal is the only
-     * action), while a 400 means the payload was rejected and the work is NOT
+     * something the write names is gone (its parent record, or the product or
+     * field of a new one), while a 400 means the payload was rejected and the work is NOT
      * on the server. Telling an operator "enter it again" for every 4xx is how
      * a fix for a silent loss becomes a duplicate compliance record.
      */
@@ -144,10 +144,26 @@ interface OutboxItemBase {
  * edit to this paragraph. Same idiom as {@link OutboxId} in #924 — make the
  * dangerous value untypable rather than documenting that it is dangerous.
  *
+ * `journal-harvest:` is an edit of one entry that ALSO puts its harvest in
+ * stock. It carries the entry's whole state as well, so it replaces a queued
+ * `journal-entry:` edit of the same entry; otherwise the first to land raises
+ * the version and the other is refused against the operator's own write. It has
+ * a key of its own because the reverse would lose the lot: an ordinary later
+ * edit does not carry the harvest, and replaces a queued one only once it has
+ * taken the harvest over ({@link carryQueuedHarvest}). Two of these are the same
+ * act filled in twice, which the server does once: the later figures are the
+ * ones meant.
+ *
  * It stays a plain string at rest, so IndexedDB and the localStorage store
  * round-trip it unchanged and `public/sw.js` needs no knowledge of it.
  */
-export type SupersedeTarget = `field-op-line:${string}` | `journal-entry:${string}`;
+export type SupersedeTarget =
+    | `field-op-line:${string}`
+    | `journal-entry:${string}`
+    | `journal-harvest:${string}`;
+
+const ENTRY_KEY = 'journal-entry:';
+const HARVEST_KEY = 'journal-harvest:';
 
 /**
  * What a 2xx has to SAY before this item counts as delivered (#1870).
@@ -408,6 +424,15 @@ export interface EnqueueInput {
     supersedes?: SupersedeTarget;
     /** What a 2xx must say before this counts as delivered — see {@link CompletionExpectation}. */
     completeWhen?: CompletionExpectation;
+    /**
+     * Fields of an entry's edit the person left as the form showed them. The
+     * form is filled from the entry the server knows, so for these a harvest
+     * still in the queue is the later word. Read by {@link carryQueuedHarvest},
+     * never stored.
+     */
+    untouched?: ReadonlyArray<'type' | 'status' | 'occurredAt'>;
+    /** The form was told this entry's harvest is in stock, so none is carried. Never stored. */
+    harvestMade?: boolean;
 }
 
 /**
@@ -510,21 +535,62 @@ export async function supersedeQueuedWrites(
     key: SupersedeTarget,
     keepId: string,
 ): Promise<string[]> {
-    const owner = getCurrentUserId();
+    const replaced = [key, ...(key.startsWith(HARVEST_KEY) ? [`${ENTRY_KEY}${key.slice(HARVEST_KEY.length)}`] : [])];
     const victims = (await store.all()).filter(
-        (i) =>
-            i.supersedes === key &&
-            i.id !== keepId &&
-            !i.conflict &&
-            !i.blocked &&
-            // FAIL CLOSED. An item is superseded only when this operator is
-            // KNOWN to own it, or when it carries no attribution at all (a
-            // legacy row, which both drains already treat as sendable). With
-            // no known owner, nothing foreign is touched.
-            (i.queuedByUserId === undefined || (owner !== null && i.queuedByUserId === owner)),
+        (i) => i.supersedes !== undefined && replaced.includes(i.supersedes) && i.id !== keepId && isReplaceable(i),
     );
     for (const v of victims) await store.remove(v.id);
     return victims.map((v) => v.id);
+}
+
+/** Unsent, undecided, and this operator's: the clauses above. */
+function isReplaceable(i: OutboxItem): boolean {
+    const owner = getCurrentUserId();
+    return (
+        !i.conflict &&
+        !i.blocked &&
+        // FAIL CLOSED. An item is superseded only when this operator is
+        // KNOWN to own it, or when it carries no attribution at all (a
+        // legacy row, which both drains already treat as sendable). With
+        // no known owner, nothing foreign is touched.
+        (i.queuedByUserId === undefined || (owner !== null && i.queuedByUserId === owner))
+    );
+}
+
+/**
+ * An ordinary edit of an entry whose harvest is still waiting in the queue takes
+ * that harvest over, and with it the key that replaces both.
+ *
+ * Sent as two writes they carry the same version, so the second to land is
+ * refused against the operator's own first. The later form cannot show the
+ * harvest: it is filled from the entry the server knows.
+ *
+ * What the person did not touch comes from the queued harvest too: the usual
+ * harvest was PLANNED until the queued write, so the later form still says so.
+ *
+ * Only while the entry is then a finished harvest. An edit in which the person
+ * said otherwise contradicts the harvest, and which is right is theirs to say.
+ */
+export async function carryQueuedHarvest(store: OutboxStore, input: EnqueueInput): Promise<EnqueueInput> {
+    if (input.harvestMade) return input;
+    const waiting = await queuedHarvestOf(store, input);
+    const queued = waiting?.body as Record<string, unknown> | null | undefined;
+    if (!waiting || !queued?.harvest) return input;
+    const body = { ...(input.body as Record<string, unknown>) };
+    for (const field of input.untouched ?? []) if (field in queued) body[field] = queued[field];
+    if (body.type !== 'HARVEST' || body.status !== 'DONE') return input;
+    return { ...input, body: { ...body, harvest: queued.harvest }, supersedes: waiting.supersedes };
+}
+
+/** This operator's harvest of the entry `input` edits, still waiting to be sent. */
+export async function queuedHarvestOf(
+    store: OutboxStore,
+    input: EnqueueInput,
+): Promise<MutationOutboxItem | undefined> {
+    if (!input.supersedes?.startsWith(ENTRY_KEY)) return undefined;
+    const key = `${HARVEST_KEY}${input.supersedes.slice(ENTRY_KEY.length)}`;
+    const waiting = (await store.all()).filter((i) => i.supersedes === key && isReplaceable(i)).at(-1);
+    return waiting && !isPhotoItem(waiting) ? waiting : undefined;
 }
 
 export interface EnqueuePhotoInput {

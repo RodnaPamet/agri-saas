@@ -7,6 +7,7 @@ import { jsonResponse } from '@/lib/api-response';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonWithETag } from '@/lib/http/etag';
 import { withValidatedBody } from '@/lib/validation/route';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 /**
  * GET  /api/t/{slug}/task-templates — the task library: the farm's own
@@ -23,6 +24,6 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params }: Ctx
 export const POST = withApiErrorHandling(
     withValidatedBody(TaskTemplateSchema, async (req, { params }: Ctx, body) => {
         const ctx = await getTenantCtx(await params, req);
-        return jsonResponse(await saveTaskTemplate(ctx, body), { status: 201 });
+        return jsonResponse(await saveTaskTemplate(ctx, body, readIdempotencyKey(req)), { status: 201 });
     }),
 );

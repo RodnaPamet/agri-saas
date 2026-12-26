@@ -15,10 +15,9 @@
  * Permission model:
  *   - All views require `canViewPortfolio` (any org member with that
  *     flag — ORG_ADMIN + ORG_READER).
- *   - Drill-down views additionally require `canDrillDown`. ORG_READERs
- *     don't have auto-provisioned AUDITOR membership in the child
- *     tenants, so the drill-down would return zero rows anyway under
- *     RLS. Failing fast at 403 makes the UX deterministic.
+ *   - Drill-down views additionally require `canDrillDown` (ORG_ADMIN
+ *     only). The usecase refuses too; RLS does not, because it binds the
+ *     tenant and not the person.
  *
  * Read-only. Wrapped with `withApiErrorHandling` for the standard
  * x-request-id / observability / error-shape handling. No
@@ -65,12 +64,8 @@ export const GET = withApiErrorHandling(
         }
         const view = rawView as View;
 
-        // Drill-down views need both canViewPortfolio (covered by usecase
-        // assert) AND canDrillDown (route-level fail-fast). The usecases
-        // themselves only check canViewPortfolio because the cross-
-        // tenant safety property is enforced by the AUDITOR-membership
-        // RLS at the data plane — but failing at the route layer gives
-        // ORG_READERs a clean 403 rather than an empty array.
+        // Checked again by the usecase, which is the control. Here it only
+        // names the reason before any work is done.
         if (DRILL_DOWN_VIEWS.has(view) && !ctx.permissions.canDrillDown) {
             throw forbidden(
                 'Drill-down access is restricted to org admins with auto-provisioned tenant access',

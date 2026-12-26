@@ -1,27 +1,57 @@
 import { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
 import { logEvent } from '../events/audit';
-import { badRequest, codedNotFound } from '@/lib/errors/types';
+import { badRequest, codedBadRequest, codedConflict, codedNotFound } from '@/lib/errors/types';
+import { isUniqueViolation, uniqueViolationTargets } from '@/lib/errors/prisma';
+import { isStoredAsEuro } from '@/lib/grain/currencies';
+import { keyReused } from '@/lib/http/idempotency-key';
+import { requestDigest } from '@/lib/http/request-digest';
 import { runInTenantContext } from '@/lib/db-context';
+import { lockReplayKey } from '@/lib/db/replay-lock';
 import type { PrismaTx } from '@/lib/db-context';
 import { sanitizePlainText } from '@/lib/security/sanitize';
+import type { Prisma } from '@prisma/client';
 import { InventoryRepository } from '../repositories/InventoryRepository';
 import { LocationRepository } from '../repositories/LocationRepository';
 import { composeInputApplicationTitle } from '@/lib/journal/auto-title';
-import { createLogEntryWithAudit } from './journal-write';
+import { createLogEntryWithAudit, redateReopenedEntry } from './journal-write';
+import {
+    settledUses,
+    settleWaitingUses,
+    syncInputConsumption,
+    type LineStock,
+    type SettledUses,
+} from './stock-use-sync';
 import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
 import { AuditLogRepository } from '../repositories/AuditLogRepository';
 import { resolveEnabledModules } from '@/lib/modules';
-import { computeAppliedQuantity } from '@/lib/units/applied-quantity';
+import { computeAppliedQuantity, recordedAppliedQuantity } from '@/lib/units/applied-quantity';
+import { RATE_NUMERATOR_KEYS } from '@/lib/units/unit-conversion';
+import { storedUnitCost } from '@/lib/inventory/stored-unit-cost';
 import { walkBounded, type TraceDirectionCompleteness } from '@/lib/inventory/trace-walk';
 import {
+    DERIVATION_LINK_NOTE,
+    derivationLinkOrigin,
+    derivationSeasonState,
+    harvestFieldRecorded,
+    harvestDerivationWindow,
+    harvestedFromParcelId,
+    readDerivationWindow,
+    type DerivationLinkOrigin,
+    type DerivationSeasonState,
+} from '@/lib/inventory/harvest-season';
+import { withdrawalKey } from '@/lib/inventory/use-keys';
+import { findHarvestParents, relinkFieldHarvests, type HarvestParents } from './harvest-lineage';
+import { STOCK_REVERSAL_TX } from './stock-consumption';
+import {
     appendStockTransaction,
-    appendLotLink,
+    appendLotLinks,
+    lockStockLedger,
     verifyStockChain,
     verifyLotBalances,
     type StockLedgerReconciliation,
 } from '@/lib/inventory/stock-ledger';
-import { traceAgUsecase, traceUsecase, recordAgOperationMetrics } from '@/lib/observability';
+import { traceAgUsecase, traceUsecase, recordAgOperationMetrics, recordTraceTruncated } from '@/lib/observability';
 import { logger } from '@/lib/observability/logger';
 import { trace } from '@opentelemetry/api';
 
@@ -46,6 +76,25 @@ function toNum(d: unknown): number {
     return typeof d === 'number' ? d : Number(d as { toString(): string });
 }
 
+/**
+ * A lot's price per unit, in euro — null when it has none.
+ *
+ * Also null when it was priced in another currency. Nothing here converts
+ * money, and answering 10 leva as `10` in a field every client labels «€» would
+ * be a wrong price rather than a missing one.
+ */
+function lotPriceInEuro(lot: { unitCostAmount: unknown; unitCostCurrency: string | null }): number | null {
+    if (lot.unitCostAmount === null || lot.unitCostAmount === undefined) return null;
+    return isStoredAsEuro(lot.unitCostCurrency) ? toNum(lot.unitCostAmount) : null;
+}
+
+/** Who a delivery came from, as `createLotOn` stored it. */
+function lotSupplier(attributesJson: unknown): string | null {
+    if (!attributesJson || typeof attributesJson !== 'object' || Array.isArray(attributesJson)) return null;
+    const supplier = (attributesJson as { supplier?: unknown }).supplier;
+    return typeof supplier === 'string' ? supplier : null;
+}
+
 // ─── Reads ─────────────────────────────────────────────────────────
 
 /**
@@ -63,6 +112,8 @@ function mapLotRow(l: {
     quantityOnHand: unknown;
     expiresAt: Date | null;
     receivedAt: Date | null;
+    unitCostAmount: unknown;
+    unitCostCurrency: string | null;
 }) {
     const onHand = toNum(l.quantityOnHand);
     const reorder = l.item.reorderLevel !== null ? toNum(l.item.reorderLevel) : null;
@@ -75,6 +126,7 @@ function mapLotRow(l: {
         quantityOnHand: onHand,
         expiresAt: l.expiresAt,
         receivedAt: l.receivedAt,
+        unitCostAmount: lotPriceInEuro(l),
         lowStock: reorder !== null ? onHand < reorder : false,
     };
 }
@@ -112,6 +164,7 @@ export async function getLot(ctx: RequestContext, id: string) {
         const lot = await InventoryRepository.getLot(db, ctx, id);
         if (!lot) throw codedNotFound('LOT_NOT_FOUND', 'That lot was not found.');
         const ledger = await InventoryRepository.lotLedger(db, ctx, id);
+        const harvest = await InventoryRepository.getHarvestOfLot(db, ctx, id);
         return {
             id: lot.id,
             lotCode: lot.lotCode,
@@ -121,6 +174,10 @@ export async function getLot(ctx: RequestContext, id: string) {
             quantityOnHand: toNum(lot.quantityOnHand),
             expiresAt: lot.expiresAt,
             receivedAt: lot.receivedAt,
+            unitCostAmount: lotPriceInEuro(lot),
+            supplier: lotSupplier(lot.attributesJson),
+            isHarvest: harvest !== null,
+            withdrawnAt: lot.withdrawnAt,
             ledger: ledger.map((t) => ({
                 id: t.id,
                 type: t.type,
@@ -192,63 +249,160 @@ export interface CreateLotInput {
     initialQuantity?: number | null;
 }
 
-export async function createLot(ctx: RequestContext, input: CreateLotInput) {
+export async function createLot(
+    ctx: RequestContext,
+    input: CreateLotInput,
+    idempotencyKey?: string | null,
+) {
     assertCanWrite(ctx);
+    const digest = idempotencyKey ? requestDigest('lot', { ...input }) : null;
     return runInTenantContext(ctx, async (db) => {
+        if (idempotencyKey) {
+            await lockReplayKey(db, ctx.tenantId, idempotencyKey);
+            const recorded = await db.inventoryLot.findFirst({
+                where: { tenantId: ctx.tenantId, clientMutationId: idempotencyKey },
+                select: { id: true, lotCode: true, requestDigest: true },
+            });
+            if (recorded) {
+                // No digest = recorded before the column, or by a blend. Those
+                // are answered as they always were: refusing would fail a
+                // client that is only repeating itself.
+                if (recorded.requestDigest && recorded.requestDigest !== digest) throw keyReused();
+                return { id: recorded.id, lotCode: recorded.lotCode };
+            }
+        }
         const item = await InventoryRepository.getItem(db, ctx, input.itemId);
         if (!item) throw badRequest('Item not found.');
 
-        const lotCode = sanitizePlainText(input.lotCode.trim());
-        if (!lotCode) throw badRequest('Lot code is required.');
-
-        const lot = await InventoryRepository.createLot(db, ctx, {
-            itemId: item.id,
-            lotCode,
-            unitId: item.defaultUnitId,
+        const lot = await createLotOn(db, ctx, item, {
+            lotCode: input.lotCode,
             locationId: input.locationId ?? null,
             expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
             receivedAt: input.receivedAt ? new Date(input.receivedAt) : null,
             unitCostAmount: input.unitCostAmount ?? null,
             unitCostCurrency: input.unitCostCurrency ?? null,
-        });
-
-        if (input.initialQuantity && input.initialQuantity > 0) {
+            initialQuantity: input.initialQuantity ?? 0,
             // `costAmount` on a StockTransaction is the MOVEMENT total, not a
             // rate. Posting the per-unit price here booked 1000 L of product
             // at 5/L as a receipt worth 5 — a figure three orders of
             // magnitude light, which then flowed into the org dashboard's
             // activity cost. Multiply by the quantity received.
-            const receiptCost =
+            receiptCost:
                 input.unitCostAmount == null
                     ? null
                     // Decimal(14,2) — round where it is stored.
-                    : Math.round(input.initialQuantity * input.unitCostAmount * 100) / 100;
-            await appendStockTransaction(db, ctx, {
-                lotId: lot.id,
-                type: 'RECEIPT',
-                quantityDelta: input.initialQuantity,
-                unitId: lot.unitId,
-                costAmount: receiptCost,
-                costCurrency: input.unitCostCurrency ?? null,
+                    : Math.round((input.initialQuantity ?? 0) * input.unitCostAmount * 100) / 100,
+            clientMutationId: idempotencyKey ?? null,
+            requestDigest: digest,
+        });
+        return { id: lot.id, lotCode: lot.lotCode };
+    }, STOCK_REVERSAL_TX);
+}
+
+export interface LotWrite {
+    lotCode: string;
+    locationId: string | null;
+    expiresAt: Date | null;
+    receivedAt: Date | null;
+    /** Per unit of the lot. */
+    unitCostAmount: number | null;
+    unitCostCurrency: string | null;
+    /** Posted as a RECEIPT ledger entry when above zero. */
+    initialQuantity: number;
+    /** What the whole receipt cost — the movement's total, never the rate. */
+    receiptCost: number | null;
+    /** When the stock arrived. Omitted = the moment it is recorded. */
+    occurredAt?: Date;
+    /** Who it came from. Kept on the lot whether or not a purchase is written. */
+    supplier?: string | null;
+    clientMutationId: string | null;
+    requestDigest: string | null;
+}
+
+/**
+ * The write itself — the lot row, its opening RECEIPT and the audit entry — on
+ * a transaction the CALLER owns. `createLot` and `receiveDelivery` both come
+ * through here, so a lot is the same thing whichever form recorded it.
+ */
+export async function createLotOn(
+    db: PrismaTx,
+    ctx: RequestContext,
+    item: { id: string; name: string; defaultUnitId: string; defaultUnit: { key: string } },
+    write: LotWrite,
+): Promise<{ id: string; lotCode: string; unitId: string; settled: SettledUses | null }> {
+    const lotCode = sanitizePlainText(write.lotCode.trim());
+    if (!lotCode) throw badRequest('Lot code is required.');
+
+    let lot;
+    try {
+        lot = await InventoryRepository.createLot(db, ctx, {
+            itemId: item.id,
+            lotCode,
+            unitId: item.defaultUnitId,
+            locationId: write.locationId,
+            expiresAt: write.expiresAt,
+            receivedAt: write.receivedAt,
+            unitCostAmount: write.unitCostAmount,
+            unitCostCurrency: write.unitCostCurrency,
+            ...(write.supplier ? { attributesJson: lotAttributes(write) } : {}),
+            clientMutationId: write.clientMutationId,
+            requestDigest: write.requestDigest,
+        });
+    } catch (err) {
+        // `@@unique([tenantId, itemId, lotCode])`. The raw P2002 is a 409 too,
+        // with a body that names an index to somebody who typed a batch number.
+        if (isUniqueViolation(err) && uniqueViolationTargets(err).some((t) => t.includes('lotCode'))) {
+            throw codedConflict(
+                'LOT_CODE_ALREADY_EXISTS',
+                'That batch number is already recorded for this product.',
+            );
+        }
+        throw err;
+    }
+
+    let settled: SettledUses | null = null;
+    if (write.initialQuantity > 0) {
+        await appendStockTransaction(db, ctx, {
+            lotId: lot.id,
+            type: 'RECEIPT',
+            quantityDelta: write.initialQuantity,
+            unitId: lot.unitId,
+            occurredAt: write.occurredAt,
+            costAmount: write.receiptCost,
+            costCurrency: write.unitCostCurrency,
+        });
+        settled = settledUses(
+            await settleWaitingUses(db, ctx, { itemId: item.id, lotId: lot.id }),
+            item.defaultUnit.key,
+        );
+        // Kept, so that a re-sent delivery is given the same answer.
+        if (settled) {
+            await db.inventoryLot.update({
+                where: { id: lot.id, tenantId: ctx.tenantId },
+                data: { attributesJson: { ...lotAttributes(write), settledUses: { ...settled } } },
             });
         }
+    }
 
-        await logEvent(db, ctx, {
-            action: 'INVENTORY_LOT_CREATED',
-            entityType: 'InventoryLot',
-            entityId: lot.id,
-            details: `Created lot ${lot.lotCode} for item ${item.name}`,
-            detailsJson: {
-                category: 'entity_lifecycle',
-                entityName: 'InventoryLot',
-                operation: 'created',
-                after: { itemId: item.id, lotCode: lot.lotCode, initialQuantity: input.initialQuantity ?? 0 },
-                summary: `Created inventory lot ${lot.lotCode}`,
-            },
-        });
-
-        return { id: lot.id, lotCode: lot.lotCode };
+    await logEvent(db, ctx, {
+        action: 'INVENTORY_LOT_CREATED',
+        entityType: 'InventoryLot',
+        entityId: lot.id,
+        details: `Created lot ${lot.lotCode} for item ${item.name}`,
+        detailsJson: {
+            category: 'entity_lifecycle',
+            entityName: 'InventoryLot',
+            operation: 'created',
+            after: { itemId: item.id, lotCode: lot.lotCode, initialQuantity: write.initialQuantity },
+            summary: `Created inventory lot ${lot.lotCode}`,
+        },
     });
+
+    return { ...lot, settled };
+}
+
+function lotAttributes(write: LotWrite): Record<string, string> {
+    return write.supplier ? { supplier: write.supplier } : {};
 }
 
 /** Locations a lot may be stored in. A FIELD is a growing area, not a shelf. */
@@ -258,50 +412,92 @@ export async function createLot(ctx: RequestContext, input: CreateLotInput) {
 const STORAGE_LOCATION_KINDS = ['BIN', 'STORAGE'] as const;
 
 /**
- * Move a lot into a storage location, or unassign it (`locationId: null`).
- *
- * `InventoryLot.locationId` is what ties stock to a grain bin, and until now
- * nothing but the demo seeder ever set it — bins could only read as empty.
- *
- * This is a POSITION change, so it is a lot-row update rather than ledger
- * activity: no quantity is created, consumed, or moved between items. The
- * module's single-writer rule still holds — `quantityOnHand` is a
- * denormalised ledger sum and this path does not touch it (enforced by
- * `InventoryRepository.updateLotLocation`, which writes `locationId` alone).
- * The move is audited so a lot's whereabouts remain reconstructible.
+ * The place a lot is being put, or a refusal. Shared by a new delivery and a
+ * move, so neither accepts a place the other would not.
  */
-export async function updateLotLocation(
-    ctx: RequestContext,
-    lotId: string,
-    locationId: string | null,
-) {
+export async function requireStorageLocation(db: PrismaTx, ctx: RequestContext, locationId: string) {
+    const location = await LocationRepository.getById(db, ctx, locationId);
+    if (!location) throw codedBadRequest('STORAGE_LOCATION_NOT_FOUND', 'Storage location not found.');
+    if (!STORAGE_LOCATION_KINDS.includes(location.kind as (typeof STORAGE_LOCATION_KINDS)[number])) {
+        // Receipting produce into a FIELD would make it invisible to
+        // every bin view while still counting as stock on hand.
+        throw codedBadRequest(
+            'STORAGE_LOCATION_REQUIRED',
+            'Stock can only be stored in a bin or storage location.',
+        );
+    }
+    return { id: location.id, name: location.name };
+}
+
+export interface UpdateLotInput {
+    /** `null` takes the lot out of its storage place. Omitted = not touched. */
+    locationId?: string | null;
+    /** Euro per unit of the lot. `null` = no price. Omitted = not touched. */
+    unitCostAmount?: number | null;
+}
+
+/**
+ * Correct where a lot sits, what it cost per unit, or both.
+ *
+ * `InventoryLot.locationId` is what ties stock to a grain bin; the price is
+ * what values everything drawn from the lot LATER. What was already posted keeps
+ * the cost it was posted with — the ledger is append-only, and a correction
+ * made in December must not change what a March treatment is recorded to have
+ * cost.
+ *
+ * Neither is ledger activity: no quantity is created, consumed, or moved
+ * between items. The module's single-writer rule still holds — `quantityOnHand`
+ * is a denormalised ledger sum and this path does not touch it (enforced by the
+ * type `InventoryRepository.updateLot` accepts). The change is audited with
+ * what it was before, so a lot's whereabouts and price remain reconstructible.
+ */
+export async function updateLot(ctx: RequestContext, lotId: string, input: UpdateLotInput) {
     assertCanWrite(ctx);
     return runInTenantContext(ctx, async (db) => {
         const lot = await InventoryRepository.getLot(db, ctx, lotId);
         if (!lot) throw codedNotFound('LOT_NOT_FOUND', 'That lot was not found.');
 
-        let target: { id: string; name: string; kind: string } | null = null;
-        if (locationId) {
-            const location = await LocationRepository.getById(db, ctx, locationId);
-            if (!location) throw badRequest('Storage location not found.');
-            if (!STORAGE_LOCATION_KINDS.includes(location.kind as (typeof STORAGE_LOCATION_KINDS)[number])) {
-                // Receipting produce into a FIELD would make it invisible to
-                // every bin view while still counting as stock on hand.
-                throw badRequest('Stock can only be stored in a bin or storage location.');
-            }
-            target = { id: location.id, name: location.name, kind: location.kind };
-        }
-
+        const target = input.locationId ? await requireStorageLocation(db, ctx, input.locationId) : null;
         const previousLocationId = lot.locationId ?? null;
-        if (previousLocationId === (target?.id ?? null)) {
-            // No-op moves are legal (an edit form may resubmit the same value)
-            // but must not write an audit row claiming a move happened.
-            return { id: lot.id, locationId: previousLocationId, moved: false };
-        }
+        const moved = input.locationId !== undefined && previousLocationId !== (target?.id ?? null);
 
-        const updated = await InventoryRepository.updateLotLocation(db, ctx, lot.id, target?.id ?? null);
+        const previousPrice = lot.unitCostAmount == null ? null : toNum(lot.unitCostAmount);
+        const previousCurrency = lot.unitCostCurrency ?? null;
+        // The same number in another currency IS a change: what is typed here
+        // is euro, and the row must stop saying otherwise.
+        // Rounded before it is compared, so the same typed price twice is one change.
+        const price = input.unitCostAmount == null ? input.unitCostAmount : storedUnitCost(input.unitCostAmount);
+        const repriced =
+            price !== undefined &&
+            (previousPrice !== price ||
+                (previousPrice !== null && !isStoredAsEuro(previousCurrency)));
+
+        const result = {
+            id: lot.id,
+            locationId: moved ? (target?.id ?? null) : previousLocationId,
+            unitCostAmount: repriced ? price : lotPriceInEuro(lot),
+            moved,
+        };
+        // Resubmitting the same values is legal (an edit form does it) but must
+        // not write an audit row claiming a change happened.
+        if (!moved && !repriced) return result;
+
+        const updated = await InventoryRepository.updateLot(db, ctx, lot.id, {
+            ...(moved ? { locationId: target?.id ?? null } : {}),
+            ...(repriced
+                ? {
+                      unitCostAmount: price,
+                      unitCostCurrency: price === null ? null : 'EUR',
+                  }
+                : {}),
+        });
         if (updated === 0) throw codedNotFound('LOT_NOT_FOUND', 'That lot was not found.');
 
+        const moveText = target
+            ? `Moved lot ${lot.lotCode} to ${target.name}`
+            : `Removed lot ${lot.lotCode} from its storage location`;
+        const summary = [...(moved ? [moveText] : []), ...(repriced ? [`Changed the price of lot ${lot.lotCode}`] : [])]
+            .join('; ');
         // `UPDATE` + changedFields, not a bespoke MOVED verb — because changing
         // `locationId` IS a field update, and `changedFields` says which one.
         // The choice is right; the reason this comment used to give was not.
@@ -317,38 +513,87 @@ export async function updateLotLocation(
             action: 'UPDATE',
             entityType: 'InventoryLot',
             entityId: lot.id,
-            details: target
-                ? `Moved lot ${lot.lotCode} to ${target.name}`
-                : `Removed lot ${lot.lotCode} from its storage location`,
+            details: summary,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'InventoryLot',
                 operation: 'updated',
-                changedFields: ['locationId'],
-                before: { locationId: previousLocationId },
-                after: { locationId: target?.id ?? null },
-                summary: target
-                    ? `Moved inventory lot ${lot.lotCode} to ${target.name}`
-                    : `Unassigned inventory lot ${lot.lotCode} from storage`,
+                changedFields: [...(moved ? ['locationId'] : []), ...(repriced ? ['unitCostAmount'] : [])],
+                before: {
+                    ...(moved ? { locationId: previousLocationId } : {}),
+                    ...(repriced ? { unitCostAmount: previousPrice } : {}),
+                    // Only when it was not euro — otherwise the number alone is the fact.
+                    ...(repriced && !isStoredAsEuro(previousCurrency) ? { unitCostCurrency: previousCurrency } : {}),
+                },
+                after: {
+                    ...(moved ? { locationId: result.locationId } : {}),
+                    ...(repriced ? { unitCostAmount: result.unitCostAmount } : {}),
+                },
+                summary,
             },
         });
 
-        return { id: lot.id, locationId: target?.id ?? null, moved: true };
+        return result;
     });
 }
 
-export async function receiveStock(ctx: RequestContext, lotId: string, quantity: number) {
+/**
+ * The ledger's dedup key for a movement a person posted. Prefixed so a caller's
+ * key can never be one of the ledger's own (`spray:…`), and carrying the lot, so
+ * the same key on another lot is another movement.
+ */
+function movementKey(kind: 'receive' | 'adjust', lotId: string, key?: string | null): string | null {
+    return key ? `${kind}:${lotId}:${key}` : null;
+}
+
+/**
+ * A withdrawn harvest never happened, so its lot takes no more stock. A movement
+ * already posted before the withdrawal and only sent again gets its own answer.
+ * Read under the stock lock, or a withdrawal committing now would be missed.
+ */
+async function assertNotWithdrawn(
+    db: PrismaTx,
+    ctx: RequestContext,
+    lot: { withdrawnAt: Date | null },
+    key: string | null,
+): Promise<void> {
+    if (!lot.withdrawnAt) return;
+    const posted = key
+        ? await db.stockTransaction.count({ where: { tenantId: ctx.tenantId, idempotencyKey: key } })
+        : 0;
+    if (posted > 0) return;
+    throw codedConflict('LOT_WITHDRAWN', 'This harvest was withdrawn, so its lot takes no more stock.');
+}
+
+export async function receiveStock(
+    ctx: RequestContext,
+    lotId: string,
+    quantity: number,
+    idempotencyKey?: string | null,
+) {
     assertCanWrite(ctx);
     if (!(quantity > 0)) throw badRequest('Receipt quantity must be positive.');
     return runInTenantContext(ctx, async (db) => {
+        const key = movementKey('receive', lotId, idempotencyKey);
+        await lockStockLedger(db, ctx);
         const lot = await InventoryRepository.getLot(db, ctx, lotId);
         if (!lot) throw codedNotFound('LOT_NOT_FOUND', 'That lot was not found.');
+        await assertNotWithdrawn(db, ctx, lot, key);
         const res = await appendStockTransaction(db, ctx, {
             lotId,
             type: 'RECEIPT',
             quantityDelta: quantity,
             unitId: lot.unit.id,
+            idempotencyKey: key,
         });
+        // A re-send moved nothing, so it is not audited as a second receipt.
+        if (res.deduplicated) return { quantityOnHand: res.quantityOnHand, entryHash: res.entryHash };
+        // More of a product is a delivery too: what was waiting for it comes off.
+        const settled = await settleWaitingUses(db, ctx, { itemId: lot.itemId, lotId });
+        const quantityOnHand =
+            settled.used.movements === 0
+                ? res.quantityOnHand
+                : Number((await InventoryRepository.getLot(db, ctx, lotId))!.quantityOnHand);
         await logEvent(db, ctx, {
             action: 'STOCK_RECEIVED',
             entityType: 'InventoryLot',
@@ -357,21 +602,30 @@ export async function receiveStock(ctx: RequestContext, lotId: string, quantity:
             detailsJson: {
                 category: 'custom',
                 summary: `Stock received into lot ${lot.lotCode}`,
-                data: { lotId, quantity, onHand: res.quantityOnHand },
+                data: { lotId, quantity, onHand: quantityOnHand },
             },
         });
-        return { quantityOnHand: res.quantityOnHand, entryHash: res.entryHash };
-    });
+        return { quantityOnHand, entryHash: res.entryHash };
+    }, STOCK_REVERSAL_TX);
 }
 
-export async function adjustStock(ctx: RequestContext, lotId: string, delta: number, reason: string) {
+export async function adjustStock(
+    ctx: RequestContext,
+    lotId: string,
+    delta: number,
+    reason: string,
+    idempotencyKey?: string | null,
+) {
     assertCanWrite(ctx);
     if (!Number.isFinite(delta) || delta === 0) throw badRequest('Adjustment delta must be non-zero.');
     const cleanReason = sanitizePlainText((reason ?? '').trim());
     if (!cleanReason) throw badRequest('Adjustment reason is required.');
     return runInTenantContext(ctx, async (db) => {
+        const key = movementKey('adjust', lotId, idempotencyKey);
+        await lockStockLedger(db, ctx);
         const lot = await InventoryRepository.getLot(db, ctx, lotId);
         if (!lot) throw codedNotFound('LOT_NOT_FOUND', 'That lot was not found.');
+        await assertNotWithdrawn(db, ctx, lot, key);
         const res = await appendStockTransaction(db, ctx, {
             lotId,
             type: 'ADJUSTMENT',
@@ -385,7 +639,9 @@ export async function adjustStock(ctx: RequestContext, lotId: string, delta: num
             // it records the true consumption and lets reconciliation flag
             // any resulting negative.
             disallowNegative: true,
+            idempotencyKey: key,
         });
+        if (res.deduplicated) return { quantityOnHand: res.quantityOnHand, entryHash: res.entryHash };
         await logEvent(db, ctx, {
             action: 'STOCK_ADJUSTED',
             entityType: 'InventoryLot',
@@ -449,6 +705,10 @@ export interface InputApplicationLine {
 
 export interface InputApplicationResult {
     journalEntryId: string | null;
+    /**
+     * How much was USED, whether or not stock moved: in the product's unit, or
+     * (`unit_mismatch`) in the unit of the dose, which the product's cannot hold.
+     */
     consumed: number;
     deductedFromLotId: string | null;
     /**
@@ -463,12 +723,23 @@ export interface InputApplicationResult {
         | 'zero_quantity'
         | 'already_applied'
         | 'over_consumption'
-        // A diary-recorded treatment: the journal entry was written and the
-        // stock arm was deliberately skipped (owner ruling 2026-10-13, #1740).
-        // Distinct from `inventory_disabled`, which says the MODULE is off —
+        // A diary-recorded treatment on a farm with no opening count: the
+        // journal entry was written and the stock was left alone (owner ruling
+        // 2026-10-13, #1740). With a `Tenant.stockUseFrom` the diary deducts too
+        // (owner, 2026-12-24). Distinct from `inventory_disabled`, which says the MODULE is off —
         // a caller that conflated them could not tell a farm with no stock
         // tracking from a farm whose diary does not touch it.
-        | 'diary_record_only';
+        | 'diary_record_only'
+        // The dose cannot be expressed in the unit the lot is kept in (litres
+        // used, kilograms in the store), so stock was left ALONE: there is no
+        // honest number to take off. The journal entry was still written, in
+        // the unit the farmer used.
+        | 'unit_mismatch'
+        // Used before the day of the farm's opening count, so it is in the count.
+        | 'before_start'
+        // The ledger refused and the record was saved without it. The next
+        // change of the record, or delivery of the product, posts the use.
+        | 'stock_failed';
 }
 
 /**
@@ -476,8 +747,8 @@ export interface InputApplicationResult {
  * Runs INSIDE the caller's tenant transaction (`db`). Module-gated via a
  * non-throwing read of TenantModuleSettings on the same handle (so no
  * nested transaction): JOURNAL drives the LogEntry, INVENTORY drives the
- * CONSUMPTION. Lot selection is FEFO; if the product has no lot with
- * stock the consumption is skipped (the journal record still stands).
+ * CONSUMPTION, which is `syncInputConsumption`'s to post: it says from which
+ * lots, and when a use is left off the stock (the journal record still stands).
  */
 export async function recordInputApplication(
     db: PrismaTx,
@@ -501,25 +772,13 @@ async function recordInputApplicationImpl(
         return { journalEntryId: null, consumed: 0, deductedFromLotId: null, note: 'inventory_disabled' };
     }
 
-    // Idempotency guard (layer 1): a spray line is applied at most once.
-    // If an INPUT_APPLICATION journal entry already exists for this
-    // operationParcelId, this is a retry / double-click — return the
-    // existing entry without minting a duplicate record or a second
-    // CONSUMPTION. The race-safe DB backstop is the `spray:<id>` dedup key
-    // on the CONSUMPTION append below (layer 2), serialised by the stock
-    // advisory lock.
+    // A line has ONE application on record. Marked again (a retry, or done,
+    // un-marked and done over with another dose or day), it keeps its entry and
+    // the entry takes the day and the quantity of the latest completion.
     const existingApplication = await db.logEntry.findFirst({
         where: { tenantId: ctx.tenantId, operationParcelId: line.id, type: 'INPUT_APPLICATION' },
-        select: { id: true },
+        select: { id: true, occurredAt: true },
     });
-    if (existingApplication) {
-        return {
-            journalEntryId: existingApplication.id,
-            consumed: 0,
-            deductedFromLotId: null,
-            note: 'already_applied',
-        };
-    }
 
     const [parcel, product, lineRow] = await Promise.all([
         db.parcel.findFirst({
@@ -540,7 +799,7 @@ async function recordInputApplicationImpl(
         // transaction and after that write, so the row is the authority.
         db.operationParcel.findFirst({
             where: { id: line.id, tenantId: ctx.tenantId },
-            select: { treatedAreaHa: true },
+            select: { treatedAreaHa: true, completedAt: true },
         }),
     ]);
     if (!parcel || !product) {
@@ -548,7 +807,14 @@ async function recordInputApplicationImpl(
     }
 
     const units = await db.unit.findMany({
-        where: { id: { in: [line.doseUnitId, product.defaultUnitId] } },
+        where: {
+            OR: [
+                { id: { in: [line.doseUnitId, product.defaultUnitId] } },
+                // The unit a rate dose is IN once an area is applied to it, for
+                // the record of a dose the product's own unit cannot hold.
+                { key: { in: [...RATE_NUMERATOR_KEYS] } },
+            ],
+        },
         select: { id: true, measure: true, symbol: true, key: true },
     });
     const doseUnit = units.find((u) => u.id === line.doseUnitId);
@@ -559,17 +825,24 @@ async function recordInputApplicationImpl(
     // same way instead of carrying a second copy of the arithmetic. The unit
     // branches, the legacy fallback and the `treatedAreaHa ?? areaHa` coalesce
     // that #2284 was about are all documented on that module.
-    const consumed = computeAppliedQuantity({
+    const doseOverArea = {
         doseValue: toNum(line.doseValue),
-        doseUnit,
-        productUnit,
         treatedAreaHa: lineRow?.treatedAreaHa == null ? null : toNum(lineRow.treatedAreaHa),
         parcelAreaHa: parcel.areaHa === null ? null : toNum(parcel.areaHa),
-    });
+    };
+    const consumed = computeAppliedQuantity({ ...doseOverArea, doseUnit, productUnit });
 
     // 1 — journal record (the compliant spray record).
-    let journalEntryId: string | null = null;
-    if (journalOn) {
+    const applied = recordedAppliedQuantity({
+        ...doseOverArea,
+        doseUnitId: line.doseUnitId,
+        productUnitId: product.defaultUnitId,
+        units,
+    });
+    let journalEntryId: string | null = existingApplication?.id ?? null;
+    if (existingApplication) {
+        await restateApplication(db, ctx, existingApplication, lineRow?.completedAt ?? null, applied);
+    } else if (journalOn) {
         // Goes through the audited seam so the auto-generated record gets a
         // CREATE event too — these entries are freely editable, so the audit
         // trail is what makes that safe (see createLogEntryWithAudit).
@@ -595,123 +868,27 @@ async function recordInputApplicationImpl(
             titleKey: composed.titleKey,
             titleParams: composed.titleParams,
             operationParcelId: line.id,
-            quantities:
-                consumed > 0 && productUnit
-                    ? [
-                          {
-                              measure: productUnit.measure,
-                              value: consumed,
-                              unitId: product.defaultUnitId,
-                              // Same class as the title above: server-authored
-                              // English on a row a Bulgarian operator reads.
-                              // It is a QUANTITY label, so the honest fix is
-                              // to omit it — the measure and unit already say
-                              // what the number is, and the entry type says
-                              // what happened to it.
-                              label: undefined,
-                          },
-                      ]
-                    : [],
+            // No `label`. Same class as the title above: it would be
+            // server-authored English on a row a Bulgarian operator reads. It
+            // is a QUANTITY label, so the honest fix is to omit it — the
+            // measure and unit already say what the number is, and the entry
+            // type says what happened to it.
+            quantities: applied ? [{ ...applied, label: undefined }] : [],
         }, 'field_operation');
         journalEntryId = entry.id;
     }
 
-    // 2 — stock effect (CONSUMPTION) against the FEFO lot.
-    let deductedFromLotId: string | null = null;
-    let note: InputApplicationResult['note'];
-    // Owner ruling 2026-10-13 (#1740): a treatment recorded in the diary does
-    // NOT deduct stock. The Дневник is a compliance record; stock stays
-    // managed through Задачи and adjustments.
-    //
-    // DERIVED from `recordedInDiary` rather than carried as its own flag, so
-    // the policy is structural: there is no way to record a diary treatment
-    // that deducts, and a caller cannot violate the ruling by forgetting a
-    // second field. The journal entry above is still written — that is the
-    // JOURNAL module and the whole point of the record — and only the stock
-    // arm is suppressed.
-    //
-    // The accepted cost, stated because it is real: a farm that uses the
-    // diary as its main entry point will see stock drift ABOVE reality, since
-    // the product was used and the ledger was not told.
-    const recordOnly = line.recordedInDiary === true;
-    if (recordOnly) note = 'diary_record_only';
-    if (inventoryOn && consumed > 0 && !recordOnly) {
-        const lot = await InventoryRepository.getFefoLot(db, ctx, product.id);
-        if (lot) {
-            // ── Value the draw-down ────────────────────────────────────
-            //
-            // `unitCostAmount` is the lot's per-unit acquisition cost. It
-            // was written at lot creation and read by NOTHING, so every
-            // CONSUMPTION posted a null costAmount and the product's input
-            // cost — the dominant variable cost on a real farm — reported
-            // as exactly zero everywhere it was summed.
-            //
-            // Dimensional care: `consumed` was converted into the PRODUCT's
-            // default unit above, while the price is per unit of the LOT
-            // (units are fixed at lot creation and mixed-unit lots are
-            // forbidden). Those normally coincide, but when they do not the
-            // multiplication would be nonsense — so cost is posted only
-            // when the two units agree, and skipped with a warning
-            // otherwise. A missing cost is recoverable; a wrong one is a
-            // number somebody budgets against.
-            const lotUnitMatchesProduct = lot.unitId === product.defaultUnitId;
-            const unitCost = lot.unitCostAmount == null ? null : Number(lot.unitCostAmount);
-            const consumptionCost =
-                unitCost != null && lotUnitMatchesProduct
-                    ? // StockTransaction.costAmount is Decimal(14,2).
-                      Math.round(consumed * unitCost * 100) / 100
-                    : null;
-            if (unitCost != null && !lotUnitMatchesProduct) {
-                logger.warn('lot unit differs from product unit — consumption left unvalued', {
-                    component: 'usecase',
-                    operation: 'inventory.recordInputApplication',
-                    tenantId: ctx.tenantId,
-                    lotId: lot.id,
-                    lotUnitId: lot.unitId,
-                    productUnitId: product.defaultUnitId,
-                });
-            }
-
-            const res = await appendStockTransaction(db, ctx, {
-                lotId: lot.id,
-                type: 'CONSUMPTION',
-                quantityDelta: -consumed,
-                unitId: lot.unitId,
-                logEntryId: journalEntryId,
-                actorUserId: ctx.userId ?? null,
-                costAmount: consumptionCost,
-                costCurrency: lot.unitCostCurrency ?? null,
-                // Idempotency layer 2 (race-safe DB backstop): keyed on the
-                // STABLE operationParcelId, never the per-call logEntryId, so
-                // a concurrent retry can't double-deduct the lot.
-                idempotencyKey: `spray:${line.id}`,
-                // Intentionally NOT disallowNegative: the spray HAPPENED, so
-                // the ledger records the true consumption for traceability
-                // even when it exceeds tracked stock. Clamping would falsify
-                // the food-safety record; splitting across lots would break
-                // the single-key idempotency this path relies on. An
-                // over-draw surfaces here (note + warn) and is durably
-                // flagged by verifyLotBalances at reconciliation.
-            });
-            deductedFromLotId = lot.id;
-            if (Number(res.quantityOnHand) < 0) {
-                note = 'over_consumption';
-                logger.warn('spray consumption drove lot on-hand negative', {
-                    component: 'usecase',
-                    operation: 'inventory.recordInputApplication',
-                    tenantId: ctx.tenantId,
-                    lotId: lot.id,
-                    operationParcelId: line.id,
-                    consumed,
-                    onHand: res.quantityOnHand,
-                });
-            }
-        } else {
-            note = 'no_lot_available';
-        }
-    } else if (consumed <= 0) {
-        note = 'zero_quantity';
-    }
+    // 2 — the stock. Whether this use is deducted at all, from which lots and
+    // what it cost is `syncInputConsumption`'s to say, for this and for every
+    // later change of the line.
+    const stock = await syncInputConsumption(db, ctx, [line.id], {
+        reason: 'USE_CORRECTED',
+        subject: { entityType: 'OperationParcel', entityId: line.id },
+        recordComesFirst: line.recordedInDiary === true,
+    });
+    const use = stock.lines.get(line.id);
+    const deductedFromLotId = use?.posted[0]?.lotId ?? null;
+    const note = existingApplication && !use?.posted.length ? 'already_applied' : applicationNote(use, consumed);
 
     trace.getActiveSpan()?.setAttributes({
         'ag.operationParcelId': line.id,
@@ -723,7 +900,52 @@ async function recordInputApplicationImpl(
         ...(note ? { 'ag.note': note } : {}),
     });
 
-    return { journalEntryId, consumed, deductedFromLotId, note };
+    // Nothing new was applied when the same line is only reported again.
+    return { journalEntryId, consumed: note === 'already_applied' ? 0 : consumed, deductedFromLotId, note };
+}
+
+/** What the mark's answer says about the stock, in the words it always used. */
+function applicationNote(use: LineStock | undefined, consumed: number): InputApplicationResult['note'] {
+    if (use?.overdrawn) return 'over_consumption';
+    switch (use?.note) {
+        case 'NO_STOCK':
+            return 'no_lot_available';
+        case 'UNIT_MISMATCH':
+            return 'unit_mismatch';
+        case 'NO_QUANTITY':
+            return 'zero_quantity';
+        case 'DIARY_OFF':
+            return 'diary_record_only';
+        case 'BEFORE_START':
+            return 'before_start';
+        case 'FAILED':
+            return 'stock_failed';
+        default:
+            return consumed <= 0 ? 'zero_quantity' : undefined;
+    }
+}
+
+/** Bring an existing application entry to the day and quantity just recorded. */
+async function restateApplication(
+    db: PrismaTx,
+    ctx: RequestContext,
+    entry: { id: string; occurredAt: Date },
+    occurredAt: Date | null,
+    applied: ReturnType<typeof recordedAppliedQuantity>,
+): Promise<void> {
+    if (occurredAt) await redateReopenedEntry(db, ctx, entry, occurredAt);
+    // The one this app wrote. A quantity somebody added by hand is theirs.
+    const own = await db.logQuantity.findFirst({
+        where: { tenantId: ctx.tenantId, logEntryId: entry.id },
+        orderBy: { id: 'asc' },
+        select: { id: true },
+    });
+    if (own) await db.logQuantity.deleteMany({ where: { tenantId: ctx.tenantId, id: own.id } });
+    if (applied) {
+        await db.logQuantity.create({
+            data: { tenantId: ctx.tenantId, logEntryId: entry.id, ...applied } as Prisma.LogQuantityUncheckedCreateInput,
+        });
+    }
 }
 
 // ─── Ledger reconciliation (integrity sweep + drift alerting) ──────
@@ -738,42 +960,49 @@ async function recordInputApplicationImpl(
  * Observability is deliberately hand-rolled rather than reusing
  * `traceAgUsecase`: a reconciliation that RUNS cleanly but DETECTS drift
  * (no throw) is exactly the event the `AgLedgerReconciliationDrift` SLO
- * alert pages on. So the `ag.operation` metric outcome is keyed on the
- * COMBINED health (chain valid AND balance healthy), not on "did the
- * function throw" — a found break OR a balance drift/negative records
+ * alert pages on. So the `ag.operation` metric outcome is keyed on what was
+ * FOUND (chain valid AND every cache equal to its ledger sum), not on "did
+ * the function throw" — a break or a drifted balance records
  * `ag_outcome="failure"` so the alert fires, while still returning the
- * report to the caller (200, not 500). An actual exception also records
+ * report to the caller (200, not 500). A lot below zero is reported
+ * (`balances.negative`, `healthy: false`) but does NOT fail the metric: the
+ * farm used a product before entering its delivery, and the alert is for a
+ * ledger that was tampered with. An actual exception also records
  * failure via the `finally`. The span (via `traceUsecase`) carries the
  * full trace.
  */
 export async function reconcileStockLedger(ctx: RequestContext): Promise<StockLedgerReconciliation> {
     assertCanAdmin(ctx);
     const startMs = performance.now();
-    let healthy = false;
+    let intact = false;
     try {
         const verification = await traceUsecase('inventory.reconcileStockLedger', ctx, async () => {
             const result = await runInTenantContext(ctx, async (db) => {
                 const chain = await verifyStockChain(db, ctx.tenantId);
                 const balances = await verifyLotBalances(db, ctx.tenantId);
                 const v: StockLedgerReconciliation = { ...chain, balances };
-                const clean = chain.valid && balances.healthy;
+                // "Passed" means the same here as on the metric below: the
+                // chain holds and every cache matches. Lots below zero are
+                // named in the sentence, never called a failure.
+                const clean = chain.valid && balances.balanced;
                 const balanceIssue = balances.drift.length > 0 || balances.negative.length > 0;
+                const belowZero = `${balances.negative.length} lot(s) below zero`;
                 await logEvent(db, ctx, {
                     action: 'LEDGER_RECONCILIATION_RUN',
                     entityType: 'StockTransaction',
                     entityId: ctx.tenantId,
                     details: clean
-                        ? `Stock ledger verified intact: chain OK across ${chain.totalEntries} entries, ${balances.lotsChecked} lot balances reconciled`
+                        ? `Stock ledger verified intact: chain OK across ${chain.totalEntries} entries, ${balances.lotsChecked} lot balances reconciled, ${belowZero}`
                         : !chain.valid
                             ? `Stock ledger DRIFT detected at entry ${chain.firstBreakAt} (${chain.firstBreakId})`
-                            : `Stock ledger balance drift: ${balances.drift.length} cache mismatch(es), ${balances.negative.length} negative on-hand`,
+                            : `Stock ledger balance drift: ${balances.drift.length} cache mismatch(es), ${belowZero}`,
                     detailsJson: {
                         category: 'data_lifecycle',
                         summary: clean
-                            ? `Ledger reconciliation passed (${chain.totalEntries} entries, ${balances.lotsChecked} balances)`
+                            ? `Ledger reconciliation passed (${chain.totalEntries} entries, ${balances.lotsChecked} balances, ${belowZero})`
                             : !chain.valid
                                 ? `Ledger reconciliation FAILED — chain drift at entry ${chain.firstBreakAt}`
-                                : `Ledger reconciliation FAILED — ${balances.drift.length} balance drift, ${balances.negative.length} negative on-hand`,
+                                : `Ledger reconciliation FAILED — ${balances.drift.length} balance drift, ${belowZero}`,
                         data: {
                             valid: chain.valid,
                             totalEntries: chain.totalEntries,
@@ -804,14 +1033,14 @@ export async function reconcileStockLedger(ctx: RequestContext): Promise<StockLe
             });
             return result;
         });
-        healthy = verification.valid && verification.balances.healthy;
+        intact = verification.valid && verification.balances.balanced;
         return verification;
     } finally {
         recordAgOperationMetrics({
             operation: 'inventory.reconcileStockLedger',
-            // Success only when BOTH halves are clean — a drifted/negative
-            // balance fires the same drift alert as a broken chain.
-            success: healthy,
+            // Success only when BOTH halves are intact — a drifted balance
+            // fires the same alert as a broken chain; a negative one does not.
+            success: intact,
             durationMs: Math.round(performance.now() - startMs),
         });
     }
@@ -888,8 +1117,7 @@ export interface HarvestLotInput {
     locationId?: string | null;
     expiresAt?: string | null;
     /** The field harvested — drives both the recorded provenance and the
-     *  DERIVATION genealogy (input lots consumed on this parcel since its
-     *  previous harvest). */
+     *  DERIVATION genealogy (input lots consumed on this parcel this season). */
     parcelId?: string | null;
     /**
      * When the harvest HAPPENED — the journal entry's `occurredAt`. Bounds the
@@ -910,41 +1138,10 @@ export interface HarvestLotResult {
     lotCode: string | null;
     /** How many DERIVATION genealogy edges were recorded. */
     derivedFrom: number;
-    /** The field's consumed lots in the window exceeded the cap, so some were
+    /** The season held more input lots than one harvest links, so some were
      *  not linked (#3504). Absent when nothing was cut. */
     derivationTruncated?: true;
     note?: 'inventory_disabled' | 'item_not_found' | 'zero_quantity';
-}
-
-/**
- * The marker a harvest lot carries in `attributesJson.derivationWindow` (A2):
- * its DERIVATION parents were chosen under the season window of #3504, and
- * `previousHarvestAt` is where that window began (`null` when the field had
- * no earlier harvest, or the harvest named no field, so no consumption could
- * be auto-linked at all). Lots minted before the marker existed do not carry
- * it and are NOT backfilled: their links are append-only, and they genuinely
- * were not season-bounded. Explicit `sourceLotIds` are the caller's choice
- * and are linked as given under either rule. Not author text — an ISO
- * instant the server computed — so it needs no sanitising, and
- * `InventoryLot.attributesJson` is not in the encrypted-fields manifest.
- */
-// A type alias, not an interface: an alias is assignable to Prisma's
-// `InputJsonObject` (it carries an implicit index signature), an interface is not.
-export type HarvestDerivationWindow = {
-    version: 1;
-    previousHarvestAt: string | null;
-};
-
-export function harvestDerivationWindow(previousHarvestAt: Date | null): HarvestDerivationWindow {
-    return { version: 1, previousHarvestAt: previousHarvestAt ? previousHarvestAt.toISOString() : null };
-}
-
-/** Does a lot's `attributesJson` carry a version-1 derivation-window marker? */
-export function hasDerivationWindowMarker(attributesJson: unknown): boolean {
-    if (!attributesJson || typeof attributesJson !== 'object' || Array.isArray(attributesJson)) return false;
-    const marker = (attributesJson as { derivationWindow?: unknown }).derivationWindow;
-    if (!marker || typeof marker !== 'object' || Array.isArray(marker)) return false;
-    return (marker as { version?: unknown }).version === 1;
 }
 
 /**
@@ -953,13 +1150,13 @@ export function hasDerivationWindowMarker(attributesJson: unknown): boolean {
  * caller's tenant transaction (`db`) — called from `journal.createLogEntry`
  * when a HARVEST entry carries a `harvest` payload. INVENTORY-module
  * gated: with inventory off the journal entry still stands, no lot is
- * minted. Genealogy: every input lot CONSUMED on `parcelId` since the
- * field's previous harvest and at or before this one (plus any explicit
- * `sourceLotIds`) becomes a DERIVATION parent of the harvest lot, so the
- * traceability walk threads seed-lot → field → harvest-lot without reaching
- * across seasons (#3504; the window is defined on
- * `InventoryRepository.findInputLotsConsumedOnParcel`). Links already written
- * before #3504 are append-only and stay as they are.
+ * minted. Genealogy: every input lot CONSUMED on `parcelId` in this harvest's
+ * season (plus any explicit `sourceLotIds`) becomes a DERIVATION parent of the
+ * harvest lot, so the traceability walk threads seed-lot → field → harvest-lot
+ * without reaching across seasons. What a season is — loads within 30 days of
+ * each other are one harvest, compared by farm day — is
+ * `@/lib/inventory/harvest-season`. Links already written before #3504 are
+ * append-only and stay as they are.
  */
 export async function recordHarvestLot(
     db: PrismaTx,
@@ -979,19 +1176,41 @@ export async function recordHarvestLot(
         return { lotId: null, lotCode: null, derivedFrom: 0, note: 'item_not_found' };
     }
 
-    const lotCode =
+    const askedCode =
         sanitizePlainText((input.lotCode ?? '').trim()) ||
         `HARV-${new Date().toISOString().slice(0, 10)}-${input.logEntryId.slice(-6)}`;
+    // The entry's withdrawn lot keeps its code, and the real harvest of the same
+    // entry is usually given the same one, so it is numbered instead of refused.
+    const earlier = await db.stockTransaction.findMany({
+        where: { tenantId: ctx.tenantId, logEntryId: input.logEntryId, type: 'HARVEST_IN', quantityDelta: { gt: 0 } },
+        select: { lot: { select: { lotCode: true } } },
+        take: 100,
+    });
+    const taken = new Set(earlier.map((m) => m.lot.lotCode));
+    let lotCode = askedCode;
+    for (let n = 2; taken.has(lotCode); n++) lotCode = `${askedCode}-${n}`;
 
-    // The season window is read BEFORE the lot exists, so the lot can carry
-    // the marker saying it was derived under it (A2, `derivationWindow`). The
-    // read excludes this harvest's own entry, so the order changes nothing it
-    // finds: this lot has no HARVEST_IN yet either way.
-    const seasonWindow: { lotIds: string[]; truncated: boolean; previousHarvestAt: Date | null } = input.parcelId
-        ? await InventoryRepository.findInputLotsConsumedOnParcel(db, ctx, {
+    // Checked before anything is written: an id that is not this farm's lot would
+    // break the link's foreign key and answer a 500 for the whole entry. Unknown
+    // and another farm's read the same, so the answer says nothing about either.
+    const namedLotIds = [...new Set(input.sourceLotIds ?? [])];
+    if (namedLotIds.length > 0) {
+        const own = await InventoryRepository.getLotsByIds(db, ctx, namedLotIds);
+        if (own.length < namedLotIds.length) {
+            throw codedBadRequest('SOURCE_LOT_NOT_FOUND', 'One of the source lots named for this harvest was not found.');
+        }
+    }
+
+    // The season is read BEFORE the lot exists, so the lot can carry the marker
+    // saying how its parents were chosen — and AFTER the stock lock, so a
+    // harvest of the same field being saved at this moment is waited for and
+    // then seen, instead of leaving this one reaching back past it.
+    await lockStockLedger(db, ctx);
+    const season: HarvestParents = input.parcelId
+        ? await findHarvestParents(db, ctx, {
               parcelId: input.parcelId,
+              itemId: item.id,
               harvestedAt: input.harvestedAt,
-              logEntryId: input.logEntryId,
           })
         : { lotIds: [], truncated: false, previousHarvestAt: null };
 
@@ -1014,7 +1233,12 @@ export async function recordHarvestLot(
         receivedAt: new Date(),
         attributesJson: {
             ...(input.parcelId ? { harvestedFromParcelId: input.parcelId } : {}),
-            derivationWindow: harvestDerivationWindow(seasonWindow.previousHarvestAt),
+            derivationWindow: harvestDerivationWindow({
+                previousHarvestAt: season.previousHarvestAt,
+                harvestedAt: input.harvestedAt,
+                truncated: season.truncated,
+                explicitParentLotIds: namedLotIds,
+            }),
         },
     });
 
@@ -1030,36 +1254,32 @@ export async function recordHarvestLot(
         actorUserId: ctx.userId ?? null,
     });
 
-    // Genealogy — input lots consumed on the field this season (since its
-    // previous harvest) + any explicit sources.
-    const parentIds = new Set<string>(input.sourceLotIds ?? []);
-    let derivationTruncated = false;
-    if (input.parcelId) {
-        const consumed = seasonWindow;
-        for (const id of consumed.lotIds) parentIds.add(id);
-        if (consumed.truncated) {
-            derivationTruncated = true;
-            logger.warn('harvest genealogy cut at the parent cap — some consumed lots not linked', {
-                component: 'usecase',
-                operation: 'inventory.recordHarvestLot',
-                tenantId: ctx.tenantId,
-                lotId: lot.id,
-                parcelId: input.parcelId,
-                linked: consumed.lotIds.length,
-            });
-        }
+    // Genealogy — the season's input lots + any explicit sources.
+    const named = new Set(namedLotIds);
+    const parentIds = new Set<string>([...namedLotIds, ...season.lotIds]);
+    const derivationTruncated = season.truncated;
+    if (derivationTruncated) {
+        logger.warn('harvest genealogy cut at the parent cap — some consumed lots not linked', {
+            component: 'usecase',
+            operation: 'inventory.recordHarvestLot',
+            tenantId: ctx.tenantId,
+            lotId: lot.id,
+            parcelId: input.parcelId,
+            linked: season.lotIds.length,
+        });
     }
-    parentIds.delete(lot.id); // never self-derive
-    let derivedFrom = 0;
-    for (const parentLotId of parentIds) {
-        const { created } = await appendLotLink(db, ctx, {
+    const { created: derivedFrom } = await appendLotLinks(
+        db,
+        ctx,
+        [...parentIds].map((parentLotId) => ({
             parentLotId,
             childLotId: lot.id,
-            type: 'DERIVATION',
+            type: 'DERIVATION' as const,
             logEntryId: input.logEntryId,
-        });
-        if (created) derivedFrom += 1;
-    }
+            // Which of the two it was, kept on the link: the trace says so.
+            note: named.has(parentLotId) ? DERIVATION_LINK_NOTE.NAMED : DERIVATION_LINK_NOTE.FIELD,
+        })),
+    );
 
     await logEvent(db, ctx, {
         action: 'HARVEST_LOT_CREATED',
@@ -1081,6 +1301,15 @@ export async function recordHarvestLot(
         },
     });
 
+    // A harvest typed in after a later one moves where that one's season began.
+    if (input.parcelId) {
+        await relinkFieldHarvests(db, ctx, {
+            parcelIds: [input.parcelId],
+            since: input.harvestedAt,
+            reason: 'harvest_recorded',
+        });
+    }
+
     return {
         lotId: lot.id,
         lotCode: lot.lotCode,
@@ -1089,7 +1318,129 @@ export async function recordHarvestLot(
     };
 }
 
+// ─── Withdrawing a harvest recorded by mistake ─────────────────────
+
+export interface WithdrawHarvestResult {
+    id: string;
+    withdrawnAt: Date;
+    quantityOnHand: number;
+    /** How much stock this call wrote off; 0 when none was left. */
+    writtenOff: number;
+    /** The harvest had been withdrawn already, so this call changed nothing. */
+    alreadyWithdrawn: boolean;
+    /** The harvest was also counted as yield, and that record still stands. */
+    yieldRecordId: string | null;
+}
+
+/**
+ * Withdraw a harvest that never happened, or happened on another field.
+ *
+ * The lot and its ledger rows are append-only, so nothing is deleted: the stock
+ * still on hand is written off with an ADJUSTMENT, the lot is stamped
+ * `withdrawnAt`, and from then on it does not end its field's season. Harvests
+ * recorded after it are re-read at once, so the real one gets the inputs this
+ * one had cut it off from.
+ *
+ * Stock that already left the lot (sold, blended, consumed) stays as recorded:
+ * only what remains is written off. A YieldRecord made from the same entry is
+ * NOT removed; its id comes back so the caller can say so.
+ *
+ * Safe to repeat: the second call answers with the first one's result.
+ */
+export async function withdrawHarvestLot(
+    ctx: RequestContext,
+    lotId: string,
+    reason: string,
+): Promise<WithdrawHarvestResult> {
+    assertCanWrite(ctx);
+    const cleanReason = sanitizePlainText(reason ?? '');
+    if (!cleanReason) throw codedBadRequest('WITHDRAW_REASON_REQUIRED', 'Say why this harvest is withdrawn.');
+    return runInTenantContext(ctx, async (db) => {
+        await lockStockLedger(db, ctx);
+        const lot = await InventoryRepository.getLot(db, ctx, lotId);
+        if (!lot) throw codedNotFound('LOT_NOT_FOUND', 'That lot was not found.');
+        const harvest = await InventoryRepository.getHarvestOfLot(db, ctx, lotId);
+        if (!harvest) {
+            throw codedConflict(
+                'LOT_NOT_A_HARVEST',
+                'Only a lot made by a harvest can be withdrawn. Correct this lot with a stock adjustment instead.',
+            );
+        }
+        const yieldRecord = harvest.logEntryId
+            ? await db.yieldRecord.findFirst({
+                  where: { tenantId: ctx.tenantId, logEntryId: harvest.logEntryId, deletedAt: null },
+                  select: { id: true },
+              })
+            : null;
+        const onHand = toNum(lot.quantityOnHand);
+        if (lot.withdrawnAt) {
+            return {
+                id: lot.id,
+                withdrawnAt: lot.withdrawnAt,
+                quantityOnHand: onHand,
+                writtenOff: 0,
+                alreadyWithdrawn: true,
+                yieldRecordId: yieldRecord?.id ?? null,
+            };
+        }
+
+        const withdrawnAt = new Date();
+        const writtenOff = onHand > 0 ? onHand : 0;
+        if (writtenOff > 0) {
+            await appendStockTransaction(db, ctx, {
+                lotId,
+                type: 'ADJUSTMENT',
+                quantityDelta: -writtenOff,
+                unitId: lot.unit.id,
+                reason: cleanReason,
+                disallowNegative: true,
+                idempotencyKey: withdrawalKey(lotId),
+            });
+        }
+        await db.inventoryLot.updateMany({
+            where: { id: lotId, tenantId: ctx.tenantId },
+            data: { withdrawnAt },
+        });
+
+        const parcelId =
+            harvestedFromParcelId(lot.attributesJson) ?? harvest.logEntry?.operationParcel?.parcelId ?? null;
+        await logEvent(db, ctx, {
+            action: 'HARVEST_LOT_WITHDRAWN',
+            entityType: 'InventoryLot',
+            entityId: lotId,
+            details: `Withdrew harvest lot ${lot.lotCode} (${writtenOff} ${lot.unit.symbol} written off): ${cleanReason}`,
+            detailsJson: {
+                category: 'custom',
+                summary: `Harvest lot ${lot.lotCode} withdrawn`,
+                data: { lotId, logEntryId: harvest.logEntryId, parcelId, writtenOff, reason: cleanReason },
+            },
+        });
+        if (parcelId && harvest.logEntry) {
+            await relinkFieldHarvests(db, ctx, {
+                parcelIds: [parcelId],
+                since: harvest.logEntry.occurredAt,
+                reason: 'harvest_withdrawn',
+            });
+        }
+        return {
+            id: lot.id,
+            withdrawnAt,
+            quantityOnHand: onHand - writtenOff,
+            writtenOff,
+            alreadyWithdrawn: false,
+            yieldRecordId: yieldRecord?.id ?? null,
+        };
+    });
+}
+
 // ─── Traceability walk (seed-lot → field → harvest-lot) ────────────
+
+export interface TraceLotField {
+    id: string;
+    name: string;
+    /** Some of this lot was used on the field with no journal entry (the JOURNAL module was off). Absent otherwise. */
+    usedWithoutJournalEntry?: true;
+}
 
 export interface TraceLotNode {
     id: string;
@@ -1098,7 +1449,11 @@ export interface TraceLotNode {
     unitSymbol: string;
     quantityOnHand: number;
     /** Fields this lot touched — consumed-on parcels + (harvest) source field. */
-    fields: { id: string; name: string }[];
+    fields: TraceLotField[];
+    /** Did the harvest that made this lot name its field? null when no harvest is known to have made it. */
+    harvestFieldRecorded: boolean | null;
+    /** When this lot's harvest was withdrawn as a mistake; null for every other lot. */
+    withdrawnAt: Date | null;
     /** Levels from the root at first visit, in this lot's direction (the root is 0). */
     depth: number;
     /**
@@ -1116,12 +1471,18 @@ export interface TraceWitnessStep {
     parentLotId: string;
     childLotId: string;
     /**
-     * For a DERIVATION step: `true` when the harvest (child) lot carries the
-     * `derivationWindow` marker, so its parents were limited to its season;
-     * `false` when it does not (a harvest recorded before the window). `null`
-     * for a MERGE or SPLIT step, where no season applies.
+     * For a DERIVATION step: `true` when the harvest (child) lot was recorded
+     * under the season rule and its season still holds this link; `false` when
+     * the harvest predates the rule, or a later correction left this link
+     * outside its season. `null` for a MERGE or SPLIT step, where no season
+     * applies. `seasonState` says which, and whether an earlier harvest was
+     * found at all.
      */
     seasonBounded: boolean | null;
+    /** `null` for a MERGE or SPLIT step. */
+    seasonState: DerivationSeasonState | null;
+    /** How a DERIVATION link was made; `null` for a MERGE or SPLIT step. */
+    origin: DerivationLinkOrigin | null;
 }
 
 export interface TraceLotWitness {
@@ -1132,9 +1493,30 @@ export interface TraceLotWitness {
 }
 
 export interface TraceLotEdge {
+    linkId: string;
     parentLotId: string;
     childLotId: string;
     type: string;
+    /** As on a witness step, so a link no path runs over is labelled too. */
+    seasonState: DerivationSeasonState | null;
+    origin: DerivationLinkOrigin | null;
+}
+
+/** A use of a lot on a field that the linked harvests may not account for. */
+export interface TraceUnharvestedUse {
+    lotId: string;
+    field: { id: string; name: string };
+    /** The latest such use. */
+    lastUsedAt: Date;
+    /**
+     * `true`: the field was harvested since, but no harvest linked to this lot
+     * holds the use. `false`: no harvest that went into stock, or was done as
+     * field work, is known there since. A yield record or a plain diary entry
+     * may still say otherwise: neither is read here.
+     */
+    harvestedSince: boolean;
+    /** The use came after a linked harvest on the same farm day, with none later: a second crop would be in no list. */
+    harvestedSameDay: boolean;
 }
 
 export interface TraceLotResult {
@@ -1146,9 +1528,23 @@ export interface TraceLotResult {
     edges: TraceLotEdge[];
     /**
      * Whether each direction's walk read every reachable lot, or which bound
-     * cut it (`DEPTH`, `WIDTH`). See `@/lib/inventory/trace-walk`.
+     * cut it (`DEPTH`, `WIDTH`). See `@/lib/inventory/trace-walk`. Upstream
+     * can also be cut by `DERIVATION`: a harvest in it had more input lots than
+     * one harvest links, so some were never recorded as links at all. Either can
+     * be cut by `MISSING_LOT`: a link leads to a lot whose own record was not
+     * found, so it is in `edges` and in no list.
      */
     completeness: { upstream: TraceDirectionCompleteness; downstream: TraceDirectionCompleteness };
+    /** The lots' `fields` are not the whole list: more uses were recorded than one trace reads. */
+    fieldsTruncated: boolean;
+    /**
+     * Where the traced lot, or a lot made from it, was used on a field and the
+     * linked harvests may not hold what it went into. The traced lot's own come first. Not asked of the
+     * lots above it: each has a trace of its own.
+     */
+    unharvestedUses: TraceUnharvestedUse[];
+    /** There were more of them than one trace lists. */
+    unharvestedUsesTruncated: boolean;
 }
 
 /**
@@ -1158,6 +1554,41 @@ export interface TraceLotResult {
  * food-safety recall query — "given this seed lot, which fields and which
  * harvest lots are implicated?" and its inverse.
  */
+/**
+ * Say when a trace was cut (A5). The response already carries `completeness`;
+ * this is the operator's half, so a cut trace in production is a line in the
+ * app log (ids, reasons and counts only) and a count, rather than something
+ * only the person who opened the lot ever saw. One line per cut trace, one
+ * count per cut direction; a whole trace says nothing.
+ */
+function reportTraceCut(
+    rootLotId: string,
+    upstream: TraceDirectionCompleteness,
+    downstream: TraceDirectionCompleteness,
+    fieldsTruncated: boolean,
+): void {
+    if (upstream.status !== 'TRUNCATED' && downstream.status !== 'TRUNCATED' && !fieldsTruncated) return;
+    logger.info('lot trace cut', {
+        component: 'inventory',
+        lotId: rootLotId,
+        upstream: upstream.status === 'TRUNCATED' ? upstream.reasons.join(',') : 'COMPLETE',
+        downstream: downstream.status === 'TRUNCATED' ? downstream.reasons.join(',') : 'COMPLETE',
+        fields: fieldsTruncated ? 'CUT' : 'COMPLETE',
+    });
+    for (const [direction, c] of [['upstream', upstream], ['downstream', downstream]] as const) {
+        if (c.status !== 'TRUNCATED') continue;
+        recordTraceTruncated({ direction, reason: c.reasons.join(',') });
+    }
+}
+
+/**
+ * How long one trace may hold its transaction. The default is 5 s. The widest
+ * trace the bounds allow (12,000 lots) takes under 2 s alone, and more than 5 s
+ * when a full pool of them runs at once, which answered a 500 in a recall. Read
+ * only, so waiting costs a connection and nothing else.
+ */
+const TRACE_TRANSACTION_TIMEOUT_MS = 20_000;
+
 export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<TraceLotResult> {
     assertCanRead(ctx);
     return runInTenantContext(ctx, async (db) => {
@@ -1167,58 +1598,115 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
         // BFS up (ancestors) and down (descendants), one batched query per
         // level, each direction with its own visited set. Both bounds are
         // observed and reported, never silent (`walkBounded`).
+        const started = Date.now();
+        let walkReads = 0;
+        const counted = <T>(read: Promise<T>): Promise<T> => {
+            walkReads += 1;
+            return read;
+        };
         const up = await walkBounded({
             rootId: rootLotId,
-            readLevel: (frontier, take) => InventoryRepository.listParentLinks(db, ctx, frontier, take),
+            readLevel: (frontier, take) => counted(InventoryRepository.listParentLinks(db, ctx, frontier, take)),
             neighbourOf: (l) => l.parentLotId,
             hasUnvisitedNeighbour: (frontier, visited) =>
-                InventoryRepository.hasUnvisitedParent(db, ctx, frontier, visited),
+                counted(InventoryRepository.hasUnvisitedParent(db, ctx, frontier, visited)),
         });
         const down = await walkBounded({
             rootId: rootLotId,
-            readLevel: (frontier, take) => InventoryRepository.listChildLinks(db, ctx, frontier, take),
+            readLevel: (frontier, take) => counted(InventoryRepository.listChildLinks(db, ctx, frontier, take)),
             neighbourOf: (l) => l.childLotId,
             hasUnvisitedNeighbour: (frontier, visited) =>
-                InventoryRepository.hasUnvisitedChild(db, ctx, frontier, visited),
+                counted(InventoryRepository.hasUnvisitedChild(db, ctx, frontier, visited)),
         });
-        const edges: TraceLotEdge[] = [...up.links, ...down.links].map((l) => ({
-            parentLotId: l.parentLotId,
-            childLotId: l.childLotId,
-            type: l.type,
-        }));
         const ancestorIds = up.reached;
         const descendantIds = down.reached;
+        // One line per trace (A5.2): the size and cost of the walk, no names.
+        logger.info('lot traced', {
+            component: 'inventory',
+            lotId: rootLotId,
+            nodes: 1 + ancestorIds.length + descendantIds.length,
+            walkReads,
+            walkMs: Date.now() - started,
+        });
 
         const allIds = [rootLotId, ...ancestorIds, ...descendantIds];
         const lots = await InventoryRepository.getLotsByIds(db, ctx, allIds);
+        const byId = new Map(lots.map((l) => [l.id, l]));
+
+        const labelsOf = (l: (typeof up.links)[number]) =>
+            l.type === 'DERIVATION'
+                ? {
+                      seasonState: derivationSeasonState(byId.get(l.childLotId)?.attributesJson, l.parentLotId),
+                      origin: derivationLinkOrigin(l.note),
+                  }
+                : { seasonState: null, origin: null };
+        const edges: TraceLotEdge[] = [...up.links, ...down.links].map((l) => ({
+            linkId: l.id,
+            parentLotId: l.parentLotId,
+            childLotId: l.childLotId,
+            type: l.type,
+            ...labelsOf(l),
+        }));
+
+        // A harvest whose own inputs were cut when it was recorded has parents
+        // no link names, so the walk cannot have read every lot above it.
+        // Downstream is unaffected: that harvest was itself reached.
+        const upwards = new Set([rootLotId, ...ancestorIds]);
+        const inputsCut = lots.some((l) => upwards.has(l.id) && readDerivationWindow(l.attributesJson)?.truncated);
+        // A link to a lot whose record is gone is a lot this trace cannot list.
+        // The foreign keys make it very unlikely; dropping it in silence under
+        // COMPLETE would be a false all-clear.
+        const withFacts = (
+            walked: TraceDirectionCompleteness,
+            reached: string[],
+            derivationCut: boolean,
+        ): TraceDirectionCompleteness => {
+            const reasons = [...walked.reasons];
+            if (derivationCut) reasons.push('DERIVATION');
+            if (reached.some((id) => !byId.has(id))) reasons.push('MISSING_LOT');
+            return { status: reasons.length ? 'TRUNCATED' : 'COMPLETE', reasons };
+        };
+        const upstream = withFacts(up.completeness, ancestorIds, inputsCut);
+        const downstream = withFacts(down.completeness, descendantIds, false);
 
         // Fields per lot: consumed-on parcels + (harvest) recorded source field.
-        const consumptions = await InventoryRepository.findConsumptionParcels(db, ctx, allIds);
-        const fieldsByLot = new Map<string, Map<string, string>>();
-        const addField = (lotId: string, id: string | undefined, name: string | undefined) => {
-            if (!id || !name) return;
+        const consumed = await InventoryRepository.findConsumptionFields(db, ctx, allIds, rootLotId);
+        // Where the traced lot, and what was made from it, went with nothing to show for it.
+        const unharvested = await InventoryRepository.findUnharvestedUses(
+            db,
+            ctx,
+            [rootLotId, ...descendantIds],
+            rootLotId,
+        );
+        reportTraceCut(rootLotId, upstream, downstream, consumed.truncated);
+        const fieldsByLot = new Map<string, Map<string, TraceLotField>>();
+        const addField = (lotId: string, id: string, name: string | undefined, withoutEntry: boolean) => {
+            if (!name) return;
             if (!fieldsByLot.has(lotId)) fieldsByLot.set(lotId, new Map());
-            fieldsByLot.get(lotId)!.set(id, name);
+            const held = fieldsByLot.get(lotId)!.get(id);
+            fieldsByLot.get(lotId)!.set(id, {
+                id,
+                name,
+                ...(withoutEntry || held?.usedWithoutJournalEntry ? { usedWithoutJournalEntry: true as const } : {}),
+            });
         };
-        for (const c of consumptions) {
-            addField(c.lotId, c.logEntry?.operationParcel?.parcel?.id, c.logEntry?.operationParcel?.parcel?.name);
-        }
-        // Harvest lots record their source field in attributesJson; resolve names in one query.
-        const harvestParcelIds = new Map<string, string>(); // lotId → parcelId
+        // Harvest lots record their source field on the lot. One read names them all.
+        const touched: { lotId: string; parcelId: string; withoutEntry?: boolean }[] = [...consumed.pairs];
         for (const l of lots) {
-            const pid = (l.attributesJson as { harvestedFromParcelId?: string } | null)?.harvestedFromParcelId;
-            if (pid) harvestParcelIds.set(l.id, pid);
+            const parcelId = harvestedFromParcelId(l.attributesJson);
+            if (parcelId) touched.push({ lotId: l.id, parcelId });
         }
-        if (harvestParcelIds.size) {
+        let fieldNameById = new Map<string, string>();
+        const fieldIds = new Set([...touched, ...unharvested.uses].map((p) => p.parcelId));
+        if (fieldIds.size) {
             const parcels = await db.parcel.findMany({
-                where: { tenantId: ctx.tenantId, id: { in: [...new Set(harvestParcelIds.values())] } },
+                where: { tenantId: ctx.tenantId, id: { in: [...fieldIds] } },
                 select: { id: true, name: true },
             });
-            const pname = new Map(parcels.map((p) => [p.id, p.name]));
-            for (const [lotId, pid] of harvestParcelIds) addField(lotId, pid, pname.get(pid));
+            fieldNameById = new Map(parcels.map((p) => [p.id, p.name]));
+            for (const p of touched) addField(p.lotId, p.parcelId, fieldNameById.get(p.parcelId), p.withoutEntry === true);
         }
 
-        const byId = new Map(lots.map((l) => [l.id, l]));
         const withWitness = (node: TraceLotNode, witness: TraceLotWitness | undefined): TraceLotNode =>
             witness ? { ...node, witness } : node;
 
@@ -1238,15 +1726,18 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
                 // Every reached lot has a pointer; a missing one (never
                 // expected) leaves the node without a witness, not a wrong one.
                 if (!l || reversed.length > pointers.size) return undefined;
+                const { seasonState, origin } = labelsOf(l);
                 reversed.push({
                     linkId: l.id,
                     type: l.type,
                     parentLotId: l.parentLotId,
                     childLotId: l.childLotId,
                     seasonBounded:
-                        l.type === 'DERIVATION'
-                            ? hasDerivationWindowMarker(byId.get(l.childLotId)?.attributesJson)
-                            : null,
+                        seasonState === null
+                            ? null
+                            : seasonState !== 'NOT_BOUNDED' && seasonState !== 'OUTSIDE_SEASON',
+                    seasonState,
+                    origin,
                 });
                 at = back(l);
                 lotIds.push(at);
@@ -1260,7 +1751,9 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
             item: { id: l.item.id, name: l.item.name, category: l.item.category },
             unitSymbol: l.unit.symbol,
             quantityOnHand: toNum(l.quantityOnHand),
-            fields: [...(fieldsByLot.get(l.id) ?? new Map()).entries()].map(([id, name]) => ({ id, name })),
+            fields: [...(fieldsByLot.get(l.id)?.values() ?? [])],
+            harvestFieldRecorded: harvestFieldRecorded(l.attributesJson),
+            withdrawnAt: l.withdrawnAt,
             depth,
         });
 
@@ -1275,7 +1768,16 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
                 .filter(Boolean)
                 .map((l) => withWitness(toNode(l!, down.depthById.get(l!.id)!), witnessOf(l!.id, down.parentLinkById, (k) => k.parentLotId))),
             edges,
-            completeness: { upstream: up.completeness, downstream: down.completeness },
+            completeness: { upstream, downstream },
+            fieldsTruncated: consumed.truncated,
+            unharvestedUses: unharvested.uses.map((u) => ({
+                lotId: u.lotId,
+                field: { id: u.parcelId, name: fieldNameById.get(u.parcelId) ?? u.parcelId },
+                lastUsedAt: u.lastUsedAt,
+                harvestedSince: u.harvestedSince,
+                harvestedSameDay: u.harvestedSameDay,
+            })),
+            unharvestedUsesTruncated: unharvested.truncated,
         };
-    });
+    }, { timeout: TRACE_TRANSACTION_TIMEOUT_MS });
 }

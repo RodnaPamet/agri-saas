@@ -10,7 +10,7 @@
  *
  * Contract:
  *   • one GET to the forecast endpoint with the requested daily vars,
- *   • a 15s AbortController timeout (mirrors the OpenRouter provider),
+ *   • a 15s deadline for the whole request (mirrors the OpenRouter provider),
  *   • a throw on any non-2xx,
  *   • the parallel `daily.*` arrays zipped into one row per calendar day.
  *
@@ -142,19 +142,12 @@ export async function fetchDailyWeather(
     });
     const url = `${OPEN_METEO_FORECAST_URL}?${params.toString()}`;
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? FETCH_TIMEOUT_MS);
-
-    let response: Response;
-    try {
-        response = await fetch(url, {
-            method: 'GET',
-            headers: { Accept: 'application/json' },
-            signal: controller.signal,
-        });
-    } finally {
-        clearTimeout(timeout);
-    }
+    // Not a timer cleared once headers arrive: the deadline covers the body too.
+    const response = await fetch(url, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(opts.timeoutMs ?? FETCH_TIMEOUT_MS),
+    });
 
     if (!response.ok) {
         const errorText = await response.text().catch(() => 'unknown');

@@ -92,6 +92,7 @@ const ADMIN_ONLY_ROUTES = [
     'admin/farm-claims/route.ts',
     'admin/farm-claims/[claimId]/verify/route.ts',
     'admin/farm-claims/[claimId]/dispute/route.ts',
+    'admin/farm-claims/[claimId]/reopen/route.ts',
     // #3095 — the agro calendar's override console, session door. Same
     // two-gate shape as farm-claims: the table is tenantless, so the handler
     // adds assertPlatformSupport on top of admin.manage.
@@ -123,6 +124,9 @@ const ADMIN_ONLY_ROUTES = [
     // farm's moderation history, so `admin.manage` alone would hand one farm's
     // ADMIN a list of every other farm's unexplained decisions.
     'admin/moderation/unexplained-decisions/route.ts',
+    // #3758 — open ONE notice's saved copy. Same tenantless argument, and the
+    // strongest of the set: the copy is often a private message.
+    'admin/moderation/notices/[noticeId]/snapshot/route.ts',
     'admin/companies/route.ts',
     'admin/companies/[id]/route.ts',
     // Platform-tenant gated: a price typed here renders in every tenant's
@@ -157,8 +161,12 @@ const ADMIN_ONLY_ROUTES = [
     'admin/settings/route.ts',
     // WP-2 — per-tenant module gating ("simple mode")
     'admin/modules/route.ts',
+    // The farm's dictation switch (#3902)
+    'admin/voice/route.ts',
     // БАБХ farm-record — one-per-tenant farm identity block
     'admin/farm-profile/route.ts',
+    'admin/farm-profile/eik/route.ts',
+    'admin/farm-profile/urn/route.ts',
     'admin/scim/route.ts',
     'admin/integrations/route.ts',
     'admin/integrations/diagnostics/route.ts',

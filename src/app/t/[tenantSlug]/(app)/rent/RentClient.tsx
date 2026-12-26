@@ -10,9 +10,12 @@
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
+import { useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
+import { useStartRecord } from '@/lib/hooks/use-start-record';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
+import { onlySaid, startDay, startRecordId, startText, type FormStartValues } from '@/lib/assistant/form-start';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
-import { apiPost, apiPatch, apiDelete } from '@/lib/api-client';
+import { apiPatch, apiDelete } from '@/lib/api-client';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { DataTable, createColumns, useColumnsDropdown } from '@/components/ui/table';
@@ -37,12 +40,14 @@ import {
     validateLeaseForm,
     type LeaseFormState,
 } from '@/components/agro/LeaseFormFields';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { Fab } from '@/components/ui/fab';
 import { PullToRefresh, useToastWithUndo } from '@/components/ui/hooks';
 import { ScrollToTop } from '@/components/ui/scroll-to-top';
 import { GridIcon, Plus, PenWriting, Trash } from '@/components/ui/icons/nucleo';
 import { LeaseParcelsModal, type LeaseParcelsTarget } from './LeaseParcelsModal';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 interface LeaseRow {
     id: string;
@@ -56,6 +61,8 @@ interface LeaseRow {
     endDate: string | null;
     documentRef: string | null;
     notes: string | null;
+    /** Its rent is paid out per person on «Рента за година» (#3636). */
+    paidPerPerson: boolean;
     parcel: {
         id: string;
         name: string;
@@ -76,6 +83,22 @@ interface ParcelOption {
 type FormState = LeaseFormState & { parcelId: string };
 const EMPTY_FORM: FormState = { ...EMPTY_LEASE_FORM, parcelId: '' };
 
+/** The fields of a lease that were said to the assistant, and only those (#3891). */
+function saidLease(values: FormStartValues): Partial<LeaseFormState> {
+    const kind = startText(values, 'kind');
+    return onlySaid<LeaseFormState>({
+        lessorName: startText(values, 'lessorName'),
+        lessorEik: startText(values, 'lessorEik'),
+        kind: kind === 'ARENDA' || kind === 'NAEM' ? kind : undefined,
+        rentAmount: startText(values, 'rentAmount'),
+        rentUnit: startText(values, 'rentUnit'),
+        startDate: startDay(values, 'startDate'),
+        endDate: startDay(values, 'endDate'),
+        documentRef: startText(values, 'documentRef'),
+        notes: startText(values, 'notes'),
+    });
+}
+
 export function RentClient({
     tenantSlug,
     permissions,
@@ -88,6 +111,7 @@ export function RentClient({
     const tl = useTranslations('ag.lease');
     const tc = useTranslations('common');
     const buildUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
     const tenantHref = useTenantHref();
     const triggerUndoToast = useToastWithUndo();
 
@@ -137,18 +161,83 @@ export function RentClient({
     const set = <K extends keyof FormState>(k: K, v: FormState[K]) =>
         setForm((f) => ({ ...f, [k]: v }));
 
+    const [filled, setFilled] = useState(false);
+    /** A payment the assistant was told of, for the lease that is open (#3891). */
+    const [saidPayment, setSaidPayment] = useState<{ amount?: string; season?: string } | null>(null);
+
     const openCreate = () => {
+        setFilled(false);
+        setSaidPayment(null);
         setEditingId(null);
         setForm(EMPTY_FORM);
         setError(null);
         setShowModal(true);
     };
     const openEdit = (l: LeaseRow) => {
+        setFilled(false);
+        setSaidPayment(null);
         setEditingId(l.id);
         setForm({ ...leaseToForm(l), parcelId: l.parcelId });
         setError(null);
         setShowModal(true);
     };
+
+    // What the assistant left for this page: a new lease, or a correction
+    // (#3891). Taken over into the form once, so that a list that reloads
+    // afterwards never writes over what the person has typed since.
+    const { start: leaseStart, done: forgetStart } = useFormStart('lease', permissions.canWrite);
+    const startLease = useStartRecord<LeaseRow>({
+        id: leaseStart?.record?.id,
+        rows: leases,
+        url: () => buildUrl('/leases'),
+        inside: 'leases',
+        onMissing: forgetStart,
+    });
+    useFillOnce(
+        leaseStart,
+        leaseStart?.record === undefined || startLease !== null,
+        (leaseStart) => {
+            const said = saidLease(leaseStart.values);
+            setEditingId(startLease?.id ?? null);
+            setForm(
+                startLease
+                    ? { ...leaseToForm(startLease), parcelId: startLease.parcelId, ...said }
+                    : { ...EMPTY_FORM, parcelId: startRecordId(leaseStart.values, 'chosenParcel') ?? '', ...said },
+            );
+            setError(null);
+            setFilled(true);
+            setSaidPayment(null);
+            setShowModal(true);
+        },
+        forgetStart,
+    );
+
+    // A payment is written in its lease, below the lease's own fields.
+    const { start: paymentStart, done: forgetPayment } = useFormStart('rent_payment', permissions.canWrite);
+    const paidLease = useStartRecord<LeaseRow>({
+        id: startRecordId(paymentStart?.values, 'chosenLease'),
+        rows: leases,
+        url: () => buildUrl('/leases'),
+        inside: 'leases',
+        onMissing: forgetPayment,
+    });
+    useFillOnce(
+        paymentStart,
+        paidLease !== null,
+        (paymentStart) => {
+            if (paidLease === null) return;
+            setEditingId(paidLease.id);
+            setForm({ ...leaseToForm(paidLease), parcelId: paidLease.parcelId });
+            setSaidPayment({
+                amount: startText(paymentStart.values, 'amountPaid'),
+                season: startText(paymentStart.values, 'seasonYear'),
+            });
+            setError(null);
+            setFilled(false);
+            setShowModal(true);
+        },
+        forgetPayment,
+    );
 
     const parcelComboOptions: ComboboxOption<ParcelOption>[] = useMemo(
         () =>
@@ -183,7 +272,7 @@ export function RentClient({
         setError(null);
         try {
             if (editingId) await apiPatch(buildUrl(`/leases/${editingId}`), body);
-            else await apiPost(buildUrl('/leases'), { ...body, parcelId: form.parcelId });
+            else await writeKey.post(buildUrl('/leases'), { ...body, parcelId: form.parcelId });
             setShowModal(false);
             await Promise.all([leasesQ.mutate(), rentRollQ.mutate()]);
         } catch (err) {
@@ -465,7 +554,17 @@ export function RentClient({
                 </div>
             </ListPageShell.Body>
 
-            {parcelsFor ? <LeaseParcelsModal lease={parcelsFor} onClose={() => setParcelsFor(null)} /> : null}
+            {parcelsFor ? (
+                <LeaseParcelsModal
+                    lease={parcelsFor}
+                    // Which парцели a contract lists decides whether it is paid per person.
+                    onSaved={() => {
+                        void leasesQ.mutate();
+                        void rentRollQ.mutate();
+                    }}
+                    onClose={() => setParcelsFor(null)}
+                />
+            ) : null}
             <Modal
                 showModal={showModal}
                 setShowModal={setShowModal}
@@ -478,6 +577,7 @@ export function RentClient({
                 />
                 <Modal.Form id="lease-form" onSubmit={save}>
                     <Modal.Body>
+                        <FilledByAssistant shown={filled} />
                         {error ? (
                             <div
                                 role="alert"
@@ -516,9 +616,12 @@ export function RentClient({
                                 roll so paid/outstanding stay live. */}
                             {editingId ? (
                                 <LeasePaymentsPanel
+                                    key={saidPayment ? 'said' : 'own'}
+                                    starting={saidPayment ?? undefined}
                                     leaseId={editingId}
                                     rentUnit={form.rentUnit || null}
                                     canWrite={permissions.canWrite}
+                                    paidPerPerson={leases.find((l) => l.id === editingId)?.paidPerPerson}
                                     onChanged={() => { void rentRollQ.mutate(); }}
                                 />
                             ) : null}

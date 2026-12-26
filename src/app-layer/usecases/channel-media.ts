@@ -65,13 +65,15 @@ import type { Readable } from 'node:stream';
 
 import { codedBadRequest, codedForbidden, codedNotFound } from '@/lib/errors/types';
 import { runInUserContext } from '@/lib/db-context';
-import { getStorageProvider } from '@/lib/storage';
-import { stripImageMetadata } from '@/lib/images/strip-metadata';
+import { getStorageProvider, type ByteRange } from '@/lib/storage';
+import { SOCIAL_PHOTO_MAX_DIMENSION, stripImageMetadata } from '@/lib/images/strip-metadata';
 import { sniffMimeType } from '@/lib/storage/mime-sniff';
 import { scanOrRefuse } from '@/lib/upload/ingest';
+import { assertChatMediaRoom, recordingChatMedia, reserveChatMedia } from '@/lib/upload/person-media-quota';
 
 import type { UserContext } from '../types';
 import { assertMayPost, cleanCaption, replayOf, withReplayOnRace } from './channels';
+import { resolveActingFarmId } from './person-attribution';
 
 /**
  * A photograph takes the SAME ceiling as an avatar and a DM photo.
@@ -200,6 +202,15 @@ export interface PostedMedia {
     readonly createdAt: Date;
 }
 
+/** What the text post takes too, with the same meaning (`postToChannel`). */
+interface PostAs {
+    /** «Въпрос» when `QUESTION`: a photograph of a sick plant is mostly one. */
+    kind?: 'POST' | 'QUESTION';
+    /** The farm to post as, by slug. Absent, the post carries no farm. */
+    tenantSlug?: string;
+    idempotencyKey?: string;
+}
+
 /**
  * Shared door: the three refusals every upload on this path gives, in the
  * order that refuses soonest.
@@ -234,7 +245,7 @@ function checkBytes(bytes: Buffer, max: number, accepted: Set<string>, what: str
 export async function postChannelPhoto(
     ctx: UserContext,
     channelId: string,
-    input: { bytes: Buffer; body?: string | null; idempotencyKey?: string },
+    input: PostAs & { bytes: Buffer; body?: string | null },
 ): Promise<PostedMedia> {
     // A retry whose first answer was lost returns the first post (#3195) —
     // checked FIRST, before slow mode, which would otherwise refuse the retry
@@ -251,6 +262,9 @@ export async function postChannelPhoto(
     // make the server decode an image, which is the cheap-work-for-an-outsider
     // shape the rate limiter cannot help with.
     await assertPostable(ctx, channelId);
+    const authorTenantId = await resolveActingFarmId(ctx.userId, input.tenantSlug);
+    // Early and lock-free; the insert decides.
+    await assertChatMediaRoom(ctx, input.bytes.byteLength);
 
     // SCAN FIRST, on the ORIGINAL bytes. `uploads-strip-image-metadata` gives
     // the reason: stripping DECODES caller bytes with libvips, so the scan must
@@ -274,6 +288,7 @@ export async function postChannelPhoto(
     const stripped = await stripImageMetadata(input.bytes, sniffed, {
         component: 'channel-media',
         refuseMultiPage: true,
+        maxDimension: SOCIAL_PHOTO_MAX_DIMENSION,
     });
 
     return writePost(ctx, channelId, {
@@ -281,6 +296,8 @@ export async function postChannelPhoto(
         mime: sniffed,
         body: caption,
         durationMs: null,
+        authorTenantId,
+        kind: input.kind,
         idempotencyKey: input.idempotencyKey,
     });
 }
@@ -291,7 +308,7 @@ export async function postChannelPhoto(
 export async function postChannelVoiceNote(
     ctx: UserContext,
     channelId: string,
-    input: { bytes: Buffer; durationMs: number; body?: string | null; idempotencyKey?: string },
+    input: PostAs & { bytes: Buffer; durationMs: number; body?: string | null },
 ): Promise<PostedMedia> {
     // As for a photograph: a keyed retry returns the first post (#3195).
     const replay = await replayOf(ctx.userId, input.idempotencyKey, mediaTarget(channelId));
@@ -322,6 +339,9 @@ export async function postChannelVoiceNote(
     refuseIfLocated(input.bytes);
 
     await assertPostable(ctx, channelId);
+    const authorTenantId = await resolveActingFarmId(ctx.userId, input.tenantSlug);
+    // Early and lock-free; the insert decides.
+    await assertChatMediaRoom(ctx, input.bytes.byteLength);
 
     // The scan, on bytes nothing has re-encoded. What it establishes for an
     // audio container is in this module's header: not a known-malicious
@@ -339,6 +359,8 @@ export async function postChannelVoiceNote(
         mime: sniffed,
         body: caption,
         durationMs: input.durationMs,
+        authorTenantId,
+        kind: input.kind,
         idempotencyKey: input.idempotencyKey,
     });
 }
@@ -371,8 +393,8 @@ async function assertPostable(ctx: UserContext, channelId: string): Promise<void
  * `SECURITY DEFINER` trap P8.2 records, where the write crosses RLS on a role
  * attribute nobody declared.
  *
- * An orphaned object is the accepted failure: if the insert fails after the
- * write, the bytes sit unreferenced rather than a post existing with no media.
+ * If the insert fails, the bytes are deleted again (`recordingChatMedia`), and
+ * if THAT fails they sit unreferenced rather than a post existing with no media.
  * The other order — insert, then write — would leave a post whose attachment
  * 404s, which is visible to every reader instead of to nobody.
  */
@@ -384,6 +406,8 @@ async function writePost(
         mime: string;
         body: string | null;
         durationMs: number | null;
+        authorTenantId: string | null;
+        kind?: 'POST' | 'QUESTION';
         idempotencyKey?: string;
     },
 ): Promise<PostedMedia> {
@@ -402,13 +426,14 @@ async function writePost(
     const body = media.body;
 
     // Two sends with the same key that race past the replay check: the
-    // loser's unique violation is answered with the winner's post. Its stored
-    // object is then an orphan — the failure this function already accepts.
+    // loser's unique violation is answered with the winner's post, and its own
+    // stored object is deleted.
     return withReplayOnRace(
         ctx.userId,
         media.idempotencyKey,
         mediaTarget(channelId),
-        () => runInUserContext(ctx, async (tx) => {
+        () => recordingChatMedia(ctx, key, () => runInUserContext(ctx, async (tx) => {
+            await reserveChatMedia(tx, ctx.userId, written.sizeBytes);
             const post = await tx.channelPost.create({
                 data: {
                     channelId,
@@ -418,13 +443,15 @@ async function writePost(
                     attachmentMime: media.mime,
                     attachmentBytes: written.sizeBytes,
                     attachmentSha256: written.sha256,
+                    ...(media.kind ? { kind: media.kind } : {}),
+                    ...(media.authorTenantId ? { authorTenantId: media.authorTenantId } : {}),
                     ...(media.durationMs !== null ? { attachmentDurationMs: media.durationMs } : {}),
                     ...(media.idempotencyKey ? { idempotencyKey: media.idempotencyKey } : {}),
                 },
                 select: { id: true, createdAt: true },
             });
             return { postId: post.id, createdAt: post.createdAt };
-        }),
+        })),
         (r) => ({ postId: r.id, createdAt: r.createdAt }),
     );
 }
@@ -462,7 +489,7 @@ function mediaTarget(channelId: string): { channelId: string; parentPostId: null
 export async function readChannelAttachment(
     ctx: UserContext,
     postId: string,
-): Promise<{ stream: Readable; mime: string; sha256: string | null }> {
+): Promise<StoredAttachment> {
     const post = await runInUserContext(ctx, async (tx) => {
         const row = await tx.channelPost.findUnique({
             where: { id: postId },
@@ -471,6 +498,7 @@ export async function readChannelAttachment(
                 attachmentKey: true,
                 attachmentMime: true,
                 attachmentSha256: true,
+                attachmentBytes: true,
                 deletedAt: true,
                 removedByModerationAt: true,
                 autoHiddenAt: true,
@@ -503,12 +531,35 @@ export async function readChannelAttachment(
     });
     if (!post || !post.attachmentKey || !post.attachmentMime) notThere();
 
-    // `readStream`, the same call the DM photo egress uses — synchronous and
-    // lazy, so a key that no longer exists surfaces as a stream error rather
-    // than as a rejected promise here.
-    return {
-        stream: getStorageProvider().readStream(post.attachmentKey),
-        mime: post.attachmentMime,
-        sha256: post.attachmentSha256,
-    };
+    return storedAttachment(post.attachmentKey, post.attachmentMime, post.attachmentSha256, post.attachmentBytes);
+}
+
+/**
+ * A stored attachment the caller has been ADMITTED to — the bytes are not yet
+ * open. `open(range?)` reads them, whole or one inclusive byte range, so the
+ * route can answer a `Range` request (a 206) or a HEAD without reading what it
+ * will not send. Shared with the DM photo read.
+ */
+export interface StoredAttachment {
+    readonly mime: string;
+    readonly sha256: string | null;
+    readonly sizeBytes: number;
+    readonly open: (range?: ByteRange) => Readable;
+}
+
+/**
+ * Build a {@link StoredAttachment} for a key the caller may read. The size is
+ * the one recorded at upload; only a row from before that column was written
+ * asks storage. `readStream` is synchronous and lazy, so a key that no longer
+ * exists surfaces as a stream error rather than a rejected promise here.
+ */
+export async function storedAttachment(
+    key: string,
+    mime: string,
+    sha256: string | null,
+    recordedBytes: number | null,
+): Promise<StoredAttachment> {
+    const provider = getStorageProvider();
+    const sizeBytes = recordedBytes ?? (await provider.head(key)).sizeBytes;
+    return { mime, sha256, sizeBytes, open: (range) => provider.readStream(key, range) };
 }

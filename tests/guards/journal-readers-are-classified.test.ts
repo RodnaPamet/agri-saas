@@ -63,6 +63,12 @@ const TASK_INCLUSIVE: Readonly<Record<string, string>> = {
 const MANUAL_ONLY: Readonly<Record<string, string>> = {
     'src/app-layer/ai/assistant/tools.ts':
         'the assistant answers questions ABOUT the journal, so it must describe the same register the journal page shows — and it is the one reader whose output is prose, where a task-written row would read as something the farmer wrote',
+    'src/app-layer/ai/assistant/farm-drafts.ts':
+        'finds the entry a person wants to correct among those they wrote; a task-written row is corrected as a treatment or an activity',
+    'src/app-layer/ai/assistant/changes.ts':
+        'finds the record to CORRECT; a task-written row is corrected in its task, and its journal form does not exist',
+    'src/app-layer/ai/assistant/open-screen.ts':
+        'finds the record to OPEN by its name or date; a task-written row has no page in the journal to open, so naming one would lead nowhere',
     'src/app-layer/usecases/ag-dashboard.ts':
         'the recent-entries strip sits beside the journal page; the two must not disagree about what the journal contains',
     'src/app/api/t/[tenantSlug]/journal/route.ts': 'the journal API itself',

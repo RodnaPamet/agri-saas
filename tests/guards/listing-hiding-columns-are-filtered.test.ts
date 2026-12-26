@@ -2,9 +2,9 @@
  * Every column that HIDES a listing is honoured at every read that serves one
  * (#2865).
  *
- * There are two such columns now and there was one before:
- * `suppressedForDeletionAt` (#1655 — the seller asked to delete their account)
- * and `removedByModerationAt` (#2865 — a moderator removed it). Each was added
+ * There are three such columns: `suppressedForDeletionAt` (#1655 — the seller
+ * asked to delete their account), `removedByModerationAt` (#2865 — a moderator
+ * removed it) and `hiddenForSuspensionAt` (#3851 — the seller is suspended). Each was added
  * with a sweep of the read paths, and #1655's sweep found FOUR that needed it
  * including one — `openExchangeThread` — that filtered on `id` alone, so a
  * saved link could start a conversation against a listing the feed had already
@@ -51,6 +51,10 @@ const HIDING_COLUMNS: readonly { readonly column: string; readonly why: string }
         column: 'removedByModerationAt',
         why: '#2865 — a moderator removed it on a notice, and the Art 17 statement of reasons says so. Reversible on appeal, which is why it is a nullable column and not a delete.',
     },
+    {
+        column: 'hiddenForSuspensionAt',
+        why: '#3851 — the seller\'s account is suspended, so nobody can answer a buyer. Cleared by lifting the suspension, for exactly the listings the suspension hid.',
+    },
 ];
 
 /**
@@ -74,7 +78,7 @@ const MAY_SEE_HIDDEN: Record<string, string> = {
         'Reads `removedByModerationAt` IN ORDER TO CLEAR IT — the restore verb (#2867). It is the one read in the repo whose whole purpose is a hidden listing: a reverse-the-removal path that could not see a removed row could never reverse one. It deliberately does NOT consult `suppressedForDeletionAt` either, and that is the sharper half of the reason — a seller mid-account-deletion has a listing hidden for a cause this verb has no business touching, so a restore must clear its own column and leave that one alone.',
     'app-layer/usecases/trust-safety.ts::captureSnapshot':
         'Captures the EVIDENCE for a notice. It must read a listing a moderator has already removed, or acting on a second notice about the same listing would find nothing to capture.',
-    'app-layer/usecases/statement-queue.ts::resolveContentRecipient':
+    'app-layer/usecases/statement-queue.ts::resolveContentRecipients':
         'Resolves the Art 17 recipient from the listing a notice named. It runs AFTER the removal by construction, so filtering here would make a statement unqueueable for exactly the decisions that require one.',
     'app-layer/usecases/personal-data-export.ts::exportPersonalData':
         'Art 15. A listing we removed is still the person\'s own data and they are entitled to a copy of it — withholding it would make the export quieter precisely where the person has most reason to ask.',
@@ -155,7 +159,7 @@ describe('every listing-hiding column is filtered at every read (#2865)', () => 
         for (const { column } of HIDING_COLUMNS) {
             expect(schema).toContain(`${column} `);
         }
-        expect(HIDING_COLUMNS.length).toBeGreaterThanOrEqual(2);
+        expect(HIDING_COLUMNS.length).toBeGreaterThanOrEqual(3);
     });
 
     it('§1 reports its denominator', () => {

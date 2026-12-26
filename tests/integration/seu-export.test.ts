@@ -16,6 +16,7 @@ import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { makeRequestContext } from '../helpers/make-context';
 import { loadShpjs } from '@/lib/spatial/parse';
 import { buildSeuExport, previewSeuExport } from '@/app-layer/usecases/seu-export';
+import { MAX_TERMINAL_PACK_PARCELS } from '@/lib/spatial/limits';
 import { buildTerminalExport } from '@/app-layer/usecases/terminal-export';
 
 const globalPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
@@ -47,8 +48,8 @@ describe('СЕУ export — execution status', () => {
 });
 
 describeFn('СЕУ export — real PostGIS', () => {
-    const A = makeRequestContext('READER', { tenantId: TENANT_A });
-    const B = makeRequestContext('READER', { tenantId: TENANT_B });
+    const A = makeRequestContext('AUDITOR', { tenantId: TENANT_A });
+    const B = makeRequestContext('AUDITOR', { tenantId: TENANT_B });
     let locationId = '';
 
     async function parcel(name: string, wkt: string, opts: { cadastralId?: string; multi?: boolean } = {}) {
@@ -114,6 +115,20 @@ describeFn('СЕУ export — real PostGIS', () => {
         expect((await previewSeuExport(A, null)).parcels).toBe(4);
         expect(await previewSeuExport(B, null)).toEqual({ parcels: 0, records: 0, rejected: [] });
         expect((await previewSeuExport(B, locationId)).parcels).toBe(0);
+    });
+
+    it('the GPS pack refuses more parcels than it can build, before reading any of them', async () => {
+        // 1,001 with an outline. The other cases read the block above.
+        const big = await globalPrisma.location.create({ data: { tenantId: TENANT_B, name: 'Голям' } });
+        await globalPrisma.$executeRawUnsafe(
+            `INSERT INTO "Parcel" ("id","tenantId","locationId","name","areaHa","geometry","createdAt","updatedAt")
+             SELECT gen_random_uuid()::text, $1, $2, 'P' || n, 1,
+                    ST_Multi(ST_MakeEnvelope(24.3, 43.1, 24.301, 43.101, 4326)), NOW(), NOW()
+             FROM generate_series(1, $3::int) n`,
+            TENANT_B, big.id, MAX_TERMINAL_PACK_PARCELS + 1,
+        );
+        await expect(buildTerminalExport(B, null)).rejects.toMatchObject({ code: 'TERMINAL_EXPORT_TOO_MANY_PARCELS' });
+        await expect(buildTerminalExport(B, big.id)).rejects.toMatchObject({ code: 'TERMINAL_EXPORT_TOO_MANY_PARCELS' });
     });
 
     it('the GPS pack: boundaries and one AB line per parcel; only the invalid outline is left out', async () => {

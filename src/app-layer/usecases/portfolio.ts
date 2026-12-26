@@ -75,6 +75,19 @@ function assertCanViewPortfolio(ctx: OrgContext): void {
     }
 }
 
+/**
+ * Rows from inside a farm, as opposed to its daily aggregates. Checked HERE
+ * rather than by each caller: `withTenantDb` binds a farm id and nothing about
+ * the person, so row-level security does not refuse an org member who has no
+ * membership in that farm. A route had this check and a page did not.
+ */
+function assertCanDrillDown(ctx: OrgContext): void {
+    assertCanViewPortfolio(ctx);
+    if (!ctx.permissions.canDrillDown) {
+        throw forbidden('Drill-down access is restricted to org admins');
+    }
+}
+
 // ═════════════════════════════════════════════════════════════════════
 // Shared base-data loader + pure projections
 // ═════════════════════════════════════════════════════════════════════
@@ -82,11 +95,11 @@ function assertCanViewPortfolio(ctx: OrgContext): void {
 // `getPortfolioSummary` and `getPortfolioTenantHealth` both rely on
 // the same two upstream reads:
 //
-//   1. PortfolioRepository.getOrgTenantIds(orgId)
+//   1. PortfolioRepository.getOrgTenantIds(orgId, userId)
 //   2. PortfolioRepository.getLatestSnapshots(tenantIds)
 //
 // Epic E.3 — the cross-usecase deduplication moved to the canonical
-// `getPortfolioData(orgId, options)` helper in
+// `getPortfolioData(orgId, userId, options)` helper in
 // `./portfolio-data.ts`. That helper memoises both reads PER
 // REQUEST (keyed on the AsyncLocalStorage RequestContext via a
 // WeakMap), so multiple usecases composed in the same request — e.g.
@@ -223,7 +236,7 @@ export async function getPortfolioSummary(
     ctx: OrgContext,
 ): Promise<PortfolioSummary> {
     assertCanViewPortfolio(ctx);
-    const base = await getPortfolioData(ctx.organizationId);
+    const base = await getPortfolioData(ctx.organizationId, ctx.userId);
     return projectPortfolioSummary(ctx, base);
 }
 
@@ -233,7 +246,7 @@ export async function getPortfolioTenantHealth(
     ctx: OrgContext,
 ): Promise<TenantHealthRow[]> {
     assertCanViewPortfolio(ctx);
-    const base = await getPortfolioData(ctx.organizationId);
+    const base = await getPortfolioData(ctx.organizationId, ctx.userId);
     return projectPortfolioTenantHealth(base);
 }
 
@@ -310,15 +323,15 @@ async function fanOutPerTenant<TRow>(
 
 // ── Auditor fan-out integrity check ───────────────────────────────────
 //
-// Cross-tenant drill-down relies on the org-admin's auto-provisioned
-// AUDITOR `TenantMembership` in every child tenant of the org — the
-// `withTenantDb(tenantId, ...)` callback runs as `app_user` and the
-// per-tenant query gets through RLS BECAUSE the user has SOME
-// membership in that tenant. Without a membership row the per-tenant
-// query returns zero rows and the drill-down silently shows "no
-// issues found", which is dangerously misleading when the real
-// problem is that auto-provisioning got out of sync (manual delete,
-// failed deploy, rare race during tenant creation, etc.).
+// An org admin holds an auto-provisioned AUDITOR `TenantMembership` in
+// every child tenant. RLS does NOT check it: `withTenantDb(tenantId, …)`
+// binds the tenant and never the person, so a query would answer for a
+// tenant the user has no membership in. Who may drill down at all is
+// `assertCanDrillDown`; which tenants they reach is this check. It also
+// reports the gap, because a tenant left out of the list otherwise reads
+// as "no issues found" when the real problem is that auto-provisioning
+// got out of sync (manual delete, failed deploy, a race during tenant
+// creation).
 //
 // `checkAuditorFanOutIntegrity` runs ONCE before iteration. It:
 //
@@ -331,8 +344,7 @@ async function fanOutPerTenant<TRow>(
 //      ops can correlate with the auto-provisioning service logs.
 //   4. Returns the filtered subset of accessible tenants so the
 //      iteration only touches tenants where the user has SOME
-//      membership row — preserving the existing RLS contract while
-//      avoiding "phantom empty" results from inaccessible tenants.
+//      membership row.
 //
 // The check accepts ANY membership role (not strictly AUDITOR). The
 // auto-provisioning service writes AUDITOR rows tagged with
@@ -400,8 +412,8 @@ async function checkAuditorFanOutIntegrity(
 export async function getOverdueEvidenceAcrossOrg(
     ctx: OrgContext,
 ): Promise<OverdueEvidenceRow[]> {
-    assertCanViewPortfolio(ctx);
-    const { tenants } = await getPortfolioData(ctx.organizationId, {
+    assertCanDrillDown(ctx);
+    const { tenants } = await getPortfolioData(ctx.organizationId, ctx.userId, {
         includeSnapshots: false,
     });
     const integrity = await checkAuditorFanOutIntegrity(ctx, tenants);
@@ -468,7 +480,7 @@ export async function getPortfolioTrends(
     // Trends only needs the tenantIds; skip the snapshots fetch.
     // In-request memoisation still hits when the trends usecase runs
     // alongside summary/health (e.g. inside getPortfolioOverview).
-    const { tenants } = await getPortfolioData(ctx.organizationId, {
+    const { tenants } = await getPortfolioData(ctx.organizationId, ctx.userId, {
         includeSnapshots: false,
     });
     const tenantIds = tenants.map((t) => t.id);
@@ -523,7 +535,7 @@ export async function getPortfolioOverview(
     // for cross-usecase deduplication paths like the CSV export
     // route which composes 5 separate usecases; here we already
     // have the shape we want.)
-    const tenants = await PortfolioRepository.getOrgTenantIds(ctx.organizationId);
+    const tenants = await PortfolioRepository.getOrgTenantIds(ctx.organizationId, ctx.userId);
     const tenantIds = tenants.map((t) => t.id);
 
     const [snapshots, trendRows] = await Promise.all([
@@ -629,10 +641,10 @@ export async function listOverdueEvidenceAcrossOrg(
     ctx: OrgContext,
     input: PaginatedDrillDownInput = {},
 ): Promise<PaginatedDrillDownResult<OverdueEvidenceRow>> {
-    assertCanViewPortfolio(ctx);
+    assertCanDrillDown(ctx);
     const limit = clampPageLimit(input.limit);
     const cursor = decodeJson<EvidenceCursor>(input.cursor);
-    const { tenants } = await getPortfolioData(ctx.organizationId, {
+    const { tenants } = await getPortfolioData(ctx.organizationId, ctx.userId, {
         includeSnapshots: false,
     });
     const now = new Date();

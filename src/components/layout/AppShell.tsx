@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { usePathname } from 'next/navigation';
+import { useParams, usePathname } from 'next/navigation';
 import { signOutAndPurge } from '@/lib/auth/sign-out';
 import { SidebarContent, MobileDrawer } from '@/components/layout/SidebarNav';
 import { OrgSidebarContent } from '@/components/layout/OrgSidebarNav';
@@ -11,6 +11,7 @@ import { cn } from '@/lib/cn';
 import { BreadcrumbsProvider } from './breadcrumbs-store';
 import { TopChrome } from './TopChrome';
 import { BottomTabBar } from './BottomTabBar';
+import { AssistantPanel } from '@/components/assistant/AssistantPanel';
 
 // ─── Types ───
 
@@ -100,6 +101,8 @@ interface AppShellProps {
      * display-side half of the lockdown.
      */
     operator?: boolean;
+    /** Whether this person has the assistant on the website (#3903). */
+    assistant?: boolean;
     children: React.ReactNode;
 }
 
@@ -130,8 +133,13 @@ export function AppShell({
     appName: _appName,
     variant = 'tenant',
     operator = false,
+    assistant = false,
     children,
 }: AppShellProps) {
+    const farmSlug = useParams()?.tenantSlug;
+    const [assistantOpen, setAssistantOpen] = useState(false);
+    const closeAssistant = useCallback(() => setAssistantOpen(false), []);
+    const hasAssistant = assistant && !operator && typeof farmSlug === 'string';
     const [drawerOpen, setDrawerOpen] = useState(false);
     // Desktop sidebar collapse (icon rail). Persisted so the choice survives
     // navigation + reloads. The mobile drawer is never collapsed.
@@ -212,6 +220,7 @@ export function AppShell({
                         sidebarCollapsed ? 'md:w-14' : 'md:w-[180px]',
                     )}
                     data-collapsed={sidebarCollapsed ? 'true' : 'false'}
+                    data-shell-menu
                 >
                     <SidebarCollapseProvider collapsed={sidebarCollapsed}>
                         <Sidebar
@@ -244,12 +253,18 @@ export function AppShell({
                     chrome AND the page tree so pages can push
                     breadcrumbs from any depth. */}
                 <BreadcrumbsProvider>
-                    <TopChrome
-                        variant={variant}
-                        operator={operator}
-                        user={user}
-                        onMobileMenuClick={openDrawer}
-                    />
+                    {/* `data-shell-menu`: left out when the phone app shows
+                        one of these pages itself (globals.css). */}
+                    <div className="contents" data-shell-menu>
+                        <TopChrome
+                            variant={variant}
+                            operator={operator}
+                            user={user}
+                            onMobileMenuClick={openDrawer}
+                            onAssistantClick={hasAssistant ? () => setAssistantOpen((was) => !was) : undefined}
+                            assistantOpen={assistantOpen}
+                        />
+                    </div>
 
                 {/* Inner content container.
                     Mobile: just padding + max-width + centering.
@@ -279,12 +294,19 @@ export function AppShell({
                         <div
                             aria-hidden="true"
                             data-testid="bottom-tab-spacer"
+                            data-shell-menu
                             className="md:hidden h-[calc(3.5rem+env(safe-area-inset-bottom))]"
                         />
                     )}
                 </div>
                 </BreadcrumbsProvider>
             </main>
+
+            {/* Beside the pages and not inside one: the conversation goes on
+                while the person moves between them (#3903). */}
+            {hasAssistant && (
+                <AssistantPanel key={farmSlug} farmSlug={farmSlug} open={assistantOpen} onClose={closeAssistant} />
+            )}
 
             {/* One-thumb mobile navigation — a fixed bottom-tab bar for the
                 five most-used field surfaces (md:hidden). The hamburger

@@ -9,6 +9,11 @@ jest.mock('@/lib/prisma', () => ({
     prisma: { sourceDocumentDiscovery: { findUnique: (...a: unknown[]) => findUnique(...a), updateMany: (...a: unknown[]) => updateMany(...a) } },
 }));
 
+let mockRedis: unknown = null;
+jest.mock('@/lib/redis', () => ({ getRedis: () => mockRedis }));
+
+import RedisMock from 'ioredis-mock';
+
 import { parseKeyPoints, MAX_POINTS } from '@/app-layer/ai/mzh-key-points';
 import { keyPointsForMzhDocument } from '@/app-layer/usecases/mzh-key-points';
 import { makeRequestContext } from '../helpers/make-context';
@@ -26,6 +31,7 @@ const row = (over: Record<string, unknown> = {}) => ({
 const three = ['Наредба за млади фермери.', 'Срок до 31 март.', 'До 25 000 евро.'];
 
 beforeEach(() => {
+    mockRedis = null;
     findUnique.mockReset();
     updateMany.mockReset().mockResolvedValue({ count: 1 });
 });
@@ -82,7 +88,10 @@ describe('keyPointsForMzhDocument', () => {
 
     it('serves the points another tap stored first', async () => {
         const theirs = ['Тяхна първа.', 'Тяхна втора.', 'Тяхна трета.'];
-        findUnique.mockResolvedValueOnce(row()).mockResolvedValueOnce({ keyPoints: theirs });
+        findUnique
+            .mockResolvedValueOnce(row())
+            .mockResolvedValueOnce({ keyPoints: [] })
+            .mockResolvedValueOnce({ keyPoints: theirs });
         updateMany.mockResolvedValue({ count: 0 });
         expect(await keyPointsForMzhDocument(ctx, 'doc-1', deps())).toEqual({ state: 'ok', points: theirs });
     });
@@ -114,5 +123,56 @@ describe('keyPointsForMzhDocument', () => {
             write: jest.fn(async () => ['<b>Наредба</b> за млади фермери.', 'Срок до 31 март.', 'До 25 000 евро.']),
         }));
         expect(out).toEqual({ state: 'ok', points: ['Наредба за млади фермери.', 'Срок до 31 март.', 'До 25 000 евро.'] });
+    });
+});
+
+describe('one paid call per document', () => {
+    const redis = new RedisMock();
+    let stored: string[] = [];
+    beforeEach(async () => {
+        await redis.flushall();
+        mockRedis = redis;
+        stored = [];
+        findUnique.mockImplementation(async () =>
+            row({ keyPoints: stored, keyPointsAt: stored.length ? new Date() : null }),
+        );
+        updateMany.mockImplementation(async (a: { data: { keyPoints: string[] } }) => {
+            stored = a.data.keyPoints;
+            return { count: 1 };
+        });
+    });
+    const deps = (write: jest.Mock) => ({ readText: async () => 'текст', write, configured: () => true });
+
+    it('when several people tap at once, and all of them get the points', async () => {
+        const write = jest.fn(async () => {
+            await new Promise((r) => setTimeout(r, 100));
+            return three;
+        });
+        const all = await Promise.all(
+            Array.from({ length: 5 }, () => keyPointsForMzhDocument(ctx, 'doc-1', deps(write))),
+        );
+        expect(write).toHaveBeenCalledTimes(1);
+        for (const r of all) expect(r).toEqual({ state: 'ok', points: three });
+    });
+
+    it('when the answer is unusable, until the hour is up', async () => {
+        const write = jest.fn(async (): Promise<string[] | null> => null);
+        await keyPointsForMzhDocument(ctx, 'doc-1', deps(write));
+        expect(await keyPointsForMzhDocument(ctx, 'doc-1', deps(write))).toEqual({ state: 'unavailable' });
+        expect(write).toHaveBeenCalledTimes(1);
+
+        const [key] = await redis.keys('failed:*');
+        expect(await redis.ttl(key)).toBeLessThanOrEqual(60 * 60);
+        await redis.del(key);
+        write.mockResolvedValue(three);
+        expect(await keyPointsForMzhDocument(ctx, 'doc-1', deps(write))).toEqual({ state: 'ok', points: three });
+    });
+
+    it('and without Redis a failure is retried, as before', async () => {
+        mockRedis = null;
+        const write = jest.fn(async () => null);
+        await keyPointsForMzhDocument(ctx, 'doc-1', deps(write));
+        await keyPointsForMzhDocument(ctx, 'doc-1', deps(write));
+        expect(write).toHaveBeenCalledTimes(2);
     });
 });

@@ -17,23 +17,15 @@
  * total counts each field once.
  */
 import type { RequestContext } from '../types';
-import { assertCanRead } from '../policies/common';
+import { assertCanRead, assertNotWithheld } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
+import { currentHarvestYear } from '@/lib/grain/harvest-year';
 import { fieldSettlement } from './cadastre-search';
 
 /** Fields read at most; a farm with more is told the report is cut short. */
 const MAX_FIELDS = 2_000;
 /** Crop records read at most. */
 const MAX_SEASONS = 20_000;
-
-/** The harvest year a date falls in, in Sofia: October on is next year's. */
-export function currentHarvestYear(now: Date = new Date()): number {
-    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Sofia', year: 'numeric', month: 'numeric' })
-        .formatToParts(now);
-    const year = Number(parts.find((p) => p.type === 'year')?.value);
-    const month = Number(parts.find((p) => p.type === 'month')?.value);
-    return month >= 10 ? year + 1 : year;
-}
 
 export interface DistrictField {
     id: string;
@@ -83,6 +75,7 @@ export async function getFieldsByDistrict(
     options: { year?: number; now?: Date } = {},
 ): Promise<FieldsByDistrict> {
     assertCanRead(ctx);
+    assertNotWithheld(ctx, 'reports.view');
     const currentYear = currentHarvestYear(options.now);
     const year = options.year ?? currentYear;
 

@@ -73,10 +73,10 @@ describe('evidence-expiry-monitor: ownerUserId in DueItems', () => {
         jest.mock('@/lib/prisma', () => ({
             __esModule: true,
             default: {
-                evidence: { findMany: (...args: unknown[]) => mockEvidenceFindMany(...args) },
+                evidence: { groupBy: jest.fn(async () => [{ tenantId: 'tenant-1' }]), findMany: (...args: unknown[]) => mockEvidenceFindMany(...args) },
             },
             prisma: {
-                evidence: { findMany: (...args: unknown[]) => mockEvidenceFindMany(...args) },
+                evidence: { groupBy: jest.fn(async () => [{ tenantId: 'tenant-1' }]), findMany: (...args: unknown[]) => mockEvidenceFindMany(...args) },
             },
         }));
     });

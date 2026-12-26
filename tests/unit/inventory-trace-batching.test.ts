@@ -21,9 +21,10 @@ jest.mock('@/lib/db-context', () => ({
 const getLotsByIds = jest.fn();
 const listParentLinks = jest.fn();
 const listChildLinks = jest.fn();
-const findConsumptionParcels = jest.fn();
+const findConsumptionFields = jest.fn();
+const findUnharvestedUses = jest.fn();
 jest.mock('@/app-layer/repositories/InventoryRepository', () => ({
-    InventoryRepository: { getLotsByIds, listParentLinks, listChildLinks, findConsumptionParcels },
+    InventoryRepository: { getLotsByIds, listParentLinks, listChildLinks, findConsumptionFields, findUnharvestedUses },
 }));
 
 import { traceLot } from '@/app-layer/usecases/inventory';
@@ -34,6 +35,7 @@ function lot(id: string) {
         lotCode: id.toUpperCase(),
         quantityOnHand: 0,
         attributesJson: null,
+        withdrawnAt: null,
         receivedAt: null,
         item: { id: `item-${id}`, name: `Item ${id}`, category: 'PESTICIDE' },
         unit: { id: 'u', symbol: 'L' },
@@ -45,7 +47,8 @@ beforeEach(() => {
     fakeDb.parcel.findMany.mockResolvedValue([]);
     // getLotsByIds returns a lot per requested id (root check + final fetch).
     getLotsByIds.mockImplementation((_db: unknown, _ctx: unknown, ids: string[]) => ids.map(lot));
-    findConsumptionParcels.mockResolvedValue([]);
+    findConsumptionFields.mockResolvedValue({ pairs: [], truncated: false });
+    findUnharvestedUses.mockResolvedValue({ uses: [], truncated: false });
     // Descendants: none (keeps the test focused on the ancestor walk).
     listChildLinks.mockResolvedValue([]);
 });
@@ -83,7 +86,7 @@ describe('traceLot — batched BFS (no N+1)', () => {
         const finalFetch = getLotsByIds.mock.calls.at(-1)![2];
         expect([...finalFetch].sort()).toEqual(['R', 'g1', 'p1', 'p2'].sort());
         // Consumption-parcel resolution is one batched call, not per-lot.
-        expect(findConsumptionParcels).toHaveBeenCalledTimes(1);
+        expect(findConsumptionFields).toHaveBeenCalledTimes(1);
 
         expect(result.root.id).toBe('R');
         expect(result.ancestors.map((a) => a.id).sort()).toEqual(['g1', 'p1', 'p2']);

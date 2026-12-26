@@ -1,13 +1,13 @@
 /**
  * GET the bytes of a farm document, for preview (#2495, step 2).
  *
- * THIS ROUTE IS THE AV EGRESS GATE for the library. `ingestUploadedFile`
- * writes bytes before the scan resolves, and the argument that makes that
- * safe is that every read asks `isDownloadAllowed` first. The gate itself
+ * THIS ROUTE IS THE AV EGRESS GATE for the library. The library keeps a file
+ * the scanner could not check, and the argument that makes that safe is that
+ * every read asks `isDownloadAllowed` first. The gate itself
  * lives in `downloadFarmDocument`, which is registered in `USECASE_SEAMS` in
  * `download-route-gate-reachability` — a route that streamed bytes without
  * reaching it would not just leak one file, it would retroactively remove the
- * reason uploads may hit disk unscanned.
+ * reason a file nobody vouched for may be stored.
  *
  * `inline`, because this is a preview surface rather than a download one. The
  * disposition is safe here precisely BECAUSE the gate above ran: the deleted

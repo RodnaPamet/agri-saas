@@ -139,6 +139,22 @@ describe('the page does not navigate before the server confirms', () => {
     });
 });
 
+describe('a refusal is not a doubt', () => {
+    it('shows what the server said when the entry moved stock', async () => {
+        // Break: «we could not confirm the delete, reload» for an entry the
+        // server refused and will refuse again — with no word on what to do.
+        const { ApiClientError } = jest.requireActual('@/lib/api-client');
+        await act(async () => { render(<JournalDetailPage />); });
+        await act(async () => { clickDelete(); });
+        const said = 'This harvest created a lot in stock, so it cannot be deleted.';
+        await act(async () => { captured.onError?.(new ApiClientError(said, 'JOURNAL_HARVEST_HAS_LOT', 409)); });
+
+        expect(screen.getByText(said)).toBeInTheDocument();
+        expect(screen.queryByText(/did not confirm the delete/i)).toBeNull();
+        expect(push).not.toHaveBeenCalled();
+    });
+});
+
 describe('the undo window is interlocked', () => {
     it('disables Edit while a delete is pending — the work-loss path', async () => {
         // Without this the fix INTRODUCES a defect: an edit saved inside the

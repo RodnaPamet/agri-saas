@@ -45,6 +45,7 @@ import * as React from 'react';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { Button } from '@/components/ui/button';
+import { CopyButton } from '@/components/ui/copy-button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { FormField } from '@/components/ui/form-field';
@@ -57,9 +58,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup } from '@/components/ui/toggle-group';
 import { Heading } from '@/components/ui/typography';
 import { apiPost } from '@/lib/api-client';
-import { formatDate } from '@/lib/format-date';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+
+import { NoticeEvidencePanel } from './NoticeEvidencePanel';
+import { refusalReason } from './refusal-reason';
 
 interface NoticeWire {
     id: string;
@@ -72,6 +76,8 @@ interface NoticeWire {
     detail: string | null;
     snapshot: { capturedAt: string; captureError: string | null } | null;
     subjectNoticeCount: number;
+    farm: { displayName: string | null; handle: string | null; handleChanged: boolean } | null;
+    latestAction: { id: string; actionKind: string } | null;
 }
 
 const STATUSES = ['RECEIVED', 'TRIAGED', 'ACTIONED', 'REJECTED'] as const;
@@ -90,6 +96,7 @@ type Outcome =
     | 'NOT_PERFORMABLE'
     | 'SUSPEND_TARGET_REQUIRED'
     | 'ALREADY_DECIDED'
+    | 'REFUSED'
     | 'FAILED';
 
 export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
@@ -99,6 +106,7 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
     // label, and the i18n guards cannot see that: parity compares the two
     // CATALOGUES to each other, so duplicated copy is perfectly balanced.
     const tReason = useTranslations('trustSafety.report.reason');
+    const { formatDate } = useDateFormat();
     const apiUrl = useTenantApiUrl();
 
     const [status, setStatus] = React.useState<Status>('RECEIVED');
@@ -108,6 +116,13 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
     const [suspendUserId, setSuspendUserId] = React.useState('');
     const [busy, setBusy] = React.useState(false);
     const [outcome, setOutcome] = React.useState<Outcome | null>(null);
+    /**
+     * The id the decision just recorded. «Възстанови» and the statement form
+     * ask for an action id, and nothing else on the page had shown one.
+     */
+    const [lastActionId, setLastActionId] = React.useState<string | null>(null);
+    /** The server's own sentence for a refusal this console has no arm for. */
+    const [refusal, setRefusal] = React.useState<string | null>(null);
 
     const { data, error, isLoading, mutate } = useTenantSWR<{ notices: NoticeWire[] }>(
         `/admin/moderation/notices?status=${status}`,
@@ -126,6 +141,16 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
         setOutcome(null);
     }
 
+    /**
+     * Put an account from the evidence into the decision. It never picks the
+     * OUTCOME: naming who wrote something is not deciding to lock them out.
+     * A form already open for this notice keeps what was typed in it.
+     */
+    function fillAccount(noticeId: string, userId: string) {
+        if (openId !== noticeId) openFor(noticeId);
+        setSuspendUserId(userId);
+    }
+
     const needsAccount = WITHHOLDS_ACCESS.includes(kind);
     const canSubmit =
         rationale.trim().length > 0 && (!needsAccount || suspendUserId.trim().length > 0);
@@ -134,12 +159,13 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
         setBusy(true);
         setOutcome(null);
         try {
-            await apiPost(`${apiUrl}/admin/moderation/notices`, {
+            const res = await apiPost<{ actionId: string; status: string }>(apiUrl('/admin/moderation/notices'), {
                 reportId,
                 actionKind: kind,
                 rationale: rationale.trim(),
                 ...(needsAccount ? { suspendUserId: suspendUserId.trim() } : {}),
             });
+            setLastActionId(res?.actionId ?? null);
             setOutcome('ACTED');
             setOpenId(null);
             await mutate();
@@ -163,7 +189,14 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                 setOpenId(null);
                 await mutate();
             }
-            else setOutcome('FAILED');
+            else {
+                // Any other coded refusal (MODERATION_SUBJECT_GONE,
+                // SUSPEND_TARGET_NOT_FOUND, …) says WHY in the moderator's
+                // language; only a failure with no reason is "try again".
+                const reason = refusalReason(err);
+                setRefusal(reason);
+                setOutcome(reason ? 'REFUSED' : 'FAILED');
+            }
         } finally {
             setBusy(false);
         }
@@ -204,7 +237,10 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                 />
 
                 {outcome === 'ACTED' ? (
-                    <InlineNotice variant="success">{t('outcome.ACTED')}</InlineNotice>
+                    <InlineNotice variant="success">
+                        <span>{t('outcome.ACTED')}</span>
+                        {lastActionId ? <ActionIdLine id={lastActionId} /> : null}
+                    </InlineNotice>
                 ) : null}
                 {/* At the TOP, like ACTED: the refresh removes the decided
                     notice, and its panel with it. */}
@@ -253,12 +289,50 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                                     {n.snapshot === null
                                         ? t('evidenceNone')
                                         : n.snapshot.captureError
-                                            ? t('evidenceFailed')
+                                            // With its REASON: the runbooks ask the
+                                            // moderator to note why nothing was kept.
+                                            ? t('evidenceFailed', { reason: n.snapshot.captureError })
                                             : t('evidenceCaptured')}
                                 </span>
                             </div>
 
+                            {/* A PROFILE notice names an ADDRESS; the decision acts on the
+                                farm that address named when it was filed. Show that farm,
+                                and say so loudly when the address has since moved. */}
+                            {n.farm ? (
+                                <p className="text-content-muted">
+                                    {t('profileFarm', {
+                                        name: n.farm.displayName ?? '—',
+                                        handle: n.farm.handle ?? '—',
+                                    })}
+                                </p>
+                            ) : null}
+                            {n.farm?.handleChanged ? (
+                                <InlineNotice variant="warning">
+                                    {t('profileHandleChanged', {
+                                        reported: n.subjectId,
+                                        current: n.farm.handle ?? '—',
+                                    })}
+                                </InlineNotice>
+                            ) : null}
+
                             {n.detail ? <p>{n.detail}</p> : null}
+
+                            {/* A decided notice shows the id of its newest decision —
+                                what «Възстанови» and the statement form ask for. */}
+                            {n.latestAction ? <ActionIdLine id={n.latestAction.id} /> : null}
+
+                            {/* The saved copy is fetched only on request, and the
+                                server records each opening (#3758). Offered only
+                                where a copy exists — opening nothing would still
+                                write an audit entry for no reason. */}
+                            {n.snapshot && !n.snapshot.captureError ? (
+                                <NoticeEvidencePanel
+                                    apiUrl={apiUrl}
+                                    noticeId={n.id}
+                                    onUseAccount={(id) => fillAccount(n.id, id)}
+                                />
+                            ) : null}
 
                             {openId === n.id ? (
                                 <div className="space-y-default">
@@ -312,6 +386,12 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                                                 onChange={(e) => setSuspendUserId(e.target.value)}
                                             />
                                         </FormField>
+                                    ) : suspendUserId ? (
+                                        // The field is not on screen for this outcome, so
+                                        // say what the click did.
+                                        <p className="text-content-muted" role="status">
+                                            {t('accountReady', { id: suspendUserId })}
+                                        </p>
                                     ) : null}
 
                                     {outcome === 'NOT_PERFORMABLE' ? (
@@ -328,6 +408,9 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                                         <InlineNotice variant="warning">
                                             {t('outcome.NOT_FOUND')}
                                         </InlineNotice>
+                                    ) : null}
+                                    {outcome === 'REFUSED' && refusal ? (
+                                        <InlineNotice variant="warning">{refusal}</InlineNotice>
                                     ) : null}
                                     {outcome === 'FAILED' ? (
                                         <InlineNotice variant="error">
@@ -358,5 +441,21 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                 </div>
             </ListPageShell.Body>
         </ListPageShell>
+    );
+}
+
+/** «Номер на решението: ma-…» with a copy button — the id the other forms ask for. */
+function ActionIdLine({ id }: { id: string }) {
+    const t = useTranslations('moderationQueue');
+    return (
+        <span className="flex flex-wrap items-center gap-tight text-content-muted">
+            <span>{t('actionId', { id })}</span>
+            <CopyButton
+                value={id}
+                label={t('copyActionId')}
+                successMessage={t('actionIdCopied')}
+                errorMessage={t('actionIdCopyFailed')}
+            />
+        </span>
     );
 }

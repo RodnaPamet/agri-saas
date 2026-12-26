@@ -28,6 +28,9 @@ let deviceRows: Array<{ platform: string; _count: { _all: number } }> = [
     { platform: 'IOS', _count: { _all: 1 } },
 ];
 
+/** The recipient's ACTIVE membership; null once they left the farm. */
+let membershipRow: { user: { id: string } } | null = { user: { id: 'u' } };
+
 jest.mock('@/lib/db-context', () => ({
     __esModule: true,
     runInTenantContext: (_ctx: unknown, cb: (db: unknown) => unknown) =>
@@ -38,6 +41,7 @@ jest.mock('@/lib/db-context', () => ({
                     return notificationCount;
                 },
             },
+            tenantMembership: { findFirst: async () => membershipRow },
             userNotificationPreference: { findUnique: async () => preferenceRow },
             pushSubscription: { groupBy: async () => deviceRows },
         }),
@@ -88,6 +92,7 @@ beforeEach(() => {
     userRow = { uiLanguage: 'bg' };
     tenantRow = { slug: 'acme' };
     preferenceRow = null;
+    membershipRow = { user: { id: 'u' } };
     deviceRows = [
         { platform: 'WEB', _count: { _all: 1 } },
         { platform: 'IOS', _count: { _all: 1 } },
@@ -210,11 +215,14 @@ describe('runPushSummary', () => {
         expect(apns).toHaveBeenCalledTimes(1);
     });
 
-    it('collapses on the night, so a second summary replaces rather than stacks', async () => {
+    it('collapses on the night AND the farm, so only the same farm’s summary is replaced', async () => {
         await runPushSummary(payload);
 
-        expect(webPush.mock.calls[0][2]).toMatchObject({ tag: 'quiet-summary-2026-11-05' });
-        expect(apns.mock.calls[0][2]).toMatchObject({ collapseId: 'quiet-summary-2026-11-05' });
+        const key = `quiet-summary-2026-11-05-${payload.tenantId}`;
+        expect(webPush.mock.calls[0][2]).toMatchObject({ tag: key });
+        expect(apns.mock.calls[0][2]).toMatchObject({ collapseId: key });
+        // Apple refuses a longer one. A cuid is 25 characters, a uuid 36.
+        expect(key.length - payload.tenantId.length + 36).toBeLessThanOrEqual(64);
     });
 
     describe('copy', () => {
@@ -318,6 +326,16 @@ describe('runPushSummary', () => {
 });
 
 describe('the 06:00 decision is taken again, not assumed', () => {
+    it('sends nothing to somebody who has left the farm', async () => {
+        membershipRow = null;
+
+        const r = await runPushSummary(payload);
+
+        expect(webPush).not.toHaveBeenCalled();
+        expect(apns).not.toHaveBeenCalled();
+        expect(r.delivered).toBe(0);
+    });
+
     it('sends nothing when push was DISABLED during the night', async () => {
         // The gap this closes: the window is eight hours long, so somebody can
         // turn push off at 23:00. A summary that re-checked only the clock

@@ -37,6 +37,7 @@
  */
 import { useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { useTranslations } from 'next-intl';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { Modal } from '@/components/ui/modal';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
@@ -44,9 +45,11 @@ import { Textarea } from '@/components/ui/textarea';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
+import { parseYMD } from '@/components/ui/date-picker/date-utils';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import { apiPost, apiPut } from '@/lib/api-client';
+import { apiPut } from '@/lib/api-client';
+import type { DailyValues } from '@/lib/assistant/daily-forms';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { BULGARIA_REGION_OPTIONS } from '@/lib/geo/bulgaria-regions';
 import { CANONICAL_COMMODITIES } from '@/lib/market/commodity-vocabulary';
@@ -57,6 +60,7 @@ import type {
     ExchangePublicListing,
 } from '@/lib/exchange/public-listing';
 import { commodityLabel, type CommodityTranslator } from '@/lib/market/commodity-label';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 /**
  * Offered commodities, DERIVED from the canonical vocabulary.
@@ -82,6 +86,8 @@ function buildCommodityOptions(tCommodity: CommodityTranslator): ComboboxOption[
     })).sort((a, b) => a.label.localeCompare(b.label));
 }
 
+const KINDS: readonly ExchangeKindValue[] = ['CULTURE', 'FERTILIZER', 'SEEDS', 'PRODUCT'];
+
 /**
  * Create a listing, or replace one that exists.
  *
@@ -91,7 +97,12 @@ function buildCommodityOptions(tCommodity: CommodityTranslator): ComboboxOption[
  * This makes that combination unrepresentable.
  */
 export type OfferModalMode =
-    | { kind: 'create'; onCreated: (listing: ExchangePublicListing) => void }
+    | {
+          kind: 'create';
+          /** What the assistant prepared (#3903). Read once, like `initial`. */
+          start?: DailyValues<'listing'> | null;
+          onCreated: (listing: ExchangePublicListing) => void;
+      }
     | {
           kind: 'edit';
           listingId: string;
@@ -137,19 +148,23 @@ export function OfferModal({
 }: OfferModalProps) {
     const t = useTranslations('exchange.offer');
     const buildUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
 
     const editing = mode.kind === 'edit' ? mode : null;
     const initial = editing?.initial ?? null;
+    const said = mode.kind === 'create' ? (mode.start ?? null) : null;
 
-    const [side, setSide] = useState<'SELL' | 'BUY'>(initial?.side ?? 'SELL');
-    const [kind, setKind] = useState<ExchangeKindValue>(initial?.kind ?? 'CULTURE');
-    const [commodity, setCommodity] = useState(initial?.commodity ?? '');
-    const [quantity, setQuantity] = useState(initial?.quantityTonnes ?? '');
-    const [price, setPrice] = useState(initial?.pricePerTonne ?? '');
-    const [regionCode, setRegionCode] = useState(initial?.regionCode ?? '');
-    const [description, setDescription] = useState(initial?.description ?? '');
+    const [side, setSide] = useState<'SELL' | 'BUY'>(initial?.side ?? (said?.side === 'BUY' ? 'BUY' : 'SELL'));
+    const [kind, setKind] = useState<ExchangeKindValue>(
+        initial?.kind ?? KINDS.find((one) => one === said?.kind) ?? 'CULTURE',
+    );
+    const [commodity, setCommodity] = useState(initial?.commodity ?? said?.commodity ?? '');
+    const [quantity, setQuantity] = useState(initial?.quantityTonnes ?? String(said?.quantityTonnes ?? ''));
+    const [price, setPrice] = useState(initial?.pricePerTonne ?? String(said?.pricePerTonne ?? ''));
+    const [regionCode, setRegionCode] = useState(initial?.regionCode ?? said?.regionCode ?? '');
+    const [description, setDescription] = useState(initial?.description ?? said?.description ?? '');
     const [expiresAt, setExpiresAt] = useState<Date | null>(
-        initial?.expiresAt ? new Date(initial.expiresAt) : null,
+        initial?.expiresAt ? new Date(initial.expiresAt) : parseYMD(said?.expiresOn),
     );
     const [displayName, setDisplayName] = useState(initial?.sellerDisplayName ?? '');
     const [publishAsFarm, setPublishAsFarm] = useState(initial?.publishAsFarm ?? false);
@@ -300,7 +315,7 @@ export function OfferModal({
                 // the operator an empty version of what they just saved.
                 return;
             }
-            const created = await apiPost<ExchangePublicListing>(buildUrl('/exchange/listings'), payload());
+            const created = await writeKey.post<ExchangePublicListing>(buildUrl('/exchange/listings'), payload());
             mode.onCreated(created);
             setOpen(false);
             reset();
@@ -327,6 +342,7 @@ export function OfferModal({
             />
             <Modal.Form id="exchange-offer-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
                 <Modal.Body>
+                    <FilledByAssistant shown={said !== null} />
                     {error && (
                         <div role="alert" className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error">
                             {error}
@@ -517,6 +533,7 @@ export function OfferModal({
 interface CreateOfferModalProps {
     open: boolean;
     setOpen: Dispatch<SetStateAction<boolean>>;
+    start?: DailyValues<'listing'> | null;
     onCreated: (listing: ExchangePublicListing) => void;
     publicProfileEnabled: boolean;
 }
@@ -529,6 +546,7 @@ interface CreateOfferModalProps {
 export function CreateOfferModal({
     open,
     setOpen,
+    start = null,
     onCreated,
     publicProfileEnabled,
 }: CreateOfferModalProps) {
@@ -536,7 +554,7 @@ export function CreateOfferModal({
         <OfferModal
             open={open}
             setOpen={setOpen}
-            mode={{ kind: 'create', onCreated }}
+            mode={{ kind: 'create', start, onCreated }}
             publicProfileEnabled={publicProfileEnabled}
         />
     );

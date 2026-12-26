@@ -109,7 +109,7 @@ describe('an authenticated mutation is keyed by user, not IP alone', () => {
 
         await handler(post(), { params: Promise.resolve({}) });
 
-        expect(lastKey()).toBe('api-mutation:ip:203.0.113.7:u:usr_abc');
+        expect(lastKey()).toBe('api-mutation:u:usr_abc');
         expect(lastKey()).not.toContain('anon');
     });
 
@@ -130,9 +130,10 @@ describe('an authenticated mutation is keyed by user, not IP alone', () => {
         expect(first).not.toBe(second);
         expect(first).toContain('u:usr_one');
         expect(second).toContain('u:usr_two');
-        // ...and the IP half is genuinely shared, or the test proves nothing.
-        expect(first).toContain('ip:203.0.113.7');
-        expect(second).toContain('ip:203.0.113.7');
+        // The shared address appears in neither: it could only split one
+        // person's budget, never merge two people's.
+        expect(first).not.toContain('203.0.113.7');
+        expect(second).not.toContain('203.0.113.7');
     });
 
     it('an unauthenticated caller still keys anon', async () => {

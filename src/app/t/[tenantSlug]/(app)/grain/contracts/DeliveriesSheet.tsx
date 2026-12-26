@@ -26,10 +26,13 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Heading } from '@/components/ui/typography';
 import { Trash } from '@/components/ui/icons/nucleo';
 import { Tooltip } from '@/components/ui/tooltip';
-import { useToastWithUndo } from '@/components/ui/hooks';
+import { useToastWithUndo, useUnsavedChanges } from '@/components/ui/hooks';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
-import { fmtTonnes } from './ContractFulfilmentCell';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import type { ContractFulfilmentDto, ContractRow } from './ContractsClient';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startDay, startText, type FormStartValues } from '@/lib/assistant/form-start';
 
 interface DeliveryRow {
     id: string;
@@ -50,6 +53,8 @@ export interface DeliveriesSheetProps {
     contract: ContractRow | null;
     tenantSlug: string;
     canWrite: boolean;
+    /** What the assistant filled in for a new delivery. Read once, when the sheet is mounted. */
+    starting?: FormStartValues;
     /** Called after any mutation so the list refetches its fulfilment. */
     onChanged?: () => void;
 }
@@ -60,17 +65,27 @@ export function DeliveriesSheet({
     contract,
     tenantSlug,
     canWrite,
+    starting,
     onChanged,
 }: DeliveriesSheetProps) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('grain.contracts.deliveries');
+    const { formatTonnes } = useNumberFormat();
     const queryClient = useQueryClient();
     const triggerUndoToast = useToastWithUndo();
+    const writeKey = useWriteKey();
 
-    const [tonnes, setTonnes] = useState('');
-    const [reference, setReference] = useState('');
-    const [deliveredAt, setDeliveredAt] = useState<Date | null>(new Date());
+    const [tonnes, setTonnes] = useState(startText(starting, 'tonnes') ?? '');
+    const [reference, setReference] = useState(startText(starting, 'reference') ?? '');
+    const [deliveredAt, setDeliveredAt] = useState<Date | null>(
+        startDay(starting, 'deliveredAt') ?? new Date(),
+    );
+    const [filled, setFilled] = useState(starting !== undefined);
     const [formError, setFormError] = useState<string | null>(null);
+    // The date is always filled in, so on its own it is not something typed.
+    useUnsavedChanges(
+        open && canWrite && (filled || tonnes.trim() !== '' || reference.trim() !== ''),
+    );
 
     const contractId = contract?.id ?? null;
     // Memoised: this array is a react-query key AND a useCallback dep, so
@@ -102,6 +117,7 @@ export function DeliveriesSheet({
         deliveriesQuery.isError && rows.length === 0 ? t('loadFailed') : null;
 
     const resetForm = useCallback(() => {
+        setFilled(false);
         setTonnes('');
         setReference('');
         setDeliveredAt(new Date());
@@ -116,19 +132,21 @@ export function DeliveriesSheet({
             }
             if (!deliveredAt) throw new Error(t('dateRequired'));
 
-            const res = await fetch(
-                `/api/t/${tenantSlug}/grain/contracts/${contractId}/deliveries`,
-                {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        contractId,
-                        tonnes: parsed,
-                        deliveredAt: deliveredAt.toISOString(),
-                        reference: reference.trim() || null,
-                    }),
+            const url = `/api/t/${tenantSlug}/grain/contracts/${contractId}/deliveries`;
+            const body = {
+                contractId,
+                tonnes: parsed,
+                deliveredAt: deliveredAt.toISOString(),
+                reference: reference.trim() || null,
+            };
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Idempotency-Key': writeKey.keyFor(url, body),
                 },
-            );
+                body: JSON.stringify(body),
+            });
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
                 throw new Error(
@@ -138,6 +156,7 @@ export function DeliveriesSheet({
             return res.json();
         },
         onSuccess: () => {
+            writeKey.done();
             resetForm();
             queryClient.invalidateQueries({ queryKey: listKey });
             onChanged?.();
@@ -154,7 +173,7 @@ export function DeliveriesSheet({
                 old ? { ...old, rows: old.rows.filter((r) => r.id !== row.id) } : old,
             );
             triggerUndoToast({
-                message: t('deletedToast', { tonnes: fmtTonnes(row.tonnes) }),
+                message: t('deletedToast', { tonnes: formatTonnes(row.tonnes) }),
                 undoMessage: t('undo'),
                 action: async () => {
                     const res = await fetch(
@@ -175,7 +194,7 @@ export function DeliveriesSheet({
                 },
             });
         },
-        [queryClient, listKey, t, tenantSlug, triggerUndoToast, onChanged],
+        [queryClient, listKey, t, tenantSlug, triggerUndoToast, onChanged, formatTonnes],
     );
 
     if (!contract) return null;
@@ -201,9 +220,9 @@ export function DeliveriesSheet({
                                 {t('deliveredLabel')}
                             </span>
                             <span className="text-sm font-semibold tabular-nums text-content-emphasis">
-                                {fmtTonnes(fulfilment.deliveredTonnes)}
+                                {formatTonnes(fulfilment.deliveredTonnes)}
                                 {contract.volumeTonnes
-                                    ? ` / ${fmtTonnes(contract.volumeTonnes)}`
+                                    ? ` / ${formatTonnes(contract.volumeTonnes)}`
                                     : ''}
                             </span>
                         </div>
@@ -221,7 +240,7 @@ export function DeliveriesSheet({
                         {fulfilment.remainingTonnes != null && (
                             <p className="text-xs text-content-muted">
                                 {t('remainingLabel', {
-                                    remaining: fmtTonnes(fulfilment.remainingTonnes),
+                                    remaining: formatTonnes(fulfilment.remainingTonnes),
                                 })}
                             </p>
                         )}
@@ -232,6 +251,7 @@ export function DeliveriesSheet({
                 {canWrite && (
                     <div className="space-y-default">
                         <Heading level={3}>{t('recordHeading')}</Heading>
+                        <FilledByAssistant shown={filled} />
                         {formError && (
                             <div
                                 role="alert"
@@ -310,7 +330,7 @@ export function DeliveriesSheet({
                                     <div className="min-w-0">
                                         <p className="text-sm tabular-nums text-content-emphasis">
                                             {t('tonnesValue', {
-                                                tonnes: fmtTonnes(row.tonnes),
+                                                tonnes: formatTonnes(row.tonnes),
                                             })}
                                         </p>
                                         <p className="truncate text-xs text-content-muted">

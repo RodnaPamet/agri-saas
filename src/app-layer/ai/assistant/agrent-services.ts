@@ -5,6 +5,11 @@ import { hasVisiblePromotions } from '@/app-layer/usecases/promotions';
 import { isModuleAvailable } from '@/app-layer/usecases/modules';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 
+import type { PageFormName } from '@/lib/assistant/page-forms';
+
+import { KINDS_BEFORE_THE_HEADER } from './openable-proposals';
+import type { ProposalKind } from './propose';
+
 /**
  * What Agrent itself offers — the assistant's product guide.
  *
@@ -58,8 +63,24 @@ export interface AgrentService {
     /** The web page, tenant-relative (`/farm-risk`); absent for a phone-only service. */
     readonly route?: string;
     /** When the farm cannot open it, it is left out. */
-    readonly gate?: (ctx: RequestContext) => Promise<boolean>;
+    readonly gate?: AgrentServiceGate;
+    /**
+     * What the assistant itself can prepare here. Said only to an app that can
+     * open the form, or the guide would promise what the person cannot do.
+     */
+    readonly prepares?: readonly {
+        readonly kind: ProposalKind;
+        readonly form: string;
+        /** Which web form, for the kind that covers several (`page_form`). */
+        readonly page?: PageFormName;
+    }[];
 }
+
+/**
+ * A gate. `perFarm` marks one that reads THIS farm's configuration (its
+ * modules and plan); the others read a deployment-wide or per-person flag.
+ */
+export type AgrentServiceGate = ((ctx: RequestContext) => Promise<boolean>) & { readonly perFarm?: true };
 
 /**
  * Agrent's insurance partner (owner, 2026-11-19). An in-app quote request
@@ -76,7 +97,8 @@ export interface AgrentService {
  */
 export const INSURANCE_PARTNER = 'agrozastrahovane.bg';
 
-const moduleOn = (key: ModuleKey) => (ctx: RequestContext) => isModuleAvailable(ctx, key);
+const moduleOn = (key: ModuleKey): AgrentServiceGate =>
+    Object.assign((ctx: RequestContext) => isModuleAvailable(ctx, key), { perFarm: true as const });
 
 export const AGRENT_SERVICES: readonly AgrentService[] = [
     {
@@ -88,6 +110,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
             + 'потвърждава офертата. Agrent не е застраховател — полицата е при застрахователя.',
         where: '«Риск» → «Поискай застрахователна оферта» до парцела',
         route: '/farm-risk',
+        prepares: [{ kind: 'insurance', form: 'запитване за застраховка' }],
     },
     {
         name: 'Риск',
@@ -104,15 +127,25 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Карта',
-        what: 'Блоковете и парцелите на стопанството на карта, със сателитни индекси.',
+        what: 'Блоковете и парцелите на карта, със сателитни индекси.',
         where: '«Карта»',
         route: '/locations',
+        prepares: [
+            { kind: 'page_form', page: 'block', form: 'блок' },
+            { kind: 'field_note', form: 'бележка за парцел' },
+            { kind: 'weeds', form: 'плевели в парцел' },
+            { kind: 'crop_season', form: 'култура и добив от минала година' },
+        ],
     },
     {
         name: 'Задачи',
-        what: 'Опашката със земеделска работа — задачи и операции, най-скоро дължимите първи.',
+        what: 'Задачите и операциите, най-скоро дължимите първи.',
         where: '«Задачи»',
         route: '/farm-tasks',
+        prepares: [
+            { kind: 'task', form: 'задача' },
+            { kind: 'task_close', form: 'завършване на задача' },
+        ],
     },
     {
         name: 'Климат',
@@ -122,7 +155,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'График',
-        what: 'Важните дати — задачи, срокове на наеми, засаждане и прибиране, прозорци за пръскане.',
+        what: 'Важните дати — задачи, наеми, засаждане, прибиране, прозорци за пръскане.',
         where: '«График»',
         route: '/calendar',
     },
@@ -132,40 +165,60 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Планиране»',
         route: '/planning',
         gate: moduleOn('PLANNING'),
+        prepares: [
+            { kind: 'page_form', page: 'crop_plan', form: 'план' },
+            { kind: 'page_form', page: 'season', form: 'сезон' },
+            { kind: 'page_form', page: 'variety', form: 'сорт' },
+        ],
     },
     {
         name: 'Склад',
-        what: 'Наличности от материали, партиди и движенията им.',
+        what: 'Наличности от материали, партиди и движенията им. «Преброяване» въвежда колко има; оттам дневникът приспада употребеното.',
         where: '«Склад»',
         route: '/inventory',
         gate: moduleOn('INVENTORY'),
+        prepares: [
+            { kind: 'stock_receipt', form: 'доставка' },
+            { kind: 'page_form', page: 'product', form: 'продукт' },
+        ],
     },
     {
         name: 'Ренти',
         what: 'Договорите за наем по парцелите — ведомост за ренти и изтичащи договори.',
         where: '«Ренти»',
         route: '/rent',
+        prepares: [
+            { kind: 'page_form', page: 'lease', form: 'договор' },
+            { kind: 'page_form', page: 'land_owner', form: 'собственик' },
+            { kind: 'page_form', page: 'land_property', form: 'имот' },
+        ],
     },
     {
         name: 'Документи',
-        what: 'Качване и пазене на документите на стопанството — PDF, снимки, сканирани листове.',
+        what: 'Документите на стопанството — PDF и снимки.',
         where: '«Документи»',
         route: '/evidence',
     },
     {
         name: 'Зърно',
-        what: 'Договори за продажба и покупка, силози с наличната продукция и действителният добив по полета.',
+        what: 'Договори, силози с наличната продукция и действителният добив по полета.',
         where: '«Договори», «Силози», «Добив»',
         route: '/grain/contracts',
         gate: moduleOn('GRAIN'),
+        prepares: [
+            { kind: 'page_form', page: 'contract', form: 'договор' },
+            { kind: 'page_form', page: 'delivery', form: 'доставка' },
+            { kind: 'page_form', page: 'bin', form: 'силоз' },
+            { kind: 'page_form', page: 'yield', form: 'добив' },
+        ],
     },
     {
         name: 'Разходи',
-        what: 'Всички разходи — заплати, рента, материали, услуги — с фактурата и за какво са. '
-            + 'Асистентът може да подготви разход по Ваши думи; Вие го проверявате и записвате.',
+        what: 'Всички разходи — заплати, рента, материали, услуги — с фактурата и за какво са.',
         where: '«Разходи»',
         route: '/grain/costs',
         gate: moduleOn('GRAIN'),
+        prepares: [{ kind: 'cost', form: 'разход' }],
     },
     {
         name: 'Калкулатор',
@@ -180,6 +233,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         where: '«Борса»',
         route: '/exchange',
         gate: moduleOn('EXCHANGE'),
+        prepares: [{ kind: 'listing', form: 'обява' }],
     },
     {
         name: 'Тенденции',
@@ -202,14 +256,15 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Промоции',
-        what: 'Промоции и оферти от доставчици за земеделието.',
+        what: 'Промоции и оферти от доставчици.',
         where: '«Промоции»',
         route: '/offers',
         gate: () => hasVisiblePromotions(),
+        prepares: [{ kind: 'offer_request', form: 'запитване за оферта' }],
     },
     {
         name: 'Канали',
-        what: 'Канали по култури, области и материали, в които земеделци пишат помежду си.',
+        what: 'Канали по култури, области и материали, в които земеделци си пишат.',
         where: '«Канали»',
         route: '/channels',
         gate: (ctx) => isFeatureEnabled('social.channels', ctx.userId),
@@ -243,10 +298,16 @@ export interface AgrentServiceRow {
  * answer: offering one screen fewer costs a farmer a question, while a thrown
  * gate would cost them every service the guide describes.
  */
-export async function listAgrentServices(ctx: RequestContext): Promise<AgrentServiceRow[]> {
+export async function listAgrentServices(
+    ctx: RequestContext,
+    opts: AgrentServicesScope = { perFarm: true },
+): Promise<AgrentServiceRow[]> {
     const open = await Promise.all(
         AGRENT_SERVICES.map(async (s) => {
             if (!s.gate) return true;
+            // Without the second switch the guide is the same for every farm:
+            // which modules THIS farm has switched on is farm configuration.
+            if (s.gate.perFarm && !opts.perFarm) return true;
             try {
                 return await s.gate(ctx);
             } catch {
@@ -254,16 +315,39 @@ export async function listAgrentServices(ctx: RequestContext): Promise<AgrentSer
             }
         }),
     );
-    return AGRENT_SERVICES.filter((_, i) => open[i]).map(({ name, what, where, route }) => ({
+    const openable = opts.proposals ?? KINDS_BEFORE_THE_HEADER;
+    const opensForm = (p: { kind: ProposalKind; page?: PageFormName }) =>
+        p.page ? (opts.pageForms ?? []).includes(p.page) : openable.includes(p.kind);
+    return AGRENT_SERVICES.filter((_, i) => open[i]).map(({ name, what, where, route, prepares }) => ({
         name,
-        what,
+        what: what + preparesSentence((prepares ?? []).filter(opensForm).map((p) => p.form)),
         where,
         ...(route ? { route } : {}),
     }));
 }
 
+function preparesSentence(forms: readonly string[]): string {
+    return forms.length === 0
+        ? ''
+        : ` Подготвям: ${forms.join(', ')}.`;
+}
+
 /** The guide's names, for the system prompt: static, so the cached prefix stays one entry. */
 export const AGRENT_SERVICE_NAMES: readonly string[] = AGRENT_SERVICES.map((s) => s.name);
+
+/**
+ * Whether the guide may be narrowed to THIS farm. False when the person has
+ * not turned on «Асистентът да вижда данните на стопанството»: then the guide
+ * is static — no module gate is read and nothing is reported as switched off
+ * here, so two farms get the same answer.
+ */
+export interface AgrentServicesScope {
+    readonly perFarm: boolean;
+    /** The forms the calling app can open, as `ToolAccess.proposals`; absent ⇒ the same default. */
+    readonly proposals?: readonly ProposalKind[];
+    /** The web forms it can open, as `ToolAccess.pageForms`; absent ⇒ none. */
+    readonly pageForms?: readonly PageFormName[];
+}
 
 /** What `agrent_services` answers. */
 export interface AgrentServicesAnswer {
@@ -287,8 +371,9 @@ export interface AgrentServicesAnswer {
 export async function answerAgrentServices(
     ctx: RequestContext,
     names?: readonly string[],
+    scope: AgrentServicesScope = { perFarm: true },
 ): Promise<AgrentServicesAnswer> {
-    const open = await listAgrentServices(ctx);
+    const open = await listAgrentServices(ctx, scope);
     if (!names || names.length === 0) {
         return { rows: open, unavailableHere: [], notOffered: [], linked: false };
     }
@@ -297,7 +382,9 @@ export async function answerAgrentServices(
     const wanted = new Set(names.map(key));
     return {
         rows: open.filter((r) => wanted.has(key(r.name))),
-        unavailableHere: names.filter((n) => known.has(key(n)) && !open.some((r) => key(r.name) === key(n))),
+        unavailableHere: scope.perFarm
+            ? names.filter((n) => known.has(key(n)) && !open.some((r) => key(r.name) === key(n)))
+            : [],
         notOffered: names.filter((n) => !known.has(key(n))),
         linked: true,
     };

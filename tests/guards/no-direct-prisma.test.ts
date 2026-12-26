@@ -325,6 +325,14 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // in review.
         'channels.ts',
         'direct-messages.ts',
+        // 2026-12-22 — WHO WROTE THIS, shared by channels and direct messages.
+        // Privileged for ONE read: `resolveActingFarmId` checks the caller's
+        // ACTIVE membership of the farm a slug names, and a DM or a channel
+        // has no tenant context to run that read in. The person id is always
+        // `ctx.userId` from the verified session, and the two resolvers take
+        // their client as an argument, so the global client is reached only
+        // through that one membership check.
+        'person-attribution.ts',
         // P8.6 (#2800) — conversation photographs. Privileged for ONE narrow
         // thing and otherwise user-scoped: the insert needs the `lastMessageAt`
         // stamp to be atomic with it (the request rule reads that column), and
@@ -392,6 +400,14 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // takes `recipientUserId` from its caller, which is either the notice's
         // validated `suspendUserId` or `suspendAccount`'s own target.
         'statement-queue.ts',
+        // #3758 — `moderation-evidence.ts` reads ONE notice's `ReportSnapshot`
+        // for a platform moderator. Same exemption and reason as
+        // `moderation.ts`: `ContentReport` and `ReportSnapshot` deny `app_user`
+        // outright and have no tenant, so the global handle is the only client
+        // the policies permit. What stands in for RLS is the two route gates
+        // (`platformKeyGate`, or `admin.manage` + `assertPlatformSupport`). It
+        // takes only a notice id from the caller and selects no reporter.
+        'moderation-evidence.ts',
         // P5.9 (#1600) — `account-suspension.ts` writes `User.suspendedAt`,
         // `User.sessionVersion` and `UserSession.revokedAt` for a person the
         // caller is NOT: a platform moderator with no tenant context, acting
@@ -454,6 +470,35 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // body, and there is no parameter by which a caller could name
         // somebody else's account.
         'account-erasure.ts',
+        // Erases a farm nobody can enter any more, so there is no tenant
+        // context to run in, and it reaches rows other farms can see. The
+        // defect this exemption could hide is erasing a farm somebody NAMED:
+        // the only caller is the sweep, whose ids come from
+        // `findFarmsDueForErasure`, and the usecase re-reads the deletion date
+        // under the farm's row lock before it touches anything.
+        'farm-erasure.ts',
+        // The diary kept from an erased farm (owner decision 2026-12-24).
+        // `FarmDiaryArchive` is tenantless and bypass-only, and outlives the
+        // farm. Its callers are the same sweep and an operator command; no
+        // request reaches it. The diary itself is read in tenant context, by
+        // `gatherFarmRecord`.
+        'farm-diary-archive.ts',
+        // The sole-owner handover before account deletion (owner decision
+        // 2026-12-22). PERSON-scoped: the routes carry no farm slug in the path,
+        // so there is no tenant context to borrow, and the read spans every farm
+        // the caller owns. The defect this exemption could hide is a read or a
+        // promotion not anchored on the caller: every query filters on the
+        // caller's own ACTIVE OWNER membership (`userId` from `getUserCtx`,
+        // never the body), and the handover re-reads it inside the same
+        // transaction as the promotion.
+        'sole-owner-handover.ts',
+        // #3792 — which farms a suspended person owes a code to before the
+        // erasure cancel, for `/suspended`. Person-scoped for the same reason
+        // (no slug, and a suspended person has no tenant context), and every
+        // read is anchored on the caller: the owed list comes from the
+        // caller's own session row, and the enrolment read filters on the
+        // signed-in user's id, never a value from the request.
+        'erasure-cancel-codes.ts',
         // #15 — `AgriEvent` is a GLOBAL catalogue (no tenantId / no RLS, like
         // `Unit` / `Promotion` / `Framework`). The tenant-facing READ still goes
         // through `runInTenantContext`; the global handle is used by exactly two
@@ -556,6 +601,11 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // in the same transaction — a tenant ctx it has no session for, since
         // the actor is a platform operator and not a member of that farm.
         'farm-identity-review.ts',
+        // OD76 (#3862) — what the farm is told about its claim. The global
+        // client reads only `User` and `Tenant` by id, for the submitter's
+        // address and language and the farm's name; neither is tenant-scoped.
+        // Everything about the farm's owners goes through `withTenantDb`.
+        'farm-claim-notices.ts',
         // Epic O-2 — org-layer usecases. Organization + OrgMembership are
         // user-scoped (org_isolation policy keyed on app.user_id), NOT
         // tenant-scoped — they're not in TENANT_SCOPED_MODELS. The
@@ -707,6 +757,10 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // like `AccessKey`: a sign-in happens before any farm. Classified in
         // rls-coverage; every read is keyed on the person or the credential id.
         'passkeys.ts',
+        // #3741 — `Account`, `UserSession` and `SignInLinkAttempt` are a
+        // person's, not a farm's. Every read is keyed on the session's own user
+        // or on a hash only that session or browser holds.
+        'sign-in-methods.ts',
         // P10.5 (#1201) — `ReferralCode` / `ReferralAttribution` are tenantless
         // and bypass-only (rls-coverage, PLATFORM_ONLY_RLS_MODELS): a referral
         // is a PERSON's, and the beacon that counts an open runs before its
@@ -819,9 +873,13 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // verified session and never from a request, and every statement here
         // carries it. A function here taking a userId from a request body is the
         // defect this exemption could hide, and is the thing to check in review.
-        // Deletes are TOMBSTONES for rule 5's reason — four separate readers
-        // touch turns, so a hard delete would be a claim about all of them.
+        // «Изтрий» deletes the conversation (owner ruling 2026-12-22); rows
+        // tombstoned before the ruling are still filtered by every reader.
         'assistant-conversations-control.ts',
+        // #3860 — `my-farms.ts`'s question again, one column wider: the
+        // caller's own choice in each of their farms. `userId` comes from the
+        // session and is in the `where`; the write binds the farm.
+        'notification-preference.ts',
     ];
 
     const usecases = readFilesInDir(path.join(SRC_ROOT, 'app-layer/usecases'));
@@ -843,6 +901,10 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
     // legitimately use the lower-level withTenantDb wrapper. RLS is still enforced.
     const WITH_TENANT_DB_ALLOWLIST = [
         'evidence-maintenance.ts',
+        // OD76 (#3862) — tells a farm's owners what platform staff decided about
+        // its claim. The actor is not a member of that farm, so there is no
+        // `RequestContext` for it; `withTenantDb` binds the farm the claim names.
+        'farm-claim-notices.ts',
         // Epic O-3 — cross-tenant drill-down loops over the org's tenants,
         // running each per-tenant query inside `withTenantDb(tid, ...)`.
         // RLS is preserved per-call (the CISO's auto-provisioned AUDITOR
@@ -901,6 +963,9 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // with no error and no log. That is the defect #2721 fixed and #2723
         // tracks as a class; `memory-extract.ts` states the rule.
         'assistant-conversations-control.ts',
+        // #3860 — a person-scoped caller again (`getUserCtx`), writing in ONE
+        // farm that `ownFarmOrRefuse` has just found among their own.
+        'notification-preference.ts',
     ];
 
     for (const file of usecases) {

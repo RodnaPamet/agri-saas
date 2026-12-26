@@ -79,7 +79,7 @@ export function registerMeFarmsPaths(registry: OpenAPIRegistry): void {
                                 })
                                 .openapi({
                                     description:
-                                        'The coarse permission tier FOR THIS FARM (#1768). Use it to decide whether to render a write control, and nothing else \u2014 it is ADVISORY: the server gate is the authority, and a client acting on a stale value is told why by `WRITE_FORBIDDEN_FOR_ROLE`. It is here rather than only on `GET /api/auth/me` for the same reason `isPlatform` is: that endpoint has no tenant in its path and resolves \u201cthe\u201d tenant as the caller\u2019s OLDEST membership, so its `permissions` describe the wrong farm for anyone holding two with different roles \u2014 an EDITOR of the farm they have open who was a READER of the farm they joined first is told they cannot write. Derived from this row\u2019s `role`, so it costs no extra query and cannot disagree with it. Read it as optional: an older server omits it.',
+                                        'The coarse permission tier FOR THIS FARM (#1768). Use it to decide whether to render a write control, and nothing else \u2014 it is ADVISORY: the server gate is the authority, and a client acting on a stale value is told why by `WRITE_FORBIDDEN_FOR_ROLE`. It is here rather than only on `GET /api/auth/me` for the same reason `isPlatform` is: that endpoint has no tenant in its path and resolves \u201cthe\u201d tenant as the caller\u2019s OLDEST membership, so its `permissions` describe the wrong farm for anyone holding two with different roles \u2014 an EDITOR of the farm they have open who was a READER of the farm they joined first is told they cannot write. Every field but one follows from this row\u2019s `role`; `canExport` is the caller\u2019s own `reports.export` switch in this farm, custom role included, which is what every export route asks. Read it as optional: an older server omits it.',
                                 }),
                             isPlatform: z.boolean().openapi({
                                 description:
@@ -105,8 +105,9 @@ export function registerMeFarmsPaths(registry: OpenAPIRegistry): void {
         description:
             'The final step of the registration wizard, and the "add another farm" action afterwards. The caller becomes the farm\'s OWNER.' +
             '\n\n**This is not a way to join an existing farm.** Memberships are invite-only: the only route into a farm somebody else owns is an invite its owner or an admin issues. There is no join request, and no endpoint that turns a farm identifier into membership — a typed ЕИК never grants access to anything.' +
-            '\n\n**`identityVerification` deliberately tells you nothing about whether the ЕИК was free.** When an ЕИК is supplied the value is `pending_review` — unconditionally, including when another farm already holds that number as a verified claim. An ЕИК is public (it is in the Търговски регистър), so the secret is not the number but whether that farm is already in Agrent, and a response that varied would be exactly the oracle this avoids. Do NOT render a success state implying the claim was accepted, and do not poll this endpoint for a verdict: the real state is readable only from inside the farm, where row-level security scopes it to the people who belong there.' +
-            '\n\n**A second farm is not a conflict.** One person may hold several; expect no 409 on the second call.' +
+            '\n\n**`identityVerification` deliberately tells you nothing about whether the ЕИК or the УРН was free.** When either is supplied the value is `pending_review` — unconditionally, including when another farm already holds that number as a verified claim. An ЕИК is public (it is in the Търговски регистър), so the secret is not the number but whether that farm is already in Agrent, and a response that varied would be exactly the oracle this avoids. Do NOT render a success state implying the claim was accepted, and do not poll this endpoint for a verdict: the real state is readable only from inside the farm, where row-level security scopes it to the people who belong there.' +
+            '\n\n**Send `Idempotency-Key`**, minted once per farm being created and reused on every retry. A repeat with the same key returns the farm the first attempt made (its own name and slug, whatever this body says) instead of making a second. Without the header every call creates a farm.' +
+            '\n\n**A second farm is not a conflict.** One person may hold several; expect no 409 on the second call. There is a ceiling on farms owned at once (`FARM_LIMIT_REACHED`, below).' +
             '\n\nDark-launched behind the `social.farm-registration` feature flag, which 404s while off — so a 404 here means "not enabled", not "wrong URL".',
         tags: ['Account'],
         body: CreateFarmSchema,
@@ -129,10 +130,16 @@ export function registerMeFarmsPaths(registry: OpenAPIRegistry): void {
                         .enum(['not_requested', 'pending_review', 'deferred'])
                         .openapi({
                             description:
-                                '`not_requested` — no ЕИК was supplied. `pending_review` — a claim was recorded and a human will look at it; this is the value for BOTH a free and an already-taken ЕИК, by design. `deferred` — the farm was created but the claim could not be recorded, so the ЕИК is not yet on file and can be added from farm settings. Never treat `pending_review` as acceptance.',
+                                '`not_requested` — neither an ЕИК nor a УРН was supplied. `pending_review` — a claim was recorded and a human will look at it; this is the value for BOTH a free and an already-taken number, by design. `deferred` — the farm was created but the claim could not be recorded, so the number is not yet on file and can be added from farm settings; with both numbers sent, neither is. Never treat `pending_review` as acceptance.',
                         }),
                 })
                 .openapi('CreateFarmResponse'),
+        },
+        extraResponses: {
+            403: {
+                description:
+                    'Code `FARM_LIMIT_REACHED`: the caller already actively owns the maximum number of farms, given in `params.max`. Retrying does not help; a farm they stop owning frees a place. `ACCESS_KEY_REQUIRED` is the other 403, for an account not yet admitted.',
+            },
         },
     });
 }

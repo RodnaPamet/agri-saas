@@ -21,6 +21,7 @@
  * used to get a 500 here rather than this route's 413.
  */
 import { NextRequest } from 'next/server';
+import { UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 import { getTenantCtx } from '@/app-layer/context';
 import { stageLocationSpatialImport } from '@/app-layer/usecases/spatial-import';
 import { withApiErrorHandling } from '@/lib/errors/api';
@@ -133,9 +134,10 @@ export const POST = withApiErrorHandling(async (req: NextRequest, { params: para
         buffer,
         mimeType: file.type || undefined,
         cropType,
+        askAboutMissing: formData.get('missing') === 'ask',
     });
 
     // 202 Accepted — the parse + persist runs off-thread. The client
     // polls GET .../spatial-import/:jobId for completion.
     return jsonResponse({ ...result, status: 'queued' }, { status: 202 });
-});
+}, { rateLimit: { config: UPLOAD_LIMIT, scope: 'spatial-import-upload' } });

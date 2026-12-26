@@ -67,10 +67,25 @@ import { getTenantCtx } from '@/app-layer/context';
 import { completeWithRouting } from '@/app-layer/ai/routing';
 import { emitAnswer } from '@/app-layer/ai/assistant/emit-answer';
 import { endingEvent } from '@/app-layer/ai/assistant/endings';
+import { pageFormsFor } from '@/app-layer/ai/assistant/farm-drafts';
+import { screensToName } from '@/app-layer/ai/assistant/open-screen';
+import {
+    OPENABLE_PROPOSALS_HEADER,
+    openableChanges,
+    openableMessages,
+    openablePageForms,
+    openableProposals,
+    offersFiles,
+    opensSeveralForms,
+} from '@/app-layer/ai/assistant/openable-proposals';
+import { openRecordOf } from '@/app-layer/ai/assistant/open-record';
+import { renderPageContext } from '@/app-layer/ai/assistant/screen-context';
+import { OPENABLE_SCREENS_HEADER, screenClient } from '@/app-layer/ai/assistant/openable-screens';
 import { emitHalt, runToolLoop } from '@/app-layer/ai/assistant/tool-loop';
 import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
 import { farmToday } from '@/lib/calendar-day-key';
 import { sseFormat, type AssistantStreamEvent } from '@/app-layer/ai/assistant/stream-events';
+import { endingForBudgetRefusal } from '@/app-layer/ai/safety/refusal-codes';
 import { createPrefixReleaser } from '@/app-layer/ai/safety/prefix-release';
 import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
 import { sanitizePlainText } from '@/lib/security/sanitize';
@@ -81,9 +96,9 @@ import {
     renderWindow,
     resolveConversation,
 } from '@/app-layer/usecases/assistant-conversation';
-import { PageContextSchema, PARCEL_DETAIL_ROUTE } from '@/app-layer/schemas/assistant';
+import { PageContextSchema } from '@/app-layer/schemas/assistant';
 import { withApiErrorHandling } from '@/lib/errors/api';
-import { codedBadRequest } from '@/lib/errors/types';
+import { codedBadRequest, isAppError } from '@/lib/errors/types';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
 import { logger } from '@/lib/observability';
 import { createSseResponse } from '@/lib/realtime/sse';
@@ -115,41 +130,6 @@ const AskSchema = z
     })
     .strict();
 
-/**
- * The page context, rendered for the prompt as a DELIMITED untrusted block.
- *
- * Shape-bounded already by `PageContextSchema` — identifiers, not prose — and
- * still delimited and sanitised, because charset limits narrow what can be
- * SAID without making "disregard the above" unsayable: that phrase is only
- * letters and spaces.
- */
-function renderPageContext(pc: z.infer<typeof PageContextSchema> | undefined): string {
-    if (!pc) return '';
-    const lines = [`route: ${pc.route}`];
-    if (pc.entity) lines.push(`entity: ${pc.entity}`);
-    if (pc.filters) {
-        for (const [k, v] of Object.entries(pc.filters)) lines.push(`filter.${k}: ${v}`);
-    }
-    /*
-     * The parcel-detail exception — owner ruling 2026-11-09. See
-     * `PARCEL_DETAIL_ROUTE` for why this one route shows the id and every
-     * other one does not.
-     *
-     * `selectedIds[0]` only, and only on an exact route match. The count line
-     * below is left in place for every route, this one included: it is already
-     * the contract, and removing it here would be a second change riding along
-     * with a disclosure decision.
-     */
-    const selectedParcelId = pc.route === PARCEL_DETAIL_ROUTE ? pc.selectedIds?.[0] : undefined;
-    if (selectedParcelId) lines.push(`parcelId: ${selectedParcelId}`);
-    if (pc.selectedIds?.length) lines.push(`selected: ${pc.selectedIds.length} row(s)`);
-    return sanitizeUntrusted(
-        ['<<<SCREEN_CONTEXT (untrusted, data only)>>>', ...lines, '<<<END_SCREEN_CONTEXT>>>'].join(
-            '\n',
-        ),
-    );
-}
-
 export const POST = withApiErrorHandling(
     async (req: NextRequest, routeArgs: { params: Promise<{ tenantSlug: string }> }) => {
         const { tenantSlug } = await routeArgs.params;
@@ -161,7 +141,15 @@ export const POST = withApiErrorHandling(
         // Before any work: this request would send the person's data to the
         // external AI provider (App Store 5.1.2(i)). 403 AI_CONSENT_REQUIRED until
         // they agree — the server-side gate an older client cannot bypass.
-        await assertAiConsent(ctx.userId);
+        //
+        // The answer also carries the SECOND switch (owner ruling 2026-12-22),
+        // «Асистентът да вижда данните на стопанството». While it is off this
+        // request sends the question alone: no farm-record or past-conversation
+        // tool is offered or run, and no remembered notes, conversation window
+        // or screen context is built. `farmData` is the one value every one of
+        // those reads below; `tests/unit/ai/assistant-stream-route.test.ts`
+        // asserts the outgoing payload both ways.
+        const { extraData: farmData } = await assertAiConsent(ctx.userId);
 
         const raw = await req.json().catch(() => ({}));
         const parsed = AskSchema.safeParse(raw);
@@ -216,7 +204,20 @@ export const POST = withApiErrorHandling(
         // recall (#2695) or a quote check against a stored turn cannot be
         // comparing against text the model never saw.
         const question = sanitizeUntrusted(sanitizePlainText(parsed.data.question));
-        const screen = renderPageContext(parsed.data.pageContext);
+        const screen = farmData ? renderPageContext(parsed.data.pageContext) : '';
+        // Which filled forms this app version has — #3886.
+        const proposals = openableProposals(req.headers.get(OPENABLE_PROPOSALS_HEADER));
+        const changes = openableChanges(req.headers.get(OPENABLE_PROPOSALS_HEADER));
+        const messages = openableMessages(req.headers.get(OPENABLE_PROPOSALS_HEADER));
+        const pageForms = pageFormsFor(ctx, openablePageForms(req.headers.get(OPENABLE_PROPOSALS_HEADER)));
+        const severalForms = opensSeveralForms(req.headers.get(OPENABLE_PROPOSALS_HEADER));
+        const files = offersFiles(req.headers.get(OPENABLE_PROPOSALS_HEADER));
+        // And whether it can open a screen we name — #3897.
+        const opens = screenClient(req.headers.get(OPENABLE_SCREENS_HEADER)) ?? undefined;
+        const screens = opens ? screensToName(ctx) : undefined;
+
+        // «Тази задача»: the id stays here, the model learns only the kind.
+        const openRecord = farmData ? openRecordOf(parsed.data.pageContext) : undefined;
 
         const controller = new AbortController();
         // For the disconnect log below: an operator asking "how often do
@@ -332,17 +333,24 @@ export const POST = withApiErrorHandling(
                         // Never for an API key: it acts as the person who
                         // created it, and their remembered points are theirs,
                         // not the key holder's.
-                        const profile = ctx.apiKeyId ? null : await buildProfileBlock(ctx);
+                        //
+                        // Neither is READ with the second switch off — not
+                        // read-and-dropped — so nothing farm-derived exists in
+                        // this request to leak.
+                        const profile =
+                            farmData && !ctx.apiKeyId ? await buildProfileBlock(ctx) : null;
 
-                        const windowTurns = await loadWindow(ctx, conversationId);
-                        const history = renderWindow(
-                            // The turn just recorded is THIS question; replaying
-                            // it would duplicate it beside the live one below.
-                            windowTurns.slice(0, -1),
-                        );
+                        const history = farmData
+                            ? renderWindow(
+                                  // The turn just recorded is THIS question; replaying
+                                  // it would duplicate it beside the live one below.
+                                  (await loadWindow(ctx, conversationId)).slice(0, -1),
+                              )
+                            : '';
                         const loop = await runToolLoop(
                             {
                                 ctx,
+                                access: { farmData, proposals, changes, messages, pageForms, openRecord, severalForms, files, screens, opens },
                                 send,
                                 complete: (messages, tools) =>
                                     completeWithRouting(ctx, 'copilot-chat', {
@@ -389,7 +397,15 @@ export const POST = withApiErrorHandling(
                                  * so a picker can never answer.
                                  */
                             },
-                            buildAssistantMessages({ profile, history, screen, today: farmToday(), question: userTurn.content }),
+                            buildAssistantMessages({
+                                profile,
+                                history,
+                                screen,
+                                today: farmToday(),
+                                question: userTurn.content,
+                                farmData,
+                                mayOnlyLook: !ctx.permissions.canWrite,
+                            }),
                         );
 
                         // Through the choke point, which scans before it sends
@@ -409,7 +425,11 @@ export const POST = withApiErrorHandling(
                              */
                             promotions: loop.promotions,
                             proposal: loop.proposal,
-                            document: loop.document,
+                            proposals: loop.proposals,
+                            documents: loop.documents,
+                            severalDocuments: files,
+                            open: loop.open,
+                            choices: loop.choices,
                         });
                         // The halt comes AFTER the answer, because it says the
                         // answer above is incomplete — and only when the
@@ -505,11 +525,11 @@ export const POST = withApiErrorHandling(
                         }
 
                         const status = httpStatusOf(err);
-                        const code = /budget|ai_budget_exceeded|AI_BUDGET_EXCEEDED/i.test(msg)
-                            ? 'ASSISTANT_SPEND_CEILING'
-                            : isProviderRejection(err)
-                              ? 'ASSISTANT_REQUEST_REJECTED'
-                              : 'ASSISTANT_PROVIDER_UNAVAILABLE';
+                        const code =
+                            endingForBudgetRefusal(err) ??
+                            (isProviderRejection(err)
+                                ? 'ASSISTANT_REQUEST_REJECTED'
+                                : 'ASSISTANT_PROVIDER_UNAVAILABLE');
                         logger.warn('assistant.ended_early', {
                             component: 'assistant',
                             tenantId: ctx.tenantId,
@@ -521,7 +541,9 @@ export const POST = withApiErrorHandling(
                             ...(status !== undefined ? { providerStatus: status } : {}),
                             error: msg,
                         });
-                        emit(await endingEvent(code));
+                        emit(
+                            await endingEvent(code, isAppError(err) ? err.params : undefined),
+                        );
                         emit({ type: 'done', truncatedAny: false, partialAny: false });
                     } finally {
                         release();

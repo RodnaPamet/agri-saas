@@ -44,7 +44,7 @@
 import * as React from 'react';
 
 import { Button } from '@/components/ui/button';
-import { useEnterSubmit } from '@/components/ui/hooks';
+import { useEnterSubmit, useUnsavedChanges } from '@/components/ui/hooks';
 import { IconAction } from '@/components/ui/icon-action';
 // `PaperPlane` from the nucleo set. The legacy icon package is on a
 // shrink-only allowlist (`no-lucide`), so importing from it adds an entry to
@@ -110,6 +110,12 @@ export interface MessageComposerProps {
     clearQuoteLabel?: string;
     /** Rendered above the quote's body, naming what the quote is. */
     replyingToLabel?: string;
+    /**
+     * A photograph to send (#3857), from `usePhotoAttach`: its button beside
+     * the text, its preview above. While `ready`, the words are its caption and
+     * may be empty, so `onSend` can be called with ''. Omitted ⇒ text only.
+     */
+    photo?: { button: React.ReactNode; preview: React.ReactNode; ready: boolean };
 }
 
 export function MessageComposer({
@@ -123,13 +129,17 @@ export function MessageComposer({
     onClearQuote,
     clearQuoteLabel,
     replyingToLabel,
+    photo,
 }: MessageComposerProps) {
     const [body, setBody] = React.useState('');
     const textareaRef = React.useRef<HTMLTextAreaElement>(null);
     const inset = useKeyboardInset();
 
     const trimmed = body.trim();
-    const canSend = trimmed.length > 0 && !pending;
+    const hasMessage = trimmed.length > 0 || photo?.ready === true;
+    const canSend = hasMessage && !pending;
+    // Not while the box is closed: nobody can see or send what is in it.
+    useUnsavedChanges(hasMessage && !disabledReason);
 
     // `trimmed` is in the deps deliberately. An earlier draft read the body
     // inside a `setBody` updater to dodge a stale closure — there is no stale
@@ -137,7 +147,7 @@ export function MessageComposer({
     // side effect inside an updater fires TWICE, because React 19 invokes
     // updaters twice to surface exactly that impurity.
     const send = React.useCallback(() => {
-        if (trimmed.length === 0 || pending) return;
+        if (!canSend) return;
         const result = onSend(trimmed);
 
         // A NON-THENABLE result clears SYNCHRONOUSLY, which is not an
@@ -162,7 +172,7 @@ export function MessageComposer({
             // to reject rather than report would be the worse of two answers.
             () => {},
         );
-    }, [trimmed, pending, onSend]);
+    }, [trimmed, canSend, onSend]);
 
     const { handleKeyDown } = useEnterSubmit({ onSubmit: send });
 
@@ -239,7 +249,9 @@ export function MessageComposer({
                     ) : null}
                 </div>
             ) : null}
+            {photo?.preview}
             <div className="flex items-end gap-tight">
+            {photo?.button}
             <Textarea
                 ref={textareaRef}
                 value={body}

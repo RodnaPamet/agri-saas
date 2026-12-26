@@ -141,8 +141,8 @@ describe('getPortfolioSummary', () => {
 
     it('counts pending tenants when no snapshot exists yet', async () => {
         tenantFindManyMock.mockResolvedValue([
-            { id: 't-1', slug: 'a', name: 'Alpha' },
-            { id: 't-2', slug: 'b', name: 'Beta' },
+            { id: 't-1', slug: 'a', name: 'Alpha', memberships: [] },
+            { id: 't-2', slug: 'b', name: 'Beta', memberships: [] },
         ]);
         complianceSnapshotFindManyMock.mockResolvedValue([]);
 
@@ -157,10 +157,10 @@ describe('getPortfolioSummary', () => {
 
     it('aggregates totals + RAG buckets across mixed-state tenants', async () => {
         tenantFindManyMock.mockResolvedValue([
-            { id: 't-green', slug: 'g', name: 'Green Co' },
-            { id: 't-amber', slug: 'a', name: 'Amber Co' },
-            { id: 't-red',   slug: 'r', name: 'Red Co' },
-            { id: 't-pending', slug: 'p', name: 'Pending Co' },
+            { id: 't-green', slug: 'g', name: 'Green Co', memberships: [] },
+            { id: 't-amber', slug: 'a', name: 'Amber Co', memberships: [] },
+            { id: 't-red',   slug: 'r', name: 'Red Co', memberships: [] },
+            { id: 't-pending', slug: 'p', name: 'Pending Co', memberships: [] },
         ]);
         // RAG is driven by overdue EVIDENCE now, not practice coverage —
         // see computeRag's docblock and plan §8f. The fixture drives the
@@ -191,8 +191,8 @@ describe('getPortfolioSummary', () => {
 describe('getPortfolioTenantHealth', () => {
     it('emits one row per tenant with hasSnapshot=false for pending', async () => {
         tenantFindManyMock.mockResolvedValue([
-            { id: 't-1', slug: 'has', name: 'Has Snapshot' },
-            { id: 't-2', slug: 'pending', name: 'Pending Tenant' },
+            { id: 't-1', slug: 'has', name: 'Has Snapshot', memberships: [] },
+            { id: 't-2', slug: 'pending', name: 'Pending Tenant', memberships: [] },
         ]);
         complianceSnapshotFindManyMock.mockResolvedValue([
             makeSnapshot('t-1', { evidenceOverdue: 0 }),
@@ -224,7 +224,7 @@ describe('getPortfolioTenantHealth', () => {
 
     it('drill-down URL uses the slug, not the id', async () => {
         tenantFindManyMock.mockResolvedValue([
-            { id: 'cuid-abc-123', slug: 'pretty-slug', name: 'Pretty' },
+            { id: 'cuid-abc-123', slug: 'pretty-slug', name: 'Pretty', memberships: [] },
         ]);
         complianceSnapshotFindManyMock.mockResolvedValue([
             makeSnapshot('cuid-abc-123'),
@@ -254,8 +254,8 @@ describe('getPortfolioTrends', () => {
 
     it('carries the evidence + task sums through, one data point per snapshot date', async () => {
         tenantFindManyMock.mockResolvedValue([
-            { id: 't-1', slug: 'a', name: 'Alpha' },
-            { id: 't-2', slug: 'b', name: 'Beta' },
+            { id: 't-1', slug: 'a', name: 'Alpha', memberships: [] },
+            { id: 't-2', slug: 'b', name: 'Beta', memberships: [] },
         ]);
         // Two snapshot dates, 2 tenants each, summed by groupBy. The
         // practice / policy / finding sums this fixture used to carry went
@@ -306,7 +306,7 @@ describe('getPortfolioTrends', () => {
     });
 
     it('caps days to 365', async () => {
-        tenantFindManyMock.mockResolvedValue([{ id: 't-1', slug: 'a', name: 'A' }]);
+        tenantFindManyMock.mockResolvedValue([{ id: 't-1', slug: 'a', name: 'A', memberships: [] }]);
         complianceSnapshotGroupByMock.mockResolvedValue([]);
 
         const trend = await getPortfolioTrends(ctxFor(), 9999);
@@ -314,7 +314,7 @@ describe('getPortfolioTrends', () => {
     });
 
     it('clamps days to a minimum of 1', async () => {
-        tenantFindManyMock.mockResolvedValue([{ id: 't-1', slug: 'a', name: 'A' }]);
+        tenantFindManyMock.mockResolvedValue([{ id: 't-1', slug: 'a', name: 'A', memberships: [] }]);
         complianceSnapshotGroupByMock.mockResolvedValue([]);
 
         const trend = await getPortfolioTrends(ctxFor(), 0);

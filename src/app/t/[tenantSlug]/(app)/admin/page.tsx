@@ -83,7 +83,7 @@ export default async function AdminPage({
         <div className="space-y-section animate-fadeIn">
             <PageHeader
                 breadcrumbs={[
-                    { label: 'Dashboard', href: tenantHref('/dashboard') },
+                    { label: t('breadcrumbDashboard'), href: tenantHref('/dashboard') },
                     { label: t('title') },
                 ]}
                 title={t('title')}
@@ -231,7 +231,7 @@ export default async function AdminPage({
                         {t('hub.agriEvents')}
                     </Link>
                 ) : null}
-                {/* «Заявки за достъп» (P10.5 §1b) — same condition; the page
+                {/* «Заявки за обаждане» (P10.5 §1b) — same condition; the page
                     and its route gate on the platform tenant on their own. */}
                 {usageConsole ? (
                     <Link

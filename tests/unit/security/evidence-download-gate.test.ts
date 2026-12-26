@@ -26,11 +26,15 @@ import { Readable } from 'stream';
 
 const mockGetById = jest.fn();
 const mockFindFirst = jest.fn();
+const mockFindDocument = jest.fn();
 const mockLogEvent = jest.fn();
 
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: async (_ctx: unknown, fn: (db: unknown) => unknown) =>
-        fn({ evidence: { findFirst: (...a: unknown[]) => mockFindFirst(...a) } }),
+        fn({
+            evidence: { findFirst: (...a: unknown[]) => mockFindFirst(...a) },
+            farmDocument: { findFirst: (...a: unknown[]) => mockFindDocument(...a) },
+        }),
 }));
 
 jest.mock('@/app-layer/repositories/FileRepository', () => ({
@@ -108,6 +112,7 @@ beforeEach(() => {
     mockReadStream.mockImplementation(() => Readable.from([Buffer.from('pdf-bytes')]));
     mockGetById.mockResolvedValue({ ...STORED_FILE });
     mockFindFirst.mockResolvedValue({ ...NO_PROVENANCE });
+    mockFindDocument.mockResolvedValue(null);
     mockLogEvent.mockResolvedValue(undefined);
 });
 
@@ -165,6 +170,29 @@ describe('downloadEvidenceFile — the gate actually denies', () => {
     it('does not write an EVIDENCE_DOWNLOADED audit row when it refuses', async () => {
         await expect(downloadEvidenceFile(readerCtx(), 'file-1')).rejects.toThrow();
         expect(mockLogEvent).not.toHaveBeenCalled();
+    });
+});
+
+describe('downloadEvidenceFile — a file of the documents library needs documents.view', () => {
+    // The route takes any FileRecord id, so the library's own permission has
+    // to hold here too. `appPermissions` is `{}` in these contexts, which is
+    // a role with that flag off.
+    it('answers not-found without it, and reads no bytes', async () => {
+        mockFindDocument.mockResolvedValue({ id: 'doc-1' });
+        await expect(downloadEvidenceFile(writerCtx(), 'file-1')).rejects.toMatchObject({
+            code: 'FILE_NOT_FOUND',
+        });
+        expect(mockFindDocument).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { tenantId: 'tenant-1', fileRecordId: 'file-1' } }),
+        );
+        expect(mockReadStream).not.toHaveBeenCalled();
+    });
+
+    it('serves it with it', async () => {
+        mockFindDocument.mockResolvedValue({ id: 'doc-1' });
+        const ctx = writerCtx();
+        ctx.appPermissions = { documents: { view: true } } as RequestContext['appPermissions'];
+        await expect(downloadEvidenceFile(ctx, 'file-1')).resolves.toMatchObject({ mode: 'stream' });
     });
 });
 

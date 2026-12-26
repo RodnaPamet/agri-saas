@@ -22,14 +22,17 @@
  * get fresh AUDITOR rows.
  */
 
-import { Prisma } from '@prisma/client';
+import { ExchangeListingStatus, Prisma } from '@prisma/client';
 
 import prisma from '@/lib/prisma';
 import { createFarmTenant } from '@/lib/security/tenant-key-manager';
 import { provisionAllOrgAdminsToTenant } from './org-provisioning';
+import { assertFarmCapacityOnTx } from './farm-limit';
+import { withdrawFarmPublicationOnTx } from './public-farm-profile';
 import { ConflictError, notFound } from '@/lib/errors/types';
 import type { OrgContext } from '@/app-layer/types';
 import { logger } from '@/lib/observability/logger';
+import { publishListingChange } from '@/lib/realtime/listing-broadcast';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { getAuditContext, runWithAuditContext } from '@/lib/audit-context';
 
@@ -127,6 +130,11 @@ export async function createTenantUnderOrg(
         primeDekCache = await asOrgBootstrap(() =>
             runWithoutRls({ reason: 'org-tenant-bootstrap' }, (db) =>
                 db.$transaction(async (tx) => {
+                    // The creator becomes OWNER here as well, so this door
+                    // counts against the same per-person ceiling as
+                    // `POST /api/me/farms`.
+                    await assertFarmCapacityOnTx(tx, ctx.userId);
+
                     // P3.3 — one helper, not a fourth replication of its body. The
                     // cache prime is deliberately NOT called here: it would survive a
                     // rollback and evict a live tenant's DEK. It runs after commit.
@@ -238,9 +246,9 @@ export async function createTenantUnderOrg(
  * Sets `Tenant.deletedAt`, which the tenant resolver (getTenantContext →
  * 404), the portfolio + org tenant listings, the tenant picker, and the
  * JWT membership claims all filter on — so the tenant becomes
- * inaccessible immediately, everywhere, while its data is retained for
- * compliance and a possible restore. A hard purge (wiping the tenant's
- * rows) is a separate, deliberate operation and is NOT done here.
+ * inaccessible immediately, everywhere, while its data is retained for a
+ * possible restore (docs/runbooks/farm-restore.md). Nothing is erased here:
+ * `farm-erasure-sweep` does that `FARM_RETENTION_DAYS` later.
  *
  * Org-scoped: only a tenant that belongs to THIS org (and isn't already
  * removed) can be deleted — a foreign / unknown id is a `notFound`, so
@@ -265,10 +273,31 @@ export async function deleteTenantUnderOrg(
         throw notFound('Tenant not found in this organization');
     }
 
-    await prisma.tenant.update({
-        where: { id: tenant.id },
-        data: { deletedAt: new Date() },
+    // ONE transaction with the farm's public page (owner ruling 2026-12-21):
+    // `/f/{handle}` reads only the projection, which carries no tenant id and
+    // so cannot know its farm was deleted. Withdrawn here, a soft-deleted farm
+    // stops being public at COMMIT; left alone, its page would outlive it.
+    // `unpublish: true`, so a restored farm does not silently reappear — its
+    // owner publishes again deliberately.
+    //
+    // The farm's ACTIVE listings leave the market the same way and for the same
+    // reason: nobody is left to answer a buyer. WITHDRAWN, as a seller's own
+    // withdrawal writes, and not `suppressedForDeletionAt`: that column belongs
+    // to a PERSON leaving, and cancelling their deletion clears it.
+    const withdrawnListings = await prisma.$transaction(async (tx) => {
+        await tx.tenant.update({
+            where: { id: tenant.id },
+            data: { deletedAt: new Date() },
+        });
+        await withdrawFarmPublicationOnTx(tx, tenant.id, { unpublish: true });
+        const { count } = await tx.exchangeListing.updateMany({
+            where: { sellerTenantId: tenant.id, status: ExchangeListingStatus.ACTIVE },
+            data: { status: ExchangeListingStatus.WITHDRAWN },
+        });
+        return count;
     });
+    // After the commit, as `withdrawListing` does: browsing clients refetch.
+    if (withdrawnListings > 0) publishListingChange();
 
     logger.info('org-tenants.deleted', {
         component: 'org-tenants',
@@ -276,6 +305,7 @@ export async function deleteTenantUnderOrg(
         tenantId: tenant.id,
         slug: tenant.slug,
         deletedByUserId: ctx.userId,
+        withdrawnListings,
         requestId: ctx.requestId,
     });
 

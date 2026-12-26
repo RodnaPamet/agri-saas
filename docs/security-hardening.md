@@ -39,42 +39,19 @@ All responses have production-grade security headers via `src/lib/security/heade
 ## 3. OAuth Token Encryption
 
 ### Architecture
-- **Encryption**: AES-256-GCM with HKDF key derivation (`src/lib/security/encryption.ts`)
-- **Middleware**: PII middleware (`src/lib/security/pii-middleware.ts`) transparently encrypts/decrypts
-- **Fields**: `access_token` → `accessTokenEncrypted`, `refresh_token` → `refreshTokenEncrypted`
+**The tokens are not stored.** `NEVER_STORED` in
+`src/lib/security/pii-middleware.ts` nulls `access_token`, `refresh_token`,
+`id_token` and the two encrypted copies on every `Account` write, whichever code
+issues it (the NextAuth adapter included), because nothing reads them. Google
+and SharePoint integrations use their own consent and their own encrypted store.
 
-### Write Paths (all auto-encrypted by middleware)
-| Path | Prisma Action |
-|---|---|
-| OAuth sign-in (PrismaAdapter) | `create` |
-| Manual sign-in callback | `create` |
-| Token refresh (JWT callback) | `updateMany` |
-
-### Read Paths (auto-decrypted by middleware)
-The PII middleware decrypts encrypted columns on `findUnique`, `findFirst`, `findMany`. If an encrypted column is `null` (pre-backfill row), the plaintext column is used as fallback.
-
-### Backfill Migration
-```bash
-# 1. Audit (dry-run, no writes)
-npx tsx scripts/backfill-token-encryption.ts
-
-# 2. Encrypt existing rows
-npx tsx scripts/backfill-token-encryption.ts --execute
-
-# 3. Verify (rerun dry-run, should show 0 remaining)
-npx tsx scripts/backfill-token-encryption.ts
-
-# 4. Remove plaintext (after confidence period)
-npx tsx scripts/backfill-token-encryption.ts --execute --null-plaintext
-```
-
-**Safety**: per-row roundtrip verification, per-row error isolation, idempotent reruns.
-
-### Deprecation Path
-After the backfill completes and plaintext columns are nulled:
-1. Remove plaintext `access_token` / `refresh_token` from `PII_FIELD_MAP` mapping
-2. Drop plaintext columns in a future migration
-3. Remove fallback read path in PII middleware
+Rows written before that were cleared by migration
+`20261223090000_clear_account_provider_tokens`, which runs on deploy. The five
+columns stay because NextAuth's adapter names them; they are always NULL. The
+middleware's read path and the key-rotation sweep still list the two encrypted
+columns, so a row copied back from an old backup by hand is still readable and
+rotatable until its next write clears it. A full restore from before the
+migration applies it again on the next start.
 
 ---
 
@@ -90,6 +67,8 @@ Auth.js v5 has one global cookie config. `SameSite=strict` globally breaks OAuth
 - Missing header (curl, old browsers) is allowed — auth token is still required
 
 This is integrated in `src/middleware.ts` after the admin role check.
+
+Every cookie-authenticated API write is refused when its `Origin` is not the host it was sent to (`src/lib/security/foreign-origin.ts`). `Lax` does not cover a neighbouring host under the same registrable domain.
 
 ---
 
@@ -193,4 +172,3 @@ These exceptions are **never present in production**.
 | `src/lib/security/admin-session-guard.ts` | Admin Sec-Fetch-Site CSRF protection |
 | `src/auth.ts` | JWT callback with fail-closed MFA |
 | `src/middleware.ts` | Centralized middleware (headers, CORS, CSP, admin guard) |
-| `scripts/backfill-token-encryption.ts` | Token encryption backfill script |

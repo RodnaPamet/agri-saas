@@ -25,12 +25,13 @@
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { useToast } from '@/components/ui/hooks';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useThresholdLoadMore, PullToRefresh } from '@/components/ui/hooks';
 import { ScrollToTop } from '@/components/ui/scroll-to-top';
 import { TableLoadMoreFooter } from '@/components/ui/table-load-more-footer';
 import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
-import { apiPost, isOfflineError } from '@/lib/api-client';
+import { ApiClientError, apiPost, isOfflineError } from '@/lib/api-client';
 import { useOfflineSync } from '@/lib/offline/use-offline-sync';
 import { OfflineSyncBar } from '@/components/offline/OfflineSyncBar';
 import { Button } from '@/components/ui/button';
@@ -51,12 +52,16 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { parseYMD, toYMD, startOfUtcDay, ymdToInstant } from '@/components/ui/date-picker/date-utils';
 import { StatusBadge, type StatusBadgeVariant } from '@/components/ui/status-badge';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { isSwitchedOff } from '@/lib/permissions';
 import { TERMINAL_WORK_ITEM_STATUSES } from '@/app-layer/domain/work-item-status';
 import { FilterProvider, useFilterContext, useFilters } from '@/components/ui/filter';
 import { KpiFilterCard } from '@/components/ui/kpi-filter-card';
 import { useKpiFilter, type KpiFilterDef } from '@/components/ui/kpi-filter';
 import { FARM_TASK_FILTER_KEYS, buildFarmTaskFilters } from './filter-defs';
 import { useHydratedNow } from '@/lib/hooks/use-hydrated-now';
+import { useDailyStart, useFillOnce } from '@/lib/hooks/use-form-start';
+import type { PageFormRecord } from '@/lib/assistant/page-forms';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import {
     FARM_TASK_TYPES,
     FARM_TASK_CATEGORIES,
@@ -97,15 +102,20 @@ const DONE_FROM_STATUSES = ['OPEN', 'TRIAGED', 'IN_PROGRESS', 'PENDING_REVIEW'];
 const BULK_STATUS_VALUES = ['OPEN', 'TRIAGED', 'IN_PROGRESS', 'BLOCKED'];
 
 const TYPE_BY_VALUE = new Map(FARM_TASK_TYPES.map((t) => [t.key, t]));
-const TYPE_OPTIONS: ComboboxOption[] = FARM_TASK_CATEGORIES.flatMap((cat) =>
-    FARM_TASK_TYPES.filter((t) => t.category === cat).map((t) => ({ value: t.key, label: t.name })),
+// Keys in catalogue order; the visible names are `taskEnums.farmTaskType.*`.
+const TYPE_KEYS = FARM_TASK_CATEGORIES.flatMap((cat) =>
+    FARM_TASK_TYPES.filter((t) => t.category === cat).map((t) => t.key),
 );
 
-function resolveTaskTypeName(row: FarmTaskRow, typeLabel: (type: string) => string): string {
+function resolveTaskTypeName(
+    row: FarmTaskRow,
+    typeLabel: (type: string) => string,
+    farmTypeLabel: (key: string) => string,
+): string {
     const key = row.metadataJson?.farmTaskType;
     if (key) {
         const def = getFarmTaskType(key);
-        if (def) return def.name;
+        if (def) return farmTypeLabel(def.key);
     }
     return typeLabel(row.type);
 }
@@ -126,13 +136,22 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
     const buildUrl = useTenantApiUrl();
     const tenantHref = (path: string) => `/t/${tenantSlug}${path}`;
     const router = useRouter();
-    const { permissions } = useTenantContext();
+    const { permissions, role, appPermissions } = useTenantContext();
+    // What the server will accept: writing at all, AND the role screen's own
+    // switch for that verb. An offered control that answers 403 is worse than
+    // an absent one.
     const canWrite = !!permissions.canWrite;
+    const canCreate = canWrite && !isSwitchedOff(role, appPermissions, 'tasks.create');
+    const canEditTasks = canWrite && !isSwitchedOff(role, appPermissions, 'tasks.edit');
+    const canAssign = canWrite && !isSwitchedOff(role, appPermissions, 'tasks.assign');
     const { online, pending, readable, queueGrowing, foreign, durability, submit: enqueueSubmit, flush } = useOfflineSync();
     const t = useTranslations('farmTasks');
+    const toast = useToast();
     const te = useTranslations('taskEnums');
     const statusLabel = (s: string) => (te.has(`status.${s}`) ? te(`status.${s}`) : s);
     const typeLabel = (ty: string) => (te.has(`type.${ty}`) ? te(`type.${ty}`) : ty.replace(/_/g, ' '));
+    const farmTypeLabel = (key: string) => te(`farmTaskType.${key}`);
+    const typeOptions: ComboboxOption[] = TYPE_KEYS.map((key) => ({ value: key, label: farmTypeLabel(key) }));
     const categoryLabel = (c: string) => (te.has(`category.${c}`) ? te(`category.${c}`) : c);
 
     // Manager view — the whole tenant's field work, so the assignee filter is
@@ -169,7 +188,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                 if (!((due.includes('overdue') && overdue) || (due.includes('next7d') && next7))) return false;
             }
             if (q) {
-                const hay = `${row.title} ${resolveTaskTypeName(row, typeLabel)} ${row.assignee?.name ?? ''} ${row.assignee?.email ?? ''}`.toLowerCase();
+                const hay = `${row.title} ${resolveTaskTypeName(row, typeLabel, farmTypeLabel)} ${row.assignee?.name ?? ''} ${row.assignee?.email ?? ''}`.toLowerCase();
                 if (!hay.includes(q)) return false;
             }
             return true;
@@ -214,6 +233,9 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
     const [assigneeUserId, setAssigneeUserId] = useState<string | null>(null);
     const [locationIds, setLocationIds] = useState<string[]>([]);
     const [equipmentIds, setEquipmentIds] = useState<string[]>([]);
+    // Only the assistant sets these: this form chooses whole blocks.
+    const [parcels, setParcels] = useState<readonly PageFormRecord[]>([]);
+    const [filled, setFilled] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -242,7 +264,26 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
     const resetForm = () => {
         setTitle(''); setFarmTaskType(''); setDescription(''); setDueAt(null);
         setAssigneeUserId(null); setLocationIds([]); setEquipmentIds([]); setError(null);
+        setParcels([]); setFilled(false);
     };
+    // A task the assistant prepared (#3903).
+    const { start, done } = useDailyStart('task', canCreate);
+    useFillOnce(
+        start,
+        true,
+        (said) => {
+            resetForm();
+            setTitle(said.title ?? '');
+            setFarmTaskType(said.farmTaskType ?? '');
+            setDescription(said.description ?? '');
+            setDueAt(parseYMD(said.dueOn));
+            if (canAssign) setAssigneeUserId(said.assignee?.id ?? null);
+            setParcels(said.chosenParcels ?? []);
+            setFilled(true);
+            setIsCreateOpen(true);
+        },
+        done,
+    );
     const openCreate = () => { setLibraryOpen(true); };
     // A library task fills the form; «Празна задача» (null) leaves it empty.
     const chooseFromLibrary = (task: ChosenTask | null) => {
@@ -278,6 +319,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                     dueAt: dueAt ? dueAt.toISOString() : null,
                     assigneeUserId: assigneeUserId || null,
                     locationIds,
+                    ...(parcels.length > 0 ? { parcelIds: parcels.map((parcel) => parcel.id) } : {}),
                     equipmentIds,
                 },
                 label: title.trim() || t('create'),
@@ -329,9 +371,13 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
     const [bulkValue, setBulkValue] = useState('');
     const [bulkBusy, setBulkBusy] = useState(false);
     const bulkActionOptions: ComboboxOption[] = [
-        { value: 'assign', label: te('ui.assign') },
-        { value: 'status', label: te('ui.changeStatus') },
-        { value: 'due', label: te('ui.setDueDate') },
+        ...(canAssign ? [{ value: 'assign', label: te('ui.assign') }] : []),
+        ...(canEditTasks
+            ? [
+                  { value: 'status', label: te('ui.changeStatus') },
+                  { value: 'due', label: te('ui.setDueDate') },
+              ]
+            : []),
     ];
     const bulkStatusOptions: ComboboxOption[] = BULK_STATUS_VALUES.map((v) => ({ value: v, label: statusLabel(v) }));
 
@@ -357,10 +403,15 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
             } else if (bulkAction === 'due') {
                 await apiPost(buildUrl('/tasks/bulk/due'), { taskIds: ids, dueAt: ymdToInstant(bulkValue) });
             }
-        } finally {
-            setBulkBusy(false);
             setSelected(new Set());
             setBulkAction(''); setBulkValue('');
+        } catch (err) {
+            // The call is all-or-nothing, so the selection stays: the farmer
+            // unticks what was refused and tries again. The server's sentence
+            // is already in their language; a platform error is not.
+            toast.error(err instanceof ApiClientError ? err.message : t('bulkFailed'));
+        } finally {
+            setBulkBusy(false);
             await mutate();
         }
     };
@@ -387,7 +438,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                 {
                     id: 'taskType',
                     header: t('colTaskType'),
-                    accessorFn: (r) => resolveTaskTypeName(r, typeLabel),
+                    accessorFn: (r) => resolveTaskTypeName(r, typeLabel, farmTypeLabel),
                     cell: ({ getValue }) => (<span className="text-content-muted">{getValue() as string}</span>),
                     meta: { mobileCard: { slot: 'subtitle' } },
                 },
@@ -421,7 +472,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                     header: '',
                     cell: ({ row }) => {
                         const r = row.original;
-                        const eligible = (canWrite || (!!currentUserId && r.assignee?.id === currentUserId)) && DONE_FROM_STATUSES.includes(r.status);
+                        const eligible = (canEditTasks || (!!currentUserId && r.assignee?.id === currentUserId)) && DONE_FROM_STATUSES.includes(r.status);
                         if (!eligible) return null;
                         return (
                             <Button
@@ -440,7 +491,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                 },
             ]),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- read 2026-10-17 for #1730: `dueAt` and `title` appear in this body only as a column id, an `accessorKey` and `row.original.*`; the state variables of those names belong to the create form above and never enter the memo. No state value is omitted (#2033 is the sibling where one was)
-        [t, te, canWrite, currentUserId, markingId, markDone],
+        [t, te, canEditTasks, currentUserId, markingId, markDone],
     );
 
     // Roadmap-6 P3 — window the queue to a bounded first slice with a
@@ -457,7 +508,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                 ],
                 title: t('title'),
                 description: t('description'),
-                actions: canWrite ? (
+                actions: canCreate ? (
                     <Button
                         variant="primary"
                         icon={<Plus className="-ml-0.5 -mr-2.5" />}
@@ -499,7 +550,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                 mobileFallback: 'card',
                 onRowClick: (row) => router.push(tenantHref(`/farm-tasks/${row.original.id}`)),
                 onRowPrefetch: (row) => router.prefetch(tenantHref(`/farm-tasks/${row.original.id}`)),
-                ...(canWrite
+                ...(canEditTasks || canAssign
                     ? {
                           selectedRows,
                           onRowSelectionChange: (rowsSel) => setSelected(new Set(rowsSel.map((r) => r.original.id))),
@@ -562,15 +613,17 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                                   >
                                       {te('ui.apply')}
                                   </Button>
-                                  <Button
-                                      variant="destructive"
-                                      size="sm"
-                                      id="bulk-delete-btn"
-                                      disabled={selected.size === 0}
-                                      onClick={() => bulkDelete.triggerByIds([...selected])}
-                                  >
-                                      {t('bulkDelete')}
-                                  </Button>
+                                  {canEditTasks && (
+                                      <Button
+                                          variant="destructive"
+                                          size="sm"
+                                          id="bulk-delete-btn"
+                                          disabled={selected.size === 0}
+                                          onClick={() => bulkDelete.triggerByIds([...selected])}
+                                      >
+                                          {t('bulkDelete')}
+                                      </Button>
+                                  )}
                               </div>
                           ),
                       }
@@ -589,7 +642,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                         variant="no-records"
                         title={t('emptyTitle')}
                         description={t('emptyDescription')}
-                        primaryAction={canWrite ? { label: t('emptyAction'), onClick: openCreate } : undefined}
+                        primaryAction={canCreate ? { label: t('emptyAction'), onClick: openCreate } : undefined}
                     />
                 ),
                 resourceName: (p) => (p ? 'tasks' : 'task'),
@@ -610,7 +663,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                     queueGrowing={queueGrowing} foreign={foreign}
                     storagePersisted={durability?.persisted ?? null}
                     onSyncNow={() => void flush()}
-                    className="fixed inset-x-0 bottom-0 z-40 md:left-auto md:right-4 md:bottom-4 md:max-w-sm"
+                    className="fixed inset-x-0 bottom-0 z-40 md:left-auto md:right-[calc(1rem+var(--assistant-dock,0px))] md:bottom-4 md:max-w-sm"
                 />
             )}
             <PullToRefresh onRefresh={() => mutate()} />
@@ -640,6 +693,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                     onSubmit={(e) => { e.preventDefault(); void submit(); }}
                 >
                     <Modal.Body>
+                        <FilledByAssistant shown={filled} />
                         {error && (
                             <div role="alert" id="farm-task-error" className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error">
                                 {error}
@@ -652,8 +706,8 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                             <FormField label={t('fieldTaskType')} required>
                                 <Combobox
                                     id="farm-task-type"
-                                    options={TYPE_OPTIONS}
-                                    selected={TYPE_OPTIONS.find((o) => o.value === farmTaskType) ?? null}
+                                    options={typeOptions}
+                                    selected={typeOptions.find((o) => o.value === farmTaskType) ?? null}
                                     setSelected={(o) => setFarmTaskType(o?.value ?? '')}
                                     optionDescription={(o) => { const def = TYPE_BY_VALUE.get(o.value); return def ? categoryLabel(def.category) : null; }}
                                     placeholder={t('taskTypePlaceholder')}
@@ -669,9 +723,11 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                                 <FormField label={t('fieldDueDate')}>
                                     <DatePicker id="farm-task-due" className="w-full" value={dueAt} onChange={setDueAt} clearable placeholder={t('datePlaceholder')} aria-label={t('dueDateAria')} />
                                 </FormField>
-                                <FormField label={t('fieldAssignee')}>
-                                    <UserCombobox id="farm-task-assignee" tenantSlug={tenantSlug} selectedId={assigneeUserId} onChange={(userId) => setAssigneeUserId(userId)} placeholder={t('unassigned')} forceDropdown={false} />
-                                </FormField>
+                                {canAssign && (
+                                    <FormField label={t('fieldAssignee')}>
+                                        <UserCombobox id="farm-task-assignee" tenantSlug={tenantSlug} selectedId={assigneeUserId} onChange={(userId) => setAssigneeUserId(userId)} placeholder={t('unassigned')} forceDropdown={false} />
+                                    </FormField>
+                                )}
                             </div>
                             <FormField label={t('fieldLocations')}>
                                 <Combobox
@@ -685,6 +741,15 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                                     matchTriggerWidth
                                 />
                             </FormField>
+                            {parcels.length > 0 && (
+                                <div className="space-y-1" id="farm-task-parcels">
+                                    <p className="text-sm font-medium text-content-emphasis">{t('fieldParcels')}</p>
+                                    <p className="text-sm">{parcels.map((parcel) => parcel.label).join(', ')}</p>
+                                    <Button variant="ghost" size="sm" type="button" onClick={() => setParcels([])}>
+                                        {t('removeParcels')}
+                                    </Button>
+                                </div>
+                            )}
                             <FormField label={t('fieldEquipment')}>
                                 <Combobox
                                     id="farm-task-equipment"

@@ -51,21 +51,28 @@ or overwrite**.
 That is a claim about this key, not about the machine. An earlier version of
 this paragraph said a compromised VM cannot destroy the backup history, and
 that does not follow — the VM does not act as this key for anything else it
-does. Measured 2026-10-25:
+does. Measured 2026-10-25, with the role as it stands since 2026-12-23:
 
 | | |
 | --- | --- |
 | VM's own identity | `880736019978-compute@developer.gserviceaccount.com` |
-| its project role | `roles/editor` |
+| its project roles | `roles/logging.logWriter` + `roles/monitoring.metricWriter` (it was `roles/editor` until 2026-12-23) |
 | bucket bindings | `legacyObjectOwner` + `legacyBucketOwner` → `projectEditor` |
-| what caps it today | the VM's OAuth scope, `devstorage.read_only` |
+| what the scope adds | `devstorage.read_only`, whatever IAM says |
 
-So the delete protection is a **VM attribute**, not a consequence of the role
-separation above: widening that scope for an unrelated reason removes it with
-nothing here changing. A scope also caps a metadata token regardless of IAM,
-which is the same reason a dedicated key was needed at all. #2361 tracks
-replacing it with a retention policy — a control that does not depend on who
-is asking.
+Until that change the delete protection was a **VM attribute**: the identity was
+a project editor, the buckets grant project editors the legacy owner roles, and
+only the scope stood in between. The identity is no longer a project editor, so
+those bindings no longer reach it, for deleting or for **reading**. The scope is
+now the second control rather than the only one.
+
+Two things to keep true. Do not give the default compute account a broad role
+again: the comments in `agrent-db-backup` and `inflect-db-backup` still describe
+the old one, because `check-drift.sh` compares those files byte for byte with
+the installed copies, so correct them with the next reinstall. And #2361 still
+tracks a retention policy, the one control that does not depend on who asks.
+The metadata guard, which stops containers asking for the identity at all, is
+in `docs/runbooks/production-vm.md`, §1e.
 
 ## Installing or reinstalling
 

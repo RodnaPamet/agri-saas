@@ -5,8 +5,11 @@ import {
     type ListingPageParams,
 } from '../repositories/exchange';
 import { assertCanRead, assertCanWrite } from '../policies/common';
+import { isBlocked as isExchangeBlocked, isFarmDeleted } from './exchange-messaging';
+import { personBlockExists } from './person-blocks';
 import { logEvent } from '../events/audit';
 import { runInTenantContext, withTenantDb, PrismaTx } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { EXCHANGE_CURRENCY } from '@/lib/exchange/currency';
 import { codedBadRequest, codedConflict, codedForbidden, codedNotFound } from '@/lib/errors/types';
@@ -14,6 +17,7 @@ import { sanitizePlainText } from '@/lib/security/sanitize';
 import { regionByCode } from '@/lib/geo/bulgaria-regions';
 import { logger } from '@/lib/observability/logger';
 import { publishListingChange } from '@/lib/realtime/listing-broadcast';
+import { takeExchangeEmail } from '@/app-layer/notifications/exchange-email-limit';
 import { sendInquiryEmail } from '@/lib/email/inquiry-email';
 import { assertWithinLimit } from '@/lib/billing/entitlements';
 import { assertNotPastDueRestricted } from '@/lib/billing/entitlements';
@@ -177,6 +181,20 @@ export async function listActiveListings(
     return { rows: await withFarmAttribution(rows), nextCursor };
 }
 
+/**
+ * The three causes that take a listing off the market, each with its own
+ * column and its own restore: the seller is leaving (#1655), a moderator
+ * removed it (#2865), the seller's account is suspended (#3851). Callers answer
+ * the same not-found for all three; naming one would disclose it.
+ */
+function isHiddenFromOtherFarms(l: {
+    suppressedForDeletionAt: Date | null;
+    removedByModerationAt: Date | null;
+    hiddenForSuspensionAt: Date | null;
+}): boolean {
+    return Boolean(l.suppressedForDeletionAt || l.removedByModerationAt || l.hiddenForSuspensionAt);
+}
+
 /** Read one listing by id (any tenant's). */
 export async function getListing(ctx: RequestContext, id: string) {
     assertCanRead(ctx);
@@ -209,7 +227,7 @@ export async function getListing(ctx: RequestContext, id: string) {
         // holds English prose in thrown errors on a downward ratchet — a second
         // `codedNotFound('LISTING_NOT_FOUND', 'Listing not found')` raises the count for a sentence that
         // already exists one line below.
-        const hidden = listing.suppressedForDeletionAt || listing.removedByModerationAt
+        const hidden = isHiddenFromOtherFarms(listing)
             ? true
             : (await sellerTenantsWithExchangeOff()).includes(listing.sellerTenantId);
         if (hidden) throw codedNotFound('LISTING_NOT_FOUND', 'Listing not found');
@@ -287,7 +305,7 @@ export async function listInquiriesByInquirer(ctx: RequestContext) {
 // ─── Writes ──────────────────────────────────────────────────────────
 
 /** Publish a new listing owned by the caller's tenant. */
-async function createListingRow(ctx: RequestContext, input: CreateListingInput) {
+async function createListingRow(ctx: RequestContext, input: CreateListingInput, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
 
     const region = regionByCode(input.regionCode);
@@ -301,17 +319,23 @@ async function createListingRow(ctx: RequestContext, input: CreateListingInput) 
         );
     }
 
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'exchange-listing',
+        body: { ...input },
+        read: async (db, id) => {
+            const listing = await ExchangeRepository.getListing(db, id);
+            return listing?.sellerTenantId === ctx.tenantId ? listing : null;
+        },
+        recordId: (row) => row.id,
+    }, async (db) => {
         // Per-tenant ACTIVE-listing quota — the real spam control, since the
-        // EXCHANGE module is available on the FREE plan. Self-hosted mode
-        // resolves to ENTERPRISE (unlimited) and short-circuits without a DB
-        // count.
+        // EXCHANGE module is available on the FREE plan. Self-hosted mode has
+        // its own ceiling (`EXCHANGE_MAX_ACTIVE_LISTINGS`, default 100).
         //
-        // Run INSIDE the create's own transaction (`db`), not before it. As a
-        // standalone call it committed and released before the insert began,
-        // so two concurrent creates on a tenant at limit-1 both counted
-        // limit-1, both passed, and both wrote — the cap was advisory under
-        // precisely the burst it exists to stop.
+        // Run INSIDE the create's own transaction (`db`), not before it: the
+        // check holds a per-farm lock until COMMIT, so concurrent creates at
+        // limit-1 queue and only the first one fits.
         // In good standing first, then within plan. Two different
         // problems with two different fixes — a payment failure must not
         // send somebody to a plan picker (#1325).
@@ -384,8 +408,8 @@ async function createListingRow(ctx: RequestContext, input: CreateListingInput) 
  * `farmHandle: null` — the attribution appearing only after a refresh, which
  * reads as the flag not having been saved.
  */
-export async function createListing(ctx: RequestContext, input: CreateListingInput) {
-    const listing = await createListingRow(ctx, input);
+export async function createListing(ctx: RequestContext, input: CreateListingInput, idempotencyKey?: string | null) {
+    const listing = await createListingRow(ctx, input, idempotencyKey);
     // The market moved — #2123. Coalesced at the publisher, so a burst of
     // listings produces one tick; synchronous and it never throws, because a
     // notification failure must not cost the write that caused it.
@@ -695,7 +719,7 @@ export async function fulfillListing(ctx: RequestContext, id: string) {
         // decline arrives as information rather than silence.
         const stranded = await ExchangeRepository.declinePendingInquiries(db, id);
         for (const s of stranded) {
-            await notifyBuyerOfResponse(listing, s.inquirerTenantId, 'DECLINED', null);
+            await notifyBuyerOfResponse(listing, s.inquirerTenantId, 'DECLINED');
         }
         await logEvent(db, ctx, {
             action: 'UPDATE',
@@ -735,6 +759,9 @@ export async function createInquiry(ctx: RequestContext, input: CreateInquiryInp
     const sanitizedMessage = sanitizePlainText(input.message);
 
     const { inquiry, listing } = await runInTenantContext(ctx, async (db) => {
+        // Like every other exchange write (#1325): an inquiry is market
+        // participation, which is what a lapsed payment withholds.
+        await assertNotPastDueRestricted(ctx, 'exchange', db);
         const listing = await ExchangeRepository.getListing(db, input.listingId);
         // #1655 rides the EXISTING not-found rather than adding a second one,
         // which is also exactly the behaviour wanted: a suppressed listing is
@@ -746,7 +773,12 @@ export async function createInquiry(ctx: RequestContext, input: CreateInquiryInp
         // the silence is wanted — naming the state would disclose a moderation
         // decision to anybody who can type an id — and it is one fewer
         // server-authored sentence.
-        if (!listing || listing.suppressedForDeletionAt || listing.removedByModerationAt) throw codedNotFound('LISTING_NOT_FOUND', 'Listing not found');
+        // A deleted farm is a fourth cause of the same silence. Its listings are
+        // withdrawn with it; this covers one created in the same moment.
+        if (
+            !listing || isHiddenFromOtherFarms(listing)
+            || await isFarmDeleted(db, listing.sellerTenantId)
+        ) throw codedNotFound('LISTING_NOT_FOUND', 'Listing not found');
         if (listing.status !== ExchangeListingStatus.ACTIVE) {
             // KEEPS `LISTING_NOT_ACTIVE` (#2564), rather than minting a third
             // new code: this is the reader with NOTHING to do about it, so the
@@ -777,6 +809,25 @@ export async function createInquiry(ctx: RequestContext, input: CreateInquiryInp
                 'LISTING_IS_YOUR_OWN',
                 'You cannot inquire on your own listing',
             );
+        }
+
+        // An inquiry is CONTACT: it writes to the seller and emails their
+        // admins. So both blocks apply here exactly as they do in
+        // `openExchangeThread`, with the same two answers. The exchange block
+        // tells the buyer; the person block reads as a listing that is not
+        // there (P5.2b). Checked before the insert, so a refused buyer is told
+        // nothing about an inquiry they sent before the block either.
+        if (await isExchangeBlocked(db, {
+            sellerTenantId: listing.sellerTenantId,
+            blockedUserId: ctx.userId,
+        })) {
+            throw codedForbidden('THREAD_BLOCKED', 'That seller is not accepting messages from you.');
+        }
+        if (await personBlockExists(db, {
+            aUserId: ctx.userId,
+            bUserId: listing.sellerUserId,
+        })) {
+            throw codedNotFound('LISTING_NOT_FOUND', 'Listing not found');
         }
 
         let inquiry;
@@ -830,7 +881,7 @@ export async function createInquiry(ctx: RequestContext, input: CreateInquiryInp
     });
 
     // Best-effort, fail-open — the inquiry is already committed.
-    await notifySellerOfInquiry(listing, sanitizedMessage, inquiry.quantityTonnes?.toString() ?? null);
+    await notifySellerOfInquiry(ctx.userId, listing, sanitizedMessage, inquiry.quantityTonnes?.toString() ?? null);
 
     return inquiry;
 }
@@ -841,6 +892,7 @@ export async function createInquiry(ctx: RequestContext, input: CreateInquiryInp
  * email. Swallows every error (logs) so it can never roll back the inquiry.
  */
 async function notifySellerOfInquiry(
+    inquirerUserId: string,
     listing: { id: string; sellerTenantId: string; commodity: string; side: string },
     message: string,
     quantityTonnes: string | null,
@@ -860,6 +912,8 @@ async function notifySellerOfInquiry(
                         tenantId: listing.sellerTenantId,
                         status: 'ACTIVE',
                         role: { in: ['OWNER', 'ADMIN'] },
+                        // Never an erased sole owner (last-OWNER trigger).
+                        user: { pseudonymisedAt: null },
                     },
                     select: {
                         userId: true,
@@ -928,8 +982,11 @@ async function notifySellerOfInquiry(
             if (email && !byEmail.has(email)) byEmail.set(email, a.user.uiLanguage);
         }
         await Promise.allSettled(
-            [...byEmail].map(([to, uiLanguage]) =>
-                sendInquiryEmail({
+            [...byEmail].map(async ([to, uiLanguage]) => {
+                // The notification above is already written; past the
+                // sender's daily limit only the email is left out.
+                if (!(await takeExchangeEmail(inquirerUserId))) return;
+                await sendInquiryEmail({
                     to,
                     locale: isLocale(uiLanguage) ? uiLanguage : undefined,
                     commodity: listing.commodity,
@@ -937,8 +994,8 @@ async function notifySellerOfInquiry(
                     message,
                     quantityTonnes,
                     inquiriesUrl,
-                }),
-            ),
+                });
+            }),
         );
     } catch (err) {
         logger.warn('exchange.inquiry_notify_failed', {
@@ -1024,12 +1081,7 @@ export async function respondToInquiry(
     }).then(async ({ updated, inquiry }) => {
         // Best-effort, fail-open, OUTSIDE the transaction — the response is
         // already committed, exactly as createInquiry treats the seller's.
-        await notifyBuyerOfResponse(
-            inquiry.listing,
-            inquiry.inquirerTenantId,
-            action,
-            action === 'ACCEPTED' ? inquiry.listing.sellerContact ?? null : null,
-        );
+        await notifyBuyerOfResponse(inquiry.listing, inquiry.inquirerTenantId, action);
         return updated;
     });
 }
@@ -1050,7 +1102,6 @@ async function notifyBuyerOfResponse(
     listing: { id: string; commodity: string; side: string },
     buyerTenantId: string,
     action: 'ACCEPTED' | 'DECLINED',
-    sellerContact: string | null,
 ) {
     try {
         await withTenantDb(buyerTenantId, async (buyerDb) => {
@@ -1059,6 +1110,8 @@ async function notifyBuyerOfResponse(
                     tenantId: buyerTenantId,
                     status: 'ACTIVE',
                     role: { in: ['OWNER', 'ADMIN'] },
+                    // Never an erased sole owner (last-OWNER trigger).
+                    user: { pseudonymisedAt: null },
                 },
                 select: { userId: true, tenant: { select: { slug: true } } },
                 take: 25,
@@ -1079,15 +1132,13 @@ async function notifyBuyerOfResponse(
                     title: accepted
                         ? `Your interest in ${listing.commodity} was accepted`
                         : `Your interest in ${listing.commodity} was declined`,
-                    // The contact goes in the notification body on accept so the
-                    // buyer can act without a round trip. It is only ever
-                    // reached when `contactSharedAt` was just written, and the
-                    // notification lives in the BUYER's tenant — no third party
-                    // can read it.
+                    // NEVER the seller's contact text (screening, 2026-12-22).
+                    // It used to go in the body, which copied a person's phone
+                    // or address into every buyer admin's notification, where
+                    // the seller's erasure cannot reach it. The link opens the
+                    // listing, which shows the contact while it is shared.
                     message: accepted
-                        ? sellerContact
-                            ? `The seller accepted. Contact them on ${sellerContact}.`
-                            : 'The seller accepted. Open the listing to see their contact.'
+                        ? 'The seller accepted. Open the listing to see their contact.'
                         : 'The seller declined this time. Your other interests are unaffected.',
                     linkUrl: interestsUrl,
                 })),

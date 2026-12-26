@@ -50,7 +50,7 @@ describe('the selection body', () => {
 });
 
 describeFn('СЕУ blocks — real PostGIS', () => {
-    const ctx = makeRequestContext('READER', { tenantId: 'seu-blocks' });
+    const ctx = makeRequestContext('AUDITOR', { tenantId: 'seu-blocks' });
     const blocks = [
         { id: '56722-1346', geometry: square(24.4, 43.2) },
         { id: '56722-1555', geometry: { type: 'MultiPolygon', coordinates: [square(24.41, 43.2).coordinates, square(24.42, 43.2).coordinates] } },

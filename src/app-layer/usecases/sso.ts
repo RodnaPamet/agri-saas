@@ -1,14 +1,24 @@
 import type { RequestContext } from '@/app-layer/types';
-import type { TenantIdentityProvider, UserIdentityLink } from '@prisma/client';
+import type { Prisma, UserIdentityLink } from '@prisma/client';
 import * as SsoConfigRepo from '@/app-layer/repositories/SsoConfigRepository';
 import * as IdentityLinkRepo from '@/app-layer/repositories/IdentityLinkRepository';
-import { UpsertSsoConfigInput } from '@/app-layer/schemas/sso-config.schemas';
+import {
+    OidcConfigSchema,
+    SamlConfigSchema,
+    UpsertSsoConfigInput,
+} from '@/app-layer/schemas/sso-config.schemas';
+import {
+    toSsoProviderView,
+    toStoredConfig,
+    withStoredSecrets,
+    type SsoProviderView,
+} from '@/lib/security/sso-provider-config';
+import { isSsoDomainProved } from '@/lib/security/sso-domain-proof';
 import { forbidden, notFound } from '@/lib/errors/types';
 import prisma from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
-import { reachesBeyondTenant } from '@/lib/auth/tenant-reach';
+import { ssoAuthenticationBlocker } from '@/lib/auth/tenant-reach';
 import { assertWithinLimit } from '@/lib/billing/entitlements';
-import { markEmailVerifiedByIdp } from '@/lib/auth/email-verified-by-idp';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
 
 /**
@@ -27,9 +37,9 @@ import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryptio
  */
 export async function getTenantSsoConfig(
     ctx: RequestContext
-): Promise<TenantIdentityProvider[]> {
+): Promise<SsoProviderView[]> {
     if (!ctx.permissions.canAdmin) throw forbidden('Only admins can view SSO configuration');
-    return SsoConfigRepo.findByTenantId(ctx.tenantId);
+    return (await SsoConfigRepo.findByTenantId(ctx.tenantId)).map(toSsoProviderView);
 }
 
 /**
@@ -39,11 +49,11 @@ export async function getTenantSsoConfig(
 export async function getTenantSsoConfigById(
     ctx: RequestContext,
     providerId: string
-): Promise<TenantIdentityProvider> {
+): Promise<SsoProviderView> {
     if (!ctx.permissions.canAdmin) throw forbidden('Only admins can view SSO configuration');
     const provider = await SsoConfigRepo.findById(ctx.tenantId, providerId);
     if (!provider) throw notFound('Identity provider not found');
-    return provider;
+    return toSsoProviderView(provider);
 }
 
 /**
@@ -53,29 +63,35 @@ export async function getTenantSsoConfigById(
 export async function upsertTenantSsoConfig(
     ctx: RequestContext,
     input: UpsertSsoConfigInput
-): Promise<TenantIdentityProvider> {
+): Promise<SsoProviderView> {
     if (!ctx.permissions.canAdmin) throw forbidden('Only admins can manage SSO configuration');
 
     logger.info('sso config upsert', {
         component: 'sso', action: input.id ? 'update' : 'create',
-        providerType: input.type, isEnforced: input.isEnforced,
+        providerType: input.type,
     });
 
     // If updating, verify the provider belongs to this tenant
-    if (input.id) {
-        const existing = await SsoConfigRepo.findById(ctx.tenantId, input.id);
-        if (!existing) throw notFound('Identity provider not found');
-    }
+    const existing = input.id ? await SsoConfigRepo.findById(ctx.tenantId, input.id) : null;
+    // Not a row of another type: this form would overwrite its configuration.
+    if (input.id && existing?.type !== input.type) throw notFound('Identity provider not found');
 
-    return SsoConfigRepo.upsert(ctx.tenantId, {
+    const joined = withStoredSecrets(input.config, existing);
+    const config: Record<string, unknown> =
+        input.type === 'OIDC' ? OidcConfigSchema.parse(joined) : SamlConfigSchema.parse(joined);
+    const { configJson, secretEncrypted } = toStoredConfig(config);
+
+    const saved = await SsoConfigRepo.upsert(ctx.tenantId, {
         id: input.id,
         name: input.name,
         type: input.type,
         isEnabled: input.isEnabled,
-        isEnforced: input.isEnforced,
         emailDomains: input.emailDomains,
+        // A proof belongs to a domain that is still listed.
+        verifiedDomains: (existing?.verifiedDomains ?? []).filter((d) => input.emailDomains.includes(d)),
+        secretEncrypted,
         configJson: {
-            ...input.config,
+            ...(configJson as Prisma.JsonObject),
             // Persist JIT settings alongside IdP config
             _jit: {
                 allowJitProvisioning: input.allowJitProvisioning,
@@ -83,6 +99,7 @@ export async function upsertTenantSsoConfig(
             },
         },
     });
+    return toSsoProviderView(saved);
 }
 
 /**
@@ -110,56 +127,40 @@ export async function toggleTenantSso(
     ctx: RequestContext,
     providerId: string,
     enabled: boolean
-): Promise<TenantIdentityProvider> {
+): Promise<SsoProviderView> {
     if (!ctx.permissions.canAdmin) throw forbidden('Only admins can manage SSO configuration');
 
     const existing = await SsoConfigRepo.findById(ctx.tenantId, providerId);
     if (!existing) throw notFound('Identity provider not found');
 
-    return SsoConfigRepo.setEnabled(ctx.tenantId, providerId, enabled);
+    return toSsoProviderView(await SsoConfigRepo.setEnabled(ctx.tenantId, providerId, enabled));
 }
 
 /**
- * Set whether SSO is enforced (local login disabled) for a provider.
- * Requires ADMIN role.
- *
- * When enforced:
- *   - Users cannot log in with credentials
- *   - SSO is the only authentication method
- *   - Break-glass: ADMIN users who have passwordHash set can still use local login
+ * Look for the DNS record of every email domain not proved yet, and keep the
+ * ones found. A domain that is not proved stays listed with its record in
+ * `pendingDomains`, so the same call can be made again once DNS has it.
  */
-export async function setTenantSsoEnforced(
+export async function verifyTenantSsoDomains(
     ctx: RequestContext,
     providerId: string,
-    enforced: boolean
-): Promise<TenantIdentityProvider> {
+): Promise<SsoProviderView> {
     if (!ctx.permissions.canAdmin) throw forbidden('Only admins can manage SSO configuration');
 
-    logger.info('sso enforcement toggle', {
-        component: 'sso', providerId, enforced,
-    });
+    const provider = await SsoConfigRepo.findById(ctx.tenantId, providerId);
+    if (!provider) throw notFound('Identity provider not found');
 
-    const existing = await SsoConfigRepo.findById(ctx.tenantId, providerId);
-    if (!existing) throw notFound('Identity provider not found');
-
-    // Safety check: if enabling enforcement, ensure at least one admin has SSO linked
-    if (enforced) {
-        const adminMembers = await prisma.tenantMembership.findMany({
-            where: { tenantId: ctx.tenantId, role: 'ADMIN' },
-            include: { user: true },
-        });
-
-        // At least one admin must have a password (break-glass) or SSO link
-        const hasBreakGlassAdmin = adminMembers.some((m) => m.user.passwordHash);
-        if (!hasBreakGlassAdmin) {
-            logger.warn('sso enforcement blocked — no break-glass admin', { component: 'sso', providerId });
-            throw forbidden(
-                'Cannot enforce SSO: at least one admin must have a local password for break-glass access'
-            );
-        }
-    }
-
-    return SsoConfigRepo.setEnforced(ctx.tenantId, providerId, enforced);
+    const checked = await Promise.all(
+        provider.emailDomains.map(async (domain) =>
+            provider.verifiedDomains.includes(domain) || (await isSsoDomainProved(ctx.tenantId, domain))
+                ? domain
+                : null,
+        ),
+    );
+    const verifiedDomains = checked.filter((d): d is string => d !== null);
+    return toSsoProviderView(
+        await SsoConfigRepo.setVerifiedDomains(ctx.tenantId, providerId, verifiedDomains),
+    );
 }
 
 // ─── SSO Login Resolution ────────────────────────────────────────────
@@ -169,14 +170,13 @@ export async function setTenantSsoEnforced(
  * This is a public/unauthenticated operation — no ctx required.
  *
  * Returns only the minimal info needed for the login page:
- * - provider type, name, isEnforced
+ * - provider type and name
  * - does NOT expose configJson secrets
  */
 export async function resolveSsoForTenant(
     tenantSlug: string
 ): Promise<{
     hasSso: boolean;
-    isEnforced: boolean;
     providers: Array<{ id: string; type: string; name: string }>;
 }> {
     const tenant = await prisma.tenant.findUnique({
@@ -185,18 +185,17 @@ export async function resolveSsoForTenant(
     });
 
     if (!tenant) {
-        return { hasSso: false, isEnforced: false, providers: [] };
+        return { hasSso: false, providers: [] };
     }
 
     const enabledProviders = await SsoConfigRepo.findEnabledByTenantId(tenant.id);
 
     if (enabledProviders.length === 0) {
-        return { hasSso: false, isEnforced: false, providers: [] };
+        return { hasSso: false, providers: [] };
     }
 
     return {
         hasSso: true,
-        isEnforced: enabledProviders.some((p) => p.isEnforced),
         providers: enabledProviders.map((p) => ({
             id: p.id,
             type: p.type,
@@ -254,56 +253,9 @@ export type LinkRejectionReason =
     | 'subject_conflict'   // User linked to a different subject for same provider
     | 'jit_disabled'       // Would need JIT but it's turned off
     | 'no_email'           // IdP didn't provide an email
+    | 'domain_unverified'  // First link in a domain the farm has not proved
+    | 'email_unverified'   // First link by an address the IdP has not verified
     | 'multi_tenant_account'; // Reaches farms/orgs this IdP does not govern (#3196)
-
-/**
- * May an identity provider owned by `tenantId` authenticate `userId`?
- *
- * ## Why this exists (#3196 / #3197)
- *
- * A tenant's IdP is configured by that tenant's own ADMIN, and the e-mail it
- * asserts is whatever that IdP says. Until this check, `linkExternalIdentity`
- * matched the assertion to the PLATFORM-WIDE `User` by e-mail and linked it
- * whenever any membership row existed — and the session `establishSsoSession`
- * mints carries EVERY farm the person belongs to. So any self-serve farm admin
- * who could get a victim a membership row (SCIM did it with no consent) could
- * sign in as that victim and operate their other farms.
- *
- * The rule is therefore about what the session would REACH, not about how the
- * identity was linked. A tenant's IdP may only authenticate a person whose
- * access is wholly inside that tenant:
- *
- *   - an ACTIVE membership in `tenantId` (DEACTIVATED / REMOVED / INVITED rows
- *     used to count, because both lookups had no status filter), and
- *   - no ACTIVE membership in any OTHER tenant and no org membership — the two
- *     things `applyMembershipClaims` would put in the session beyond this one.
- *
- * It runs on EVERY SSO sign-in, not only the first link: a JIT-created user who
- * later joins another farm must not stay reachable through the IdP that created
- * them, which was the standing back door the JIT path left open.
- *
- * ## The cost, stated
- *
- * A person who belongs to this farm AND another (a consultant, an agronomist)
- * can no longer use this farm's SSO; they sign in with their own method. Under
- * `isEnforced` that method is refused for this tenant's members, so such a
- * person needs the break-glass route or must leave one farm. That was preferred
- * to scoping the minted session to one tenant, because a scoped session still
- * hands the IdP's owner the person's PERSON-level data — direct messages, the
- * account export, account deletion — which no tenant's IdP has any claim to.
- */
-export async function ssoAuthenticationBlocker(
-    userId: string,
-    tenantId: string,
-): Promise<'no_membership' | 'multi_tenant_account' | null> {
-    const here = await prisma.tenantMembership.findUnique({
-        where: { tenantId_userId: { tenantId, userId } },
-        select: { status: true },
-    });
-    if (!here || here.status !== 'ACTIVE') return 'no_membership';
-    if (await reachesBeyondTenant(userId, tenantId)) return 'multi_tenant_account';
-    return null;
-}
 
 /**
  * Validate an email against a provider's allowed domains.
@@ -329,6 +281,7 @@ export function validateEmailAgainstDomains(
  * 2. Check for existing link by (providerId, externalSubject)
  * 3. Verify cross-tenant safety
  * 4. If no link, match by email → User → TenantMembership
+ *    (only in an email domain the farm has proved)
  * 5. If no user/membership found, attempt JIT provisioning if enabled
  * 6. Never auto-provision ADMIN role via JIT
  *
@@ -338,7 +291,8 @@ export async function linkExternalIdentity(
     tenantId: string,
     providerId: string,
     externalSubject: string,
-    email: string
+    email: string,
+    assertion: { emailVerified: boolean },
 ): Promise<LinkResult> {
     logger.info('sso identity link started', { component: 'sso', providerId });
 
@@ -380,10 +334,26 @@ export async function linkExternalIdentity(
             return { status: 'rejected', reason: blocker };
         }
         await IdentityLinkRepo.updateLastLogin(existingLink.id);
-        // The tenant's IdP vouched for the address (#3178) — see the helper.
-        await markEmailVerifiedByIdp(existingLink.userId);
         logger.info('sso identity link resolved', { component: 'sso', status: 'linked', isNewLink: false });
         return { status: 'linked', userId: existingLink.userId, isNewLink: false };
+    }
+
+    // From here on the ADDRESS chooses the account, so the provider has to have
+    // checked it. A provider that lets people register themselves will assert
+    // any address somebody typed. An existing link above was matched by the
+    // provider's own subject id and does not depend on the address.
+    if (!assertion.emailVerified) {
+        logger.warn('sso identity link rejected', { component: 'sso', reason: 'email_unverified' });
+        return { status: 'rejected', reason: 'email_unverified' };
+    }
+
+    // Nor is the provider's word enough on its own: the farm runs it. The farm
+    // has to have shown that the address is in a domain it controls, or it
+    // could name anybody's.
+    const domain = normalizedEmail.split('@')[1];
+    if (!provider || !domain || !provider.verifiedDomains.includes(domain)) {
+        logger.warn('sso identity link rejected', { component: 'sso', reason: 'domain_unverified' });
+        return { status: 'rejected', reason: 'domain_unverified' };
     }
 
     // ── Step 4: Match by email ──
@@ -420,7 +390,6 @@ export async function linkExternalIdentity(
             emailAtLinkTimeHash: hashForLookup(normalizedEmail),
         });
 
-        await markEmailVerifiedByIdp(user.id);
         logger.info('sso identity link resolved', { component: 'sso', status: 'linked', isNewLink: true });
         return { status: 'linked', userId: user.id, isNewLink: true };
     }
@@ -445,8 +414,8 @@ export async function linkExternalIdentity(
                 email: normalizedEmail,
                 emailHash: hashForLookup(normalizedEmail),
                 name: normalizedEmail.split('@')[0],
-                // Asserted by the tenant's IdP on this sign-in (#3178).
-                emailVerified: new Date(),
+                // `emailVerified` stays NULL. This farm's word is good inside
+                // the farm; the column is a platform-wide statement.
             },
         });
 
@@ -495,125 +464,18 @@ function extractJitConfig(provider: { configJson: unknown } | null): {
     };
 }
 
-/**
- * Check if local login is allowed for a user in a specific tenant.
- * Returns false if SSO is enforced AND the user is not a break-glass admin.
- *
- * Break-glass criteria:
- *   1. User has ADMIN role in tenant
- *   2. User has a local passwordHash set
- *   Both conditions must be true.
- */
-export async function isLocalLoginAllowed(
-    tenantId: string,
-    userId: string
-): Promise<boolean> {
-    // Check if any provider in this tenant enforces SSO
-    const enforcedProviders = await prisma.tenantIdentityProvider.findMany({
-        where: { tenantId, isEnabled: true, isEnforced: true },
-    });
-
-    if (enforcedProviders.length === 0) return true;
-
-    // SSO is enforced — check if user is a break-glass admin
-    const membership = await prisma.tenantMembership.findUnique({
-        where: { tenantId_userId: { tenantId, userId } },
-    });
-
-    if (membership?.role !== 'ADMIN') return false;
-
-    // Admin — check if they have a local password (break-glass)
-    const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { passwordHash: true },
-    });
-
-    return !!user?.passwordHash;
-}
-
-/**
- * Pre-login enforcement check for the credentials/local login path.
- * Given an email, resolves all tenant memberships and checks if any
- * has SSO enforced.
- *
- * Returns:
- *   - { allowed: true } — local login permitted
- *   - { allowed: false, tenantSlug, providerName } — must use SSO
- *   - { allowed: true } — break-glass admin
- */
-export async function checkSsoEnforcementForEmail(
-    email: string
-): Promise<{
-    allowed: boolean;
-    enforced?: {
-        tenantSlug: string;
-        tenantName: string;
-        providerName: string;
-        providerId: string;
-        providerType: string;
-    };
-}> {
-    const normalizedEmail = email.toLowerCase();
-
-    // Find user
-    const user = await prisma.user.findFirst({
-        where: { emailHash: { in: hashForLookupCandidates(normalizedEmail) } },
-        select: {
-            id: true,
-            passwordHash: true,
-            tenantMemberships: {
-                include: {
-                    tenant: { select: { id: true, slug: true, name: true } },
-                },
-            },
-        },
-    });
-
-    if (!user) return { allowed: true }; // User doesn't exist yet — let normal auth handle it
-
-    // Check each membership for SSO enforcement
-    for (const membership of user.tenantMemberships) {
-        const enforcedProvider = await prisma.tenantIdentityProvider.findFirst({
-            where: {
-                tenantId: membership.tenantId,
-                isEnabled: true,
-                isEnforced: true,
-            },
-        });
-
-        if (enforcedProvider) {
-            // SSO is enforced in this tenant — check break-glass
-            const isBreakGlass = membership.role === 'ADMIN' && !!user.passwordHash;
-
-            if (!isBreakGlass) {
-                return {
-                    allowed: false,
-                    enforced: {
-                        tenantSlug: membership.tenant.slug,
-                        tenantName: membership.tenant.name,
-                        providerName: enforcedProvider.name,
-                        providerId: enforcedProvider.id,
-                        providerType: enforcedProvider.type,
-                    },
-                };
-            }
-        }
-    }
-
-    return { allowed: true };
-}
-
 // ─── Identity Link Admin ────────────────────────────────────────────
 
 /**
- * List all identity links for a user. Requires ADMIN role.
+ * List a user's identity links in THIS farm. Requires ADMIN role. Links to
+ * another farm's provider are that farm's business.
  */
 export async function getIdentityLinks(
     ctx: RequestContext,
     userId: string
 ): Promise<UserIdentityLink[]> {
     if (!ctx.permissions.canAdmin) throw forbidden('Only admins can view identity links');
-    return IdentityLinkRepo.findByUserId(userId);
+    return IdentityLinkRepo.findByUserId(ctx.tenantId, userId);
 }
 
 /**
@@ -625,5 +487,5 @@ export async function unlinkIdentity(
     providerId: string
 ): Promise<void> {
     if (!ctx.permissions.canAdmin) throw forbidden('Only admins can manage identity links');
-    await IdentityLinkRepo.unlinkIdentity(userId, providerId);
+    await IdentityLinkRepo.unlinkIdentity(ctx.tenantId, userId, providerId);
 }

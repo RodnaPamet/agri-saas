@@ -890,6 +890,10 @@ model LeasePayment {
   unit       String?
   paidAt     DateTime
   note       String?
+  /// The caller's `Idempotency-Key`: a re-send returns THIS row instead of
+  /// recording a second one. Null for a write without one. See
+  /// `CostEntry.clientMutationId`.
+  clientMutationId String?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   deletedAt  DateTime?
@@ -897,6 +901,7 @@ model LeasePayment {
   tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   lease  ParcelLease @relation(fields: [leaseId, tenantId], references: [id, tenantId], onDelete: Cascade)
 
+  @@unique([tenantId, clientMutationId])
   @@index([tenantId, leaseId])
   // Roll aggregation scans a tenant's payments for a season.
   @@index([tenantId, seasonYear])
@@ -1253,6 +1258,20 @@ model OperationParcel {
   status               ParcelOperationStatus @default(PENDING)
   completedAt          DateTime?
   completedByUserId    String?
+  /// The certificate columns the ДНЕВНИК printed for this line, saved here
+  /// by account ERASURE only, for a done line with no journal entry to hold
+  /// them (a farm with the journal off, or a line completed before entries
+  /// existed). Erasure clears the applicator's membership, so without this the
+  /// line would print blank afterwards. `{ operatorCertNo, agronomistName,
+  /// agronomistCertNo }`, values copied as they printed. The diary reads it
+  /// after the entry's own snapshot and before the membership. Nothing else
+  /// writes it.
+  certificatesJson     Json?
+  /// Why this line's use is NOT on the stock ledger: a `StockNote`, written by
+  /// `syncInputConsumption`, or by `undoEntryEffects` when the diary record is
+  /// erased; every new mark clears it. NULL on a done line = it is deducted, or
+  /// it was done before the column existed.
+  stockNote            String?
   /// Карантинен срок in days AS IT APPLIED ON THE DAY this line was marked
   /// done, captured per line rather than re-read from the product (#1775).
   ///
@@ -1341,6 +1360,10 @@ model TenantModuleSettings {
   // Optional per-tenant Meteobot station dashboard URL, embedded on /climate
   // via a scoped CSP frame-src (validated to a meteobot.com host — #14).
   meteobotStationUrl String?
+  /// Whether people in this farm may dictate (#3902). Off until an owner or an
+  /// admin turns it on, because dictation sends this farm's own names (parcels,
+  /// products, people) to the speech service along with the sound.
+  voiceEnabled       Boolean     @default(false)
   createdAt          DateTime    @default(now())
   updatedAt          DateTime    @updatedAt
 
@@ -1747,6 +1770,8 @@ model LandOwner {
   heirs    LandOwnerHeir[]  @relation("deceased")
   inherits LandOwnerHeir[]  @relation("heir")
 
+  rentPayouts OwnerRentPayout[]
+
   @@unique([id, tenantId])
   @@index([tenantId, deletedAt])
 }
@@ -1853,4 +1878,86 @@ model RentProducePrice {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, seasonYear])
+}
+
+enum RentPayoutMethod {
+  CASH
+  BANK
+}
+
+/// Rent handed to ONE person for a season (#3636; owner, 2026-12-22: payouts
+/// are recorded per person, never per contract, for contracts whose parcels
+/// and owners are in the register). `number` is the receipt number («Разписка
+/// №»), continuous per farm; a removed payout keeps its own.
+///
+/// `amountEur` pays rent in money and `amountKg` is produce handed over.
+/// `convertedKg` is rent in kind paid in money instead: the server prices it
+/// at the season's `RentProducePrice`, and both the price and `convertedEur`
+/// are saved here, so changing the season's price never rewrites a receipt.
+model OwnerRentPayout {
+  id               String            @id @default(cuid())
+  tenantId         String
+  ownerId          String
+  seasonYear       Int
+  number           Int
+  amountEur        Decimal           @default(0) @db.Decimal(14, 2)
+  amountKg         Decimal           @default(0) @db.Decimal(14, 2)
+  convertedKg      Decimal           @default(0) @db.Decimal(14, 2)
+  convertedEur     Decimal           @default(0) @db.Decimal(14, 2)
+  pricePerTonneEur Decimal?          @db.Decimal(12, 2)
+  /// Null when only produce was handed over.
+  method           RentPayoutMethod?
+  /// The person's parcels that season, as they stood when it was recorded, so
+  /// a reprinted receipt says the same thing after the register changes.
+  cadastralIds     String[]
+  paidAt           DateTime
+  /// Who took it when that was not the owner (an heir, a proxy).
+  receivedBy       String?
+  note             String?
+  /// The page sends one key per payment as the `Idempotency-Key`. A payment
+  /// tried again after its answer was lost returns the ORIGINAL row, or a
+  /// person would be on record as paid twice. Cleared when the payout is
+  /// removed, so the same payment can be recorded anew. NULLs never collide.
+  clientMutationId String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  deletedAt        DateTime?
+
+  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner  LandOwner @relation(fields: [ownerId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, number])
+  @@unique([tenantId, clientMutationId])
+  @@index([tenantId, seasonYear])
+  @@index([tenantId, ownerId])
+}
+
+/// The plant-protection diary of an erased farm, printed once before the
+/// erasure and kept three years after the farm was deleted (owner decision
+/// 2026-12-24). No tenant: the farm and its key are gone, so the document and
+/// the name are encrypted under the GLOBAL KEK. Written by
+/// `farm-erasure-sweep`, read only by the operator command `farm-diary`.
+model FarmDiaryArchive {
+  id               String   @id @default(cuid())
+  /// The tombstoned `Tenant` row. Not named `tenantId`: this is not one of the
+  /// farm's rows, and the erasure must not find it as one. Unique, so a rerun
+  /// cannot replace a whole diary with one printed from a half-erased farm.
+  erasedFarmId     String   @unique
+  farmName         String
+  farmDeletedAt    DateTime
+  /// Deleted by the same daily job once this has passed.
+  keepUntil        DateTime
+  periodFrom       DateTime
+  periodTo         DateTime
+  /// The finished PDF. In the database, because that is what is backed up.
+  pdfBase64        String
+  /// Of the PDF's bytes, checked whenever it is read.
+  pdfSha256        String
+  treatmentCount   Int
+  fertilizingCount Int
+  observationCount Int
+  createdAt        DateTime @default(now())
+
+  @@index([keepUntil])
 }

@@ -36,9 +36,21 @@ registration:
 3. Verify by name only: `exec -T app printenv | sed -n
    's/^\(PRIVACY_CONTROLLER_NAME\)=.*/\1 PRESENT/p'`, then read `/privacy` in
    a browser.
-4. The Terms (`/terms`) must name the same company — confirm with the lawyer
-   (OD10) which clause carries the provider's identity.
-5. Replace the placeholders above in this folder in one PR.
+4. Read `/terms` in a browser: «С кого се договаряте» shows the same name,
+   address and phone. The Terms read the same three variables (#3845), so
+   there is nothing to set for them — only to check. If the section still
+   shows the PREVIOUS company's name (the variables name it today), the
+   container did not pick the new values up (step 2); the generic sentence
+   «организацията, която стопанисва тази инсталация» appears only if the
+   variables are unset altogether.
+5. **Move the Terms version in the same deploy** (#3846): a build with a new
+   `TERMS_VERSION` and every earlier version in `RETIRED_TERMS_VERSIONS`
+   (`src/lib/legal/terms.ts`). The provider's name on `/terms` comes from the
+   variables in step 1, so it changes with no new version unless this step
+   is done; with it, every existing account is asked once to accept the
+   Terms that name Агрент ООД. A hard precondition of the launch
+   (`docs/runbooks/launch.md` step 0).
+6. Replace the placeholders above in this folder in one PR.
 
 ## Why this blocks the launch
 

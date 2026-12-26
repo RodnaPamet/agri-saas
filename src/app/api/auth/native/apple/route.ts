@@ -58,7 +58,9 @@
  * Google. **Apple's private-relay addresses never match**, by construction:
  * the relay address is unique per app, so a user who hid their email gets a
  * NEW account rather than being linked to the row they created with Google.
- * That is Apple's design and not something this route can see through.
+ * That is Apple's design and not something this route can see through. The
+ * person undoes it from their first account: `usecases/sign-in-methods.ts`
+ * (#3741).
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { encode } from 'next-auth/jwt';
@@ -67,10 +69,12 @@ import { env } from '@/env';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { SIGN_IN_ADDRESS_LIMIT } from '@/lib/security/rate-limit';
 import { codedForbidden } from '@/lib/errors/types';
 import { resolveMfaRequirement } from '@/lib/auth/mfa-requirement';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
 import { verifyAppleIdentityToken, type AppleIdentity } from '@/lib/auth/apple';
+import { markEmailVerifiedByIdp } from '@/lib/auth/email-verified-by-idp';
 import { redeemPendingInvites } from '@/lib/auth/invite-redemption';
 import { recordNewSession } from '@/lib/security/session-tracker';
 import { issueAuthCode } from '@/lib/auth/native/auth-codes';
@@ -101,7 +105,7 @@ function refused(): NextResponse {
  */
 async function resolveAppleUser(
     identity: AppleIdentity,
-): Promise<{ userId: string } | { error: 'email_required' }> {
+): Promise<{ userId: string; created?: true } | { error: 'email_required' | 'invalid_grant' }> {
     const existing = await prisma.account.findUnique({
         where: {
             provider_providerAccountId: {
@@ -125,8 +129,18 @@ async function resolveAppleUser(
         select: { id: true },
     });
 
+    // An address match is a claim to somebody's existing account, so it counts
+    // only when Apple says the address is verified — the rule `signIn` applies
+    // to the browser providers. The answer is the uniform refusal: a code of
+    // its own would say that the address has an account here.
+    if (linkTo && !identity.emailVerified) return { error: 'invalid_grant' };
+
     try {
         if (linkTo) {
+            // Before the link, so a failure leaves nothing attached and the
+            // next attempt starts from the same place. It retires a password
+            // set before the address was ever proved; see the helper.
+            await markEmailVerifiedByIdp(linkTo.id);
             await prisma.account.create({
                 data: {
                     userId: linkTo.id,
@@ -183,7 +197,7 @@ async function resolveAppleUser(
             component: 'apple-signin',
             userId: created.id,
         });
-        return { userId: created.id };
+        return { userId: created.id, created: true };
     } catch (err) {
         // P2002 on either unique index — `Account(provider, providerAccountId)`
         // or `User.emailHash` — means a concurrent request got there first.
@@ -262,15 +276,25 @@ async function handleAppleSignIn(req: NextRequest): Promise<NextResponse> {
     // claim rather than a bare `true`: the gate that flag opens is "this
     // address is PROVIDER-VERIFIED", and asserting it on Apple's behalf is
     // what `invite-redemption`'s docblock warns against.
-    if (verified.identity.email) {
+    //
+    // The ACCOUNT's address, which is not always Apple's: an Apple identity
+    // connected to an existing account (#3741) may carry another one or a
+    // relay. Apple vouches for the account's address only when it is the same;
+    // otherwise the account's own earlier proof has to stand.
+    const account = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true, emailVerified: true, isPrivateRelay: true },
+    });
+    if (account?.email) {
+        const sameAddress = account.email.toLowerCase() === verified.identity.email?.toLowerCase();
         await redeemPendingInvites({
-            userEmail: verified.identity.email,
+            userEmail: account.email,
             // No cookies in this flow, so there is no emailed link to honour —
             // only the address. Spelled out rather than omitted: the fields are
             // required precisely so a caller states that it has none.
             tenantToken: null,
             orgToken: null,
-            emailVerifiedByIdp: verified.identity.emailVerified,
+            emailVerifiedByIdp: sameAddress ? verified.identity.emailVerified : account.emailVerified !== null,
         });
     }
 
@@ -398,6 +422,10 @@ async function handleAppleSignIn(req: NextRequest): Promise<NextResponse> {
         // OD33: an existing account the age-declaration flag asks; answered
         // by `POST /api/auth/confirm-age`. Asked after the terms.
         agePending: claims.agePending === true,
+        // #3741: this sign-in just created an account on an Apple relay
+        // address. A person who already has one should connect Apple there
+        // instead, and only the app can say so at this moment.
+        newRelayAccount: resolved.created === true && account?.isPrivateRelay === true,
     });
 }
 
@@ -493,26 +521,14 @@ async function assertMfaNotOwed(
     // and is documented in the error helpers, so this adds no vocabulary.
     throw codedForbidden(
         'MFA_REQUIRED',
-        'This farm requires a second factor, which Apple sign-in cannot yet collect. Sign in with Google or Microsoft, or from the web.',
+        'This farm requires a second factor, which Apple sign-in cannot yet collect. Sign in with Google, or from the web.',
     );
 }
 
 export const POST = withApiErrorHandling(handleAppleSignIn, {
-    // The Edge owns this route's budget — #3259, owner ruling 2026-12-07.
-    //
-    // This line read `rateLimit: { config: LOGIN_LIMIT, scope: … }`. Unlike
-    // the three GET legs next door, that DID execute — and `buildRateLimitKey`
-    // resolves an unauthenticated caller to `<scope>:ip:<ip>:anon`, so that
-    // preset's 15-minute lockout was IP-wide: ten attempts from one carrier
-    // NAT egress locked everyone behind it out of signing in for a quarter of
-    // an hour. `classifyEndpoint` puts every native handoff leg in the Edge
-    // 'high' tier instead — 10/min per (IP, ua-hash), no lockout, so a shared
-    // egress recovers in a minute.
-    //
-    // The `scope` stays and the CONFIG is dropped, which leaves the wrapper's
-    // default `API_MUTATION_LIMIT` (60/min, no lockout) as a Node-side
-    // backstop for the case where the Edge limiter fails open — it has a
-    // global circuit breaker — while keeping this route's counter
-    // attributable rather than folded into the shared `api-mutation` bucket.
-    rateLimit: { scope: 'native-auth-apple' },
+    // A ceiling on the address, with no lockout. NEVER `LOGIN_LIMIT` here:
+    // the caller is anonymous, so the key is the address alone and the lockout
+    // is everybody's behind it (#3259). The wrapper's default 60 a minute is
+    // too few for a mobile operator's address as well (#3869).
+    rateLimit: { config: SIGN_IN_ADDRESS_LIMIT, scope: 'native-auth-apple' },
 });

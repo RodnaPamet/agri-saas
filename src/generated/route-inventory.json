@@ -35,6 +35,11 @@
       "documented": true
     },
     {
+      "path": "/api/account/ai-consent/extra-data",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/assistant-conversations",
       "status": "live",
       "documented": true
@@ -80,6 +85,16 @@
       "documented": true
     },
     {
+      "path": "/api/account/deletion/farms",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/deletion/handover",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/epord-reminder",
       "status": "live",
       "documented": true
@@ -99,6 +114,11 @@
       "status": "retired",
       "documented": true,
       "reason": "Retired 2026-12-21. Owner ruling the same day: the bottom-bar hub trial (ADR 0003, flag `nav.hub-trial`) was not adopted and the bottom bar stays as it is, resolved from `User.bottomTabOrder`, which the trial never read or wrote. This PUT recorded which of the two trial layouts a cohort member saw; with the trial gone there is nothing to choose, and the four `/hubs/*` pages went in the same change. `/api/auth/me` keeps returning `user.navTrialLayout`, always null, so a shipped iOS build that still mirrors the trial decodes it as \"the normal bar\"; that field and the `User.navTrialLayout` column are removed in a later change, with an inverse script per deploy/rollback/README.md, once no shipped client reads them. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when (#1087)."
+    },
+    {
+      "path": "/api/account/notification-preferences",
+      "status": "live",
+      "documented": true
     },
     {
       "path": "/api/account/passkeys",
@@ -121,7 +141,42 @@
       "documented": true
     },
     {
+      "path": "/api/account/push-device",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/sessions",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/sign-in-methods",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/sign-in-methods/connect",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/sign-in-methods/connect/apple",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/sign-in-methods/connect/complete",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/sign-in-methods/{provider}",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/voice-consent",
       "status": "live",
       "documented": true
     },
@@ -157,6 +212,11 @@
     },
     {
       "path": "/api/admin/farm-claims/{claimId}/dispute",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/admin/farm-claims/{claimId}/reopen",
       "status": "live",
       "documented": true
     },
@@ -207,6 +267,11 @@
     },
     {
       "path": "/api/admin/moderation/notices",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/admin/moderation/notices/{noticeId}/snapshot",
       "status": "live",
       "documented": true
     },
@@ -312,6 +377,11 @@
     },
     {
       "path": "/api/auth/confirm-age",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/auth/connect/launch",
       "status": "live",
       "documented": true
     },
@@ -988,12 +1058,27 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/admin/farm-claims/{claimId}/reopen",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/admin/farm-claims/{claimId}/verify",
       "status": "live",
       "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/farm-profile",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/farm-profile/eik",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/farm-profile/urn",
       "status": "live",
       "documented": true
     },
@@ -1133,6 +1218,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/admin/moderation/notices/{noticeId}/snapshot",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/admin/moderation/restore",
       "status": "live",
       "documented": true
@@ -1239,6 +1329,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/admin/tenant-dek-rotation",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/voice",
       "status": "live",
       "documented": true
     },
@@ -1491,7 +1586,27 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/arenda/rent/payouts",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/arenda/rent/payouts/{payoutId}",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/arenda/rent/payouts/{payoutId}/receipt",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/arenda/rent/price",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/arenda/rent/statement",
       "status": "live",
       "documented": true
     },
@@ -1551,7 +1666,17 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/assistant/file-kind",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/assistant/stream",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/assistant/transcribe",
       "status": "live",
       "documented": true
     },
@@ -1701,6 +1826,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/dashboard/ag",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/dashboard/home",
       "status": "live",
       "documented": true
     },
@@ -1925,6 +2055,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/farm-brand/media/{hash}",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/farm-brand/prompt",
       "status": "live",
       "documented": true
@@ -2115,6 +2250,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/inventory/count",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/inventory/lots",
       "status": "live",
       "documented": true
@@ -2141,6 +2281,21 @@
     },
     {
       "path": "/api/t/{tenantSlug}/inventory/lots/{lotId}/trace",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/inventory/lots/{lotId}/withdraw",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/inventory/note-scan",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/inventory/receipts",
       "status": "live",
       "documented": true
     },
@@ -2524,6 +2679,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/locations/{id}/warning-explanation",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/machines",
       "status": "live",
       "documented": true
@@ -2883,6 +3043,16 @@
     },
     {
       "path": "/api/t/{tenantSlug}/sso/entra/group-mappings/{mappingId}",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/tables/read",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/tables/save",
       "status": "live",
       "documented": true
     },

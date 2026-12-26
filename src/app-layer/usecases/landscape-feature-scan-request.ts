@@ -8,6 +8,7 @@
  */
 import type { RequestContext } from '../types';
 import { enqueue } from '../jobs/queue';
+import { jobIdFor } from '../jobs/job-id';
 import { logger } from '@/lib/observability/logger';
 
 export async function requestLandscapeScan(ctx: RequestContext, parcelId: string): Promise<boolean> {
@@ -15,7 +16,7 @@ export async function requestLandscapeScan(ctx: RequestContext, parcelId: string
         await enqueue(
             'landscape-feature-scan',
             { tenantId: ctx.tenantId, parcelId },
-            { jobId: `landscape-scan-${parcelId}` },
+            { jobId: jobIdFor('landscape-scan', parcelId) },
         );
         return true;
     } catch (err) {

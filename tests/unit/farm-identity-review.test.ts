@@ -39,8 +39,10 @@ jest.mock('@/lib/prisma', () => ({
         farmIdentityClaim: {
             findUnique: (...a: unknown[]) => mockFindUnique(...a),
             findMany: (...a: unknown[]) => mockFindMany(...a),
-            update: (...a: unknown[]) => mockClaimUpdate(...a),
+            updateMany: (...a: unknown[]) => mockClaimUpdate(...a),
         },
+        user: { findMany: async () => [] },
+        tenantMembership: { findMany: async () => [] },
         farmProfile: { upsert: (...a: unknown[]) => mockProfileUpsert(...a) },
         // The args are discarded: this test asserts on the RESULT shape (the
         // name reaching the reviewer), and the typed mock takes none.
@@ -52,6 +54,13 @@ jest.mock('@/lib/prisma', () => ({
 jest.mock('@/lib/audit/audit-writer', () => ({
     __esModule: true,
     appendAuditEntry: (...a: unknown[]) => mockAudit(...(a as [])),
+}));
+
+// What the farm is told is held against the real database, by
+// `farm-verified-by-urn`.
+jest.mock('@/app-layer/usecases/farm-claim-notices', () => ({
+    __esModule: true,
+    tellOwnersClaimDecided: jest.fn(async () => undefined),
 }));
 
 jest.mock('@/lib/observability/logger', () => ({
@@ -89,7 +98,7 @@ const OTHER_EIK = '175074752';
 function runTx() {
     mockTransaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) =>
         cb({
-            farmIdentityClaim: { update: (...a: unknown[]) => mockClaimUpdate(...a) },
+            farmIdentityClaim: { updateMany: (...a: unknown[]) => mockClaimUpdate(...a) },
             farmProfile: { upsert: (...a: unknown[]) => mockProfileUpsert(...a) },
         }),
     );
@@ -105,7 +114,7 @@ function p2002() {
 beforeEach(() => {
     jest.clearAllMocks();
     runTx();
-    mockClaimUpdate.mockResolvedValue({});
+    mockClaimUpdate.mockResolvedValue({ count: 1 });
     mockProfileUpsert.mockResolvedValue({});
     mockTenantFindMany.mockResolvedValue([]);
 });
@@ -168,6 +177,7 @@ describe('verifyFarmClaim requires the reviewer to supply the right number', () 
     const PENDING = {
         id: 'c1',
         tenantId: 't1',
+        kind: 'EIK',
         status: 'PENDING',
         eikHash: `H:eik:${VALID_EIK}`,
     };
@@ -269,6 +279,7 @@ describe('a collision becomes DISPUTED, in its own transaction', () => {
         mockFindUnique.mockResolvedValue({
             id: 'c1',
             tenantId: 't1',
+            kind: 'EIK',
             status: 'PENDING',
             eikHash: `H:eik:${VALID_EIK}`,
         });
@@ -288,7 +299,8 @@ describe('a collision becomes DISPUTED, in its own transaction', () => {
         // said DISPUTED.
         expect(mockClaimUpdate).toHaveBeenCalledWith(
             expect.objectContaining({
-                where: { id: 'c1' },
+                // Only the claim this review read, and only while it still waits.
+                where: expect.objectContaining({ id: 'c1', status: 'PENDING' }),
                 data: expect.objectContaining({ status: 'DISPUTED' }),
             }),
         );
@@ -302,6 +314,7 @@ describe('a collision becomes DISPUTED, in its own transaction', () => {
         mockFindUnique.mockResolvedValue({
             id: 'c1',
             tenantId: 't1',
+            kind: 'EIK',
             status: 'PENDING',
             eikHash: `H:eik:${VALID_EIK}`,
         });
@@ -322,7 +335,9 @@ describe('disputeFarmClaim', () => {
         await expect(
             disputeFarmClaim({ claimId: 'c1', reason: 'not this company', reviewedBy: 'ops@x' }),
         ).resolves.toEqual({ result: 'DISPUTED' });
-        expect(mockClaimUpdate).toHaveBeenCalled();
+        expect(mockClaimUpdate).toHaveBeenCalledWith(
+            expect.objectContaining({ data: expect.objectContaining({ status: 'DISPUTED' }) }),
+        );
     });
 
     it('refuses to dispute a VERIFIED claim', async () => {
@@ -330,10 +345,13 @@ describe('disputeFarmClaim', () => {
         // been filed from it — a deliberate operator action, not a queue
         // button.
         mockFindUnique.mockResolvedValue({ id: 'c1', tenantId: 't1', status: 'VERIFIED' });
+        mockClaimUpdate.mockResolvedValue({ count: 0 });
         await expect(
             disputeFarmClaim({ claimId: 'c1', reason: 'x', reviewedBy: 'ops@x' }),
         ).resolves.toEqual({ result: 'ALREADY_VERIFIED' });
-        expect(mockClaimUpdate).not.toHaveBeenCalled();
+        // The write asks for a PENDING claim, so this one is not touched.
+        expect(mockClaimUpdate.mock.calls[0][0].where).toEqual({ id: 'c1', status: 'PENDING' });
+        expect(mockAudit).not.toHaveBeenCalled();
     });
 
     it('records the reason in the audit entry', async () => {
@@ -352,6 +370,7 @@ describe('a lost audit write does not fail the review', () => {
         mockFindUnique.mockResolvedValue({
             id: 'c1',
             tenantId: 't1',
+            kind: 'EIK',
             status: 'PENDING',
             eikHash: `H:eik:${VALID_EIK}`,
         });

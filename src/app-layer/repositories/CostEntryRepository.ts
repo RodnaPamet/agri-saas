@@ -153,6 +153,24 @@ export class CostEntryRepository {
         });
     }
 
+    /** The amounts recorded on these days, to tell a paper read a second time (#3899). */
+    static async amountsOnDays(db: PrismaTx, ctx: RequestContext, days: readonly string[]) {
+        if (days.length === 0) return [];
+        const at = days.map((day) => Date.parse(`${day}T00:00:00.000Z`));
+        const dayMs = 24 * 60 * 60 * 1000;
+        const rows = await db.costEntry.findMany({
+            where: {
+                tenantId: ctx.tenantId,
+                deletedAt: null,
+                OR: at.map((from) => ({ incurredOn: { gte: new Date(from), lt: new Date(from + dayMs) } })),
+            },
+            select: { incurredOn: true, amount: true },
+            orderBy: [{ incurredOn: 'desc' }, { id: 'desc' }],
+            take: 1000,
+        });
+        return rows.map((row) => ({ day: row.incurredOn.toISOString().slice(0, 10), amount: Number(row.amount) }));
+    }
+
     static async count(db: PrismaTx, ctx: RequestContext, filters?: CostEntryFilters) {
         return db.costEntry.count({ where: this.buildWhere(ctx, filters) });
     }
@@ -241,10 +259,12 @@ export class CostEntryRepository {
      * The row a previous attempt at this same logical write already created,
      * or null. Keyed on the UNIQUE (tenantId, clientMutationId), so a replay
      * returns the original instead of minting a second financial record.
+     * Deleted since or not: the deleted row still holds the key, so a new one
+     * could not be written under it, and a retry must not undo a deletion.
      */
     static async findByClientMutationId(db: PrismaTx, ctx: RequestContext, clientMutationId: string) {
         return db.costEntry.findFirst({
-            where: { tenantId: ctx.tenantId, clientMutationId, deletedAt: null },
+            where: { tenantId: ctx.tenantId, clientMutationId },
             // COST_INCLUDE, because the caller feeds this to the same `toDto`
             // as the create path. Without the relations the replay answer is a
             // DIFFERENT SHAPE from the first attempt — and the replay is the
@@ -273,6 +293,9 @@ export class CostEntryRepository {
      * `orderBy` is kept only for DETERMINISM — a `take`-bounded read with no
      * order is the planner's choice and can differ between calls. The caller
      * holds the authoritative order (it computed the keys) and maps by key.
+     *
+     * Deleted lines are included, as in `findByClientMutationId`: without them
+     * a sheet that lost one line would look like a sheet never recorded.
      */
     static async findByClientMutationIds(
         db: PrismaTx,
@@ -284,7 +307,6 @@ export class CostEntryRepository {
             where: {
                 tenantId: ctx.tenantId,
                 clientMutationId: { in: [...clientMutationIds] },
-                deletedAt: null,
             },
             include: COST_INCLUDE,
             orderBy: { clientMutationId: 'asc' },

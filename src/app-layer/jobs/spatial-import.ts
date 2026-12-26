@@ -54,8 +54,11 @@
  *
  * A hard reject (cap / topology / budget) still fails closed BEFORE any parcel
  * is written or flagged, and is surfaced via `failedReason` to the upload
- * modal; the staged file is left in place for the operator to re-trigger or
- * delete.
+ * modal.
+ *
+ * The staged file of a failed import is deleted, and so is the file a
+ * successful one replaces: no screen re-triggers an import, so nothing reads
+ * either again and both would count against the farm's storage for ever.
  */
 import crypto from 'node:crypto';
 import { Prisma } from '@prisma/client';
@@ -63,15 +66,19 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { getStorageProvider } from '@/lib/storage';
 import { logger } from '@/lib/observability/logger';
+import { mergeRequestContext } from '@/lib/observability/context';
 import { runJob } from '@/lib/observability/job-runner';
 import { runInTenantContext } from '@/lib/db-context';
-import { parseSpatialFile, type ParseResult } from '@/lib/spatial/parse';
+import { detectFormat, parseSpatialFile, type ParseResult } from '@/lib/spatial/parse';
 import {
     SPATIAL_PARSE_TIMEOUT_MS,
+    parseTimeoutError,
     SpatialLimitError,
     assertParcelComplexity,
 } from '@/lib/spatial/limits';
 import { CodedFailureError } from '@/lib/errors/coded-failure';
+import { discardUnusedSpatialFile } from '@/lib/upload/discard-spatial-file';
+import { assertStagedFileMayOpen } from '@/app-layer/jobs/staged-file-gate';
 import { ParcelRepository } from '@/app-layer/repositories/ParcelRepository';
 import { logEvent } from '@/app-layer/events/audit';
 import { computePermissions } from '@/lib/tenant-context';
@@ -154,29 +161,28 @@ async function streamToBuffer(stream: NodeJS.ReadableStream): Promise<Buffer> {
 }
 
 /**
- * Parse under a hard wall-clock budget. JS is single-threaded, so this
- * race cannot pre-empt a synchronous CPU spin — but the per-format byte
- * cap already bounds the synchronous JSON/KML parse to sub-second, and
- * the shapefile path (`shpjs`) is genuinely async, so the timeout is a
- * real backstop for the one path that can stall.
+ * Parse, giving up after `SPATIAL_PARSE_TIMEOUT_MS`.
+ *
+ * The timer below is NOT what bounds a hostile file. JavaScript is
+ * single-threaded, so it cannot fire while a parser is computing. Each format
+ * has its own bound instead: KML is read in a child process that is killed at
+ * the deadline (`parseKml`), GeoJSON is one `JSON.parse` under the byte cap,
+ * and a shapefile's inflate is counted (`assertShapefileUnpacksWithinCap`).
+ * The timer covers what is left, a shapefile read that stops making progress.
+ *
+ * KML is not raced here: its deadline starts when its turn comes, and a file
+ * waiting behind two others would otherwise be refused for their slowness.
  */
 async function parseWithBudget(args: {
     filename: string;
     buffer: Buffer;
     mimeType?: string;
 }): Promise<ParseResult> {
+    if (detectFormat(args.filename, args.mimeType) === 'kml') return parseSpatialFile(args);
+
     let timer: ReturnType<typeof setTimeout> | undefined;
     const budget = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-            reject(
-                new SpatialLimitError(
-                    `Parsing exceeded the ${SPATIAL_PARSE_TIMEOUT_MS / 1000}s budget. Simplify or split the upload.`,
-                    'SPATIAL_PARSE_TIMEOUT',
-                    422,
-                    { seconds: SPATIAL_PARSE_TIMEOUT_MS / 1000 },
-                ),
-            );
-        }, SPATIAL_PARSE_TIMEOUT_MS);
+        timer = setTimeout(() => reject(parseTimeoutError()), SPATIAL_PARSE_TIMEOUT_MS);
     });
     try {
         return await Promise.race([parseSpatialFile(args), budget]);
@@ -216,6 +222,9 @@ export async function runLocationSpatialImport(
     const jobRunId = crypto.randomUUID();
     return runJob('spatial-import', async () => {
         const ctx = await buildJobContext(payload);
+        // Whose work this is: the decode slots allow one per person, and the
+        // worker runs several imports side by side.
+        mergeRequestContext({ userId: ctx.userId });
         if (!ctx.permissions.canWrite) {
             // Also internal: the POST route already gated on canWrite, so
             // reaching here means the membership changed between enqueue and
@@ -228,7 +237,9 @@ export async function runLocationSpatialImport(
             throw internalImportFailure();
         }
 
-        // 1 — stream the staged bytes back from storage.
+        // 1 — ask the row's scan verdict again, then stream the staged bytes
+        //     back from storage. Refused with a code the poll carries.
+        await assertStagedFileMayOpen(payload, { component: 'spatial-import', missing: internalImportFailure });
         const storage = getStorageProvider();
         const buffer = await streamToBuffer(storage.readStream(payload.stagingPathKey));
 
@@ -248,7 +259,7 @@ export async function runLocationSpatialImport(
         assertParcelComplexity(parsed.parcels);
 
         // 4 — validate topology + persist atomically inside the tenant ctx.
-        const { parcelCount, parcelIds, bounds, merged } = await runInTenantContext(ctx, async (db) => {
+        const { parcelCount, parcelIds, bounds, merged, replacedFileId } = await runInTenantContext(ctx, async (db) => {
             const location = await db.location.findFirst({
                 where: { id: payload.locationId, tenantId: ctx.tenantId, deletedAt: null },
                 select: { id: true, name: true },
@@ -341,6 +352,7 @@ export async function runLocationSpatialImport(
             // so re-importing a file gave the location a second copy of every
             // field, the original holding all the history and the duplicate
             // holding none.
+            const hadBefore = payload.askAboutMissing ? await ParcelRepository.idsNotMissing(db, ctx, payload.locationId) : [];
             const merged = await ParcelRepository.mergeParcelsForLocation(
                 db,
                 ctx,
@@ -353,12 +365,32 @@ export async function runLocationSpatialImport(
             );
             const parcelIds = [...merged.matchedIds, ...merged.createdIds];
             const count = parcelIds.length;
+            // Asked AFTER the merge, because which field is which is what the
+            // merge works out; thrown inside its transaction, so none of it
+            // stays. The person answers and sends the file again.
+            const kept = new Set(merged.matchedIds);
+            const missing = hadBefore.filter((id) => !kept.has(id)).length;
+            if (missing > 0) {
+                throw new SpatialLimitError(
+                    `The file leaves out ${missing} of the ${hadBefore.length} fields of this block.`,
+                    'SPATIAL_IMPORT_LEAVES_OUT',
+                    409,
+                    { count: missing, total: hadBefore.length },
+                );
+            }
             // Additive import keeps existing parcels, so the location bounds must
             // be the extent of ALL parcels — NOT just the freshly-imported set
             // (`parsed.bounds`). Recompute from the DB; otherwise the satellite /
             // vegetation-index overlay (which clips to the location's boundsJson)
             // renders on only the last-imported parcels.
             const fullBounds = await ParcelRepository.boundsForLocation(db, ctx, payload.locationId);
+            // Locked, so of two imports running side by side the later one
+            // sees, and cleans up after, the file the earlier one just set.
+            const [before] = await db.$queryRaw<Array<{ spatialFileId: string | null }>>`
+                SELECT "spatialFileId" FROM "Location"
+                WHERE "id" = ${payload.locationId} AND "tenantId" = ${ctx.tenantId}
+                FOR UPDATE
+            `;
             await db.location.update({
                 where: { id: payload.locationId },
                 data: {
@@ -398,8 +430,15 @@ export async function runLocationSpatialImport(
                 },
             });
 
-            return { parcelCount: count, parcelIds, bounds: fullBounds, merged };
+            return {
+                parcelCount: count, parcelIds, bounds: fullBounds, merged,
+                replacedFileId: before?.spatialFileId ?? null,
+            };
         });
+
+        if (replacedFileId && replacedFileId !== payload.stagingFileRecordId) {
+            await discardUnusedSpatialFile(ctx.tenantId, replacedFileId);
+        }
 
         // Trigger the async soil fetch for the freshly-imported parcels
         // (best-effort, rate-limited queue; never blocks the import result).
@@ -428,5 +467,9 @@ export async function runLocationSpatialImport(
             skipped: parsed.skipped,
             jobRunId,
         };
-    }, { tenantId: payload.tenantId });
+    }, { tenantId: payload.tenantId }).catch(async (err: unknown) => {
+        // Safe after a late error too: a file the location already names stays.
+        await discardUnusedSpatialFile(payload.tenantId, payload.stagingFileRecordId);
+        throw err;
+    });
 }

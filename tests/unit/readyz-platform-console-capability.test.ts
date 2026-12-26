@@ -163,6 +163,8 @@ describe('GET /api/readyz — capabilities.platformConsole is REPORTED, never GA
 
         expect(Object.keys(body.capabilities).sort())
             .toEqual([
+                // The farms' shared AI ceiling; watched, never gating.
+                'aiDeploymentBudget',
                 'basemap',
                 // #2944 — WATCHED like every sibling here, outside
                 // `checks`/`failed`, so a quiet news feed cannot 503 the
@@ -170,6 +172,8 @@ describe('GET /api/readyz — capabilities.platformConsole is REPORTED, never GA
                 'cardHealth',
                 'documentStorage',
                 'email',
+                // Vector search; watched, never gating (readyz-embeddings-capability).
+                'embeddings',
                 'featureFlags',
                 'lookupKey',
                 'mailCanary',

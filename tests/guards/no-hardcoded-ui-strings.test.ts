@@ -127,6 +127,29 @@ const FILE_ALLOWLIST: { pattern: RegExp; reason: string }[] = [
             + 'shows belongs in `messages/`, and would fail here (#3522).',
     },
     {
+        pattern: /^src\/lib\/assistant\/actions\/areas\//,
+        reason:
+            'WHAT A FARMER CALLS A THING — the fourth kind. Every hit is the `title:` '
+            + 'of an entry in the action list: the Bulgarian name of an action, beside '
+            + 'the Bulgarian `words` a farmer would say for it, both there to be '
+            + 'matched against what he asks. No component renders them. The button '
+            + 'itself still takes its text from `messages/`, so nothing on a screen '
+            + 'escapes the catalogue through this folder. If a screen ever shows these '
+            + 'titles, the English one has to come first and this entry is what to '
+            + 'look at again. Only `areas/`: the files beside it hold no copy.',
+    },
+    {
+        pattern: /^src\/lib\/assistant\/screens\.ts$/,
+        reason:
+            'The same names as the entry above, for the screens nobody ACTS on '
+            + '(«Абонамент», «Функции»), which is why the action list has no title '
+            + 'for them (#3897). They go into the assistant\'s answer, which is '
+            + 'Bulgarian whatever the interface language is, and never into a page '
+            + 'of the site. Every hit in the file is such a `title:`; if the '
+            + 'assistant ever answers in a second language, both entries go '
+            + 'through the catalogue together.',
+    },
+    {
         pattern: /^src\/lib\/agriculture\/weed-options\.ts$/,
         reason:
             'NOT LANGUAGE — these are IDENTIFIERS. `Sorghum halepense`, '
@@ -186,7 +209,7 @@ const USER_FACING_PROPS = new Set([
  *  `src/components` only. So "moved a string into the catalogue" and
  *  "lowered this number" are independent, and a lib-level literal is
  *  invisible here. */
-const CURRENT_BASELINE = 13;
+const CURRENT_BASELINE = 11;
 
 /**
  * Separate floor for the `.ts` CONFIG-PROPERTY class (2026-07-25).
@@ -238,7 +261,10 @@ const CURRENT_BASELINE = 13;
 // allowed to go. Taken from the failure message with the baseline forced to
 // 0, which is what this file's docblock demands — the drift check asserts
 // BASELINE <= count + 15, so a projected figure can carry slack and pass.
-const CONFIG_PROP_BASELINE = 262;
+//
+// 262 → 235 with #3855: the task form, the machine forms and the farm-task
+// types took their option names from the catalogues.
+const CONFIG_PROP_BASELINE = 235;
 
 /**
  * A string counts as user-facing copy if — after stripping HTML entities — it

@@ -96,13 +96,56 @@ const PII_FIELD_MAP: Record<string, PiiFieldSpec[]> = {
     NotificationOutbox: [
         { plain: 'toEmail', encrypted: 'toEmailEncrypted', mapped: false },
     ],
+    // READ and rotation only: a new write stores no token at all (see
+    // `NEVER_STORED`) and migration 20261223090000 cleared the older rows, so
+    // these two matter only for rows restored from an older backup.
     Account: [
         { plain: 'access_token', encrypted: 'accessTokenEncrypted', mapped: false },
         { plain: 'refresh_token', encrypted: 'refreshTokenEncrypted', mapped: false },
     ],
 };
 
+/**
+ * Fields a write must never store, whoever supplies them.
+ *
+ * `Account` receives the provider's access, refresh and id tokens from the
+ * NextAuth adapter at every first sign-in. Nothing in the product reads them —
+ * Drive and Calendar use their own consent and their own encrypted store — so
+ * keeping them only means a database reader gets live credentials for a third
+ * party. They are nulled HERE rather than at the call sites because the
+ * adapter's own `linkAccount` is one of the writers, and it is not our code.
+ *
+ * Nulled rather than deleted from the payload, so an update clears a value a
+ * row restored from an older backup still holds.
+ */
+const NEVER_STORED: Record<string, readonly string[]> = {
+    Account: [
+        'access_token', 'refresh_token', 'id_token',
+        'accessTokenEncrypted', 'refreshTokenEncrypted',
+    ],
+};
+
 // ─── Helpers ────────────────────────────────────────────────────────
+
+/**
+ * Replaces `holder[key]` with a copy that has the fields nulled. A COPY: the
+ * NextAuth adapter passes the very `account` object the sign-in callbacks read
+ * afterwards (the Entra group lookup uses its access token), so nulling in
+ * place would break the sign-in the row is being written for.
+ */
+function dropNeverStored(
+    model: string | undefined,
+    holder: Record<string | number, unknown>,
+    key: string | number,
+): void {
+    const fields = model ? NEVER_STORED[model] : undefined;
+    const data = holder[key];
+    if (!fields || !data || typeof data !== 'object') return;
+    if (!fields.some((field) => field in data)) return;
+    // All of them once any is written, so a new token cannot leave the older
+    // encrypted copy beside it.
+    holder[key] = { ...data, ...Object.fromEntries(fields.map((field) => [field, null])) };
+}
 
 function encryptOnWrite(
     data: Record<string, unknown>,
@@ -516,6 +559,9 @@ async function runPiiEncryption(
             params.action === 'upsert' ||
             params.action === 'updateMany'
         ) {
+            for (const key of params.action === 'upsert' ? ['create', 'update'] : ['data']) {
+                dropNeverStored(params.model, params.args, key);
+            }
             if (params.action === 'upsert') {
                 if (params.args.create && typeof params.args.create === 'object') {
                     encryptOnWrite(params.args.create as Record<string, unknown>, fields);
@@ -532,6 +578,7 @@ async function runPiiEncryption(
 
         // createMany
         if (params.action === 'createMany' && Array.isArray(params.args?.data)) {
+            for (const i of params.args.data.keys()) dropNeverStored(params.model, params.args.data, i);
             for (const item of params.args.data) {
                 if (item && typeof item === 'object') {
                     encryptOnWrite(item as Record<string, unknown>, fields);

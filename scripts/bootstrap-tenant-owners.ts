@@ -35,6 +35,7 @@ interface TenantRow {
 interface MembershipRow {
     id: string;
     userId: string;
+    customRoleId: string | null;
 }
 
 async function main(): Promise<void> {
@@ -82,7 +83,7 @@ async function main(): Promise<void> {
                 // 3. Pick the oldest ACTIVE ADMIN membership.
                 const candidates: MembershipRow[] =
                     await prisma.$queryRawUnsafe<MembershipRow[]>(
-                        `SELECT id, "userId"
+                        `SELECT id, "userId", "customRoleId"
                          FROM "TenantMembership"
                          WHERE "tenantId" = $1
                            AND "role" = 'ADMIN'
@@ -112,10 +113,11 @@ async function main(): Promise<void> {
                     continue;
                 }
 
-                // 4a. Promote the membership.
+                // 4a. Promote the membership. A custom role goes with it: it
+                //     would replace the owner's permissions (#3795).
                 const updated = await prisma.$executeRawUnsafe(
                     `UPDATE "TenantMembership"
-                     SET "role" = 'OWNER', "updatedAt" = NOW()
+                     SET "role" = 'OWNER', "customRoleId" = NULL, "updatedAt" = NOW()
                      WHERE id = $1`,
                     candidate.id,
                 );
@@ -140,6 +142,7 @@ async function main(): Promise<void> {
                         reason: 'MIGRATION_BOOTSTRAP_EPIC1_PR2',
                         previousRole: 'ADMIN',
                         newRole: 'OWNER',
+                        clearedCustomRoleId: candidate.customRoleId,
                         membershipId: candidate.id,
                         userId: candidate.userId,
                     },

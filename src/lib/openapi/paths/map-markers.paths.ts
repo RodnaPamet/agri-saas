@@ -3,7 +3,7 @@
  */
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
-import { UPLOAD_BODY_LIMIT_413, UPLOAD_LENGTH_REQUIRED_411, codedErrorResponses, op } from './helpers';
+import { UPLOAD_BODY_LIMIT_413, UPLOAD_LENGTH_REQUIRED_411, UPLOAD_SERVER_BUSY_503, codedErrorResponses, op } from './helpers';
 import { FarmMarkerCreateSchema, FarmMarkerUpdateSchema } from '@/app-layer/schemas/farm-marker.schemas';
 
 const TenantParams = z.object({
@@ -47,6 +47,7 @@ export function registerMapMarkerPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/map-markers',
         operationId: 'createFarmMarker',
+        createsOnce: true,
         summary: 'Add a map marker',
         description: 'A WGS84 point and a note, which may be empty. A photo is attached afterwards with `attachFarmMarkerPhoto`.',
         tags: ['Map'],
@@ -94,10 +95,11 @@ export function registerMapMarkerPaths(registry: OpenAPIRegistry): void {
         body: PhotoBody,
         bodyContentType: 'multipart/form-data',
         extraResponses: codedErrorResponses({
-            400: 'FILE_REQUIRED, FILE_TYPE_NOT_ALLOWED, FILE_TOO_LARGE.',
+            400: 'FILE_REQUIRED, FILE_TYPE_NOT_ALLOWED, FILE_TOO_LARGE, UPLOAD_INFECTED.',
             404: 'MARKER_NOT_FOUND.',
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
+            503: UPLOAD_SERVER_BUSY_503,
         }),
         success: { status: 201, description: 'Attached.', schema: Marker },
     });

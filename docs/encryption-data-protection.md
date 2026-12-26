@@ -259,12 +259,12 @@ Secret Manager (`agrent-data-encryption-key`,
 against what the running container reports.
 
 The env file is still the runtime source, deliberately. Having the VM read the
-secret at boot would need the `cloud-platform` OAuth scope, and `roles/editor`
-— which both VMs hold, running as the default compute service account —
-includes 18 `secretmanager.*` permissions. Granting that scope would therefore
-give a compromised box **both products'** keys, and would also lift the
-`devstorage.read_only` cap that is currently what prevents backup deletion.
-So this is a durability control, not an access control.
+secret at boot would need the `cloud-platform` OAuth scope and a role on that
+secret. The VM's account has neither: since 2026-12-23 it holds only
+`roles/logging.logWriter` and `roles/monitoring.metricWriter` (it was a project
+editor before, with only the scope in the way). The wider scope would also lift
+the `devstorage.read_only` cap. So this is a durability control, not an access
+control.
 
 Full recovery procedure, including retrieving the key first: `docs/backup-restore.md`.
 
@@ -380,6 +380,9 @@ Evidence → retention elapsed → Archived (isArchived=true)
 
 All jobs support `dryRun: true` for preview without side effects.
 
+A deleted **Task** with a stock movement that was not given back is not purged. Its lines are the only record of the
+field each lot was used on, which a food-safety recall needs. The run counts such tasks as `stillReferenced`.
+
 ---
 
 ## Cleanup Status
@@ -393,7 +396,7 @@ The PII middleware maintains **dual-write**: both the original plaintext column 
 | File | Usage | Risk |
 |---|---|---|
 | `auth.ts` | OAuth sign-in callback, JWT enrichment | Low — dual-write ensures plaintext column is populated |
-| `sso.ts` | Identity linking, SSO enforcement check | Low — same dual-write guarantee |
+| `sso.ts` | Identity linking | Low — same dual-write guarantee |
 | `audit-readiness.ts` | Auditor invitation (compound unique) | Low — compound key `tenantId_email` |
 | `audit-hardening.ts` | Auditor account lookup by email | Low — dual-write |
 | `seed/route.ts` | Dev seed script lookup | None — dev-only path |

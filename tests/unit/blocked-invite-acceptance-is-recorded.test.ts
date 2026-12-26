@@ -35,12 +35,12 @@ const orgInviteFindUnique = jest.fn();
 jest.mock('@/lib/prisma', () => ({
     __esModule: true,
     default: {
-        tenantInvite: { findUnique: (...a: unknown[]) => tenantInviteFindUnique(...a) },
-        orgInvite: { findUnique: (...a: unknown[]) => orgInviteFindUnique(...a) },
+        tenantInvite: { findFirst: (...a: unknown[]) => tenantInviteFindUnique(...a) },
+        orgInvite: { findFirst: (...a: unknown[]) => orgInviteFindUnique(...a) },
     },
     prisma: {
-        tenantInvite: { findUnique: (...a: unknown[]) => tenantInviteFindUnique(...a) },
-        orgInvite: { findUnique: (...a: unknown[]) => orgInviteFindUnique(...a) },
+        tenantInvite: { findFirst: (...a: unknown[]) => tenantInviteFindUnique(...a) },
+        orgInvite: { findFirst: (...a: unknown[]) => orgInviteFindUnique(...a) },
     },
 }));
 

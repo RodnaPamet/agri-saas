@@ -1,5 +1,71 @@
 import { RequestContext } from '../types';
 import { forbidden, codedForbidden } from '@/lib/errors/types';
+import { isSwitchedOff, type PermissionGridKey } from '@/lib/permissions';
+
+/** `reports.export` has its own check, `assertCanExport`, so it cannot be asked for here. */
+type WithholdableKey = Exclude<PermissionGridKey, 'reports.export'>;
+
+/** The one refusal both checks below give, naming the switch. */
+function withheld(permission: PermissionGridKey) {
+    return codedForbidden(
+        'ROLE_PERMISSION_WITHHELD',
+        'Your role in this farm has this turned off. An administrator can turn it on.',
+        { permission },
+    );
+}
+
+/**
+ * True when a CUSTOM role switched OFF something its base role has.
+ *
+ * The level checks below (`canRead` / `canWrite` / `canAdmin`) are resolved
+ * from the base role alone, so a switch on the custom-role screen reaches them
+ * only through this.
+ *
+ * It asks "was this WITHHELD", not "is this granted": a built-in role's grid
+ * IS `getPermissionsForRole(role)`, so nothing in it can be withheld from
+ * itself, and the level checks stay the answer for the six built-in roles.
+ *
+ * `reports.export` is the exception and is not accepted here. For exports the
+ * switch decides for every role, built-in included — see `assertCanExport`.
+ *
+ * Two callers are answered `false` on purpose: an API key, whose grid is
+ * derived from its scopes and which `enforceApiKeyScope` already bounds per
+ * path family, and a job context built without a grid.
+ */
+export function isWithheld(ctx: RequestContext, key: WithholdableKey): boolean {
+    if (ctx.apiKeyId) return false;
+    return isSwitchedOff(ctx.role, ctx.appPermissions, key);
+}
+
+/**
+ * Refuses an operation a custom role switched off. Called NEXT TO the level
+ * check, never instead of it: this one only ever narrows.
+ */
+export function assertNotWithheld(ctx: RequestContext, key: WithholdableKey) {
+    if (isWithheld(ctx, key)) throw withheld(key);
+}
+
+/**
+ * Refuses every farm-data export and generated file to a caller whose
+ * `reports.export` is off (owner decision 2026-12-23).
+ *
+ * Unlike `assertNotWithheld` it asks "is it granted", so it applies to the
+ * built-in roles too: READER and MECHANISATOR have the switch off, and a custom
+ * role that turned it off is refused whatever its base. Looking at the same
+ * data on screen is not an export and is not decided here.
+ *
+ * An API key is not a role: its reach is the scopes it was issued with, which
+ * `enforceApiKeyScope` bounds per path family. A context with no grid at all is
+ * refused, so a background job that builds a document has to say what it may do.
+ *
+ * Call it FIRST, before the plan check and before any read.
+ * `tests/integration/exports-need-the-export-switch.test.ts` finds the routes
+ * that send a file and runs each one as a refused role.
+ */
+export function assertCanExport(ctx: RequestContext) {
+    if (ctx.apiKeyId) return;
+    if (ctx.appPermissions?.reports?.export !== true) throw withheld('reports.export');
+}
 
 /**
  * Asserts the user has READ permission in their current context.

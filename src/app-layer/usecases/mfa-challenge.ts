@@ -9,9 +9,9 @@
  */
 import { prisma } from '@/lib/prisma';
 import { decryptTotpSecret, verifyTotpCode } from '@/lib/security/totp-crypto';
-import { logEvent } from '../events/audit';
+import { logEventStandalone } from '../events/audit';
 import type { RequestContext } from '../types';
-import { badRequest, internal } from '@/lib/errors/types';
+import { codedBadRequest, internal } from '@/lib/errors/types';
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
 import { getPermissionsForRole } from '@/lib/permissions';
@@ -20,11 +20,17 @@ export interface MfaChallengeResult {
     success: boolean;
     message: string;
     remaining?: number;
+    /** On success, the enrolment whose code was accepted. */
+    enrollmentId?: string;
 }
 
 /**
  * Verifies a TOTP code during the MFA login challenge.
- * On success, updates lastChallengeAt so JWT callback can clear mfaPending.
+ *
+ * On success the CALLER records `enrollmentId` on the session that presented
+ * the code (`recordSecondFactor`, or `recordNewSession` where the session
+ * starts here): that record is what satisfies the farm. `lastChallengeAt` is
+ * the person's history and satisfies nothing.
  */
 export async function verifyMfaChallenge(
     userId: string,
@@ -46,7 +52,9 @@ export async function verifyMfaChallenge(
     });
 
     if (!enrollment || !enrollment.isVerified) {
-        throw badRequest('MFA not configured. Please set up MFA first.');
+        // Coded, so a client tells "no code set up" from a wrong code without
+        // reading English (#3792 follow-up). Status and message unchanged.
+        throw codedBadRequest('MFA_NOT_CONFIGURED', 'MFA not configured. Please set up MFA first.');
     }
 
     // Decrypt and verify
@@ -71,7 +79,7 @@ export async function verifyMfaChallenge(
     if (!isValid) {
         // Audit: failed challenge
         try {
-            await logEvent(prisma, auditCtx, {
+            await logEventStandalone(auditCtx, {
                 action: 'MFA_CHALLENGE_FAILED',
                 entityType: 'User',
                 entityId: userId,
@@ -82,7 +90,7 @@ export async function verifyMfaChallenge(
                     detail: `MFA challenge failed. ${remaining} attempts remaining.`,
                 },
             });
-        } catch { /* audit is best-effort */ }
+        } catch { /* reported by logEventStandalone; the act itself stands */ }
 
         logger.warn('mfa challenge failed', { component: 'mfa', userId, remaining });
         return {
@@ -100,7 +108,7 @@ export async function verifyMfaChallenge(
 
     // Audit: passed challenge
     try {
-        await logEvent(prisma, auditCtx, {
+        await logEventStandalone(auditCtx, {
             action: 'MFA_CHALLENGE_PASSED',
             entityType: 'User',
             entityId: userId,
@@ -111,12 +119,13 @@ export async function verifyMfaChallenge(
                 detail: 'MFA challenge passed successfully.',
             },
         });
-    } catch { /* audit is best-effort */ }
+    } catch { /* reported by logEventStandalone; the act itself stands */ }
 
     logger.info('mfa challenge passed', { component: 'mfa', userId });
     return {
         success: true,
         message: 'MFA verification successful',
+        enrollmentId: enrollment.id,
     };
 }
 

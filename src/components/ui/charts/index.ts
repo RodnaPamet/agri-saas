@@ -219,7 +219,6 @@ export {
     buildYScale,
     computeYDomain,
     formatNumericTick,
-    formatShortDate,
     getDateExtent,
     getFactors,
     pickXAxisTickCount,

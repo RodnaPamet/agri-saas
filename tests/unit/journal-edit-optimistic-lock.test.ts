@@ -20,6 +20,8 @@
  */
 const mockDb: any = {
     logEntry: { updateMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+    // No task under the handle: an ordinary note, not a treatment's row.
+    task: { groupBy: async () => [] },
 };
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: (_c: any, fn: any) => fn(mockDb),
@@ -27,7 +29,7 @@ jest.mock('@/lib/db-context', () => ({
 }));
 
 const getById = jest.fn();
-const updateLogEntryRepo = jest.fn(async (..._a: any[]) => ({ id: 'e1', type: 'OBSERVATION', title: 't', status: 'DONE' }));
+const updateLogEntryRepo = jest.fn(async (..._a: any[]) => ({ ...EXISTING, title: 't' }));
 jest.mock('../../src/app-layer/repositories/JournalRepository', () => ({
     JournalRepository: {
         getById: (...a: any[]) => getById(...a),
@@ -58,7 +60,9 @@ import { updateLogEntry } from '@/app-layer/usecases/journal';
 
 const CTX: any = { tenantId: 'tenant-1', userId: 'u1', permissions: { canWrite: true } };
 const BODY: any = { title: 'Corrected rate' };
-const EXISTING = { id: 'e1', tenantId: 'tenant-1', title: 'old', type: 'OBSERVATION', status: 'DONE' };
+const EXISTING = { id: 'e1', tenantId: 'tenant-1', title: 'old', type: 'OBSERVATION', status: 'DONE',
+    operationParcelId: null, occurredAt: new Date('2026-05-01T00:00:00Z'),
+};
 
 beforeEach(() => {
     jest.clearAllMocks();

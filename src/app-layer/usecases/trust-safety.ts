@@ -47,6 +47,7 @@ import { sanitizePlainText } from '@/lib/security/sanitize';
 import { logger } from '@/lib/observability/logger';
 import type { z } from 'zod';
 import type { FileReportSchema } from '@/lib/schemas';
+import { findFarmBrandByPublicHandle, readPublicFarmProfile } from './public-farm-profile';
 
 type FileReportInput = z.infer<typeof FileReportSchema>;
 
@@ -92,6 +93,8 @@ async function captureSnapshot(
 ): Promise<void> {
     let body: string | null = null;
     let captureError: string | null = null;
+    // `PROFILE` only — see `ReportSnapshot.resolvedSubjectId`.
+    let resolvedSubjectId: string | null = null;
 
     try {
         switch (subjectKind) {
@@ -111,6 +114,7 @@ async function captureSnapshot(
                         id: subjectId,
                         status: 'ACTIVE',
                         suppressedForDeletionAt: null,
+                        hiddenForSuspensionAt: null,
                         removedByModerationAt: null,
                         OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
                     },
@@ -157,13 +161,44 @@ async function captureSnapshot(
                         body: true,
                         authorUserId: true,
                         kind: true,
+                        deletedAt: true,
                         channel: { select: { key: true, nameBg: true } },
+                        attachmentMime: true,
+                        attachmentBytes: true,
+                        attachmentSha256: true,
+                        attachmentDurationMs: true,
                     },
                 });
+                if (row?.deletedAt) {
+                    // Retracted by its author (#3853): the words are already
+                    // overwritten, so a copy would be an empty body that reads
+                    // as captured.
+                    captureError = 'SUBJECT_DELETED';
+                    break;
+                }
+                // The attachment is RECORDED, the DIRECT_MESSAGE arm's rule
+                // carried one step further. A photo-only or voice-only post has
+                // an empty body, so without this line the moderator received
+                // an empty snapshot — indistinguishable from a failed capture,
+                // and silent about the very thing reported. The sha256 is what
+                // proves later that the bytes a moderator opens are the bytes
+                // that were reported; the storage key is NOT recorded, for the
+                // reason the DM arm gives (a second copy of a locator the
+                // moderator already reaches through `subjectId`).
+                const attachment = row?.attachmentMime
+                    ? [
+                        `attachment: ${row.attachmentMime}, ${row.attachmentBytes ?? 0} bytes`,
+                        ...(row.attachmentDurationMs != null
+                            ? [`duration: ${row.attachmentDurationMs} ms`]
+                            : []),
+                        `sha256: ${row.attachmentSha256 ?? 'unknown'}`,
+                    ]
+                    : ['attachment: none'];
                 body = row
                     ? [
                         `channel: ${row.channel.nameBg} (${row.channel.key})`,
                         `kind: ${row.kind}`,
+                        ...attachment,
                         '',
                         row.body,
                     ].join('\n')
@@ -335,10 +370,50 @@ async function captureSnapshot(
                 ].join('\n');
                 break;
             }
-            case 'PROFILE':
+            case 'PROFILE': {
+                // A public farm page — owner ruling 2026-12-21. The subject id
+                // is the HANDLE in `/f/{handle}`.
+                //
+                // THE PUBLISHED PROJECTION ONLY, read through the same function
+                // the public page renders from. `FarmBrand` holds the owner's
+                // draft, hidden fields (the eye toggles) and an unpublished
+                // page's text, none of which a notifier could have seen — so
+                // copying it would hand a moderator content that was never
+                // public, the P11.9 rule for a hidden listing. A page that is
+                // not live (withdrawn, never published, already taken down)
+                // has no projection row, and records `SUBJECT_NOT_FOUND`
+                // exactly as a made-up handle does: the response is uniform
+                // either way, so this is not an oracle.
+                const page = await readPublicFarmProfile(subjectId);
+                if (!page) {
+                    captureError = 'SUBJECT_NOT_FOUND';
+                    break;
+                }
+                // Pin the FARM, not the address. The handle is the owner's to
+                // change and, once freed, another farm's to claim; a decision
+                // taken days later must act on the farm the notifier saw. The
+                // projected handle is what was live, so it resolves here.
+                const brand = await findFarmBrandByPublicHandle(prisma, page.handle);
+                resolvedSubjectId = brand?.id ?? null;
+                // Media are recorded as their public URLs, not copied: the
+                // bytes stay where the page served them, and a takedown
+                // withdraws them with the projection.
+                body = [
+                    `handle: ${page.handle}`,
+                    `name: ${page.displayName}`,
+                    `tagline: ${page.tagline ?? ''}`,
+                    `oblast: ${page.oblast ?? ''}`,
+                    `crops: ${page.crops.join(', ')}`,
+                    `logo: ${page.logoUrl ?? 'none'}`,
+                    `photos: ${page.photoUrls.length ? page.photoUrls.join(' ') : 'none'}`,
+                    `projected: ${page.projectedAt.toISOString()}`,
+                    '',
+                    page.about ?? '',
+                ].join('\n');
+                break;
+            }
             case 'THREAD':
-                // Neither surface exists yet — PROFILE arrives with P6, and a
-                // THREAD is a collection whose capture shape is P5.4's
+                // A THREAD is a collection whose capture shape is P5.4's
                 // question. Recorded as unsupported rather than silently
                 // empty, so the queue can tell "nothing to capture" from
                 // "nobody implemented this".
@@ -371,6 +446,7 @@ async function captureSnapshot(
             // the same row.
             body: body ?? '',
             captureError,
+            resolvedSubjectId,
         },
     });
 }

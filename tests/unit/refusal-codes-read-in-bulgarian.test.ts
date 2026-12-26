@@ -97,8 +97,8 @@ const BATCH_2: ReadonlyArray<[code: string, english: string]> = [
     ['TREATMENT_DELETE_NOT_PERMITTED', 'Only the person who recorded this treatment, or a farm administrator, can remove it.'],
     ['TREATMENT_MIXED_AUTHORSHIP', "This treatment was recorded by more than one person, so it cannot be corrected or withdrawn as a whole. The restriction applies to administrators too."],
     ['TREATMENT_NO_PARCELS', 'Select at least one parcel that was treated.'],
-    ['UPLOAD_INFECTED', 'This image was rejected by the malware scanner.'],
-    ['UPLOAD_SCANNER_UNAVAILABLE', 'The malware scanner is unavailable, so the image was not stored.'],
+    ['UPLOAD_INFECTED', 'This file was rejected by the malware scanner.'],
+    ['UPLOAD_SCANNER_UNAVAILABLE', 'The malware scanner is unavailable, so the file was not stored.'],
     ['UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE', 'This image cannot be published.'],
 ];
 
@@ -231,7 +231,9 @@ const BATCH_9: ReadonlyArray<[code: string, english: string]> = [
     ['FARM_BRAND_DISPLAY_NAME_REQUIRED', 'A public name is required before publishing.'],
     ['FARM_BRAND_HANDLE_REQUIRED', 'Choose a public address for the farm before publishing.'],
     ['FARM_BRAND_NOT_FOUND', 'This farm has no public profile yet.'],
+    ['FARM_BRAND_NO_ACTIVE_OWNER', 'The farm needs an active owner before its page can be published.'],
     ['FARM_BRAND_NOT_PUBLISHED', 'Publish the farm profile first — a printed address that is not published leads nowhere.'],
+    ['FARM_BRAND_REMOVED_BY_MODERATION', 'This farm page was taken down by a moderator and cannot be published again until that decision is reversed.'],
     ['FARM_HANDLE_TAKEN', 'That address is already taken by another farm.'],
 ];
 
@@ -317,8 +319,7 @@ const BATCH_11: ReadonlyArray<[code: string, english: string]> = [
  * a word for "denomination" that the catalogue does not yet have.
  */
 const BATCH_12: ReadonlyArray<[code: string, english: string]> = [
-    ['AI_BUDGET_REQUIRES_VERIFIED_FARM', 'This farm must be verified before it can use AI features.'],
-    ['FARM_PROFILE_EIK_NOT_EDITABLE', 'The EIK of a verified farm cannot be changed.'],
+    ['FARM_PROFILE_EIK_NOT_EDITABLE', 'The ЕИК is not changed on this form.'],
     ['ITEM_NAME_ALREADY_EXISTS', 'A product with that name already exists.'],
     ['LISTING_INTEREST_ALREADY_SENT', 'You have already expressed interest in this listing.'],
     ['OPERATOR_SCOPE', 'A machine operator cannot use this surface.'],
@@ -401,22 +402,14 @@ describe('a Bulgarian reader gets Bulgarian (#1918 batch 1)', () => {
         },
     );
 
-    it('FILE_TOO_LARGE names the cap, because a NUMBER may be interpolated', async () => {
-        // The one code in batch 2 whose sentence carries a param, and the
-        // exception `localize.ts`'s rule makes explicit: a NUMBER or a name
-        // the person typed may be interpolated; an enum on the wire may not.
-        //
-        // The cap was inside the English template and NOT on the wire, so a
-        // catalogue entry could not have named it. `ingest.ts` and
-        // `journal.ts` pass `maxBytes` now, which is what makes the Bulgarian
-        // as informative as the English it replaces.
+    it('FILE_TOO_LARGE has no number in it', async () => {
+        // The cap travels in bytes, «8388608 байта» is no size to a farmer, and
+        // most sites send none at all, which left «{maxBytes}» in the sentence.
         getRequestContext.mockReturnValue({ requestId: 'r1', startTime: 0, uiLanguage: 'bg' });
         const p = payload('FILE_TOO_LARGE', 'File exceeds the maximum size of 5242880 bytes');
-        p.error.params = { maxBytes: '5242880' };
         await localizeErrorPayload(p);
         expect(p.error.message).toMatch(/[А-Яа-я]/);
-        expect(p.error.message).toContain('5242880');
-        expect(p.error.message).not.toMatch(/\{\w+\}/);
+        expect(p.error.message).not.toMatch(/[\d{]/);
     });
 
     it('FILE_TYPE_NOT_ALLOWED reads in Bulgarian, and a CALLER can still be specific', async () => {
@@ -1517,7 +1510,7 @@ describe('#1918 batch 11 — the protocol tranche, and one source message rewrit
 describe('#1918 batch 12 — vocabulary taken from the catalogue, not invented', () => {
     it('ranges over the batch — the denominator', () => {
         console.log(`[refusal-bg] batch 12 added ${BATCH_12.length} entries`);
-        expect(BATCH_12.length).toBe(7);
+        expect(BATCH_12.length).toBe(6);
     });
 
     it.each(BATCH_12.map(([c, e]) => [c, e] as const))(
@@ -1673,6 +1666,61 @@ describe('#1918 batch 13 — the last fourteen, and the backlog reaches zero', (
             expect(p.error.message).not.toBe(code);
         },
     );
+
+    // Rent paid out per person (#3636).
+    const BATCH_3636: ReadonlyArray<[code: string, english: string]> = [
+        ['LEASE_PAID_PER_PERSON', 'The rent on this contract is paid out per person.'],
+        ['RENT_PAYOUT_NOT_FOUND', 'This payout was not found.'],
+        ['RENT_PAYOUT_NO_MONEY_RENT', 'This person has no rent in money for this season.'],
+        ['RENT_PAYOUT_NO_RENT_IN_KIND', 'This person has no rent in kind for this season.'],
+        ['RENT_PRICE_NOT_SET', "Set the season's price per tonne first."],
+        ['RENT_PRICE_CHANGED', 'The price for rent in kind has changed. Check the sum and record it again.'],
+        ['LAND_OWNER_HAS_PAYOUTS', 'Rent paid to this person is on record. If they were entered twice, remove the other record.'],
+    ];
+
+    it('ranges over the #3636 batch — the denominator', () => {
+        expect(BATCH_3636.length).toBe(7);
+    });
+
+    it.each(BATCH_3636.map(([c, e]) => [c, e] as const))('#3636: %s is replaced with Bulgarian', async (code, english) => {
+        getRequestContext.mockReturnValue({ requestId: 'r1', startTime: 0, uiLanguage: 'bg' });
+        const p = payload(code, english);
+        await localizeErrorPayload(p);
+        expect(`${code}: ${p.error.message}`).toMatch(/[А-Яа-я]/);
+        expect(p.error.message).not.toBe(english);
+        expect(p.error.message).not.toBe(code);
+    });
+
+    // «Нова доставка» and the lot it writes.
+    const BATCH_DELIVERY: ReadonlyArray<[code: string, english: string]> = [
+        ['LOT_CODE_ALREADY_EXISTS', 'This product already has a lot with that code.'],
+        ['STORAGE_LOCATION_NOT_FOUND', 'Location not found'],
+        ['STORAGE_LOCATION_REQUIRED', 'A lot can only be stored in a storage location.'],
+        ['DELIVERY_UNIT_NOT_CONVERTIBLE', 'That unit cannot be converted to the unit the product is kept in.'],
+        ['DELIVERY_QUANTITY_OUT_OF_RANGE', 'That quantity is too small or too large for the unit the product is kept in.'],
+        ['DELIVERY_COST_OUT_OF_RANGE', 'That price is too small or too large for the unit the product is kept in.'],
+        ['STOCK_COUNT_DAY_NOT_ALLOWED', 'A count starts today or tomorrow, and not before the last count.'],
+        ['PURCHASE_NEEDS_PRICE', 'A purchase needs a price above zero.'],
+        ['PRODUCT_UNIT_NOT_FOUND', 'That unit was not found.'],
+        ['IDEMPOTENCY_KEY_REUSED', 'That key was already used for a different request.'],
+    ];
+
+    it.each(BATCH_DELIVERY.map(([c, e]) => [c, e] as const))('delivery: %s is replaced with Bulgarian', async (code, english) => {
+        getRequestContext.mockReturnValue({ requestId: 'r1', startTime: 0, uiLanguage: 'bg' });
+        const p = payload(code, english);
+        await localizeErrorPayload(p);
+        expect(`${code}: ${p.error.message}`).toMatch(/[А-Яа-я]/);
+        expect(p.error.message).not.toBe(english);
+        expect(p.error.message).not.toBe(code);
+    });
+
+    it('PRODUCT_UNIT_FIXED_BY_STOCK is replaced with Bulgarian, with what to do instead', async () => {
+        getRequestContext.mockReturnValue({ requestId: 'r1', startTime: 0, uiLanguage: 'bg' });
+        const p = payload('PRODUCT_UNIT_FIXED_BY_STOCK', 'This product already has lots in stock.');
+        await localizeErrorPayload(p);
+        expect(p.error.message).toMatch(/склад/);
+        expect(p.error.message).toMatch(/нов продукт/);
+    });
 
     it('ACCOUNT_ALREADY_ERASED no longer passes its own code as the message', () => {
         const src = readFileSync(`${REPO_ROOT}/src/app/api/account/deletion/route.ts`, 'utf8');

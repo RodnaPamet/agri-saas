@@ -13,7 +13,8 @@
  *   6 done      —                                «Стопанството Ви е онлайн»
  *
  * Step 4 is skipped entirely on the физическо лице path, so that branch is
- * five steps. The counter shows the steps THIS person will walk rather than a
+ * five steps. There the УРН is asked for on the name step instead, so a farmer
+ * without an ЕИК can be verified too (OD76). Both numbers are optional. The counter shows the steps THIS person will walk rather than a
  * fixed six, because "step 5 of 6" followed by the end is worse than honest
  * arithmetic.
  *
@@ -30,7 +31,8 @@
  * another farm's verified claim is invisible at creation, because the partial
  * unique index only covers VERIFIED rows, so a colliding claim lands PENDING
  * like any other. So step 6 must never say or imply the ЕИК was ACCEPTED. It
- * says it was submitted, which is the whole of what is known.
+ * says it was submitted, which is the whole of what is known. The same holds
+ * for a УРН.
  *
  * **The slug comes from the response.** It carries a uniqueness suffix and is
  * not the name transliterated verbatim, so deriving it client-side would
@@ -46,15 +48,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
-import { signIn, getCsrfToken } from 'next-auth/react';
+import { getProviders, signIn } from 'next-auth/react';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { FormField } from '@/components/ui/form-field';
 import { InlineNotice } from '@/components/ui/inline-notice';
+import { Input } from '@/components/ui/input';
 import { TermsConsentCheckbox } from '@/components/auth/TermsConsentCheckbox';
 import { AgeDeclarationCheckbox } from '@/components/auth/AgeDeclarationCheckbox';
 import { Heading } from '@/components/ui/typography';
 import { Checkbox } from '@/components/ui/checkbox';
+import { SecondFactorOwedNotice } from '@/components/account/SecondFactorOwed';
+import { holdPageFor } from './hold-pages';
+import { remintSession } from '@/lib/auth/remint-session';
 import { proposedHandle, publishFarmProfile } from '@/lib/public-profile/publish-client';
 import { recordUsageEvent, setUsageTelemetryEnabled } from '@/lib/telemetry/usage-client';
 import { TurnstileWidget } from '@/components/auth/TurnstileWidget';
@@ -77,6 +84,15 @@ export interface FarmWizardProps {
     /** A signed-in visitor is adding a farm; registration is behind them. */
     startAtFarmType: boolean;
     /**
+     * Passwords are closed (OD71): step 1 offers Google and Apple instead of
+     * the form, and there is no code step.
+     */
+    providersOnly?: boolean;
+    /** Where signing in from step 1 comes back to. */
+    returnTo?: string;
+    /** After the code step signs in, load `returnTo` rather than carry on here. */
+    reloadAfterCode?: boolean;
+    /**
      * The terms version the page is serving (P3.1), passed down rather than
      * imported here so the client cannot disagree with the server about what
      * it displayed. `register/start` refuses an acceptance naming any other
@@ -95,50 +111,28 @@ export interface FarmWizardProps {
     usageEventsEnabled?: boolean;
 }
 
-/**
- * Re-mint the session token so the Edge gate can see a membership gained
- * since sign-in (#1738).
- *
- * ## Why this is not `useSession().update()`
- *
- * **This app deliberately mounts no `<SessionProvider>`**, and both
- * `layout.tsx` and `providers.tsx` say so in terms: it "would add a
- * client-side `/api/auth/session` fetch on every page load", which produced
- * "Failed to fetch" console noise when a page unmounted mid-request. Calling
- * `useSession` here would either throw or force that provider back for the
- * benefit of one screen.
- *
- * So this does precisely what `update()` does, read out of the installed
- * next-auth 4.24.15 rather than guessed:
- *
- *   - `SessionProvider`'s update → `getCsrfToken()` then
- *     `fetchData("session", …, { req: { body: { csrfToken, data } } })`
- *     (`react/index.js`);
- *   - `fetchData` sets `Content-Type: application/json`, `JSON.stringify`s
- *     the body and switches to `method: "POST"` whenever a body is present
- *     (`client/_utils.ts:40-50`).
- *
- * A POST to `/api/auth/session` is what makes the `jwt` callback run with
- * `trigger === 'update'`, which is the branch that calls
- * `applyMembershipClaims`. `getCsrfToken` needs no provider — it is a plain
- * GET of `/api/auth/csrf`.
- *
- * Pinned by `tests/rendered/farm-wizard-session-refresh.test.tsx`: if a
- * next-auth upgrade changes that contract, the shape asserted there is what
- * will catch it, because the symptom in production is silent.
- */
-async function refreshSessionClaims(): Promise<void> {
-    const csrfToken = await getCsrfToken();
-    if (!csrfToken) return;
-    await fetch('/api/auth/session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ csrfToken, data: {} }),
-    });
+type Refusal = { error?: { code?: string; message?: string; params?: { tenantSlug?: unknown } } } | null;
+
+/** Refusals whose own sentence says what to do; the rest read as a failure to retry. */
+const SPOKEN_REFUSALS = ['FARM_LIMIT_REACHED', 'ACCOUNT_DELETION_PENDING', 'URN_LOOKS_LIKE_EGN', 'URN_INVALID'];
+
+/** `randomUUID` is missing where the page is not served securely. */
+function newCreationKey(): string {
+    return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+/** The body of a refused request, or null when it succeeded or says nothing. */
+async function refusalOf(res: Response): Promise<Refusal> {
+    return res.ok ? null : ((await res.json().catch(() => null)) as Refusal);
 }
 
 export function FarmWizard({
     startAtFarmType,
+    providersOnly = false,
+    returnTo = '/start?signin=1',
+    reloadAfterCode = false,
     termsVersion,
     publicProfileEnabled = false,
     usageEventsEnabled = false,
@@ -153,6 +147,11 @@ export function FarmWizard({
     const [step, setStep] = useState<Step>(startAtFarmType ? 'type' : 'account');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // A farm still owes its second factor: its slug, or null when unnamed.
+    const [codeOwedBy, setCodeOwedBy] = useState<string | null | undefined>(undefined);
+    // One per wizard: every attempt at this farm carries it, so a creation whose
+    // answer was lost is answered with the farm it made rather than a second.
+    const creationKey = useRef<string | null>(null);
 
     // Step 1
     const [name, setName] = useState('');
@@ -165,6 +164,22 @@ export function FarmWizard({
     const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
     const [turnstileReset, setTurnstileReset] = useState(0);
 
+    // Step 1 where passwords are closed. Apple only where the server has it.
+    const [appleAvailable, setAppleAvailable] = useState(false);
+    const askProviders = providersOnly && !startAtFarmType;
+    useEffect(() => {
+        if (!askProviders) return;
+        let cancelled = false;
+        getProviders()
+            .then((providers) => {
+                if (!cancelled) setAppleAvailable(Boolean(providers?.apple));
+            })
+            .catch(() => undefined);
+        return () => {
+            cancelled = true;
+        };
+    }, [askProviders]);
+
     // Step 2
     const [code, setCode] = useState('');
 
@@ -172,6 +187,7 @@ export function FarmWizard({
     const [kind, setKind] = useState<FarmKind | null>(null);
     const [eik, setEik] = useState('');
     const [verdict, setVerdict] = useState<EikVerdict>({ state: 'idle' });
+    const [urn, setUrn] = useState('');
     const [farmName, setFarmName] = useState('');
 
     // Step 6
@@ -195,7 +211,9 @@ export function FarmWizard({
      * so a fixed "of 6" would promise one that never arrives.
      */
     const ending: Step[] = publicProfileEnabled ? ['publish', 'done'] : ['done'];
-    const walk: Step[] = startAtFarmType
+    // Signing in with a provider is not counted: the person comes back to a
+    // new page, where a count that had included it would start again.
+    const walk: Step[] = startAtFarmType || providersOnly
         ? kind === 'individual'
             ? ['type', 'name', ...ending]
             : ['type', 'eik', 'name', ...ending]
@@ -203,6 +221,8 @@ export function FarmWizard({
           ? ['account', 'code', 'type', 'name', ...ending]
           : ['account', 'code', 'type', 'eik', 'name', ...ending];
     const position = walk.indexOf(step) + 1;
+    /** Which number goes with the farm: the ЕИК, or without one the УРН. */
+    const sendsEik = kind === 'company' && eik !== '';
 
     // The sitekey, so the widget renders only where screening is configured.
     useEffect(() => {
@@ -289,6 +309,17 @@ export function FarmWizard({
         [turnstileSitekey],
     );
 
+    /** Leaves the page; the provider brings the person back to `returnTo`. */
+    async function continueWith(provider: 'google' | 'apple') {
+        setBusy(true);
+        setError(null);
+        try {
+            await signIn(provider, { callbackUrl: returnTo });
+        } catch {
+            fail(t('failed'));
+        }
+    }
+
     async function submitAccount() {
         setBusy(true);
         setError(null);
@@ -368,6 +399,10 @@ export function FarmWizard({
                 fail(t('failed'));
                 return;
             }
+            if (reloadAfterCode) {
+                window.location.assign(returnTo);
+                return;
+            }
             setStep('type');
         } catch {
             fail(t('failed'));
@@ -379,26 +414,47 @@ export function FarmWizard({
     async function submitFarm() {
         setBusy(true);
         setError(null);
+        setCodeOwedBy(undefined);
         try {
-            const res = await fetch('/api/me/farms', {
+            const key = (creationKey.current ??= newCreationKey());
+            const create = () => fetch('/api/me/farms', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
                 body: JSON.stringify({
                     name: farmName.trim(),
                     // Omitted entirely on the физическо лице path — the
                     // contract treats absence as «Земеделски стопанин».
-                    ...(kind === 'company' && eik.trim() ? { eik: eik.trim() } : {}),
+                    ...(sendsEik ? { eik } : urn.trim() ? { urn: urn.trim() } : {}),
                 }),
             });
+            let res = await create();
+            // A hold is a claim in the cookie, and it can be older than the
+            // answer that ended it. Refresh and ask once more before
+            // sending them away from a form they have filled in. Nothing was
+            // created by the first request: the Edge refused it.
+            let err = await refusalOf(res);
+            if (res.status === 403 && holdPageFor(err?.error?.code) && (await remintSession())) {
+                res = await create();
+                err = await refusalOf(res);
+            }
             if (!res.ok) {
-                // A new account owes an access key before it can make a farm
-                // (#3463). The key page brings them back here afterwards.
-                const err = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
-                if (res.status === 403 && err?.error?.code === 'ACCESS_KEY_REQUIRED') {
-                    window.location.assign('/access-key?next=%2Fstart');
+                // Still owed: an access key (#3463), the terms or the age
+                // declaration. That page brings them back here afterwards.
+                const holdPage = res.status === 403 ? holdPageFor(err?.error?.code) : null;
+                if (holdPage) {
+                    window.location.assign(holdPage);
                     return;
                 }
-                fail(t('failed'));
+                if (err?.error?.code === 'MFA_REQUIRED') {
+                    const slug = err.error.params?.tenantSlug;
+                    setCodeOwedBy(typeof slug === 'string' && slug ? slug : null);
+                    return;
+                }
+                // The server's sentence is already in the person's language and
+                // says what to do; "something went wrong" would invite retries
+                // that can never succeed.
+                const spoken = SPOKEN_REFUSALS.includes(err?.error?.code ?? '') ? err?.error?.message : undefined;
+                fail(spoken ?? t('failed'));
                 return;
             }
             const data = await res.json();
@@ -428,16 +484,12 @@ export function FarmWizard({
             // safe. Measured on production 2026-10-13 — the membership row was
             // correct and the token was not.
             //
-            // Failure is swallowed deliberately. The farm IS created by this
-            // point; a refresh that fails must not present as a creation
-            // failure, and the fallback is the one the user already has — sign
+            // `remintSession` never throws, and its answer is ignored
+            // deliberately. The farm IS created by this point; a refresh that
+            // fails must not present as a creation failure, and the fallback is the one the user already has — sign
             // out and in. The wizard reaching 'done' is the honest report of
             // what happened.
-            try {
-                await refreshSessionClaims();
-            } catch {
-                // Intentionally ignored — see above.
-            }
+            await remintSession();
 
             const slug: string = data?.farm?.slug ?? '';
             if (publicProfileEnabled && slug) {
@@ -510,9 +562,9 @@ export function FarmWizard({
 
     /** The provisional identity line on step 6. Never implies acceptance. */
     function identityLine(): string {
-        if (identity === 'pending_review') return t('doneIdentityPending');
-        if (identity === 'deferred') return t('doneIdentityDeferred');
-        return t('doneIdentityNone');
+        if (identity === 'pending_review') return t(sendsEik ? 'doneIdentityPending' : 'doneUrnPending');
+        if (identity === 'deferred') return t(sendsEik ? 'doneIdentityDeferred' : 'doneUrnDeferred');
+        return t(kind === 'company' ? 'doneIdentityNone' : 'doneNumberNone');
     }
 
     const canSubmitEik = verdict.state === 'valid';
@@ -532,7 +584,8 @@ export function FarmWizard({
      * supplies what they say and do.
      */
     const chrome: Record<Step, { title: string; primary?: { label: string; onClick: () => void; disabled?: boolean } }> = {
-        account: {
+        // Two equal ways to continue, so neither is the primary.
+        account: providersOnly ? { title: t('accountTitle') } : {
             title: t('accountTitle'),
             primary: {
                 label: busy ? t('working') : t('accountSubmit'),
@@ -557,9 +610,10 @@ export function FarmWizard({
         eik: {
             title: t('eikTitle'),
             primary: {
-                label: t('eikYesMine'),
+                // The number is optional: with the field empty, this goes on.
+                label: t(eik === '' ? 'eikSkip' : 'eikYesMine'),
                 onClick: () => setStep('name'),
-                disabled: !canSubmitEik,
+                disabled: eik !== '' && !canSubmitEik,
             },
         },
         name: {
@@ -592,17 +646,35 @@ export function FarmWizard({
     return (
         <main className="mx-auto w-full max-w-md px-4 py-8">
             <Card className="p-6 space-y-default">
-                <p className="text-sm text-muted" aria-live="polite">
-                    {t('stepOf', { current: position, total: walk.length })}
-                </p>
+                {position > 0 && (
+                    <p className="text-sm text-content-muted" aria-live="polite">
+                        {t('stepOf', { current: position, total: walk.length })}
+                    </p>
+                )}
 
                 {error && <InlineNotice variant="error">{error}</InlineNotice>}
+                {codeOwedBy !== undefined && <SecondFactorOwedNotice farm={codeOwedBy} anchor="" />}
 
                 <Heading level={1}>{current.title}</Heading>
 
-                {step === 'account' && (
+                {step === 'account' && providersOnly && (
                     <>
-                        <p className="text-sm text-muted">{t('accountHelp')}</p>
+                        <p className="text-sm text-content-muted">{t('providerHelp')}</p>
+                        <Button variant="secondary" className="w-full" disabled={busy} onClick={() => void continueWith('google')}>
+                            {t('continueWithGoogle')}
+                        </Button>
+                        {appleAvailable && (
+                            <Button variant="secondary" className="w-full" disabled={busy} onClick={() => void continueWith('apple')}>
+                                {t('continueWithApple')}
+                            </Button>
+                        )}
+                        {appleAvailable && <p className="text-xs text-content-muted">{t('appleExistingAccount')}</p>}
+                    </>
+                )}
+
+                {step === 'account' && !providersOnly && (
+                    <>
+                        <p className="text-sm text-content-muted">{t('accountHelp')}</p>
                         <div>
                             <label htmlFor="w-name" className="input-label">{t('name')}</label>
                             <input id="w-name" className="input" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder={t('namePlaceholder')} />
@@ -614,7 +686,7 @@ export function FarmWizard({
                         <div>
                             <label htmlFor="w-password" className="input-label">{t('password')}</label>
                             <input id="w-password" className="input" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} />
-                            <p className="text-xs text-muted mt-1">{t('passwordHelp')}</p>
+                            <p className="text-xs text-content-muted mt-1">{t('passwordHelp')}</p>
                         </div>
                         {/* Consent (P3.1), through the ONE shared control —
                             the same component `/accept-terms` renders, so the
@@ -644,7 +716,7 @@ export function FarmWizard({
 
                 {step === 'code' && (
                     <>
-                        <p className="text-sm text-muted">{t('codeHelp', { email })}</p>
+                        <p className="text-sm text-content-muted">{t('codeHelp', { email })}</p>
                         <div>
                             <label htmlFor="w-code" className="input-label">{t('codeLabel')}</label>
                             <input id="w-code" className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, ''))} />
@@ -660,11 +732,11 @@ export function FarmWizard({
                         <Button variant="secondary" size="sm" className="w-full" onClick={() => { setKind('company'); setStep('eik'); }}>
                             {t('typeCompany')}
                         </Button>
-                        <p className="text-xs text-muted">{t('typeCompanyHelp')}</p>
+                        <p className="text-xs text-content-muted">{t('typeCompanyHelp')}</p>
                         <Button variant="secondary" size="sm" className="w-full" onClick={() => { setKind('individual'); setStep('name'); }}>
                             {t('typeIndividual')}
                         </Button>
-                        <p className="text-xs text-muted">{t('typeIndividualHelp')}</p>
+                        <p className="text-xs text-content-muted">{t('typeIndividualHelp')}</p>
                     </>
                 )}
 
@@ -673,9 +745,10 @@ export function FarmWizard({
                         <div>
                             <label htmlFor="w-eik" className="input-label">{t('eikLabel')}</label>
                             <input id="w-eik" className="input" inputMode="numeric" maxLength={13} value={eik} onChange={(e) => setEik(e.target.value.replace(/[^0-9]/g, ''))} placeholder={t('eikPlaceholder')} />
+                            <p className="text-xs text-content-muted mt-1">{t('eikHelp')}</p>
                         </div>
                         <div aria-live="polite">
-                            {verdict.state === 'checking' && <p className="text-sm text-muted">{t('eikChecking')}</p>}
+                            {verdict.state === 'checking' && <p className="text-sm text-content-muted">{t('eikChecking')}</p>}
                             {verdict.state === 'egn' && <InlineNotice variant="error">{t('eikLooksLikeEgn')}</InlineNotice>}
                             {verdict.state === 'invalid' && <InlineNotice variant="warning">{t('eikInvalid')}</InlineNotice>}
                             {verdict.state === 'valid' && (
@@ -694,11 +767,20 @@ export function FarmWizard({
 
                 {step === 'name' && (
                     <>
-                        <div>
-                            <label htmlFor="w-farm-name" className="input-label">{t('farmNameLabel')}</label>
-                            <input id="w-farm-name" className="input" value={farmName} onChange={(e) => setFarmName(e.target.value)} />
-                            <p className="text-xs text-muted mt-1">{t('farmNameHelp')}</p>
-                        </div>
+                        <FormField label={t('farmNameLabel')} description={t('farmNameHelp')}>
+                            <Input id="w-farm-name" value={farmName} onChange={(e) => setFarmName(e.target.value)} />
+                        </FormField>
+                        {!sendsEik && (
+                            <FormField label={t('urnLabel')} description={t('urnHelp')}>
+                                <Input
+                                    inputMode="numeric"
+                                    autoComplete="off"
+                                    maxLength={40}
+                                    value={urn}
+                                    onChange={(e) => setUrn(e.target.value)}
+                                />
+                            </FormField>
+                        )}
                         <Button variant="ghost" size="sm" className="w-full" disabled={busy} onClick={() => setStep(kind === 'company' ? 'eik' : 'type')}>
                             {t('back')}
                         </Button>
@@ -707,7 +789,7 @@ export function FarmWizard({
 
                 {step === 'publish' && (
                     <>
-                        <p className="text-sm text-muted">{t('publishHelp')}</p>
+                        <p className="text-sm text-content-muted">{t('publishHelp')}</p>
                         {/* EXACTLY what becomes visible, and to whom — the
                             ruling's words. The name and the address are this
                             farm's own, computed the way the server will store
@@ -715,11 +797,11 @@ export function FarmWizard({
                             two places a farm is asked cannot drift apart. */}
                         <dl className="text-sm space-y-tight" id="w-publish-preview">
                             <div>
-                                <dt className="text-muted">{t('publishName')}</dt>
+                                <dt className="text-content-muted">{t('publishName')}</dt>
                                 <dd className="font-medium">{farmName.trim()}</dd>
                             </div>
                             <div>
-                                <dt className="text-muted">{t('publishAddress')}</dt>
+                                <dt className="text-content-muted">{t('publishAddress')}</dt>
                                 <dd className="font-medium break-all">
                                     {publishHandle ? `${origin}/f/${publishHandle}` : t('publishNoAddress')}
                                 </dd>
@@ -752,7 +834,7 @@ export function FarmWizard({
                             farm; next to a just-submitted ЕИК it would read as
                             "your number was accepted", which is not known and
                             may be false. */}
-                        <p className="text-sm text-muted">{identityLine()}</p>
+                        <p className="text-sm text-content-muted">{identityLine()}</p>
                     </>
                 )}
                 {current.primary && (

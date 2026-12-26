@@ -120,3 +120,21 @@ export const UpdateFarmProfileSchema = z
     .strip();
 
 export type UpdateFarmProfileInput = z.infer<typeof UpdateFarmProfileSchema>;
+
+/** `POST /t/{tenantSlug}/admin/farm-profile/eik` — the farm's own number, once. */
+export const SubmitFarmEikSchema = z
+    .object({
+        // Longer than an ЕИК on purpose, as in `CreateFarmSchema`'s neighbours:
+        // spacing and typos are refused by the checksum, with a code that says so.
+        eik: z.string().trim().min(1).max(32),
+    })
+    .strip();
+
+/** `POST /t/{tenantSlug}/admin/farm-profile/urn` — the farm's УРН, for a staff check. */
+export const SubmitFarmUrnSchema = z
+    .object({
+        // As long as the profile field, which is wider than any УРН: what is
+        // wrong with it is said by a code, not by a length.
+        urn: z.string().trim().min(1).max(40),
+    })
+    .strip();

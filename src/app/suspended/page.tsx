@@ -49,14 +49,28 @@
  */
 import { getTranslations } from 'next-intl/server';
 
-import { auth, signOut } from '@/auth';
-import { Button } from '@/components/ui/button';
+import { auth } from '@/auth';
+import { SignOutButton } from '@/components/auth/SignOutButton';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { Card } from '@/components/ui/card';
 import { Heading } from '@/components/ui/typography';
+import { getAccountDeletionState } from '@/app-layer/usecases/account-erasure';
+import { listFarmsOwingCodeToCancel } from '@/app-layer/usecases/erasure-cancel-codes';
+import { env } from '@/env';
+
+import { CancelErasure } from './CancelErasure';
 
 export default async function SuspendedPage() {
     const session = await auth();
     const t = await getTranslations('suspended');
+    // A self-requested erasure may be stopped while suspended; a moderation
+    // closure may not. `cancellable` is the server's own rule.
+    const deletion = session?.user ? await getAccountDeletionState(session.user.id) : null;
+    // Only when the cancel is on offer: a farm's code is asked for here, and
+    // only here, because the farm's own code page is behind the suspension.
+    const owing = deletion?.cancellable && session?.user
+        ? await listFarmsOwingCodeToCancel({ userId: session.user.id, userSessionId: session.user.userSessionId })
+        : [];
 
     return (
         <main className="min-h-screen bg-bg-page flex items-center justify-center p-4">
@@ -66,17 +80,17 @@ export default async function SuspendedPage() {
                     {t('title')}
                 </Heading>
                 <p className="text-content-muted mb-6">{t('body')}</p>
+                {deletion?.cancellable ? (
+                    <CancelErasure
+                        erasesAt={deletion.erasesAt}
+                        owing={owing.map((f) => ({ slug: f.slug, name: f.name, tenantId: f.tenantId, canPresent: f.canPresent }))}
+                        contactEmail={env.PRIVACY_CONTACT_EMAIL ?? null}
+                    />
+                ) : null}
                 {session?.user ? (
-                    <form
-                        action={async () => {
-                            'use server';
-                            await signOut({ redirectTo: '/login' });
-                        }}
-                    >
-                        <Button type="submit" variant="secondary">
-                            {t('signOut')}
-                        </Button>
-                    </form>
+                    <SignOutButton className={buttonVariants({ variant: 'secondary' })}>
+                        {t('signOut')}
+                    </SignOutButton>
                 ) : null}
             </Card>
         </main>

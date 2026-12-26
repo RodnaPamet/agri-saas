@@ -20,7 +20,7 @@ disk:
 |---|---|---|
 | Image | `ghcr.io/inflect-compliance/**agri-saas**` | `ghcr.io/inflect-compliance/**inflect-compliance**` |
 | Built by | **this repo** | a different repo |
-| Host | `35-187-80-26.sslip.io` | `inflect.34-140-180-255.sslip.io` |
+| Host | `app.agrent.bg` | `inflect.34-140-180-255.sslip.io` |
 | Stack dir | `/opt/agrent` | `/opt/inflect` |
 | PG volume | `agrent-pgdata` | `inflect_pgdata` |
 | PG image | `agrent-db:local` (postgis+pgvector) | `postgres:16-alpine` |
@@ -51,6 +51,7 @@ the daily probe exists.
 | Destination | `gs://agrent-db-backups-hazel/agrent/YYYY/MM/DD/agrent-<UTC>.dump` **and** `…<UTC>.globals.sql` — see [why two](#why-two-objects-pg_dump-does-not-dump-roles) |
 | Format | `pg_dump -Fc` (custom — `pg_restore` takes it directly) |
 | Retention | **30 days**, by bucket lifecycle rule. Nothing else deletes. |
+| Soft-delete | soft-delete 7 days (604800 s, effective 2026-10-25, read from GCP 2026-12-22): a dump the lifecycle deletes stays recoverable for 7 more days, so a dump exists for at most **37 days**. Nothing in this repository sets or checks it; re-read it with `gcloud storage buckets describe` before quoting it |
 | Location | `eu` multi-region — survives the loss of `europe-west1-b` |
 | Size | ~2.3 MB + ~900 B per night (54 MB database) |
 | Identity | `agrent-db-backup@…` — `objectCreator` + `objectViewer` on this ONE bucket, **nothing at project level** |
@@ -70,19 +71,20 @@ host. The dedicated account holds neither role that can delete or overwrite, so
 
 That is narrower than what stood here, which said a compromised box cannot
 destroy the history. It does not follow: the box does not act as that account
-for anything else it does. Measured 2026-10-25 —
+for anything else it does. Measured 2026-10-25, with the role as it stands
+since 2026-12-23 —
 
 | | |
 | --- | --- |
 | VM's own identity | `880736019978-compute@developer.gserviceaccount.com` |
-| its project role | `roles/editor` |
+| its project roles | `roles/logging.logWriter` + `roles/monitoring.metricWriter` (it was `roles/editor` until 2026-12-23) |
 | both buckets grant | `legacyObjectOwner` + `legacyBucketOwner` → `projectEditor` |
-| what caps it today | the VM's OAuth scope, `devstorage.read_only` |
+| what the scope adds | `devstorage.read_only`, whatever IAM says |
 
-So the delete protection is a **VM attribute**, not a result of the role
-separation: widen that scope for an unrelated reason and it is gone, with
-nothing in the script and nothing in the bucket's IAM changing to say so.
-#2361 tracks replacing it with a retention policy — the control that does not
+Until that change the delete protection was a **VM attribute**: the identity was
+a project editor, and only the scope kept it from the buckets. It is no longer
+one, so the `projectEditor` bindings do not reach it and the scope is a second
+control. #2361 still tracks a retention policy, the control that does not
 depend on who is asking.
 
 **It is application-consistent**, unlike the disk snapshot it replaces — see the
@@ -128,9 +130,8 @@ because the 13-day gap is the reason the daily `Backup exists` probe exists.
 | Key | `/etc/inflect-db-backup/sa-key.json`, root:root 0600 |
 | Mechanism in repo | `deploy/backup/inflect-db-backup{,.service,.timer}` |
 
-The scope caveat above applies here identically: that VM runs as the same
-project-editor default account and is capped by the same
-`devstorage.read_only` scope.
+The identity caveat above does not carry over: that VM has run as its own
+service account since 2026-12-03, not as the default one described there.
 
 **Its globals half matters more than agrent's.** `pg_dump` omits roles while
 emitting every GRANT that needs them, and this database has far more of them:
@@ -304,7 +305,7 @@ approved and required before the national launch (#1202).
 |---|---|
 | Tool | **pgBackRest**, from PGDG, installed in `deploy/postgres/Dockerfile`, so the archiver, production and the drill run one version |
 | Config | `deploy/postgres/pgbackrest.conf`, mounted read-only at `/etc/pgbackrest/pgbackrest.conf` in `agrent-db`. It holds no secret |
-| Repository | `gs://agrent-wal-hazel/agrent`, `eu` multi-region, uniform access, public access prevention enforced, soft-delete 30 days |
+| Repository | `gs://agrent-wal-hazel/agrent`, `eu` multi-region, uniform access, public access prevention enforced, soft-delete 30 days (2592000 s, read from GCP 2026-12-22) |
 | WAL push | `archive_command = pgbackrest --stanza=agrent archive-push %p`, `archive_timeout = 300`, both on the db service's command line |
 | Base backups | `agrent-pgbackrest-backup.timer`, 02:45 UTC daily: **full on Sunday, differential otherwise**. Tracked in `deploy/backup/`, drift-checked by `deploy/check-drift.sh` |
 | Retention | `repo1-retention-full=2`, so two fulls and the WAL to replay from the older: a **7 to 14 day** point-in-time window |
@@ -388,6 +389,12 @@ sudo docker run --rm -u postgres \
 The monthly drill performs exactly this restore (to the newest point rather
 than a time), so a passing drill is the rehearsal.
 
+**Before step 2 starts `app`: [re-apply deletions made after the recovery
+point](#re-apply-deletions-made-after-the-recovery-point).** A restore to a
+time is the case that step exists for — and the old cluster is still on
+`agrent-pgdata` because this procedure never restores over it, which is what
+makes the list readable.
+
 ---
 
 ## The restore drill
@@ -425,9 +432,10 @@ answer `count(*)`, from one list in `infra/scripts/restore-battery-social.sh`.
 The counts are printed rather than floored: several are legitimately zero
 before launch.
 
-The CI identity needs `roles/storage.objectViewer` on the WAL bucket and
-nothing that writes, and the repo variable `WAL_BUCKET`. The preflight fails
-by name when the variable is missing.
+The build's identity (`agrent-restore-drill`, below) needs
+`roles/storage.objectViewer` on the WAL bucket and nothing that writes there,
+and the workflow needs the repo variable `WAL_BUCKET`. The preflight fails by
+name when the variable is missing.
 
 Runnable by hand against a local `posix` repository, which is how it was
 built:
@@ -438,6 +446,87 @@ PGBACKREST_REPO1_TYPE=posix PGBACKREST_REPO1_PATH=/repo \
 PITR_DOCKER_ARGS="-v my-repo-volume:/repo:ro" \
   ./infra/scripts/restore-test-pitr.sh
 ```
+
+### Where the drill runs (owner ruling 2026-12-22)
+
+**In our project, in the EU — not on the GitHub runner.** Until this ruling
+both legs ran on a GitHub-hosted runner, downloading the newest dump and the
+base backup plus WAL onto it, and where that runner is GitHub's choice. Now
+`.github/workflows/restore-test.yml` submits `infra/restore-drill/cloudbuild.yaml`
+as a **regional Cloud Build in `europe-west1`** (default pool, e2-standard-2)
+and waits for it. The scripts and every assertion are unchanged; only the
+machine moved.
+
+| | |
+|---|---|
+| runs as | `agrent-restore-drill@` — `objectViewer` on the two backup buckets, `objectViewer` + `objectCreator` on the staging bucket, `logging.logWriter`. Nothing else |
+| submitted by | `agrent-restore-trigger@` — federated for ONE workflow file: the token's `workflow_ref` must be `RodnaPamet/agri-saas/.github/workflows/restore-test.yml@refs/heads/main`, and the provider's condition also requires the `production` environment. `cloudbuild.builds.editor`, `iam.serviceAccountUser` on the drill SA, and the staging bucket. **No role on either backup bucket** |
+| source uploaded | the drill's own files (`infra/scripts`, `infra/restore-drill`, `deploy/postgres`), staged in the EU bucket `agrent-drill-staging-eu` (7-day lifecycle) |
+| logs | Cloud Logging only (`CLOUD_LOGGING_ONLY`), in this project. Never streamed to GitHub |
+| what GitHub receives | the build id, its final status, and `results/<build id>.json`: the build's own id, UTC time, the dump's object name and size, the WAL segment recovery reached and the last replayed transaction time, and table COUNTS. No row contents |
+| when it is green | only when the build ended `SUCCESS` **and** that object exists, names this build, and records both legs passed. An empty or unknown status, a missing object, or an object from another build is red |
+| teardown | Cloud Build workers are ephemeral. A cancelled or failed run cancels its build (`cancel-if-running.sh`), and the build's own 90-minute timeout kills it if even that is lost |
+| cost | about 30-45 build-minutes a run, roughly $0.25, usually inside the default pool's free minutes |
+| a failure | is a red workflow, which `ci-failure-issue.yml` turns into an issue exactly as before |
+
+**What this does NOT remove, stated plainly.** The workflow's identity can
+SUBMIT a build, and a build running as the drill SA can read the backups —
+that is the job. So whoever holds the trigger identity could submit a
+different build that reads them. What changes is that in the normal run the
+data no longer leaves the EU, and that the identity is narrowed: one
+workflow file on `main`, in the `production` environment, and no direct role
+on either bucket.
+`docs/compliance/gaps.md` G-18 carries the residual.
+
+The runner image is built in the first step from two digest-pinned bases
+(`infra/restore-drill/runner.Dockerfile`): the cloud-sdk image no longer ships
+a docker client, so the static binary is copied from the official
+`docker:*-cli` image, and nothing is installed at run time. The PITR leg
+ships its pgBackRest configuration in a docker VOLUME rather than a bind
+mount, because a bind mount names a path on the docker host, which inside a
+build step is the worker, not the checkout.
+
+**Enabling the Cloud Build API grants `roles/cloudbuild.builds.builder`
+project-wide to the legacy `<project number>@cloudbuild.gserviceaccount.com`
+account**, and that role can read objects in every bucket, the backups
+included. Nothing here uses that account (the drill names its own), so the
+grant was removed on 2026-12-22, right after enabling the API. Re-enabling the
+API, or anything else that re-runs Google's default grants, may add it back:
+check for it.
+
+**Setting it up and undoing it** is a GCP change the owner's coordinator
+makes; the ordered command list, each with its undo, is in the PR that
+introduced this section. The old CI identity `github-restore-test@` LOST its
+`objectViewer` on both backup buckets at 12:42 UTC on 2026-12-22, after the
+first EU run was green on both legs (run 51050689369, Cloud Build `32de6860`
+in europe-west1). It kept `legacyBucketReader` (list, no object read) on the
+dump bucket, because the daily `Backup exists` probe runs as the same identity
+and only LISTS it — and the probe was green with only that (run 51060326812).
+
+**Its project roles were removed on 2026-12-22** (owner-approved, done by the
+coordinator): `roles/compute.instanceAdmin.v1`, `roles/compute.storageAdmin`
+and `roles/iap.tunnelResourceAccessor`, left over from the snapshot drill that
+booted a VM. Undo:
+`gcloud projects add-iam-policy-binding hazel-design-419410
+--member=serviceAccount:github-restore-test@hazel-design-419410.iam.gserviceaccount.com
+--role=<each of the three> --condition=None`.
+
+**That removal broke the daily `Backup exists` probe**, and the evidence used
+to justify it could not have shown it would. `.github/scripts/backup-exists.sh`
+runs `gcloud compute snapshots list`, which needed `compute.snapshots.list`
+from one of those roles: run 51005383242 failed at 08:48 UTC with "Required
+compute.snapshots.list". The audit log had shown no compute call by the
+identity, but LIST reads are Data Access logs, which are off by default, so
+their absence there proves nothing. The probe's permission was restored the
+same morning with a custom role holding only that permission,
+`projects/hazel-design-419410/roles/agrentSnapshotList`, bound to the same
+identity.
+
+So what the probe needs is exactly: `agrentSnapshotList` on the project, and
+list access on the dump bucket (`legacyBucketReader`). Step 11 of the setup
+removed its `objectViewer` on the two agrent backup buckets on 2026-12-22,
+after the first EU run was green (run 51050689369), and the probe run that
+followed it passed (run 51060326812).
 
 ### What it asserts, and what it deliberately does not
 
@@ -631,6 +720,70 @@ against a clean Postgres, so the half of this procedure that can be rehearsed
 is rehearsed. Step 0 is not covered by that drill — the drill restores schema
 and rows, which need no key.
 
+**Then, before `app` and `worker` serve anybody: [re-apply deletions made after
+the recovery point](#re-apply-deletions-made-after-the-recovery-point).** In
+step 1's salvage case there is nothing to re-apply — the salvage IS the
+newest state. Every other path restores to an older point.
+
+### Re-apply deletions made after the recovery point
+
+**Required after ANY restore into production, before `app` and `worker` are
+started.** Owner ruling 2026-12-22 (ADR 0002 OD64): if the service is restored
+from a copy, everything deleted after the moment restored to is deleted again
+before the service reopens. The privacy notice will say so (draft in PR #3757).
+`tests/guards/backup-restore-reapply-deletions.test.ts` requires this heading
+and the links to it from both restore procedures.
+
+A restored database does not know about those deletions. It holds the state at
+the recovery point, so an account erased afterwards is back with its name and
+email, a deletion REQUEST made afterwards has vanished (and so has its 30-day
+clock), and a message or post the author retracted afterwards is readable
+again. Nothing reopens until the list below has been worked.
+
+**Where the list comes from: the OLD cluster, and only the old cluster.** There
+is no record of a deletion anywhere outside the database (measured 2026-12-22):
+
+| candidate | why it is not a record |
+|---|---|
+| `PlatformAuditLog`, `AuditLog` | inside the database, so restored to the same point |
+| container logs (`account-erasure.completed` carries the user id) | `json-file`, 10 MB × 3 per container, on the same disk: a few days at best, gone with the disk |
+| the audit stream (Epic C.4) | per-TENANT SIEM delivery, configured by a farm; an erasure is tenantless and is not streamed |
+| Sentry | errors only |
+
+So the list exists only while the cluster being replaced still exists. Both
+procedures above leave it in place (`agrent-pgdata`, never overwritten) — keep
+it that way, and do not delete that volume until this step is done. Against the
+OLD cluster, with `T` the recovery point (for a dump, the dump's timestamp):
+
+```sql
+-- Accounts erased after T: re-run the erasure for each (eraseAccount(userId)).
+SELECT id FROM "User" WHERE "pseudonymisedAt" > :T;
+-- Deletion requests made after T and still pending: re-apply the request with
+-- its ORIGINAL timestamp, so the 30-day clock is not restarted.
+SELECT id, "deletionRequestedAt" FROM "User"
+ WHERE "deletionRequestedAt" > :T AND "pseudonymisedAt" IS NULL;
+-- Requests that existed at T and were CANCELLED after it: clear them, or the
+-- sweep erases a person who asked to stay.
+-- (compare: pending in the RESTORED cluster, NULL in the old one)
+-- Content retracted by its author after T: set deletedAt again (and the body
+-- to '' / attachment columns to NULL, as the delete usecases do).
+SELECT id FROM "DirectMessage" WHERE "deletedAt" > :T;
+SELECT id FROM "ChannelPost"   WHERE "deletedAt" > :T;
+```
+
+Rows the retention sweeps deleted after `T` need nothing by hand: each sweep
+selects by age, so its next run deletes them again. Run each once before
+reopening (`account-erasure-sweep` and the other retention sweeps in `schedules.ts`).
+
+**When the old cluster is gone, so is the list.** That is the disk-loss case.
+With WAL archiving healthy the restore replays to within about 5 minutes of the
+loss, so the gap is the deletions of those minutes. With the archive broken and
+only the dump left it is up to 24 hours, and there is no way to find them. Say
+so in the incident record rather than reopening as if the promise held. The
+owner accepted this gap for launch (2026-12-22, OD69), and the notice states
+it as an exception. Closing it needs a record of deletions kept outside the
+database (opaque user ids and timestamps only); that is #3762, post-launch.
+
 ### The key is stored, and what that does and does not protect
 
 | | |
@@ -646,15 +799,14 @@ against a SHA-256 of what the running container actually reports for
 banner-polluted payload stored as the recovery key would look like a backup
 and fail only when it was needed.
 
-**This is a durability control, not an access control.** `roles/editor`
-includes 18 `secretmanager.*` permissions, and both VMs run as
-`880736019978-compute@developer.gserviceaccount.com`, which holds
-`roles/editor` project-wide. So the machines' own identity can read **both
-products'** keys by IAM; what stops it today is that neither VM carries the
-`cloud-platform` OAuth scope — the same class of control that blocks backup
-deletion. Widening that scope for any reason, including to have the VM read
-this secret at boot, grants a compromised box both keys. That is why the app
-still reads its env file and this is only a copy.
+**This is a durability control, not an access control.** Until 2026-12-23 this
+VM's identity held `roles/editor`, which includes 18 `secretmanager.*`
+permissions, so only the missing `cloud-platform` OAuth scope kept it from both
+products' keys. It now holds `roles/logging.logWriter` and
+`roles/monitoring.metricWriter` alone and can read neither. The other VM has run
+as its own account since 2026-12-03. Having the app read its key at boot would
+need both a role on that one secret and the wider scope, which is why it still
+reads its env file and this is only a copy.
 
 ### Rotation must update the secret, or the copy goes stale silently
 

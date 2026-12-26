@@ -237,7 +237,7 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
             ...codedErrorResponses({
                 403:
                     'The farm requires a second factor this request cannot collect.\n\n' +
-                    '`error.code` is `MFA_REQUIRED` whenever **no `code_challenge` was sent**. A client that did not opt in cannot show a code screen and does not know the enrolment code either, so it gets the one code it understands — the same opt-in rule as the 202 above. Use Google or Microsoft, or the web.\n\n' +
+                    '`error.code` is `MFA_REQUIRED` whenever **no `code_challenge` was sent**. A client that did not opt in cannot show a code screen and does not know the enrolment code either, so it gets the one code it understands — the same opt-in rule as the 202 above. Use Google, or the web.\n\n' +
                     'It is `MFA_ENROLLMENT_REQUIRED` only for a client that DID send a `code_challenge` and whose account has no verified authenticator. There is no shared secret to check a code against, so the remedy is enrolment on the web rather than another provider — two codes because the two remedies differ, and gated on the opt-in so an older build never receives one it would render as a generic refusal.',
             }),
         },
@@ -277,7 +277,7 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
             schema: NativeTokenPair.extend({
                 termsPending: z.boolean().openapi({
                     description:
-                        'True when this account has no recorded terms acceptance. Every tenant and person route answers 403 until `POST /api/auth/accept-terms` succeeds.',
+                        'True when this account has no acceptance of the CURRENT terms: none recorded, or one of a version no longer current (#3846). Every tenant and person route answers 403 until `POST /api/auth/accept-terms` succeeds.',
                 }),
                 accessPending: z.boolean().openapi({
                     description:
@@ -287,8 +287,34 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
                     description:
                         'True when this account predates the 18+ declaration, has not made it, and the `auth.age-confirmation` flag is on for it (OD33). Every tenant and person route answers 403 `AGE_CONFIRMATION_REQUIRED` until `POST /api/auth/confirm-age` records it. Asked after the terms. A NEW account is never `agePending`: it declares with the terms.',
                 }),
+                newRelayAccount: z.boolean().openapi({
+                    description:
+                        'True only when THIS sign-in created a new account on an Apple relay address («Hide My Email»). Somebody who already has an account is now in a second, empty one: before the key and the terms, say so and offer the way out — sign out, sign in to the first account, connect Apple from its security screen (`startSignInConnect`, #3741).',
+                }),
             }).openapi('AppleSignInResponse'),
         },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/auth/connect/launch',
+        operationId: 'launchSignInConnect',
+        summary: 'Open Google in the system browser, to add it to an account',
+        description:
+            'Do not build this URL: it is the `launchUrl` of `startSignInConnect`, opened as it is in '
+            + '`ASWebAuthenticationSession` (#3741). The browser has no session, so the `ticket` is the credential: '
+            + 'random, ten minutes, and good for ONE opening. It ties the attempt to this browser with an HttpOnly '
+            + 'cookie and redirects to Google.\n\n'
+            + 'Google returns to this server, which redirects to the `redirectUri` the attempt was started with, '
+            + 'carrying `connect_provider` and either `connect_code` (for `completeSignInConnect`) or '
+            + '`connect_error`: `cancelled`, `expired` or `failed`. A spent, unknown or expired ticket ends on the '
+            + 'web security page instead, because nothing then says which app to return to.',
+        tags: ['Auth'],
+        security: NO_AUTH,
+        query: z.object({
+            ticket: z.string().openapi({ description: 'From `launchUrl`. Never logged or reused.' }),
+        }),
+        success: { status: 303, description: 'To Google, with the attempt tied to this browser.' },
     });
 
     op(registry, {
@@ -307,7 +333,7 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
             'The second half of Apple sign-in at a farm that requires a second factor. `signInWithApple` returned `202` with a ticket; post it here with the six-digit code and the verifier whose challenge you sent. ' +
             '\n\n**Only reachable for Apple.** Google and Microsoft sign-in goes through the system browser, so their code is typed in the sign-in sheet and `completeNativeSignIn` simply withholds the auth code until it clears. There is no sheet in the Apple flow, which is why this endpoint exists at all — it is not a general-purpose MFA endpoint and the web does not use it. ' +
             '\n\n**The ticket is not a credential.** It is opaque, single-use, server-stored hashed, five-minute, and PKCE-bound; it carries no claims and authenticates nothing. `exchangeNativeAuthCode` cannot redeem it — that endpoint looks only for session codes, so a ticket is not found there rather than refused by a check. ' +
-            '\n\n**Five wrong codes burn the ticket.** The cap is on the TICKET, not on an IP or an account, so it bounds exactly one sign-in attempt and cannot be sidestepped by reconnecting. It matches the web challenge\'s allowance, so the number of tries does not depend on which device somebody is holding. Expect `429` with `Retry-After` if the shared per-user limiter trips first. ' +
+            '\n\n**Five wrong codes burn the ticket.** The cap is on the TICKET, not on an IP or an account, so it bounds exactly one sign-in attempt and cannot be sidestepped by reconnecting. It matches the web challenge\'s allowance, so the number of tries does not depend on which device somebody is holding. A person\'s tries are also counted across tickets and the web challenge together: past that allowance this answers `429` `RATE_LIMITED` with `Retry-After`, and the ticket is NOT spent. Keep it and offer the code again after the wait. ' +
             '\n\n**On success you get the ordinary token pair**, with `termsPending` exactly as `signInWithApple` returns it — a first Apple sign-in can owe both a second factor and the terms.',
         tags: ['Auth'],
         security: NO_AUTH,
@@ -333,7 +359,7 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
             schema: NativeTokenPair.extend({
                 termsPending: z.boolean().openapi({
                     description:
-                        'True when this account has no recorded terms acceptance. Every tenant and person route answers 403 until `POST /api/auth/accept-terms` succeeds.',
+                        'True when this account has no acceptance of the CURRENT terms: none recorded, or one of a version no longer current (#3846). Every tenant and person route answers 403 until `POST /api/auth/accept-terms` succeeds.',
                 }),
                 accessPending: z.boolean().openapi({
                     description:
@@ -398,11 +424,9 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
             + 'carries no `userSessionId` lineage, so no REVOCABLE credential can be minted from '
             + 'it; issuing one anyway would be an unkillable token, which is the exact failure '
             + 'this refuses. Sign in again to get a tracked session.'
-            + '\n\n**Two rate limits apply and neither is redundant.** Middleware caps '
-            + '`/api/auth/token*` at 10/min per (IP, ua-hash) before the handler runs — the right '
-            + 'key pre-authentication — and `LOGIN_LIMIT` adds a per-(IP, userId) cap for a '
-            + 'caller who is already authenticated. The stricter governs; neither key shape alone '
-            + 'covers both.'
+            + '\n\n**Two rate limits apply and neither is redundant.** Middleware allows '
+            + 'one session 10 calls a minute here, under a ceiling for its address, and '
+            + '`LOGIN_LIMIT` allows the signed-in person 10 in 15 minutes.'
             + '\n\nUndocumented until #3080, which is worth saying because `/api/auth/token/'
             + 'refresh` below HAS been described all along: the spec described how to renew a '
             + 'credential and not how to obtain one.',

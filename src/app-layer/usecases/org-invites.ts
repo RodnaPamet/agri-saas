@@ -14,7 +14,7 @@
  *   3. Invitee loads the page → `previewOrgInviteByToken` (no side effects).
  *   4. Invitee signs in → `redeemOrgInvite` is called from the auth
  *      callback → OrgMembership created. If role=ORG_ADMIN, the
- *      provisioning fan-out fires (mirroring addOrgMember semantics).
+ *      provisioning fan-out fires.
  *   5. Admin may call `revokeOrgInvite` at any time before step 4.
  *
  * Org-layer note: this module operates on `OrgContext` (not
@@ -25,7 +25,6 @@
  *
  * @module usecases/org-invites
  */
-import { randomBytes } from 'crypto';
 import type { OrgInvite, OrgRole } from '@prisma/client';
 import { OrgAuditAction } from '@prisma/client';
 import type { OrgContext } from '@/app-layer/types';
@@ -33,8 +32,11 @@ import { logger } from '@/lib/observability/logger';
 import { prisma } from '@/lib/prisma';
 import { invitedDomainOf } from '@/lib/invites/invited-domain';
 import { inviteDeliveryToken } from '@/lib/invites/delivery-token';
+import { inviteTokenKeys, mintInviteToken } from '@/lib/invites/invite-token';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
+import { lockUserRowForWrite, refuseErasedAccount } from '@/lib/db/user-row-lock';
 import { appendOrgAuditEntry } from '@/lib/audit/org-audit-writer';
+import { emitOrgMembershipAudit } from './org-members';
 import { provisionOrgAdminToTenants, type ProvisionResult } from './org-provisioning';
 import { badRequest, codedForbidden, codedGone, codedNotFound, forbidden, gone, internal, notFound } from '@/lib/errors/types';
 
@@ -50,7 +52,7 @@ const ORG_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 // ─── Types ──────────────────────────────────────────────────────────
 
 export interface CreateOrgInviteResult {
-    invite: OrgInvite;
+    invite: Omit<OrgInvite, 'token'>;
     url: string;
 }
 
@@ -104,7 +106,8 @@ export async function createOrgInviteToken(
         );
     }
 
-    const token = randomBytes(32).toString('base64url');
+    // Only the digest is stored; the token itself exists in the returned `url`.
+    const { token, stored } = mintInviteToken();
     const expiresAt = new Date(Date.now() + ORG_INVITE_TTL_MS);
 
     // Guard: reject if the user already has an OrgMembership.
@@ -140,17 +143,21 @@ export async function createOrgInviteToken(
             organizationId: ctx.organizationId,
             email: normalizedEmail,
             role: input.role,
-            token,
+            token: stored,
             invitedById: ctx.userId,
             expiresAt,
         },
         update: {
             role: input.role,
-            token,
+            token: stored,
             invitedById: ctx.userId,
             expiresAt,
             acceptedAt: null,
             revokedAt: null,
+            // A refusal belongs to the token it burnt. Left behind, a fresh
+            // invite to the same address would be listed as already refused.
+            refusedAt: null,
+            refusedReason: null,
         },
     });
 
@@ -163,10 +170,14 @@ export async function createOrgInviteToken(
             actorUserId: ctx.userId,
             actorType: 'USER',
             action: OrgAuditAction.ORG_INVITE_CREATED,
-            targetUserId: existingUser?.id ?? null,
+            // NULL even when the address belongs to an account: the ledger is
+            // read by the organization, which must not learn from an invite
+            // whether an address is registered here. The redemption row names
+            // the person, once they have chosen to join.
+            targetUserId: null,
             detailsJson: {
                 inviteId: invite.id,
-                email: normalizedEmail,
+                invitedDomain: invitedDomainOf(normalizedEmail),
                 role: input.role,
                 expiresAt: expiresAt.toISOString(),
             },
@@ -182,7 +193,10 @@ export async function createOrgInviteToken(
         });
     }
 
-    return { invite, url: `/invite/org/${invite.token}` };
+    // Without the stored digest: a caller has no use for it, and beside a `url`
+    // it would read as the token.
+    const { token: _stored, ...rest } = invite;
+    return { invite: rest, url: `/invite/org/${token}` };
 }
 
 // ─── revokeOrgInvite ────────────────────────────────────────────────
@@ -231,7 +245,7 @@ export async function revokeOrgInvite(
             targetUserId: null,
             detailsJson: {
                 inviteId: invite.id,
-                email: invite.email,
+                invitedDomain: invitedDomainOf(invite.email),
                 role: invite.role,
             },
             requestId: ctx.requestId,
@@ -349,8 +363,8 @@ export async function previewOrgInviteByToken(
     token: string,
     sessionEmail: string | null,
 ): Promise<OrgInvitePreview | null> {
-    const invite = await prisma.orgInvite.findUnique({
-        where: { token },
+    const invite = await prisma.orgInvite.findFirst({
+        where: { token: { in: inviteTokenKeys(token) } },
         include: {
             organization: { select: { name: true, slug: true } },
         },
@@ -387,15 +401,16 @@ export async function previewOrgInviteByToken(
  *   - Step 3 enforces email-binding (case-insensitive). Mismatch →
  *     403 + token already burnt.
  *   - Step 4 upserts the OrgMembership inside a `$transaction` so
- *     that the membership creation + slug fetch are consistent.
- *   - Step 5 (post-commit) emits the ORG_INVITE_REDEEMED + (if
- *     ORG_ADMIN) ORG_MEMBER_ADDED + ORG_ADMIN_PROVISIONED_TO_TENANTS
- *     audit rows. `appendOrgAuditEntry` opens its own
- *     advisory-locked transaction and MUST run outside the parent.
- *   - Step 6 (post-commit) fires the provisioning fan-out for
- *     ORG_ADMIN, mirroring the post-commit semantics in
- *     `addOrgMember`. The membership is durable; provisioning is a
- *     downstream effect.
+ *     that the membership creation + slug fetch are consistent. It
+ *     holds the person's `User` row and refuses an erased account.
+ *   - Step 5 (post-commit) fires the provisioning fan-out for
+ *     ORG_ADMIN in a second `$transaction` with the same lock and
+ *     check. The membership is durable; provisioning is a downstream
+ *     effect.
+ *   - Step 6 (post-commit) emits the ORG_INVITE_REDEEMED + ORG_MEMBER_ADDED
+ *     + (if ORG_ADMIN) ORG_ADMIN_PROVISIONED_TO_TENANTS audit rows.
+ *     `appendOrgAuditEntry` opens its own advisory-locked transaction
+ *     and MUST run outside the parent.
  *
  * @param input.token      Raw token from the URL.
  * @param input.userId     The signed-in user's ID.
@@ -411,7 +426,7 @@ export async function redeemOrgInvite(input: {
     // Step 1 — atomic claim, standalone commit.
     const claim = await prisma.orgInvite.updateMany({
         where: {
-            token: input.token,
+            token: { in: inviteTokenKeys(input.token) },
             acceptedAt: null,
             revokedAt: null,
             expiresAt: { gt: new Date() },
@@ -441,8 +456,8 @@ export async function redeemOrgInvite(input: {
         // telling someone their invite expired rather than "this link does not
         // work" is worth more than closing a channel that requires already
         // holding a valid token to use.
-        const inv = await prisma.orgInvite.findUnique({
-            where: { token: input.token },
+        const inv = await prisma.orgInvite.findFirst({
+            where: { token: { in: inviteTokenKeys(input.token) } },
             select: { acceptedAt: true, revokedAt: true, expiresAt: true },
         });
         /*
@@ -467,8 +482,8 @@ export async function redeemOrgInvite(input: {
     }
 
     // Step 2 — re-fetch for the fields we need downstream.
-    const invite = await prisma.orgInvite.findUnique({
-        where: { token: input.token },
+    const invite = await prisma.orgInvite.findFirst({
+        where: { token: { in: inviteTokenKeys(input.token) } },
         select: {
             id: true,
             organizationId: true,
@@ -541,6 +556,10 @@ export async function redeemOrgInvite(input: {
 
     // Step 4 — membership upsert + slug fetch in one transaction.
     const txResult = await prisma.$transaction(async (tx) => {
+        // `User` before memberships, the erasure's order, and refused if an
+        // erasure is what we waited for (#3839) — the same two lines as the
+        // farm twin, `finalizeInviteRedemption`.
+        refuseErasedAccount(await lockUserRowForWrite(tx, input.userId), input.userId);
         const membership = await tx.orgMembership.upsert({
             where: {
                 organizationId_userId: {
@@ -576,13 +595,33 @@ export async function redeemOrgInvite(input: {
         };
     });
 
-    // Step 5 — provisioning fan-out for ORG_ADMIN. Same post-commit
-    // semantics as addOrgMember: provision first, then audit.
+    // Step 5 — provisioning fan-out for ORG_ADMIN. AFTER the commit above:
+    // `createTenantUnderOrg` commits its farm and then looks for admins, so
+    // reading the farms before this membership is visible could miss a farm
+    // that missed this admin. An erasure can come in between, so the person is
+    // locked and checked again.
     let provision: ProvisionResult | undefined;
     if (txResult.role === 'ORG_ADMIN') {
-        provision = await provisionOrgAdminToTenants(
-            txResult.organizationId,
-            txResult.userId,
+        provision = await prisma.$transaction(async (tx) => {
+            refuseErasedAccount(await lockUserRowForWrite(tx, input.userId), input.userId);
+            return provisionOrgAdminToTenants(txResult.organizationId, input.userId, tx);
+        });
+        // Each farm's own trail records who gained access to it — the
+        // organization's ledger below is not visible from inside a farm.
+        await emitOrgMembershipAudit(
+            {
+                organizationId: txResult.organizationId,
+                orgSlug: txResult.slug,
+                userId: input.userId,
+                requestId: input.requestId,
+            },
+            {
+                action: 'ORG_AUDITOR_PROVISIONED',
+                sourceAction: 'org_invite_redeemed',
+                targetUserId: input.userId,
+                tenantIds: provision.tenantIds,
+                newOrgRole: 'ORG_ADMIN',
+            },
         );
     }
 

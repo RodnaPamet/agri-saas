@@ -14,17 +14,20 @@
  *   5. Compute `entryHash` over the canonical payload INCLUDING `previousHash`,
  *      and INSERT
  *
- * Step 3 is the subtle one and is inherited deliberately. Timestamping before
- * the lock lets two appends take the same `occurredAt`, and the
- * "latest entry" query orders by `occurredAt DESC, id DESC` — so a tie is
- * broken by cuid, which is not insertion order. Two writers would then chain
- * off the same parent and produce a fork that verifies as two valid chains.
+ * Steps 3 and 4 are the subtle ones and live in `chain-order.ts`, shared by the
+ * three chains. Timestamping before the lock would let two appends take the
+ * same `occurredAt`, and a tie broken by a random id is not insertion order:
+ * the next writer could chain off the earlier of the two and fork the chain.
+ * The lock alone does not prevent it either, since two appends can follow each
+ * other inside one millisecond, so the timestamp is also bumped past the last
+ * entry's.
  */
 import { createHash } from 'crypto';
-import { PrismaClient, PlatformAuditAction } from '@prisma/client';
+import { Prisma, PrismaClient, PlatformAuditAction } from '@prisma/client';
 import * as prismaModule from '../prisma';
 import { computePlatformEntryHash } from './platform-canonical-hash';
-import { toCanonicalTimestamp } from './canonical-hash';
+import { toCanonicalTimestamp, toStoredJson } from './canonical-hash';
+import { inChainOrder, readChainTip } from './chain-order';
 
 /**
  * Lazy getter for the default PrismaClient singleton.
@@ -72,6 +75,13 @@ export const PLATFORM_AUDIT_SCOPES = [
     // rollback restores, and a reader of "what did the launch change" must not
     // have flag edits or key rotations interleaved into it.
     'launch',
+    // #3741 — a person changing how they sign in. Its own chain: these are the
+    // person's own acts, not the platform's, and must not interleave with
+    // moderation, which also acts on accounts.
+    'account',
+    // Deleted farms erased for good. Its own chain: "which farms were erased,
+    // and when" is one history, and the farm's own trail no longer exists.
+    'farm-erasure',
 ] as const;
 export type PlatformAuditScope = (typeof PLATFORM_AUDIT_SCOPES)[number];
 
@@ -109,10 +119,15 @@ function generateCuid(): string {
  * compile-time check alone, because a caller reaching this through an
  * `any`-shaped seam (a route body, a test double) would otherwise bypass the
  * type.
+ *
+ * On the CALLER's transaction, for a write whose record must commit or roll
+ * back with it (erasing a farm). Everybody else uses
+ * {@link appendPlatformAuditEntry}: this holds the scope's lock until the
+ * caller commits, so call it last.
  */
-export async function appendPlatformAuditEntry(
+export async function appendPlatformAuditEntryOnTx(
+    tx: Prisma.TransactionClient,
     input: AppendPlatformAuditInput,
-    client?: PrismaClient,
 ): Promise<AppendPlatformAuditResult> {
     if (!(PLATFORM_AUDIT_SCOPES as readonly string[]).includes(input.scope)) {
         throw new Error(
@@ -127,69 +142,66 @@ export async function appendPlatformAuditEntry(
     const actorType = input.actorType || 'PLATFORM_ADMIN';
     const version = input.version ?? 1;
     const actorUserId = input.actorUserId ?? null;
-    const detailsForHash: unknown = input.detailsJson ?? null;
+    // Hashed as it is stored — see `toStoredJson`.
+    const detailsForHash: unknown = toStoredJson(input.detailsJson) ?? null;
 
-    const db = client || getDefaultPrisma();
+    // 2. Per-SCOPE advisory lock. The `platform:` prefix namespaces against
+    //    the `org:` locks and the bare tenant locks, so a scope named the
+    //    same as a tenant id cannot collide with it.
+    await tx.$executeRawUnsafe(
+        `SELECT pg_advisory_xact_lock(hashtext($1))`,
+        'platform:' + input.scope,
+    );
 
-    return db.$transaction(async (tx) => {
-        // 2. Per-SCOPE advisory lock. The `platform:` prefix namespaces against
-        //    the `org:` locks and the bare tenant locks, so a scope named the
-        //    same as a tenant id cannot collide with it.
-        await tx.$executeRawUnsafe(
-            `SELECT pg_advisory_xact_lock(hashtext($1))`,
-            'platform:' + input.scope,
-        );
+    // 3-4. The last entry of THIS scope's chain, and a timestamp strictly
+    //      later than it. After the lock — see the module docblock.
+    const { previousHash, occurredAt } = await readChainTip(tx, 'platform', input.scope);
 
-        // 3. Timestamp AFTER the lock — see the module docblock.
-        const occurredAt = toCanonicalTimestamp(new Date());
-
-        // 4. Latest entry in THIS scope's chain.
-        const lastRows: Array<{ entryHash: string }> = await tx.$queryRawUnsafe(
-            `SELECT "entryHash" FROM "PlatformAuditLog"
-             WHERE "scope" = $1
-             ORDER BY "occurredAt" DESC, "id" DESC
-             LIMIT 1`,
-            input.scope,
-        );
-        const previousHash: string | null = lastRows.length > 0 ? lastRows[0].entryHash : null;
-
-        // 5. Hash over the canonical payload, previousHash included.
-        const entryHash = computePlatformEntryHash({
-            scope: input.scope,
-            actorType,
-            actorUserId,
-            action: input.action,
-            occurredAt,
-            detailsJson: detailsForHash,
-            previousHash,
-            version,
-        });
-
-        await tx.$executeRawUnsafe(
-            `INSERT INTO "PlatformAuditLog" (
-                "id", "scope", "actorUserId", "actorType",
-                "action", "detailsJson", "requestId",
-                "occurredAt", "entryHash", "previousHash", "version"
-            ) VALUES (
-                $1, $2, $3, $4,
-                $5::"PlatformAuditAction", $6::jsonb, $7,
-                $8::timestamp, $9, $10, $11
-            )`,
-            id,
-            input.scope,
-            actorUserId,
-            actorType,
-            input.action,
-            JSON.stringify(detailsForHash),
-            input.requestId ?? null,
-            occurredAt,
-            entryHash,
-            previousHash,
-            version,
-        );
-
-        return { id, entryHash, previousHash, occurredAt };
+    // 5. Hash over the canonical payload, previousHash included.
+    const entryHash = computePlatformEntryHash({
+        scope: input.scope,
+        actorType,
+        actorUserId,
+        action: input.action,
+        occurredAt,
+        detailsJson: detailsForHash,
+        previousHash,
+        version,
     });
+
+    await tx.$executeRawUnsafe(
+        `INSERT INTO "PlatformAuditLog" (
+            "id", "scope", "actorUserId", "actorType",
+            "action", "detailsJson", "requestId",
+            "occurredAt", "entryHash", "previousHash", "version"
+        ) VALUES (
+            $1, $2, $3, $4,
+            $5::"PlatformAuditAction", $6::jsonb, $7,
+            $8::timestamp, $9, $10, $11
+        )`,
+        id,
+        input.scope,
+        actorUserId,
+        actorType,
+        input.action,
+        JSON.stringify(detailsForHash),
+        input.requestId ?? null,
+        occurredAt,
+        entryHash,
+        previousHash,
+        version,
+    );
+
+    return { id, entryHash, previousHash, occurredAt };
+}
+
+/** {@link appendPlatformAuditEntryOnTx} in a transaction of its own. */
+export async function appendPlatformAuditEntry(
+    input: AppendPlatformAuditInput,
+    client?: PrismaClient,
+): Promise<AppendPlatformAuditResult> {
+    const db = client || getDefaultPrisma();
+    return db.$transaction((tx) => appendPlatformAuditEntryOnTx(tx, input));
 }
 
 export interface PlatformChainVerdict {
@@ -215,7 +227,7 @@ export async function verifyPlatformChain(
     client?: PrismaClient,
 ): Promise<PlatformChainVerdict> {
     const db = client || getDefaultPrisma();
-    const rows = await db.$queryRawUnsafe<
+    const stored = await db.$queryRawUnsafe<
         Array<{
             id: string;
             scope: string;
@@ -236,6 +248,7 @@ export async function verifyPlatformChain(
           ORDER BY "occurredAt" ASC, "id" ASC`,
         scope,
     );
+    const rows = inChainOrder(stored, (r) => toCanonicalTimestamp(r.occurredAt));
 
     let expectedPrevious: string | null = null;
     for (const row of rows) {

@@ -9,6 +9,7 @@
  * 409 is a conflict to resolve rather than a success (#921/#922).
  */
 import { z } from '@/lib/openapi/zod';
+import { RECORD_STOCK_STATUSES } from '@/lib/inventory/record-stock';
 import { TREATMENT_KINDS } from '@/lib/operations/treatment-kind';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import {
@@ -25,8 +26,10 @@ import {
     DRIVE_EXPORT_REFUSALS,
     UPLOAD_BODY_LIMIT_413,
     UPLOAD_LENGTH_REQUIRED_411,
+    UPLOAD_SERVER_BUSY_503,
     codedErrorResponses,
     op,
+    EXPORT_SWITCH_NOTE,
 } from './helpers';
 
 // ZodObjects, because that is what the generator reads to build inline
@@ -70,6 +73,81 @@ const logEntryShape = {
 };
 
 const LogEntryLike = z.object(logEntryShape).passthrough().openapi('LogEntry');
+
+const StockUnit = z.object({ key: z.string(), symbol: z.string() });
+
+const recordStockShape = z
+    .object({
+        status: z.enum(RECORD_STOCK_STATUSES).openapi({
+            description:
+                'One word for the whole record; when its parcels differ, the one that needs attention first. '
+                + '`DEDUCTED`: taken off the store. `SHORT`: taken off, and the product is below zero now. '
+                + '`NO_STOCK`: the product was never delivered. `UNIT_MISMATCH`: the dose cannot be turned into the '
+                + 'unit of the store. `NO_QUANTITY`: no dose or no area. `FAILED`: the store refused; the next change '
+                + 'of the record repairs it. `BEFORE_START`: before the farm\u2019s first day of deducting. '
+                + '`DIARY_OFF`, `MODULE_OFF`: the farm does not deduct; say nothing.',
+        }),
+        used: z.object({ quantity: z.number(), unit: StockUnit }).nullable().openapi({
+            description: 'What is off the store for this record now. Null when nothing is.',
+        }),
+        lots: z.array(
+            z.object({
+                lotId: z.string(),
+                lotCode: z.string(),
+                quantity: z.number(),
+                unit: StockUnit,
+                priced: z.boolean().openapi({
+                    description: 'False while the delivery has no price, and so the use has no cost.',
+                }),
+            }),
+        ),
+        shortBy: z.number().nullable().openapi({
+            description:
+                'With `SHORT`: how far below zero the product is NOW, in the unit of `used`, whichever records caused '
+                + 'it. A delivery typed later clears it.',
+        }),
+    })
+    .nullable()
+    .openapi({ description: 'What the store did for this record. Null when it has no part in it.' });
+
+/** Shared by every operation that deletes journal entries. */
+const HARVEST_STAYS_409 =
+    'Stock moves back when an entry goes: what it used returns to its lot, and a harvest leaves the store. A harvest whose lot has given something out (used, sold, blended, or taken off in a correction and not put back), or that the farm has counted since, stays, because a recall starts from that lot. Nothing is written, and retrying changes nothing.\n\n'
+    + '- `JOURNAL_HARVEST_HAS_LOT` — the lot is `details.lotId`. Withdraw that harvest instead: `POST /inventory/lots/{lotId}/withdraw`.\n'
+    + '- `JOURNAL_HARVEST_WITHDRAWN` — that harvest is withdrawn already (`details.lotId`). The entry stays as the record of the lot; there is nothing more to do.';
+
+const LogEntryDetail = z
+    .object({
+        ...logEntryShape,
+        harvestLot: z
+            .object({ id: z.string(), lotCode: z.string(), withdrawnAt: z.string().datetime().nullable() })
+            .nullable()
+            .optional()
+            .openapi({
+                description:
+                    'The stock lot this entry\u2019s harvest made; null when it made none. When it is null, or withdrawn (`withdrawnAt`), a DONE harvest may still be put in stock with `harvest` on the update. Absent from servers that predate it: do not offer that then.',
+            }),
+        harvestParcelId: z.string().nullable().optional().openapi({
+            description:
+                'The field this harvest is known to come from, by the operation or the planting it records. '
+                + 'Used when `harvest.parcelId` is absent, so offer it as the selected field. Null when neither names '
+                + 'one field, when the entry is no harvest, and while its lot is in stock.',
+        }),
+        mayEdit: z.boolean().openapi({
+            description:
+                'Whether THIS caller may correct the entry. An ordinary note is open to every writer; the ' +
+                'row of a treatment or activity, to the person who recorded it and to a farm ' +
+                'administrator. Advisory: the write re-checks and answers 403 `TREATMENT_EDIT_NOT_PERMITTED`.',
+        }),
+        mayDelete: z.boolean().openapi({
+            description:
+                'The same question for removal, answered separately because the two rules may ' +
+                'diverge. The delete re-checks and answers 403 `TREATMENT_DELETE_NOT_PERMITTED`.',
+        }),
+        stock: recordStockShape,
+    })
+    .passthrough()
+    .openapi('LogEntryDetail');
 
 /**
  * The folded treatment a ДНЕВНИК row stands for (#1740, documented by #1832).
@@ -340,6 +418,12 @@ const JournalListQuery = z.object({
             'The recycle bin — soft-deleted entries ONLY, never mixed with live ones. Escalates ' +
             'to an admin check and returns `{ entries }`, a third response shape.',
     }),
+    entry: z.string().max(64).optional().openapi({
+        param: { name: 'entry', in: 'query' },
+        description:
+            'One record, by the id of any of its entries: a page with the row it folds into, ' +
+            '`treatment` included, or an empty page. `GET …/journal/{id}` answers without `treatment`.',
+    }),
     crop: z.string().optional().openapi({
         param: { name: 'crop', in: 'query' },
         description:
@@ -561,6 +645,7 @@ const TreatmentSummary = z
             description:
                 'True only when `completedCount === parcelCount` and at least one line exists. False means partly recorded: retry on the SAME handle and the write finishes the rest.',
         }),
+        stock: recordStockShape,
     })
     .openapi('TreatmentSummary');
 
@@ -665,7 +750,13 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             'Send `Idempotency-Key` ALWAYS, minted BEFORE the first attempt and reused on every ' +
             'retry of the same logical write. The server maps it to `clientMutationId` under a ' +
             'unique index and returns the ORIGINAL entry on a replay. Minting a fresh key on ' +
-            'retry means a response lost after the server committed creates a SECOND record (#924).',
+            'retry means a response lost after the server committed creates a SECOND record (#924).\n\n' +
+            'A linked id that is not this farm\'s is a 400 naming which one: `INVALID_LOCATION`, ' +
+            '`INVALID_EQUIPMENT`, `INVALID_PLANTING`, `INVALID_OPERATION_PARCEL` (`operationParcelId`). ' +
+            'A `harvest` payload on a PLANNED entry is a 400 `HARVEST_OUTPUT_NEEDS_DONE`, and one naming a ' +
+            'field that is not this farm\'s is a 404 `PARCEL_NOT_FOUND`, one naming a product that is not this ' +
+            'farm\'s, or that was deleted, is a 404 `PRODUCT_NOT_FOUND`, and a `harvest.sourceLotIds` ' +
+            'that is not one of this farm\'s lots is a 400 `SOURCE_LOT_NOT_FOUND` (nothing is saved).',
         tags: ['Journal'],
         params: TenantParams,
         body: CreateLogEntrySchema,
@@ -774,9 +865,7 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             + 'gets the sown variety \u2014 a cell this route would leave permanently empty (owner, '
             + '2026-10-25). `SPRAY` and `FERTILIZE` likewise: they carry a dose, a ЗЗР registration '
             + 'and a quarantine period this route has nowhere to put.\n\n'
-            + '**No stock movement.** The completion marks are made with `recordedInDiary`, which '
-            + 'suppresses the deduction \u2014 the same #1740 ruling that keeps a diary-recorded '
-            + 'treatment from moving stock. A bare activity has no product to deduct in any case.\n\n'
+            + '**No stock movement.** A bare activity has no product to deduct.\n\n'
             + '**Corrected through its OWN route** (#2373): `PUT '
             + '/journal/activities/{treatmentGroupId}/definition`. The treatment correction still '
             + 'refuses a bare handle with `NOT_A_TREATMENT`, because an activity has no product or '
@@ -1096,7 +1185,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             409:
                 '- `ACTIVITY_MIXED_AUTHORSHIP` \u2014 as on the read above.\n'
                 + '- a stale `If-Match`: someone else corrected it while this editor was open. '
-                + 'Reopen to see the current values.',
+                + 'Reopen to see the current values.\n\n'
+                + `A dropped parcel deletes its entry. ${HARVEST_STAYS_409}`,
         }),
     });
 
@@ -1169,7 +1259,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             '| `200` | withdrawn — the body reports how many tasks, entries and lines it touched |\n' +
             '| `404` `TREATMENT_NOT_FOUND` | no treatment under that handle, or it was already withdrawn |\n' +
             '| `403` `TREATMENT_DELETE_NOT_PERMITTED` | not the treatment\'s creator and not a farm admin |\n' +
-            '| `409` `TREATMENT_MIXED_AUTHORSHIP` | recorded by more than one person, so it cannot be corrected or withdrawn as a whole \u2014 admins included |\n\n' +
+            '| `409` `TREATMENT_MIXED_AUTHORSHIP` | recorded by more than one person, so it cannot be corrected or withdrawn as a whole \u2014 admins included |\n' +
+            '| `409` `JOURNAL_HARVEST_HAS_LOT` / `JOURNAL_HARVEST_WITHDRAWN` | a harvest in it has given stock out, so it stays |\n\n' +
             'Afterwards the handle stops resolving — this `GET` and `.../farm-record` both ' +
             'answer `404`. There is no deleted-treatment listing and no restore: both routes ' +
             'were removed with «Кошче».\n\n' +
@@ -1225,7 +1316,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
                     + 'Declared because a client reads `responses` rather than prose (#1391): both '
                     + 'codes were named in this operation\u2019s text while the operation declared '
                     + 'neither status, so a generated client could not tell this 409 from a '
-                    + '`STALE_DATA` one and treated every conflict as a stale edit.',
+                    + '`STALE_DATA` one and treated every conflict as a stale edit.\n\n'
+                    + HARVEST_STAYS_409,
             }),
         },
     });
@@ -1300,7 +1392,7 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             + '`treatedAreaHa` inside `parcels`.\n\n'
             + 'The last five and the treated area all feed the quantity each journal entry '
             + 'records, so a correction **recomputes that entry** through '
-            + '`computeAppliedQuantity` \u2014 the same function `recordInputApplication` used to '
+            + '`recordedAppliedQuantity` \u2014 the same function `recordInputApplication` used to '
             + 'write it (#2289). Without that, the \u0414\u043d\u0435\u0432\u043d\u0438\u043a would print the quantity of the dose '
             + 'that was replaced, beside the corrected dose, in the same record. A corrected '
             + 'PRODUCT also recomposes the entry\u2019s title \u2014 but only where the title is still '
@@ -1336,10 +1428,11 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             + 'row, `200` with the definition unchanged. The editor saves the whole form, so a save '
             + 'with no edits is the common case, and it must not invalidate every other client\u2019s '
             + '`If-Match` or file a row asserting that a farmer altered a regulated record.\n\n'
-            + '**No stock moves.** A diary treatment never deducted any (owner ruling 2026-10-13, '
-            + 'carried by `recordedInDiary` suppressing the CONSUMPTION), so a correction has no '
-            + 'inventory consequence to reverse. That is what makes this a column update rather than '
-            + 'a reversal and a re-application.\n\n'
+            + '**The warehouse follows the record.** On a farm that deducts from its diary (it has '
+            + 'a first day of the warehouse), a corrected product, quantity, day or parcel gives the '
+            + 'old use back and takes the new one, in the same transaction. A title or a note moves '
+            + 'nothing. On any other farm no stock moves. `GET /journal/treatments/{treatmentGroupId}` '
+            + 'says in `stock` what the record holds now.\n\n'
             + 'Gated exactly as the prefill is: `canWrite`, then SINGLE AUTHORSHIP '
             + '(`409 TREATMENT_MIXED_AUTHORSHIP`), then creator-or-admin '
             + '(`403 TREATMENT_EDIT_NOT_PERMITTED`). A blank `title` is `400` '
@@ -1389,7 +1482,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
                     + 'one person, which binds admins too. `STALE_DATA` when `If-Match` named a '
                     + 'version that is no longer current \u2014 someone else corrected the treatment '
                     + 'while this editor was open. The previous state is recoverable from the '
-                    + '`TreatmentCorrection` trail either way.',
+                    + '`TreatmentCorrection` trail either way.\n\n'
+                    + `A dropped parcel deletes its entry. ${HARVEST_STAYS_409}`,
             }),
         },
     }),
@@ -1464,7 +1558,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             '`404` `TREATMENT_NOT_FOUND` when the handle has no recorded lines \u2014 not an empty ' +
             'register, which is indistinguishable from a real document whose treatment recorded ' +
             'nothing, and a farmer cannot tell which they are holding.\n\n' +
-            'Node runtime, 60s budget.',
+            'Node runtime, 60s budget.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Journal', 'Farm records'],
         params: TreatmentParams,
         success: {
@@ -1520,7 +1615,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             'Unmarked parcels of a two-step treatment are COUNTED, not hidden: they arrive as ' +
             '`skippedIncomplete` and the document states what it omitted.\n\n' +
             'Node runtime, 60s budget \u2014 one activity is a handful of rows, so it needs none of ' +
-            'the campaign route\u2019s 120s.',
+            'the campaign route\u2019s 120s.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Journal', 'Farm records'],
         params: TreatmentParams,
         success: {
@@ -1566,7 +1662,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             'are treated as ordinary states and a new folder is made \u2014 `folderCreated` says ' +
             'so, which is what lets a client explain an apparently empty folder.\n\n' +
             'Behind the `integrations.google` flag and the `JOURNAL` module. Node runtime, 60s ' +
-            'budget.',
+            'budget.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Journal', 'Farm records', 'Integrations'],
         params: TreatmentParams,
         success: {
@@ -1595,8 +1692,10 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
         params: EntryParams,
         success: {
             status: 200,
-            description: 'The entry, plus a resolved `fieldOperation` link that is not on the bare model.',
-            schema: LogEntryLike,
+            description:
+                'The entry, plus a resolved `fieldOperation` link that is not on the bare model and ' +
+                'whether this caller may change the row.',
+            schema: LogEntryDetail,
         },
     });
 
@@ -1613,14 +1712,20 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
                 'mandatory. `Idempotency-Key` also drives own-replay detection: a replay carrying ' +
                 'the key of the write that already landed returns the existing entry instead of ' +
                 'a 409 against your own success. ' +
-                'PATCH and PUT are the SAME handler (`export const PATCH = PUT`).',
+                'PATCH and PUT are the SAME handler (`export const PATCH = PUT`). ' +
+                'A linked id that is not this farm\'s is refused with the codes the create names. ' +
+                'A `harvest` payload needs the INVENTORY module (403 `MODULE_DISABLED`), a finished ' +
+                'harvest (400 `HARVEST_OUTPUT_NEEDS_DONE`), a product of this farm (404 `PRODUCT_NOT_FOUND`) and, ' +
+                'when it names a field, a field of this farm (404 `PARCEL_NOT_FOUND`), and `sourceLotIds` only lots of this farm (400 `SOURCE_LOT_NOT_FOUND`). ' +
+                'A row of a recorded treatment or activity is editable by whoever recorded it ' +
+                'or a farm admin: anybody else gets 403 `TREATMENT_EDIT_NOT_PERMITTED`.',
             tags: ['Journal'],
             params: EntryParams,
             body: UpdateLogEntrySchema,
             success: { status: 200, description: 'The updated entry.', schema: z.object({ success: z.literal(true), entry: LogEntryLike }) },
             extraResponses: {
                 409: {
-                    description: '`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.',
+                    description: '`STALE_DATA` — optimistic-lock conflict: the entry moved on. Resolve it; do not treat it as success. `details` carries `currentVersion` and `expectedVersion`.\n\n`JOURNAL_HARVEST_LOT_EXISTS` — the edit carried `harvest`, and this entry\'s harvest is in stock already (`details.lotId`, `details.lotCode`). Nothing was written; send the edit without it, with `details.currentVersion` as `If-Match`.\n\n`JOURNAL_HARVEST_LOT_STANDS` — the edit changes `type` or `status` so that the entry is no longer a `DONE` `HARVEST`, while its lot is in stock (`details.lotId`, `details.lotCode`). Nothing was written. Withdraw the harvest first with `POST /inventory/lots/{lotId}/withdraw`; the same edit then lands, and the real harvest may be recorded on the entry later. Not asked of a farm with INVENTORY off.',
                     content: { 'application/json': { schema: StaleDataError } },
                 },
             },
@@ -1631,17 +1736,22 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
         method: 'delete',
         path: '/api/t/{tenantSlug}/journal/{id}',
         operationId: 'deleteJournalEntry',
-        summary: 'Soft-delete a journal entry',
+        summary: 'Delete a journal entry',
         description:
             'DELETE — the row is erased, and its LogQuantity / LogLocation / '
             + 'LogEquipment / LogEntryFile children cascade with it. Owner ruling '
             + '2026-10-24 removed «Кошче» entirely: there is no trash listing, no '
             + 'restore and no purge, because there is nothing left to restore. The '
             + 'client-side 5-second undo is the only recovery, and it happens BEFORE '
-            + 'the request is sent.',
+            + 'the request is sent. A row of a recorded treatment or activity is erasable by '
+            + 'whoever recorded it or a farm admin: anybody else gets 403 '
+            + '`TREATMENT_DELETE_NOT_PERMITTED`.',
         tags: ['Journal'],
         params: EntryParams,
         success: { status: 200, description: 'Deleted.', schema: z.object({ success: z.literal(true) }) },
+        extraResponses: codedErrorResponses({
+            409: HARVEST_STAYS_409,
+        }),
     });
 
     // ── The entry's files, and its soft-delete lifecycle ──
@@ -1666,8 +1776,9 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             + '- `FILE_TYPE_NOT_ALLOWED` — the type is outside the shared allowlist. Checked on the DECLARED type first and again on the sniffed one, so bytes whose real content is inadmissible are refused even when the claim passed.\n'
             + '- `FILE_TOO_LARGE` — over the shared maximum. The limit is on the wire as `maxBytes` rather than only in the sentence, so a translated message can still name the figure.\n'
             + '- `INVALID_FILE` — the `multipart/form-data` body carried no usable file part.\n'
-            + '- `PDF_UNREADABLE` — the bytes sniffed as a PDF and could not be parsed, rewritten or re-serialised, so its document metadata (`/Author`, `/Producer`, `/CreationDate` and the XMP packet) could not be removed (#2035). Refused rather than stored unstripped, for the same reason as `IMAGE_UNREADABLE` above: a privacy property that degrades silently to no privacy is not one. Raised on every surface that stores an uploaded PDF — this route, the evidence upload, and the cost-entry invoice through `ingestUploadedFile`.\n\n'
-            + 'Note what this route does NOT raise: `UPLOAD_INFECTED` and `UPLOAD_SCANNER_UNAVAILABLE` are thrown by `scanOrRefuse`, and this path uses `scanUploadedBuffer`, which RETURNS a verdict instead. An infected attachment is therefore stored with `scanStatus: INFECTED` and refused by the download gate rather than refused at upload.',
+            + '- `PDF_UNREADABLE` — the bytes sniffed as a PDF and could not be parsed, rewritten or re-serialised, so its document metadata (`/Author`, `/Producer`, `/CreationDate` and the XMP packet) could not be removed (#2035). Refused rather than stored unstripped, for the same reason as `IMAGE_UNREADABLE` above: a privacy property that degrades silently to no privacy is not one. Raised on every surface that stores an uploaded PDF — this route, the evidence upload, and the cost-entry invoice through `ingestUploadedFile`.\n'
+            + '- `PDF_TOO_COMPLEX` — the PDF needs more memory or time to rewrite than one upload may use. It may be perfectly valid, which is why it is not `PDF_UNREADABLE`: the remedy is to print or export it to a new PDF. Raised on the same surfaces.\n'
+            + '- `UPLOAD_INFECTED` — the malware scanner identified something. Nothing is stored. A file the scanner could not check is still stored, and the download route holds it back (`UPLOAD_SCANNER_UNAVAILABLE` is not raised here).',
         tags: ['Journal'],
         params: EntryParams,
         bodyContentType: 'multipart/form-data',
@@ -1701,6 +1812,7 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
+            503: UPLOAD_SERVER_BUSY_503,
         }),
     });
 

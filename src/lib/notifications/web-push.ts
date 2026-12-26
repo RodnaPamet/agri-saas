@@ -10,10 +10,10 @@
  *   - Per recipient: a user with no subscriptions is skipped.
  *   - Dead endpoints (404/410 from the push service) are pruned so they
  *     don't accumulate. A BLOCKED endpoint is never pruned — see the gate
- *     below: `PushOptIn.tsx:46-49` renders a static "alerts on" span with no
- *     button once the browser holds a subscription, and `public/sw.js` has no
- *     `pushsubscriptionchange` handler, so deleting the row would be permanent
- *     silent notification loss with no way for the operator to recover.
+ *     below: the block is OUR policy, not the push service saying the browser
+ *     is gone, and `public/sw.js` has no `pushsubscriptionchange` handler, so
+ *     a deleted row comes back only if the person switches alerts on again.
+ *   - A browser whose session has ended is skipped (`ended-sessions.ts`).
  *
  * Never holds a DB transaction open across the network send: the
  * subscriptions are read in a short tenant-scoped tx, the actual sends fan
@@ -28,9 +28,18 @@ import { runInTenantContext } from '@/lib/db-context';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { logger } from '@/lib/observability/logger';
 import { TransportOutcome, noSend } from './transport-outcome';
+import { withoutEndedSessions } from './ended-sessions';
 import { checkPushEndpoint, assertPublicAddress } from '@/lib/security/webhook-safety';
+import { BlockedRequestError, fetchPublicUrl } from '@/lib/security/safe-fetch';
 import { env } from '@/env';
 import type { RequestContext } from '@/app-layer/types';
+
+/**
+ * The whole send, headers and all. A deadline rather than a socket idle
+ * timeout: a peer that keeps the socket busy resets an idle timer for ever and
+ * would hold this queue slot with it.
+ */
+const SEND_DEADLINE_MS = 10_000;
 
 let configured: boolean | null = null;
 
@@ -83,13 +92,14 @@ export async function sendWebPushToUser(
          * The per-row dispatch that picks a transport belongs one level up;
          * this function's whole contract is Web Push, and it says so.
          */
-        const rows = await runInTenantContext(ctx, (db) =>
+        const stored = await runInTenantContext(ctx, (db) =>
             db.pushSubscription.findMany({
                 where: { tenantId: ctx.tenantId, userId: recipientUserId, platform: 'WEB' },
-                select: { id: true, endpoint: true, p256dh: true, auth: true },
+                select: { id: true, endpoint: true, p256dh: true, auth: true, userSessionId: true },
                 take: 25,
             }),
         );
+        const rows = await withoutEndedSessions(recipientUserId, 'WEB', stored);
         /**
          * The three columns are nullable in the schema and non-null for a WEB
          * row by `PushSubscription_web_shape`. This filter is what makes
@@ -152,13 +162,16 @@ export async function sendWebPushToPerson(
 
     let subs: WebSub[] = [];
     try {
-        const rows = await runWithoutRls({ reason: 'person-push-devices' }, (db) =>
+        const stored = await runWithoutRls({ reason: 'person-push-devices' }, (db) =>
             db.pushSubscription.findMany({
                 where: { userId: recipientUserId, platform: 'WEB' },
-                select: { id: true, endpoint: true, p256dh: true, auth: true },
-                take: 25,
+                select: { id: true, endpoint: true, p256dh: true, auth: true, userSessionId: true },
+                // Rows are farms times browsers, counted before the dedupe
+                // below, so a small bound could drop a whole browser.
+                take: 200,
             }),
         );
+        const rows = await withoutEndedSessions(recipientUserId, 'WEB', stored);
         const seen = new Set<string>();
         subs = rows.flatMap((r) => {
             if (r.endpoint === null || r.p256dh === null || r.auth === null) return [];
@@ -187,8 +200,7 @@ export async function sendWebPushToPerson(
  * The gate-and-send half, shared by both entry points.
  *
  * Extracted rather than copied, because the copy that matters is the SSRF
- * GATE: `web-push@3.6.7` validates nothing (its only check is "non-empty
- * string", the scheme is discarded and the port is attacker-chosen), so a
+ * GATE: `web-push` validates nothing about where an endpoint points, so a
  * second entry point that read endpoints and skipped this would be a working
  * SSRF against the one seam built to stop it. `tenantId` is for the LOG only —
  * the person path passes the sentinel, because a channel post has no farm.
@@ -202,11 +214,7 @@ async function deliverToSubscriptions(
 
     // ── SSRF gate, at the only seam that sees a STORED endpoint (#696) ──
     //
-    // `endpoint` is client-supplied and `web-push@3.6.7` validates nothing —
-    // read its source: the only check is "non-empty string", the SCHEME is
-    // discarded (`url.parse` → hostname/port/path → always `https.request`),
-    // and the PORT is attacker-chosen. Measured, it will attempt
-    // `http://169.254.169.254/latest/meta-data/`.
+    // `endpoint` is client-supplied and `web-push` validates nothing about it.
     //
     // The schema rejects a bad host at write time, but that cannot help a row
     // stored under an older policy, and a DNS answer can change after the row
@@ -245,18 +253,10 @@ async function deliverToSubscriptions(
     await Promise.all(
         sendable.map(async (s) => {
             try {
-                await webpush.sendNotification(
-                    { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-                    body,
-                    // web-push only sets a socket timeout when one is passed
-                    // (`web-push-lib.js:222`); without this a send to a
-                    // blackholed address hangs the calling request forever.
-                    { timeout: 10_000 },
-                );
-                sent += 1;
-            } catch (err) {
-                const status = (err as { statusCode?: number }).statusCode;
-                if (status === 404 || status === 410) {
+                const status = await postToPushService(s, body);
+                if (status >= 200 && status < 300) {
+                    sent += 1;
+                } else if (status === 404 || status === 410) {
                     // Pruned, and in NEITHER count: not a delivery, and a
                     // retry is how a dead subscription becomes a permanent
                     // failing send.
@@ -266,9 +266,29 @@ async function deliverToSubscriptions(
                     logger.warn('web-push.send_failed', {
                         component: 'web-push',
                         tenantId: ctx.tenantId,
-                        status: status ?? 0,
+                        status,
                     });
                 }
+            } catch (err) {
+                if (err instanceof BlockedRequestError) {
+                    // Refused at connect time or a redirect. Same event and
+                    // same verdict as the gate above, so the same non-retry.
+                    logger.warn('web-push.endpoint_blocked', {
+                        component: 'web-push',
+                        tenantId: ctx.tenantId,
+                        host: new URL(s.endpoint).hostname,
+                        reason: err.message,
+                    });
+                    return;
+                }
+                // No status: a transport failure, the deadline, or a stored
+                // key the library cannot encrypt for.
+                retryable += 1;
+                logger.warn('web-push.send_failed', {
+                    component: 'web-push',
+                    tenantId: ctx.tenantId,
+                    status: 0,
+                });
             }
         }),
     );
@@ -282,4 +302,31 @@ async function deliverToSubscriptions(
     }
 
     return { sent, retryable };
+}
+
+/**
+ * One POST to a push service; returns the status, which is all a send needs.
+ *
+ * `web-push` builds the encrypted request and does NOT send it. Its own
+ * `sendNotification` accumulates the response in a string with no cap, from
+ * inside a `data` listener where nothing here can catch a failure, and its
+ * `timeout` is an idle timeout. `fetchPublicUrl` gives the send a deadline and
+ * vets the address it connects to; the body is cancelled unread.
+ */
+async function postToPushService(s: WebSub, body: string): Promise<number> {
+    const details = webpush.generateRequestDetails(
+        { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+        body,
+    );
+    const res = await fetchPublicUrl(details.endpoint, {
+        method: details.method,
+        headers: Object.fromEntries(
+            Object.entries(details.headers).map(([k, v]) => [k, String(v)]),
+        ),
+        body: details.body,
+        timeoutMs: SEND_DEADLINE_MS,
+        maxRedirects: 0,
+    });
+    await res.body?.cancel();
+    return res.status;
 }

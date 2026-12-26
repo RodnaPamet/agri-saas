@@ -19,6 +19,9 @@
  *   · rule 5 (forgotten stays forgotten) — tombstoned points are passed in as
  *     `refused`, and a candidate repeating one from the SAME evidence is
  *     discarded in code. The prompt is told too, so it wastes fewer tokens.
+ *     Since «Изтрий» became a real delete (owner ruling 2026-12-22) only
+ *     tombstones written before then reach this; a newly forgotten point is
+ *     simply gone, and its conversation is already stamped and not re-read.
  *   · rule 8 (bounded) — `MAX_NEW_POINTS` per run and a character bound per
  *     point, both clamped here rather than hoped for.
  *
@@ -87,7 +90,11 @@ export interface ExistingPoint {
     text: string;
     /** Rule 6 — the extractor may not rewrite a point the person edited. */
     editedByPerson: boolean;
-    /** Rule 5 — a tombstone. Present so the same point is not re-learned. */
+    /**
+     * Rule 5 — a tombstone. The caller no longer passes deleted points (they
+     * would put the person's sentence in front of the provider again), so this
+     * is false in practice; kept for the comparison below.
+     */
     refused: boolean;
     /** Rule 5 — the evidence it was learned from, to compare against. */
     sourceQuote: string | null;

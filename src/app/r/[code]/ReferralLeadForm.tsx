@@ -3,8 +3,9 @@
 /**
  * The "please contact me" form on the referral welcome page (P10.5 §1b, owner
  * ruling 2026-12-20). A farm-owner invitation does not let anybody in; it asks
- * for a name and a phone number so that somebody on staff can call about an
- * access key.
+ * for a name and a phone number so that somebody on staff can call — about an
+ * access key while registration is closed, or simply to help once it is open
+ * (then this form is the secondary option, owner ruling 2026-12-21).
  *
  * The labels arrive as STRINGS from the server page rather than through
  * `useTranslations`, the share-kit rule: this page is anonymous and a public

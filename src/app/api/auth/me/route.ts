@@ -4,12 +4,13 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { codedForbidden } from '@/lib/errors/types';
 import { parseBottomTabOrder } from '@/lib/account/bottom-tabs';
-import { appPermissionsFor, computePermissions } from '@/lib/tenant-context';
+import { appPermissionsFor, wirePermissionsFor } from '@/lib/tenant-context';
 import { hasPermission } from '@/lib/security/permission-middleware';
 import { env } from '@/env';
 import { resolveFlags } from '@/lib/feature-flags';
 import { AGE_CONFIRMATION_FLAG } from '@/lib/legal/age';
 import { aiConsentState } from '@/lib/legal/ai-consent';
+import { voiceConsentState } from '@/lib/legal/voice-consent';
 import {
     DELETION_GRACE_DAYS,
     subjectMayCancelErasure,
@@ -44,6 +45,11 @@ export const GET = withApiErrorHandling(async () => {
             // AI consent (App Store 5.1.2(i)), same query.
             aiConsentAt: true,
             aiConsentVersion: true,
+            aiExtraDataConsentAt: true,
+            aiExtraDataConsentVersion: true,
+            // The voice agreement (#3902), same query.
+            voiceConsentAt: true,
+            voiceConsentVersion: true,
             // P5.6b / agrent-ios — the pending-deletion state, on the query
             // this handler ALREADY runs, so the field costs no extra round
             // trip. See `deletion` in the response for why it lives here
@@ -88,6 +94,8 @@ export const GET = withApiErrorHandling(async () => {
                 take: 1,
                 select: {
                     role: true,
+                    // For `canExport`, which a custom role can switch.
+                    customRole: { select: { baseRole: true, permissionsJson: true } },
                     tenant: { select: { id: true, name: true, slug: true } },
                 },
             },
@@ -141,7 +149,11 @@ export const GET = withApiErrorHandling(async () => {
     // `findUnique` it already runs, where the gate would cost a second lookup.
     // Removing the check below therefore has to remove the allowlist entry too,
     // which is what keeps the exemption honest.
-    if (user?.suspendedAt) {
+    // An ERASED account is refused the same way (2026-12-22): its `User` row
+    // survives erasure on purpose, so a credential minted before it would
+    // otherwise resolve here. The same rule as `isAccountSuspended`. No
+    // `erasesAt` rides along — there is nothing left to stop.
+    if (user?.suspendedAt || user?.pseudonymisedAt) {
         // The 403 carries `erasesAt` ONLY when the pending erasure is one the
         // person may actually stop (#1671, owner ruling 2026-10-12).
         //
@@ -162,7 +174,7 @@ export const GET = withApiErrorHandling(async () => {
             'ACCOUNT_SUSPENDED',
             // #1677 — the fallback was the code itself.
             'Your account is suspended.',
-            cancellable && user.deletionRequestedAt
+            cancellable && !user.pseudonymisedAt && user.deletionRequestedAt
                 ? {
                       erasesAt: new Date(
                           user.deletionRequestedAt.getTime() +
@@ -303,10 +315,11 @@ export const GET = withApiErrorHandling(async () => {
              * shows a farmer a button whose request is refused after they have
              * typed a treatment into it.
              *
-             * This discloses nothing the caller did not already have: every
-             * value is a pure function of `role`, which this payload returns
-             * one line up. What it removes is the client's need to reimplement
-             * the mapping.
+             * Every value but one is a pure function of `role`, which this
+             * payload returns one line up; what it removes is the client's need
+             * to reimplement the mapping. `canExport` is the exception: it is
+             * the resolved `reports.export`, custom role included, because that
+             * is what the export gate asks. It says only what the caller may do.
              *
              * ## ADVISORY, never the authority
              *
@@ -319,7 +332,7 @@ export const GET = withApiErrorHandling(async () => {
              *
              * ## The WHOLE object, not a curated subset
              *
-             * `computePermissions`' output verbatim. #1768 named four fields;
+             * `wirePermissionsFor`' output verbatim. #1768 named four fields;
              * this returns all five, because a hand-picked subset is a second
              * list to maintain and drifting lists are the defect being fixed.
              * A tier added server-side appears here automatically.
@@ -330,10 +343,10 @@ export const GET = withApiErrorHandling(async () => {
              * no tenant has no referent, so neither does its permission tier;
              * an all-false object would read as "you are permitted nothing"
              * where the truth is "you have no farm" — and the adjacent
-             * `tenant: null` already says which. Costs no query: the values are
-             * computed from the `role` the membership select already returned.
+             * `tenant: null` already says which. Costs no query of its own: the
+             * values are computed from what the membership select returned.
              */
-            permissions: membership ? computePermissions(membership.role) : null,
+            permissions: membership ? wirePermissionsFor(membership) : null,
             // Bottom-row arrangement, returned here so a client can draw its
             // tab bar from the launch request it already makes rather than a
             // second round-trip. `null` means "never chosen, use the default";
@@ -345,7 +358,8 @@ export const GET = withApiErrorHandling(async () => {
             // per-event pushes are suppressed. Batching instead is the
             // separate `UserNotificationPreference.delivery = DAILY_DIGEST`,
             // which is per (user, farm) where this is per user — so a client
-            // must not render the two as one switch.
+            // must not render the two as one switch. That one is
+            // `/api/account/notification-preferences`.
             //
             // Defaults to `false` on an absent row rather than `null`: the
             // column is NOT NULL with a `false` default, so there is no
@@ -377,6 +391,10 @@ export const GET = withApiErrorHandling(async () => {
             // with `currentVersion`; until then every AI route answers
             // 403 `AI_CONSENT_REQUIRED`, which is the actual gate.
             aiConsent: aiConsentState(user),
+            // The voice agreement (#3902). ADDITIVE, same shape and same use:
+            // `required: true` ⇒ ask before recording, then
+            // `POST /api/account/voice-consent` with `currentVersion`.
+            voiceConsent: voiceConsentState(user),
             /**
              * A pending account deletion, or `null` (P5.6b, #1597).
              *

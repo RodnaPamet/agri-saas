@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import { DeletionPendingBanner } from '@/components/account/DeletionPendingBanner';
 import { auth } from '@/auth';
 import prisma from '@/lib/prisma';
 import { parseBottomTabOrder } from '@/lib/account/bottom-tabs';
@@ -57,17 +58,25 @@ export default async function AppLayout({
      * older-shaped row to `null` — "never chosen" — rather than throwing,
      * because this sits on the render path of every tenant page.
      */
-    const [userRow, pwaIntegrationOn] = session.user.id
+    const [userRow, pwaIntegrationOn, assistantOn] = session.user.id
         ? await Promise.all([
               prisma.user.findUnique({
                   where: { id: session.user.id },
-                  select: { bottomTabOrder: true },
+                  // `deletionRequestedAt` rides the same primary-key read:
+                  // a pending deletion shows a banner on every farm page.
+                  select: { bottomTabOrder: true, deletionRequestedAt: true },
               }),
               // P11.5 — the icon badge and «Какво ново». Same reason it is
               // resolved here: rendering the island IS the gate.
               isFeatureEnabled('pwa.app-integration', session.user.id),
+              // The assistant's panel (#3903): its own switch, and none
+              // where the assistant itself is off.
+              Promise.all([
+                  isFeatureEnabled('assistant.enabled', session.user.id),
+                  isFeatureEnabled('assistant.web', session.user.id),
+              ]).then((both) => both.every(Boolean)),
           ])
-        : [null, false];
+        : [null, false, false];
     const bottomTabOrder = parseBottomTabOrder(userRow?.bottomTabOrder);
 
     // Operator (MECHANISATOR) mode → the app shell renders NO navigation.
@@ -87,6 +96,7 @@ export default async function AppLayout({
     return (
         <AppShell
             operator={operator}
+            assistant={assistantOn}
             user={{
                 name: session.user.name,
                 email: session.user.email,
@@ -111,6 +121,12 @@ export default async function AppLayout({
                 {pwaIntegrationOn && session.user.id && (
                     <PwaIntegration userId={session.user.id} />
                 )}
+                {userRow?.deletionRequestedAt ? (
+                    <DeletionPendingBanner
+                        message={tc('deletionPendingBanner')}
+                        linkLabel={tc('deletionPendingBannerLink')}
+                    />
+                ) : null}
                 {children}
             </ClientProviders>
         </AppShell>

@@ -10,9 +10,9 @@
  * ── Why attribution is a TYPE selector plus one picker ──────────────
  *
  * A cost entry may link to AT MOST ONE of planting / season / location /
- * parcel / lease — a row claiming two homes is rendered on two domain
+ * parcel / lease / product — a row claiming two homes is rendered on two domain
  * pages and summed twice by anything grouping per domain. The usecase
- * enforces that (`assertSingleDomainLink`), but a form with five
+ * enforces that (`assertSingleDomainLink`), but a form with six
  * independent pickers invites the farmer to fill in two and then rejects
  * them, which is a worse experience than not offering it. Choosing the
  * KIND first makes one-link-only structural here rather than a 400.
@@ -49,15 +49,20 @@ import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateActio
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useTranslations } from 'next-intl';
 import { z } from 'zod';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
+import { parseYMD } from '@/components/ui/date-picker/date-utils';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { refusalSentence } from '@/lib/errors/refusal-sentence';
 import { isStoredAsEuro } from '@/lib/grain/currencies';
+import type { DailyValues } from '@/lib/assistant/daily-forms';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { COST_CATEGORY_VALUES } from './filter-defs';
 import { CROP_PICKER_VALUES, cropPickerValueFor } from '@/lib/grain/crop-picker';
@@ -185,12 +190,28 @@ const DEFAULT_VALUES: FormValues = {
     commodityCrop: '',
 };
 
+/** What the assistant heard, over an empty form. The crop is the one it spreads over. */
+function valuesFrom(start: DailyValues<'cost'>): FormValues {
+    const crop = cropPickerValueFor(start.commodityCanonical ?? null);
+    return {
+        ...DEFAULT_VALUES,
+        category: start.category ?? '',
+        amount: start.amount === undefined ? '' : String(start.amount),
+        incurredOn: parseYMD(start.incurredOn),
+        supplier: start.supplier ?? '',
+        description: start.description ?? '',
+        ...(crop ? { allocationBasis: 'CROP' as const, commodityCrop: crop } : {}),
+    };
+}
+
 export interface CostEntryFormModalProps {
     open: boolean;
     setOpen: Dispatch<SetStateAction<boolean>>;
     tenantSlug: string;
     /** When set, the modal edits this record (PATCH); else it creates. */
     record?: CostRow | null;
+    /** A new entry the assistant prepared (#3903). */
+    start?: DailyValues<'cost'> | null;
     onSaved?: () => void;
 }
 
@@ -199,6 +220,7 @@ export function CostEntryFormModal({
     setOpen,
     tenantSlug,
     record,
+    start = null,
     onSaved,
 }: CostEntryFormModalProps) {
     const { formatDate } = useDateFormat();
@@ -215,12 +237,21 @@ export function CostEntryFormModal({
     const apiUrl = useTenantApiUrl();
     const queryClient = useQueryClient();
     const isEdit = Boolean(record);
+    // The market knows more crops than this form's picker has.
+    const tMarketCrop = useTranslations('trends.commodities');
+    const cropLeft =
+        start?.commodityCanonical && !cropPickerValueFor(start.commodityCanonical)
+            ? [tMarketCrop(start.commodityCanonical)]
+            : [];
 
     // The chosen invoice, held OUTSIDE react-hook-form: a File is not a
     // serialisable form value, and the upload is a second request that
     // only makes sense once the entry has an id.
     const [invoice, setInvoice] = useState<File | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
+    const writeKey = useWriteKey();
+    /** The new entry, once it is saved and only its invoice was refused. */
+    const [savedId, setSavedId] = useState<string | null>(null);
 
     // Built here rather than at module scope so the messages are localised.
     const formSchema = useMemo(
@@ -496,13 +527,14 @@ export function CostEntryFormModal({
                 description: '',
             });
         } else {
-            reset(DEFAULT_VALUES);
+            reset(start ? valuesFrom(start) : DEFAULT_VALUES);
         }
+        setSavedId(null);
         setInvoice(null);
         if (fileInputRef.current) fileInputRef.current.value = '';
         const focusTimer = setTimeout(() => setFocus('amount'), 60);
         return () => clearTimeout(focusTimer);
-    }, [open, record, reset, setFocus]);
+    }, [open, record, start, reset, setFocus]);
 
     // Seed the description when the detail read lands. Guarded on the field
     // still being untouched so a slow response cannot overwrite typing.
@@ -514,56 +546,62 @@ export function CostEntryFormModal({
         setValue('description', fetched);
     }, [open, record?.id, detailQuery.data, getValues, setValue]);
 
-    // Changing the KIND clears the id: an id from the previous kind would
-    // be submitted against the new column and rejected as a foreign key
-    // from another table.
-    useEffect(() => {
-        if (!open) return;
-        if (linkKindOf(record) === watchedLinkKind) return;
+    // The three pickers below retire what no longer agrees with a new choice.
+    // They run in the picker's own handler and NOT in an effect on the watched
+    // value: an effect also runs on the open that loads an entry, still seeing
+    // the empty form, and cleared the planting, lease or crop just loaded. A
+    // farmer who opened a cost to fix its amount saved it without its link.
+
+    // An id from the previous kind would be submitted against the new column
+    // and rejected as a foreign key from another table.
+    const changeLinkKind = (kind: LinkKind) => {
+        if (kind === getValues('linkKind')) return;
+        setValue('linkKind', kind);
         setValue('linkId', '');
-    }, [watchedLinkKind, open, record, setValue]);
+    };
 
     // Leaving RENT with a lease link selected would submit a leaseId on a
     // non-RENT entry, which the usecase rejects. Drop back to none.
-    useEffect(() => {
-        if (!open) return;
-        if (watchedLinkKind === 'lease' && watchedCategory !== 'RENT') {
-            setValue('linkKind', 'none');
-            setValue('linkId', '');
-        }
-    }, [watchedCategory, watchedLinkKind, open, setValue]);
+    const changeCategory = (category: string) => {
+        setValue('category', category, { shouldValidate: true });
+        if (category !== 'RENT' && getValues('linkKind') === 'lease') changeLinkKind('none');
+    };
 
     // Choosing a basis retires whichever answer the two controls no longer
     // agree on. Left in place, a stale spatial link would be submitted
     // and refused, and a stale subset would sit invisible in the row —
     // ready to become the denominator again the moment someone switched
     // back to PARCEL_SUBSET.
-    useEffect(() => {
-        if (!open) return;
-        if (watchedBasis !== 'TARGET' && SPATIAL_LINK_KINDS.includes(watchedLinkKind)) {
-            setValue('linkKind', 'none');
-            setValue('linkId', '');
+    const changeBasis = (basis: AllocationBasis) => {
+        setValue('allocationBasis', basis);
+        if (basis !== 'TARGET' && SPATIAL_LINK_KINDS.includes(getValues('linkKind'))) {
+            changeLinkKind('none');
         }
-        if (watchedBasis !== 'PARCEL_SUBSET') {
+        if (basis !== 'PARCEL_SUBSET') {
             setValue('allocationParcelIds', []);
         }
         // Same stale-instruction hazard as the subset above: a crop left on a
         // row whose basis moved away from CROP is invisible on every screen
         // and load-bearing again the instant somebody switches back, at which
         // point a crop nobody chose starts carrying the cost.
-        if (watchedBasis !== 'CROP') {
+        if (basis !== 'CROP') {
             setValue('commodityCrop', '');
         }
-    }, [watchedBasis, watchedLinkKind, open, setValue]);
+    };
 
     const onSubmit = async (values: FormValues) => {
         try {
+            // Every link column, the unused ones as null: the server keeps a
+            // column it is not sent. Left out of this list, a product survived
+            // the farmer picking «none», and blocked any other link as a second
+            // one.
             const links: Record<string, string | null> = {
                 plantingId: null,
                 seasonId: null,
                 locationId: null,
                 parcelId: null,
                 leaseId: null,
+                itemId: null,
             };
             if (values.linkKind !== 'none' && values.linkId) {
                 links[LINK_COLUMN[values.linkKind]] = values.linkId;
@@ -579,6 +617,9 @@ export function CostEntryFormModal({
                 // (COST_ENTRY_LEGACY_CURRENCY_LOCKED); this is the client half,
                 // not the constraint.
                 ...(isEdit ? {} : { currency: 'EUR' }),
+                // The invoice this line was read from (#3898), unless the
+                // person attaches another.
+                ...(!isEdit && !invoice && start?.invoiceFileId ? { invoiceFileId: start.invoiceFileId } : {}),
                 incurredOn: values.incurredOn ? values.incurredOn.toISOString() : null,
                 supplier: values.supplier?.trim() || null,
                 description: values.description?.trim() || null,
@@ -600,31 +641,35 @@ export function CostEntryFormModal({
                     values.allocationBasis === 'CROP' ? values.commodityCrop : null,
                 ...links,
             };
-            const res = await fetch(
-                isEdit
-                    ? apiUrl(`/grain/costs/${record!.id}`)
-                    : apiUrl('/grain/costs'),
-                {
-                    method: isEdit ? 'PATCH' : 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body),
+            // Pressed again after a refused invoice: that entry is corrected,
+            // and a second one is not made.
+            const id = record?.id ?? savedId;
+            const url = id ? apiUrl(`/grain/costs/${id}`) : apiUrl('/grain/costs');
+            const res = await fetch(url, {
+                method: id ? 'PATCH' : 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(id ? {} : { 'Idempotency-Key': writeKey.keyFor(url, body) }),
                 },
-            );
+                body: JSON.stringify(body),
+            });
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
-                const msg =
-                    typeof data.error === 'string'
-                        ? data.error
-                        : data.message || `Failed to ${isEdit ? 'update' : 'create'} cost entry`;
-                throw new Error(msg);
+                throw new Error(
+                    refusalSentence(data) ?? `Failed to ${isEdit ? 'update' : 'create'} cost entry`,
+                );
             }
             // The invoice is a SECOND request, and it needs the entry's id —
             // which on create only exists once the response lands. Doing it
             // after also means a rejected file (wrong type, too large)
             // cannot lose the cost the farmer just typed: the entry is
             // already saved, and the error names the upload alone.
+            if (!id) writeKey.done();
+            // Here and not at the end: the entry is there whatever comes of its invoice.
+            queryClient.invalidateQueries({ queryKey: ['grain-costs', tenantSlug] });
             if (invoice) {
                 const saved = (await res.json()) as { id: string };
+                setSavedId(saved.id);
                 const form = new FormData();
                 form.append('file', invoice);
                 const up = await fetch(apiUrl(`/grain/costs/${saved.id}/invoice`), {
@@ -633,15 +678,10 @@ export function CostEntryFormModal({
                 });
                 if (!up.ok) {
                     const data = await up.json().catch(() => ({}));
-                    throw new Error(
-                        typeof data.error === 'string'
-                            ? data.error
-                            : t('invoiceUploadFailed'),
-                    );
+                    throw new Error(refusalSentence(data) ?? t('invoiceUploadFailed'));
                 }
             }
 
-            queryClient.invalidateQueries({ queryKey: ['grain-costs', tenantSlug] });
             setOpen(false);
             onSaved?.();
         } catch (err) {
@@ -671,6 +711,7 @@ export function CostEntryFormModal({
             <Modal.Header title={heading} description={description} />
             <Modal.Form onSubmit={handleSubmit(onSubmit)}>
                 <Modal.Body>
+                    <FilledByAssistant shown={start !== null} left={cropLeft} />
                     {apiError && (
                         <div
                             className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error"
@@ -691,7 +732,7 @@ export function CostEntryFormModal({
                                         id="cost-category-input"
                                         options={categoryOptions}
                                         selected={categoryOptions.find((o) => o.value === field.value) ?? null}
-                                        setSelected={(o) => field.onChange(o?.value ?? '')}
+                                        setSelected={(o) => changeCategory(o?.value ?? '')}
                                         placeholder={t('categoryPlaceholder')}
                                     />
                                 )}
@@ -757,7 +798,7 @@ export function CostEntryFormModal({
                                             id="cost-link-kind-input"
                                             options={linkKindOptions}
                                             selected={linkKindOptions.find((o) => o.value === field.value) ?? null}
-                                            setSelected={(o) => field.onChange(o?.value ?? '')}
+                                            setSelected={(o) => changeLinkKind((o?.value ?? 'none') as LinkKind)}
                                         />
                                     )}
                                 />
@@ -806,7 +847,9 @@ export function CostEntryFormModal({
                                                     (o) => o.value === field.value,
                                                 ) ?? null
                                             }
-                                            setSelected={(o) => field.onChange(o?.value ?? 'TARGET')}
+                                            setSelected={(o) =>
+                                                changeBasis((o?.value ?? 'TARGET') as AllocationBasis)
+                                            }
                                         />
                                     )}
                                 />

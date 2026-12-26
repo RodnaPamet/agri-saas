@@ -5,6 +5,8 @@ import { useTranslations } from 'next-intl';
 import { useSWRConfig } from 'swr';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantMutation } from '@/lib/hooks/use-tenant-mutation';
+import { useFormStart } from '@/lib/hooks/use-form-start';
+import { useStartRecord } from '@/lib/hooks/use-start-record';
 import { CACHE_KEYS } from '@/lib/swr-keys';
 import type { CappedList } from '@/lib/list-backfill-cap';
 import { TruncationBanner } from '@/components/ui/TruncationBanner';
@@ -67,6 +69,34 @@ import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 // Roadmap-2 PR-8 guard bans new lucide imports outside its migration list.)
 import { Plus, Pen2, Download, BoxArchive, Note } from '@/components/ui/icons/nucleo';
 
+/** What the edit form needs of a saved document, from a row or a single read. */
+interface SavedDocument {
+    id: string;
+    title: string;
+    content?: string | null;
+    ownerUserId?: string | null;
+    practice?: { id: string } | null;
+    folder?: string | null;
+    retentionUntil?: string | null;
+}
+
+/** The saved values the edit form opens with. */
+function editValuesOf(ev: SavedDocument) {
+    return {
+        id: ev.id,
+        title: ev.title,
+        description: ev.content ?? null,
+        ownerUserId: ev.ownerUserId ?? null,
+        practiceId: ev.practice?.id ?? null,
+        // B8 follow-up — folder is editable in the modal; threaded
+        // through here so the modal seeds the input with the
+        // current value.
+        folder: ev.folder ?? null,
+        // Retention date is now edited in the modal too (was inline).
+        retentionUntil: ev.retentionUntil ?? null,
+    };
+}
+
 interface Permissions {
     canRead: boolean;
     canWrite: boolean;
@@ -124,6 +154,8 @@ interface EvidenceClientProps {
 
     tenantSlug: string;
     permissions: Permissions;
+    /** What a custom role turned off, resolved by the page with `isWithheld`. */
+    switchedOff?: { upload: boolean; edit: boolean; download: boolean };
     translations: Record<string, string>;
 }
 
@@ -146,7 +178,13 @@ export function EvidenceClient(props: EvidenceClientProps) {
     );
 }
 
-function EvidencePageInner({ initialEvidence, tenantSlug, permissions, translations: t }: EvidenceClientProps) {
+function EvidencePageInner({ initialEvidence, tenantSlug, permissions, switchedOff, translations: t }: EvidenceClientProps) {
+    // The pair the server checks for each verb. Approving and rejecting are an
+    // administrator's; sending for review is any editor's.
+    const canUpload = permissions.canWrite && !switchedOff?.upload;
+    const canEdit = permissions.canWrite && !switchedOff?.edit;
+    const canReview = permissions.canAdmin && !switchedOff?.edit;
+    const canDownload = !switchedOff?.download;
     const tr = useTranslations('evidence');
     const toast = useToast();
     // Stabilise across renders so dependent useCallbacks don't get a
@@ -252,19 +290,19 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, translati
     // row re-opened after a cancel would keep the previous attempt's dirty
     // flag and error. A counter reproduces the old semantics exactly.
     const [editSeq, setEditSeq] = useState(0);
-    const [editInitial, setEditInitial] = useState<{
-        id: string;
-        title: string;
-        description: string | null;
-        ownerUserId: string | null;
-        practiceId: string | null;
-        // B8 follow-up — folder is editable in the modal; threaded
-        // through here so the modal seeds the input with the
-        // current value.
-        folder: string | null;
-        // Retention date is now edited in the modal too (was inline).
-        retentionUntil: string | null;
-    } | null>(null);
+    const [editInitial, setEditInitial] = useState<ReturnType<typeof editValuesOf> | null>(null);
+    // Changes the assistant prepared for one saved document (#3891).
+    const {
+        start: editStart,
+        done: forgetEditStart,
+        closing: closingEdit,
+    } = useFormStart('evidence', canEdit);
+    const startDocument = useStartRecord<SavedDocument>({
+        id: editStart?.record?.id,
+        rows: evidence,
+        url: (id) => apiUrl(`/evidence/${id}`),
+        onMissing: forgetEditStart,
+    });
 
     // Invalidate every cached evidence-list filter variant. SWR's
     // function-form `mutate()` matches by absolute URL prefix —
@@ -800,7 +838,7 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, translati
             enableHiding: false,
             cell: ({ row }: { row: any }) => {
                 const ev = row.original;
-                if (!permissions.canWrite || ev.id?.startsWith('temp:')) return null;
+                if (!canEdit || ev.id?.startsWith('temp:')) return null;
                 return (
                     <Tooltip content={tr('client.editEvidence')}>
                         <button
@@ -810,15 +848,7 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, translati
                             id={`edit-evidence-${ev.id}`}
                             onClick={(e) => {
                                 e.stopPropagation();
-                                setEditInitial({
-                                    id: ev.id,
-                                    title: ev.title,
-                                    description: ev.content ?? null,
-                                    ownerUserId: ev.ownerUserId ?? null,
-                                    practiceId: ev.practice?.id ?? null,
-                                    folder: ev.folder ?? null,
-                                    retentionUntil: ev.retentionUntil ?? null,
-                                });
+                                setEditInitial(editValuesOf(ev));
                                 setEditSeq((n) => n + 1);
                                 setEditModalOpen(true);
                             }}
@@ -837,7 +867,7 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, translati
             enableHiding: false,
             cell: ({ row }: { row: any }) => {
                 const ev = row.original;
-                if (!permissions.canWrite || ev.id?.startsWith('temp:')) return null;
+                if (!canEdit || ev.id?.startsWith('temp:')) return null;
                 const archived = !!ev.isArchived;
                 return (
                     <Tooltip content={archived ? tr('client.unarchiveEvidence') : tr('client.archiveEvidence')}>
@@ -867,7 +897,7 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, translati
             enableHiding: false,
             cell: ({ row }: { row: any }) => {
                 const ev = row.original;
-                if (ev.type !== 'FILE' || !ev.fileRecordId || ev.id?.startsWith('temp:')) return null;
+                if (!canDownload || ev.type !== 'FILE' || !ev.fileRecordId || ev.id?.startsWith('temp:')) return null;
                 return (
                     <Tooltip content={tr('client.downloadFile')}>
                         <a
@@ -895,13 +925,13 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, translati
                 const ev = row.original;
                 const isPending = ev.id?.startsWith('temp:');
                 if (isPending) return <span className="text-xs text-content-subtle">{tr('client.uploadingStatus')}</span>;
-                if (!permissions.canWrite) return null;
+                if (!canEdit) return null;
                 return (
                     <div className="flex gap-1 flex-wrap" onClick={e => e.stopPropagation()}>
                         {ev.status === 'DRAFT' && (
                             <Button variant="secondary" size="sm" onClick={() => submitReview(ev.id, 'SUBMITTED')}>{t.submitForReview}</Button>
                         )}
-                        {ev.status === 'SUBMITTED' && (
+                        {canReview && ev.status === 'SUBMITTED' && (
                             <>
                                 <Button variant="secondary" size="sm" onClick={() => submitReview(ev.id, 'APPROVED')}>{t.approveEvidence}</Button>
                                 <Button variant="destructive" size="sm" onClick={() => submitReview(ev.id, 'REJECTED', 'Needs improvement')}>{t.rejectEvidence}</Button>
@@ -921,7 +951,7 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, translati
             meta: { disableTruncate: true, mobileCard: { slot: 'actions' } },
         },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `hydratedNow` IS listed deliberately (#2033). It is `null` on SSR and the first client render and becomes a `Date` once, on mount (`useHydratedNow` has `[]` deps and never ticks), so listing it costs exactly ONE extra rebuild of these column definitions per mount — not one per tick. Omitting it froze the `retention` and `freshness` cell closures on `now === null` for the lifetime of the page, and `getRetentionStatus` returns a green "Active" badge on `!now`, so expired and expiring evidence rendered as compliant. The remaining omissions are the stable setters and refs above.
-    ]), [t, tr, permissions, apiUrl, tenantSlug, hydratedNow]);
+    ]), [t, tr, canEdit, canReview, canDownload, apiUrl, tenantSlug, hydratedNow]);
 
     return (
         <ListPageShell className="animate-fadeIn gap-section">
@@ -940,7 +970,7 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, translati
                             <p className="text-sm text-content-muted mt-1">{t.listDescription}</p>
                         )}
                     </div>
-                    {permissions.canWrite && (
+                    {canUpload && (
                         <div className="flex gap-tight">
                             {/* UI-18: a single +Evidence button that opens the
                                 Upload-a-file modal directly. The separate
@@ -959,7 +989,7 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, translati
                 </div>
             </ListPageShell.Header>
 
-            {permissions.canWrite && (
+            {canUpload && (
                 <>
                     <UploadEvidenceModal
                         open={showUpload}
@@ -980,8 +1010,8 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, translati
                 open={detailSheetOpen}
                 setOpen={setDetailSheetOpen}
                 evidenceId={detailEvidenceId}
-                canWrite={permissions.canWrite}
-                canAdmin={permissions.canAdmin}
+                canWrite={canEdit}
+                canAdmin={canReview}
                 onEdit={(ev) => {
                     setEditInitial(ev);
                     setEditSeq((n) => n + 1);
@@ -990,11 +1020,12 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, translati
                 onReview={(id, action) => submitReview(id, action)}
             />
             <EditEvidenceModal
-                key={editSeq}
-                open={editModalOpen}
-                setOpen={setEditModalOpen}
+                key={startDocument ? 'filled' : editSeq}
+                open={editModalOpen || startDocument !== null}
+                setOpen={closingEdit(setEditModalOpen)}
                 tenantSlug={tenantSlug}
-                initial={editInitial}
+                initial={startDocument ? editValuesOf(startDocument) : editInitial}
+                starting={startDocument ? editStart?.values : undefined}
                 onSaved={() => {
                     // Revalidate the list cache so the freshly-saved
                     // values flow back into the table.
@@ -1160,7 +1191,7 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, translati
                             )
                         }
                         fileUrl={(ev: any) =>
-                            ev.fileRecordId
+                            canDownload && ev.fileRecordId
                                 ? apiUrl(`/evidence/files/${ev.fileRecordId}/download`)
                                 : null
                         }
@@ -1178,7 +1209,7 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, translati
                         data={visibleEvidence}
                         columns={orderColumns(evidenceColumns)}
                         getRowId={(ev: any) => ev.id}
-                        batchActions={permissions.canAdmin ? [evidenceBulkDelete] : undefined}
+                        batchActions={canReview ? [evidenceBulkDelete] : undefined}
                         // Column resizing is opt-in per table (disabled
                         // by default since #823). Re-enabled here only —
                         // the Evidence Library's wide title/folder/owner

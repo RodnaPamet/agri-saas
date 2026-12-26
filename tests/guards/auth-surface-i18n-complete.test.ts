@@ -162,6 +162,17 @@ describe('the auth i18n payload covers what the auth surface reads (#2011)', () 
         expect(unread.join(', ')).toBe('');
     });
 
+    it('no link leaves this surface by client-side navigation', () => {
+        // The root layout is kept across one, and with it the strings `/login`
+        // was sent: the next page then shows its keys. `not-found.tsx` renders
+        // under `/login` and `/f` and has the same strings to go on.
+        const files = [...walk.files, join(REPO_ROOT, 'src/app/not-found.tsx')];
+        const linking = files.filter((f) => /from\s+['"]next\/link['"]|\buseRouter\b/.test(blankNonCode(readFileSync(f, 'utf8'))));
+        expect(linking).toEqual([]);
+        // Control: the pattern finds a page that does use one.
+        expect(blankNonCode(readFileSync(join(REPO_ROOT, 'src/app/page.tsx'), 'utf8'))).toMatch(/from\s+['"]next\/link['"]/);
+    });
+
     it('each listed namespace lives in the `auth` bundle, not `app`', () => {
         // The split is only real if `bundleFor` agrees. A namespace listed
         // here but filed under `app` would be loaded by `bundlesFor('auth')`

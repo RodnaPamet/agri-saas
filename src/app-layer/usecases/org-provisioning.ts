@@ -70,11 +70,12 @@ import prisma from '@/lib/prisma';
  * `$transaction` callback's tx client. This lets the role-change
  * usecase wrap the OrgMembership update + the fan-out/fan-in in a
  * single atomic transaction without duplicating the provisioning
- * SQL inside the usecase.
+ * SQL inside the usecase, and invite redemption hold the person's
+ * `User` row while it fans out.
  *
  * The default — the global client — preserves every existing call
- * site (addOrgMember, removeOrgMember, createTenantUnderOrg) which
- * is happy with helper-internal atomicity.
+ * site (removeOrgMember, createTenantUnderOrg) which is happy with
+ * helper-internal atomicity.
  */
 type DbClient = Prisma.TransactionClient | typeof prisma;
 

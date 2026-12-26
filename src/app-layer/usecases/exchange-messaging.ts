@@ -28,6 +28,7 @@ import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { runInTenantContext, withTenantDb, type PrismaTx } from '@/lib/db-context';
 import { afterCommit } from '@/lib/db/after-commit';
+import { takeExchangeEmail } from '@/app-layer/notifications/exchange-email-limit';
 import { enqueueEmail } from '../notifications/enqueue';
 import { encodeCursor, decodeCursor, keysetBefore } from '@/lib/exchange/cursor';
 import { isUniqueViolation } from '@/lib/errors/prisma';
@@ -106,6 +107,21 @@ export interface ExchangeThreadView {
      * (#2755). Deliberately says NOTHING about why — see `requireParty`.
      */
     counterpartyUnavailable: boolean;
+}
+
+/**
+ * Has this farm been deleted (`Tenant.deletedAt`)?
+ *
+ * Nobody can open a deleted farm, so nobody there can answer. Read on the
+ * CALLER'S transaction (#1191), by primary key; `Tenant` carries no RLS. A
+ * missing row reads as NOT deleted, the direction `requireParty` takes for a
+ * missing person. Restoring the farm re-opens its threads on the next read.
+ *
+ * Exported for `createInquiry`, the other way a buyer reaches a seller.
+ */
+export async function isFarmDeleted(db: PrismaTx, tenantId: string): Promise<boolean> {
+    const farm = await db.tenant.findUnique({ where: { id: tenantId }, select: { deletedAt: true } });
+    return Boolean(farm?.deletedAt);
 }
 
 /**
@@ -200,14 +216,15 @@ async function requireParty(db: PrismaTx, ctx: RequestContext, threadId: string)
      * The flag is one boolean and the copy is «Другата страна не може да
      * отговаря в момента». A pending erasure is the person's own business and
      * they did not consent to its disclosure; naming it would also tell a
-     * third party about a moderation TERMINATION, which sets this same column
-     * (#1619). One neutral state covering both causes is the privacy
+     * third party about a SUSPENSION or a TERMINATION (#1619, #3851), or
+     * that a whole FARM was deleted. One
+     * neutral state covering every cause is the privacy
      * property, not a vagueness to tidy up later.
      *
      * ## Why it is COMPUTED and stores nothing
      *
-     * Read from `deletionRequestedAt` per request, so cancelling the erasure
-     * un-freezes the thread on the very next read with nothing to restore —
+     * Read from the person's own row per request, so cancelling the erasure
+     * or lifting the suspension un-freezes the thread on the very next read with nothing to restore —
      * the reasoning #1325 used to refuse a sweep, and the reason this needs no
      * `suppressedFor*` column. Suppression columns exist where something must
      * be put BACK; here nothing was taken away.
@@ -221,7 +238,8 @@ async function requireParty(db: PrismaTx, ctx: RequestContext, threadId: string)
      * not deadlocking, and `User` carries no RLS (no policy, no FORCE) so the
      * row is readable here rather than silently empty.
      *
-     * One extra indexed read per thread read or write, including `markRead`.
+     * Two extra indexed reads per thread read or write, including `markRead`:
+     * the other person, and the other farm.
      * Paid here rather than at the two call sites that need it, because
      * `requireParty` is why the read and the write cannot disagree about who
      * may speak — two spellings of one rule is #1664.
@@ -229,8 +247,14 @@ async function requireParty(db: PrismaTx, ctx: RequestContext, threadId: string)
     const counterpartyUserId = isInquirer ? thread.listing.sellerUserId : thread.inquirerUserId;
     const counterparty = await db.user.findUnique({
         where: { id: counterpartyUserId },
-        select: { deletionRequestedAt: true },
+        // `suspendedAt` since #3851 (OD73): a suspended person cannot answer
+        // either, and lifting it re-opens the thread on the next read.
+        select: { deletionRequestedAt: true, suspendedAt: true },
     });
+    // The other FARM, the seller's for a buyer and the buyer's for a seller. The
+    // person may be in good standing while the farm they wrote for is deleted.
+    const counterpartyTenantId = isInquirer ? thread.listing.sellerTenantId : thread.inquirerTenantId;
+    const counterpartyFarmDeleted = await isFarmDeleted(db, counterpartyTenantId);
 
     return {
         thread,
@@ -248,7 +272,9 @@ async function requireParty(db: PrismaTx, ctx: RequestContext, threadId: string)
          * freezing a thread because a lookup found nothing would be the one
          * fail direction that costs a live negotiation.
          */
-        counterpartyUnavailable: Boolean(counterparty?.deletionRequestedAt),
+        counterpartyUnavailable: Boolean(
+            counterparty?.deletionRequestedAt || counterparty?.suspendedAt || counterpartyFarmDeleted,
+        ),
     };
 }
 
@@ -319,8 +345,12 @@ async function markReadFor(
  * Naming the fields at each call site is what makes the next such rename
  * visible where it has to be read, without the ceremony of branded id types.
  * Do not collapse this back to positional parameters.
+ *
+ * Exported for `createInquiry` (`exchange.ts`), the other way a buyer reaches a
+ * seller. One predicate for both, so the two cannot disagree about who is
+ * refused.
  */
-async function isBlocked(
+export async function isBlocked(
     db: PrismaTx,
     where: { sellerTenantId: string; blockedUserId: string },
 ): Promise<boolean> {
@@ -447,13 +477,21 @@ export async function openExchangeThread(ctx: RequestContext, listingId: string)
                 // #2865 — a listing a moderator removed cannot start a NEW
                 // conversation either.
                 removedByModerationAt: true,
+                // #3851 — nor can one whose seller is suspended.
+                hiddenForSuspensionAt: true,
             },
         });
         // #1655 rides the existing throw, which is both the silence wanted and
         // one fewer server-authored sentence. This path filtered on `id` alone,
         // so a saved link could open a thread against a listing the feed had
         // already stopped showing.
-        if (!listing || listing.suppressedForDeletionAt || listing.removedByModerationAt) {
+        if (
+            !listing || listing.suppressedForDeletionAt
+            || listing.removedByModerationAt || listing.hiddenForSuspensionAt
+            // This path does not ask for an ACTIVE listing, so a deleted farm's
+            // withdrawn one would still open a thread nobody there can read.
+            || await isFarmDeleted(db, listing.sellerTenantId)
+        ) {
             throw codedNotFound('LISTING_NOT_FOUND', 'That listing was not found.');
         }
 
@@ -725,6 +763,9 @@ export async function getExchangeThread(
 }
 
 
+/** Rolls back one queued email; never leaves `notifyOtherParty`. */
+class SenderEmailLimitReached extends Error {}
+
 /**
  * Tell the other side something was said.
  *
@@ -762,6 +803,7 @@ export async function getExchangeThread(
  */
 async function notifyOtherParty(
     senderTenantId: string,
+    senderUserId: string,
     thread: {
         id: string;
         inquirerTenantId: string;
@@ -804,6 +846,10 @@ async function notifyOtherParty(
                         { userId: recipientPrincipalUserId },
                         { role: { in: ['OWNER', 'ADMIN'] } },
                     ],
+                    // Never an erased account — its sole-owner membership
+                    // stays ACTIVE (last-OWNER trigger), and an erased
+                    // principal is nobody to tell.
+                    user: { pseudonymisedAt: null },
                 },
                 // `uiLanguage` because this crosses a tenant boundary: the
                 // reader is a different person from the writer.
@@ -925,8 +971,8 @@ async function notifyOtherParty(
         // thread is the deduplication working as designed.
         for (const { toEmail, locale, slug } of emails) {
             try {
-                await withTenantDb(recipientTenantId, async (db) =>
-                    enqueueEmail(db, {
+                await withTenantDb(recipientTenantId, async (db) => {
+                    const queued = await enqueueEmail(db, {
                         tenantId: recipientTenantId,
                         type: 'EXCHANGE_MESSAGE',
                         toEmail,
@@ -943,9 +989,18 @@ async function notifyOtherParty(
                             tenantSlug: slug,
                             threadId: thread.id,
                         },
-                    }),
-                );
+                    });
+                    // Counted only once a row exists: a duplicate of today's
+                    // email, or a farm that switched email off, sends nothing
+                    // and must cost the sender nothing. Over the limit, the
+                    // throw takes the row back with this transaction.
+                    if (queued && !(await takeExchangeEmail(senderUserId))) {
+                        throw new SenderEmailLimitReached();
+                    }
+                });
             } catch (err) {
+                // The bell is durable; only this email is left out.
+                if (err instanceof SenderEmailLimitReached) continue;
                 // One address failing must not cost the others theirs.
                 logger.warn('exchange.message_email_failed', {
                     component: 'exchange-messaging',
@@ -1207,7 +1262,7 @@ async function sendExchangeMessageImpl(
         // stays correct if a future caller wraps `sendExchangeMessage` in a
         // transaction of its own. Recipients and content are untouched.
         afterCommit('exchange.notify_other_party', () =>
-            notifyOtherParty(ctx.tenantId, thread),
+            notifyOtherParty(ctx.tenantId, ctx.userId, thread),
         );
         // `replayed` is explicit rather than inferable. A replay that looks
         // identical to a create is a shape a client cannot branch on, and the

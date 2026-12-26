@@ -30,12 +30,13 @@ import {
     fieldParcelKeySql,
     indexedSettlementsMeetingBboxSql,
 } from '@/lib/db/geo';
-import { bboxOfGeometry } from '@/lib/cadastre/parcel-bbox';
+import { bboxOfGeometry, type ParcelBbox } from '@/lib/cadastre/parcel-bbox';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { answerFromIndex } from '@/lib/cadastre/lookup-index';
 import { compareNumberParts, PARTIAL_SEARCH_MAX } from '@/lib/cadastre/search-prefix';
 import { resolveSettlementIndexes } from '@/app-layer/usecases/cadastre-settlement-index';
 import { isCadastreLookupConfigured } from '@/app-layer/usecases/cadastre-lookup';
+import { fetchOrthoBlocks } from '@/app-layer/usecases/ortho-imagery';
 import type { CadastreLookupFeature } from '@/lib/dto/cadastre-lookup.dto';
 import type { RequestContext } from '../types';
 
@@ -50,13 +51,6 @@ export interface CadastreSearchOutcome {
     truncated: boolean;
 }
 
-/**
- * The most ids one prefix may match before it is cut. Above any settlement
- * КАИС publishes — the largest measured is under 20 000 — so the cut only
- * bounds a prefix of five digits, the whole settlement.
- */
-const MAX_PREFIX_MATCHES = 50_000;
-
 /** The most имоти read for one field. A field of a few масиви holds a few hundred. */
 const MAX_FIELD_PARCELS = 1_000;
 
@@ -70,6 +64,8 @@ async function settlementState(ctx: RequestContext, ekatte: string): Promise<Cad
     const settlements = await resolveSettlementIndexes(ctx, [ekatte]);
     if (settlements.fresh.has(ekatte)) return 'ok';
     if (settlements.absent.has(ekatte)) return 'noSettlement';
+    // A copy past its two weeks answers while the new one downloads.
+    if (await prisma.cadastreLookupParcel.findFirst({ where: { ekatte }, select: { id: true } })) return 'ok';
     if (settlements.pending.has(ekatte)) return 'pending';
     return 'unavailable';
 }
@@ -112,16 +108,19 @@ export async function searchCadastreByPrefix(
     const state = await settlementState(ctx, ekatte);
     if (state !== 'ok') return { configured: true, state, features: [], truncated: false };
 
-    // Ids first, all of them, so the ORDER is the numbers' rather than the
-    // strings' — «13.2» before «13.10» — and the cut takes the first fifty a
-    // farmer would read, not the first fifty the table happened to hold.
-    const matched = await prisma.cadastreLookupParcel.findMany({
-        where: { ekatte, cadastralId: { startsWith: prefix } },
-        select: { cadastralId: true },
-        take: MAX_PREFIX_MATCHES,
-    });
-    const ids = [...new Set(matched.map((m) => m.cadastralId))].sort(compareNumberParts);
-    const page = ids.slice(0, PARTIAL_SEARCH_MAX);
+    // The first page in the numbers' order — «13.2» before «13.10» — cut by the
+    // DATABASE, so a bare settlement code reads fifty-one ids here rather than
+    // the whole settlement. The array order is `compareNumberParts`'s: part by
+    // part, a shorter number first. Every indexed id is digits and dots
+    // (`selectSettlementParcels`), so the cast cannot fail.
+    const matched = await prisma.$queryRaw<Array<{ cadastralId: string }>>`
+        SELECT "cadastralId"
+        FROM "CadastreLookupParcel"
+        WHERE "ekatte" = ${ekatte} AND starts_with("cadastralId", ${prefix})
+        GROUP BY "cadastralId"
+        ORDER BY string_to_array("cadastralId", '.')::numeric[], "cadastralId"
+        LIMIT ${PARTIAL_SEARCH_MAX + 1}`;
+    const page = matched.slice(0, PARTIAL_SEARCH_MAX).map((m) => m.cadastralId);
     if (page.length === 0) return { configured: true, state, features: [], truncated: false };
 
     const rows = await prisma.cadastreLookupParcel.findMany({
@@ -134,7 +133,7 @@ export async function searchCadastreByPrefix(
         configured: true,
         state,
         features: featuresFor(page, ekatte, rows),
-        truncated: ids.length > PARTIAL_SEARCH_MAX,
+        truncated: matched.length > PARTIAL_SEARCH_MAX,
     };
 }
 
@@ -263,25 +262,59 @@ export async function listFieldCadastreParcels(
 
 /** An outline wider than this is not a ФБ (the largest are a few km across). */
 export const WITHIN_MAX_SPAN_DEG = 0.05;
-/** Settlements read for one outline: the hinted one and those the index already has there. */
-const WITHIN_MAX_SETTLEMENTS = 3;
+/** Settlements read for one outline: those named for it and those the index already has there. */
+const WITHIN_MAX_SETTLEMENTS = 5;
+/** Settlements a piece of the map is asked about by the ФБ under it: its own, and one across a boundary. */
+const WITHIN_MAX_FROM_BLOCKS = 2;
 
 export type WithinOutcome = FieldCadastreOutcome | { tooLarge: true };
 
 /**
- * The КАИС имоти inside ANY physical block (ФБ) on the orthophoto map, the
- * farm's or a neighbour's (owner, 2026-12-08, #3459), in numeric order.
+ * The settlements a piece of the map lies in, by the numbers of the physical
+ * blocks (ФБ) there — «20688-1365» is filed under 20688 — the one with the
+ * most blocks first. There are no national settlement boundaries here, and
+ * the Ministry's blocks cover every farmed field in the country.
  *
- * Which settlement: the ФБ number's ЕКАТТЕ (`hint`), indexed on demand like a
+ * Empty when there are no blocks (a town, a forest) and when the Ministry
+ * does not answer: the caller then has only what the index holds.
+ */
+async function settlementsByBlocks(ctx: RequestContext, [west, south, east, north]: ParcelBbox): Promise<string[]> {
+    try {
+        const { features } = await fetchOrthoBlocks(ctx, { west, south, east, north });
+        const count = new Map<string, number>();
+        for (const { id } of features) {
+            const ekatte = id.match(/^([0-9]{5})-/)?.[1];
+            if (ekatte) count.set(ekatte, (count.get(ekatte) ?? 0) + 1);
+        }
+        return [...count].sort((a, b) => b[1] - a[1]).slice(0, WITHIN_MAX_FROM_BLOCKS).map(([ekatte]) => ekatte);
+    } catch (error) {
+        logger.info('cadastre.within_blocks_unread', {
+            component: 'cadastre',
+            error: error instanceof Error ? error.message : String(error),
+        });
+        return [];
+    }
+}
+
+/**
+ * The КАИС имоти inside ANY physical block (ФБ) on the orthophoto map, the
+ * farm's or a neighbour's (owner, 2026-12-08, #3459), or inside the piece of
+ * the map on screen («Имоти тук», agrent-ios#806), in numeric order.
+ *
+ * Which settlement: the ФБ number's ЕКАТТЕ (`hint`), or without a number the
+ * ones the blocks there name (`settlementsByBlocks`), indexed on demand like a
  * lookup, AND every settlement the index already holds parcels of under the
  * outline — because a ФБ is numbered by the settlement it is filed under,
  * which is not always the cadastre's (field «15655-3» lies in ФБ 24236-608,
- * its имоти in 15655). A settlement nobody has indexed and that the number
- * does not name is not found: the stated limit of having no national
- * boundaries.
+ * its имоти in 15655).
  *
- * `ok` once one candidate is indexed; while only the hint is being
- * downloaded and nothing else answers, `pending`.
+ * A settlement whose copy is past its two weeks is read as it is while the
+ * new one downloads. Boundaries of two weeks ago are an answer; «the cadastre
+ * does not respond», over parcels we hold, is not.
+ *
+ * `ok` once one candidate can be read. A piece of the map waits for its OWN
+ * settlement: a neighbour's parcels at the edge of the screen would read as
+ * all there are.
  */
 export async function listCadastreParcelsWithin(
     ctx: RequestContext,
@@ -289,38 +322,42 @@ export async function listCadastreParcelsWithin(
     hint: string | null,
 ): Promise<WithinOutcome> {
     const bbox = bboxOfGeometry(outline);
-    if (!bbox) return { configured: true, state: 'noSettlement', features: [], truncated: false, ekatte: hint };
+    const none = (state: CadastreSearchState): FieldCadastreOutcome =>
+        ({ configured: true, state, features: [], truncated: false, ekatte: hint });
+    if (!bbox) return none('noSettlement');
     if (bbox[2] - bbox[0] > WITHIN_MAX_SPAN_DEG || bbox[3] - bbox[1] > WITHIN_MAX_SPAN_DEG) return { tooLarge: true };
     if (!isCadastreLookupConfigured()) return { ...notConfigured, ekatte: hint };
 
-    const known = await prisma.$queryRaw<Array<{ ekatte: string }>>(
-        indexedSettlementsMeetingBboxSql(bbox, WITHIN_MAX_SETTLEMENTS),
-    );
-    const candidates = [...new Set([...(hint ? [hint] : []), ...known.map((k) => k.ekatte)])]
-        .slice(0, WITHIN_MAX_SETTLEMENTS);
-    if (candidates.length === 0) {
-        return { configured: true, state: 'noSettlement', features: [], truncated: false, ekatte: hint };
-    }
+    const [stored, named] = await Promise.all([
+        prisma.$queryRaw<Array<{ ekatte: string }>>(indexedSettlementsMeetingBboxSql(bbox, WITHIN_MAX_SETTLEMENTS)),
+        hint ? [hint] : settlementsByBlocks(ctx, bbox),
+    ]);
+    const held = new Set(stored.map((k) => k.ekatte));
+    const candidates = [...new Set([...named, ...held])].slice(0, WITHIN_MAX_SETTLEMENTS);
+    if (candidates.length === 0) return none('noSettlement');
 
     const settlements = await resolveSettlementIndexes(ctx, candidates);
-    const fresh = candidates.filter((e) => settlements.fresh.has(e));
-    if (fresh.length === 0) {
-        const state: CadastreSearchState = hint && settlements.pending.has(hint)
-            ? 'pending'
-            : hint && settlements.absent.has(hint) ? 'noSettlement' : 'unavailable';
-        return { configured: true, state, features: [], truncated: false, ekatte: hint };
-    }
+    const readable = candidates.filter((e) => settlements.fresh.has(e) || (held.has(e) && !settlements.absent.has(e)));
+    const unread = (e: string | undefined): CadastreSearchState | null =>
+        e === undefined || readable.includes(e) || settlements.absent.has(e)
+            ? null
+            : settlements.pending.has(e) ? 'pending' : 'unavailable';
+    if (readable.length === 0) return none(unread(named[0]) ?? unread(named[1]) ?? 'noSettlement');
+    if (!hint && unread(named[0]) === 'pending') return none('pending');
 
     const rows = await prisma.$queryRaw<
         Array<{ cadastralId: string; ekatte: string; geometry: unknown; nusetype: string | null }>
-    >(cadastreParcelsInsideOutlineSql(outline, fresh, FIELD_MIN_SHARE, MAX_FIELD_PARCELS + 1));
+    >(cadastreParcelsInsideOutlineSql(outline, readable, FIELD_MIN_SHARE, MAX_FIELD_PARCELS + 1));
     const truncated = rows.length > MAX_FIELD_PARCELS;
     const kept = rows.slice(0, MAX_FIELD_PARCELS);
-    const features = [...fresh].flatMap((ekatte) => {
+    const features = readable.flatMap((ekatte) => {
         const mine = kept.filter((r) => r.ekatte === ekatte);
         const ids = [...new Set(mine.map((r) => r.cadastralId))];
         return featuresFor(ids, ekatte, mine);
     });
+    // Nothing found, and the place's own settlement could not be read: that is
+    // not «no parcels here».
+    if (features.length === 0 && !hint && unread(named[0]) !== null) return none('unavailable');
     features.sort((a, b) => compareNumberParts(a.properties.upi, b.properties.upi));
     return { configured: true, state: 'ok', features, truncated, ekatte: hint };
 }

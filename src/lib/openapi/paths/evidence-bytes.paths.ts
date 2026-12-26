@@ -34,9 +34,11 @@ import { EvidenceSchema } from './evidence.paths';
 import {
     UPLOAD_BODY_LIMIT_413,
     UPLOAD_LENGTH_REQUIRED_411,
+    UPLOAD_SERVER_BUSY_503,
     codedErrorResponses,
     op,
     rawErrorResponses,
+    EXPORT_SWITCH_NOTE,
 } from './helpers';
 
 const TAGS = ['Evidence'];
@@ -140,9 +142,10 @@ export function registerEvidenceBytesPaths(registry: OpenAPIRegistry): void {
             + 'that mislabels a file is refused on content rather than on its claim — the '
             + 'same code with `reason: "content"`. A mismatch that is still allowed is '
             + 'logged and proceeds.\n'
-            + '3. The buffer is **AV-scanned before** the record is marked stored, and '
-            + 'ahead of the strippers below — a decoder fed caller-controlled bytes wants a '
-            + 'scan in front of it.\n'
+            + '3. The buffer is **AV-scanned** ahead of the write and of the strippers below '
+            + '— a decoder fed caller-controlled bytes wants a scan in front of it. A file '
+            + 'the scanner identified is `UPLOAD_INFECTED` (400) and nothing is stored; one '
+            + 'it could not check is stored, and the download route holds it back.\n'
             + '4. **EXIF/GPS is stripped from images.** This is the live case, not a '
             + 'hypothetical: a farmer photographs a field from the field, and the GPS tag in '
             + 'that photo is the parcel\'s location.\n'
@@ -176,7 +179,7 @@ export function registerEvidenceBytesPaths(registry: OpenAPIRegistry): void {
             schema: EvidenceSchema,
         },
         extraResponses: {
-            ...codedErrorResponses({ 411: UPLOAD_LENGTH_REQUIRED_411, 413: UPLOAD_BODY_LIMIT_413 }),
+            ...codedErrorResponses({ 411: UPLOAD_LENGTH_REQUIRED_411, 413: UPLOAD_BODY_LIMIT_413, 503: UPLOAD_SERVER_BUSY_503 }),
             ...rawErrorResponses({
                 400: 'The BARE `{"error": "..."}` shape, NOT the envelope: `file` was '
                     + 'missing from the form or was not a File.',
@@ -210,6 +213,12 @@ export function registerEvidenceBytesPaths(registry: OpenAPIRegistry): void {
             + '- a MIME outside `application/zip`, `application/x-zip-compressed` and '
             + '`application/octet-stream` → **415**. The third is admitted because some '
             + 'browsers label a `.zip` that way, which is why the extension is checked too.\n\n'
+            + 'The archive is then scanned, still before the write: `UPLOAD_INFECTED`, or '
+            + '`UPLOAD_SCANNER_UNAVAILABLE` where the deployment fails closed. Those two are '
+            + '400s in the canonical envelope, with a code. The worker asks the stored '
+            + 'verdict once more before it opens the archive, and each file inside is '
+            + 'scanned on its own: an infected one is counted as errored and the rest are '
+            + 'kept.\n\n'
             + 'The past-due gate runs AFTER those and before the write: a 415 for a file '
             + 'that would be refused anyway costs the caller nothing and tells them more '
             + 'than a billing error would.\n\n'
@@ -314,7 +323,8 @@ export function registerEvidenceBytesPaths(registry: OpenAPIRegistry): void {
             + 'this gate entirely.\n\n'
             + 'A soft-deleted evidence row answers `EVIDENCE_DELETED` even though the FILE '
             + 'is still stored — the record\'s state governs, not the object\'s.\n\n'
-            + 'Every success writes an `EVIDENCE_DOWNLOADED` audit entry.',
+            + 'Every success writes an `EVIDENCE_DOWNLOADED` audit entry.'
+            + '\n\nA saved ДНЕВНИК, which the farm-records register lists, only:' + EXPORT_SWITCH_NOTE,
         tags: TAGS,
         params: TenantParams.extend({
             fileId: z.string().openapi({

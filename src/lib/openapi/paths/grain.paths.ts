@@ -97,6 +97,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import {
     UPLOAD_BODY_LIMIT_413,
     UPLOAD_LENGTH_REQUIRED_411,
+    UPLOAD_SERVER_BUSY_503,
     codedErrorResponses,
     op,
 } from './helpers';
@@ -290,7 +291,7 @@ const CostDefaults = z
  * per line and `writeCostEntryOn` per row.
  */
 const COST_WRITE_REFUSALS =
-    '\n\nEleven more refusals carry codes, and all of them are 400s.' +
+    '\n\nEleven more refusals carry codes, all of them 400s, and one more is a 403 (`FILE_SCAN_REJECTED`, under the invoice).' +
     '\n\n**The link** — `COST_ENTRY_MULTIPLE_DOMAIN_LINKS` (more than one of the domain links set, count in `params.chosen`); ' +
     '`COST_ENTRY_LEASE_REQUIRES_RENT` (`leaseId` on a non-RENT category); ' +
     '`COST_ENTRY_PARCELS_REQUIRE_SUBSET_BASIS` (`allocationParcelIds` on a basis other than `PARCEL_SUBSET`).' +
@@ -299,7 +300,7 @@ const COST_WRITE_REFUSALS =
     '\n\n**The references** — `REFERENCE_NOT_IN_TENANT` covers every one of them, with which reference in `params.reference`: the six single links (`planting`, `season`, `location`, `parcel`, `lease`, `item`) and, as `parcels`, the `PARCEL_SUBSET` set. ' +
     'It is ONE code across the whole API rather than one per surface, so a client handles this refusal once. ' +
     'It answers **400 rather than 404 deliberately**: a 404 would confirm the row exists in SOME tenant, which is what a cross-tenant probe is for. The reference TYPE is returned; the id is not.' +
-    '\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`.' +
+    '\n\n**The invoice** — `COST_ENTRY_INVOICE_FILE_NOT_FOUND`, `COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE` (the upload never finished) and `COST_ENTRY_INVOICE_FILE_DELETED`; and `FILE_SCAN_REJECTED` (403) when the upload was stopped because the virus scan refused the file, so the remedy is another file and not another try.' +
     '\n\n**The date** — `COST_ENTRY_INVALID_DATE`, with the field named in `params.field`.' +
     '\n\n**The currency** — `COST_ENTRY_CURRENCY_NOT_EUR`, with the submitted code in `params.currency`. Costs are recorded in euro: every euro spelling the old free-text field produced is accepted (`EUR`, `EURO`, `EUROS`, `\u20ac`, `E`), and anything else is refused. ' +
     'Lev is refused like any other non-euro code. It used to be the non-obvious case \u2014 the calculator CONVERTED lev at the fixed 1.95583 peg when totalling, so a lev row read correctly there while being unsavable here \u2014 and that peg was removed once no stored row needed it. A lev row is now withheld from a total rather than converted into one, so the two questions (\u201ccan this be totalled in euro\u201d and \u201cmay this be stored\u201d) finally have the same answer.';
@@ -375,11 +376,13 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             'The whole calculator payload, identical to what the web page renders — both call ' +
             '`buildCalculatorPayload` in `@/lib/grain/calculator-payload`, which is the contract. ' +
             'Top level: `generatedAt`, `seasonId`, `rows`, `farm`, `exclusions`, `unvalued`, ' +
-            '`cashOut`, `unallocatedToCrop`, `imputedLandCharge`, `truncated`. ' +
+            '`cashOut`, `stockUse`, `unallocatedToCrop`, `imputedLandCharge`, `truncated`. ' +
             'Every field is a number, string, boolean or array thereof — no Decimal, no Date. ' +
             '`unallocatedToCrop` and `imputedLandCharge` sit BESIDE the cost side and must never ' +
             'be folded into a cost line: a spread is conserved across `rows + unallocatedToCrop`, ' +
             'so summing only the rows reports a cost that shrank. ' +
+            '`stockUse` is what was used from the store, already inside the crop costs; `cashOut` is what was ' +
+            'paid. The same bag appears in both, so the two are never added. ' +
             'Carries a weak ETag and honours `If-None-Match` with a 304. ' +
             'Requires the GRAIN module; a tenant without it gets 403 `module_disabled: GRAIN`.',
         tags: ['Grain'],
@@ -423,8 +426,9 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         operationId: 'listCostEntries',
         summary: 'List cost entries',
         description:
-            'Costs attributed to crops, which the calculator sums into `cashCostTotal` and ' +
-            'the per-crop `attributedCropCost`. Filterable by `category` as a COMMA-SEPARATED ' +
+            'What the farm recorded as spent: the purchases register. The calculator reports it as `cashOut` ' +
+            'and takes only the `PAYROLL` and `CROP`-basis rows into a crop’s cost; an input reaches a crop ' +
+            'when it is USED, through `stockUse`. Filterable by `category` as a COMMA-SEPARATED ' +
             'list (`?category=SEED,FUEL`) — a multi-select facet arrives as ONE parameter, and ' +
             'a handler reading it with a bare `get()` and passing the string to Prisma as an ' +
             'enum throws a 500 that a list page renders as its EMPTY state. Carries a weak ETag.',
@@ -517,7 +521,7 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             '\n\n**The salary breakdown is both-or-neither, and `PAYROLL` only.** `payrollHeadcount` and `payrollAnnualPerPerson` record how a salary figure was arrived at — «брой хора × годишна заплата» — so the form can show the breakdown and a defaults read can recall it. `amount` stays authoritative and is deliberately NOT cross-checked against the product: a farm whose third hire started in May will enter a total below `headcount × perPerson`, and refusing that would block a true figure to protect an identity nobody asked for. Sending one without the other is `PAYROLL_BREAKDOWN_INCOMPLETE`, with the absent field named in `params.missing`; sending either on a non-PAYROLL category is `PAYROLL_BREAKDOWN_NOT_APPLICABLE`.' +
             '\n\n**`allocationBasis: CROP` scopes the whole cost to ONE crop** (#1530) and is the farmer\u2019s own per-crop figure rather than a spread across land. It requires `commodityCanonical` \u2014 any spelling the crop vocabulary resolves, stored canonical, so `Canola` is persisted as `rapeseed`. A commodity the vocabulary does not cover is REFUSED rather than stored as null: such a row has no commodity to sum onto and would be accepted, listed, and absent from every figure. ' +
             '\n\nThree refusals carry codes. `CROP_COST_NEEDS_COMMODITY` \u2014 basis `CROP` with no crop named. `COMMODITY_NOT_APPLICABLE` \u2014 a crop named on any other basis, with the basis in `params.basis`; refused rather than ignored because a crop left on a row whose basis later returns to `CROP` would start carrying the cost with nobody having chosen it. `CROP_COST_HAS_SPATIAL_LINK` \u2014 a `CROP` entry also linking a planting, parcel or location, with the offending fields in `params.links`; such an entry answers \u201cwhich crop\u201d, not \u201cwhich land\u201d, so a place link would store an instruction the allocator ignores. ' +
-            '\n\nA `CROP` cost **supersedes** the consumption-derived cost for its (commodity, season) rather than adding to it \u2014 the farmer\u2019s figure wins, and the season is the one containing `incurredOn`, else its calendar year. So it is a fourth slice of `cashCostTotal` on the calculator, never a second count of the same crop-year.' +
+            '\n\nA `CROP` cost **replaces** the stock used on its (commodity, season) **of the same `category`**, rather than adding to it: a typed `FERTILIZER` figure replaces measured fertiliser and leaves the measured seed in place (since 2026-12-24; before that it replaced every category). The season is the one containing `incurredOn`, else the harvest year of that day (1 October to 30 September). The calculator says how much it replaced in `stockUse.replacedByTyped`. Money typed on a journal entry has no category and is never replaced.' +
             COST_WRITE_REFUSALS,
         tags: ['Grain'],
         params: TenantParams,
@@ -571,6 +575,8 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         operationId: 'updateCostEntry',
         summary: 'Update a cost entry',
         description: 'Refusal code: `COST_ENTRY_NOT_FOUND` (404).' +
+            '\n\nThe RESULTING row is validated, so a cost of one crop takes a new `amount` without repeating its `commodityCanonical`. Moving to another `allocationBasis` clears the crop.' +
+            '\n\nA new `amount` moves the stored `amountPerDca` with it, in proportion: the land did not change. An entry without a rate stays without one.' +
             COST_WRITE_REFUSALS +
             COST_PATCH_ONLY_REFUSALS,
         tags: ['Grain'],
@@ -666,7 +672,8 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             'A forward sale. The calculator prices a contracted tonnage against the contract ' +
             'rather than the market reference, so this is an INPUT to net worth, not a record ' +
             'kept beside it.' +
-            CONTRACT_WRITE_REFUSALS,
+            CONTRACT_WRITE_REFUSALS +
+            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing.',
         tags: ['Grain'],
         params: TenantParams,
         body: CreateContractSchema,
@@ -747,6 +754,7 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/grain/bins',
         operationId: 'createGrainBin',
+        createsOnce: true,
         summary: 'Create a bin or store',
         description:
             'Answers with the id, name, kind and capacity ONLY — not the computed fill, which requires reading the stock.',
@@ -849,7 +857,8 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         description:
             'Merges several lots into a new one, recording a MERGE edge per source pair so the blend stays traceable in both directions — `/inventory/lots/{id}/trace` walks those edges. ' +
             '\n\nA lot may NOT appear twice in one blend (the edge is per-pair), every quantity must be positive, and at least one source is required. Each is a 400 with its own message. ' +
-            '\n\n`attributes` is the blended quality result — a weighted combination of the sources, or the overrides supplied.',
+            '\n\n`attributes` is the blended quality result — a weighted combination of the sources, or the overrides supplied.' +
+            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing.',
         tags: ['Grain'],
         params: TenantParams,
         body: BlendLotsSchema,
@@ -943,7 +952,8 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         operationId: 'createGrainDelivery',
         summary: 'Record a delivery',
         description:
-            'Appends to the contract’s delivery ledger. Over-delivery is ACCEPTED — the tickets say what they say — and shows up as a complete fulfilment with a `remainingTonnes` floored at zero rather than a negative.',
+            'Appends to the contract’s delivery ledger. Over-delivery is ACCEPTED — the tickets say what they say — and shows up as a complete fulfilment with a `remainingTonnes` floored at zero rather than a negative.' +
+            '\n\n**Honours `Idempotency-Key`** (optional; 1–128 of `A-Z a-z 0-9 _ -`, else 400 `IDEMPOTENCY_KEY_INVALID`). Mint it before the first attempt and reuse it only to re-send the same body: a re-send answers with what was already recorded and records nothing. The same key on another contract is a 409.',
         tags: ['Grain'],
         params: ContractParams,
         body: CreateGrainDeliverySchema,
@@ -976,6 +986,7 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         summary: 'Attach an invoice to a cost entry',
         description:
             'MULTIPART. Uploads the file, mints the FileRecord through the shared storage pipeline, and points the entry at it. There is no generic upload endpoint in this repo — every multipart route mints its own FileRecord as part of an entity write. ' +
+            '\n\nA file the malware scanner identified is refused with `UPLOAD_INFECTED` (400) and nothing is stored.' +
             '\n\nTo attach an ALREADY-stored file by id, PATCH the cost entry instead; it runs the same tenant + STORED + not-deleted gate.',
         tags: ['Grain'],
         params: CostEntryParams,
@@ -991,6 +1002,7 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
+            503: UPLOAD_SERVER_BUSY_503,
         }),
     });
 
@@ -1027,9 +1039,15 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             '\n\n`warnings` carry a CODE and figures, never a sentence: the client writes the copy in the reader\'s ' +
             'language. `INVOICE_LINES_TRUNCATED` (the invoice has more than the batch\'s 25-line bound — reported, ' +
             'never silently dropped), `INVOICE_LINES_UNREADABLE`, `INVOICE_LINE_FOREIGN_CURRENCY` and ' +
-            '`INVOICE_LINE_AMOUNT_UNREADABLE`.' +
+            '`INVOICE_LINE_AMOUNT_UNREADABLE`. `INVOICE_LINES_ALREADY_RECORDED`: `count` of the lines have the total and ' +
+            'the day of an expense that is there already, as when the delivery note came first; a hint, nothing is refused.' +
             '\n\nGated on the tenant AI budget and, for the `file` path, on the `upload` past-due capability; the ' +
-            'bytes are AV-scanned before a single token is spent.',
+            'bytes are AV-scanned before a single token is spent. An uploaded file the scanner refused is ' +
+            '`UPLOAD_INFECTED` (400), and one it could not check on a deployment that fails closed is ' +
+            '`UPLOAD_SCANNER_UNAVAILABLE` (400); neither is stored. For `fileId` and `documentId` the stored ' +
+            'verdict is asked instead, with the codes the download routes use: `FILE_SCAN_REJECTED` and ' +
+            '`FILE_SCAN_PENDING` (403). A pending verdict may never arrive for a file scanned only at upload, so ' +
+            'offer uploading it again beside trying later.',
         tags: ['Grain'],
         params: TenantParams,
         bodyContentType: 'multipart/form-data',
@@ -1048,13 +1066,17 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
             413:
-                'TWO codes at this status. `INVOICE_SCAN_TOO_LARGE` — the document is '
+                'THREE codes at this status. `INVOICE_SCAN_TOO_LARGE` — the document is '
                 + 'larger than the READER will accept, measured on bytes already stored, '
                 + 'so a retry needs no re-upload.\n\n'
+                + '`INVOICE_SCAN_TOO_MANY_PAGES` — the PDF has more pages than one scan '
+                + 'reads. Params: `limitPages`, `invoiceFileId`. Refused before any AI '
+                + 'budget is spent; the remedy is a PDF holding only the invoice pages.\n\n'
                 + UPLOAD_BODY_LIMIT_413,
             415: 'INVOICE_SCAN_MEDIA_UNSUPPORTED — the RESOLVED type is neither a supported image nor a PDF. The shared upload allowlist is wider than what the model can read, so this is checked on what the bytes ARE, not what the client claimed.',
             422: 'INVOICE_NOT_RECOGNISED — the document could not be read as an invoice, which is an ORDINARY outcome (a photo of a delivery note, or into the sun) and deliberately not a 500: the remedy is "take it again in better light", which a 500 cannot say. `INVOICE_NO_USABLE_LINES` is the separate case where the invoice WAS read but no line can be recorded as a cost. Both carry `invoiceFileId` so a retry needs no re-upload.',
-            503: 'INVOICE_SCAN_UNAVAILABLE — no vision model is configured on this installation. A statement about the deployment, not about the farmer\'s document.',
+            503: 'INVOICE_SCAN_UNAVAILABLE — no vision model is configured on this installation. A statement about the deployment, not about the farmer\'s document.\n\n'
+                + UPLOAD_SERVER_BUSY_503,
         }),
     });
 

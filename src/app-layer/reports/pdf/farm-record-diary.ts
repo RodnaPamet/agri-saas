@@ -20,7 +20,8 @@
  * helpers in this file (`drawRuledTable`, cover primitives).
  */
 import type { RequestContext } from '@/app-layer/types';
-import { assertCanRead } from '@/app-layer/policies/common';
+import { recordingStoredObjects, reserveTenantStorage } from '@/lib/upload/storage-quota';
+import { assertCanExport, assertCanRead } from '@/app-layer/policies/common';
 import { codedNotFound } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
 import { resolveOperationType } from '@/app-layer/usecases/field-operation';
@@ -97,6 +98,8 @@ export interface DiaryLabels {
     obsCols: string[];
     chemCols: string[];
     fertCols: string[];
+    /** Extra last column of the two tables above in the whole-farm copy only. */
+    placeCol: string;
     sampleCols: string[];
     inspectorCols: string[];
     // per-field header strips (label order IS the form's)
@@ -184,6 +187,7 @@ export const BG_LABELS: DiaryLabels = {
         'Употребено количество (кг/дка)',
         'Наторени площи (дка)',
     ],
+    placeCol: 'Блок / поле',
     sampleCols: [
         '№',
         'Дата',
@@ -292,6 +296,8 @@ export interface SprayLineData {
      * shape exists to prevent.
      */
     parcelId: string | null;
+    /** «Block / field», set in the whole-farm copy only. */
+    place?: string | null;
     completedAt: Date | null;
     targetNote: string | null;
     productName: string;
@@ -333,6 +339,8 @@ export interface FertilizeLineData {
      * absent means "no correction on record", which for those rows is true.
      */
     corrected?: boolean;
+    /** «Block / field», set in the whole-farm copy only. */
+    place?: string | null;
     completedAt: Date | null;
     productName: string;
     activeIngredient: string | null;
@@ -367,9 +375,16 @@ export interface ObservationData {
      * inspection that never happened.
      */
     derived: boolean;
+    /** «Block / field», or the blocks of a journal entry. Whole-farm copy only. */
+    place?: string | null;
 }
 
 export interface FarmRecordData {
+    /**
+     * One document for every block: nothing at its head says where a row was,
+     * so its scouting and fertilising tables get a column that does.
+     */
+    wholeFarm?: boolean;
     locationName: string;
     from: string;
     to: string;
@@ -577,6 +592,7 @@ export function deriveObservationsFromSprays(lines: SprayLineData[]): Observatio
             disease: null,
             pest: null,
             derived: true,
+            ...(l.place === undefined ? {} : { place: l.place }),
         }));
 }
 
@@ -854,6 +870,15 @@ function drawLabeledLine(
 // Pure render (DB-free) — draws the whole form from shaped data
 // ─────────────────────────────────────────────────────────────────────
 
+/** The rows with where each one was, in the whole-farm copy; otherwise as they are. */
+function withPlace(
+    data: FarmRecordData,
+    rows: string[][],
+    of: readonly { place?: string | null }[],
+): string[][] {
+    return data.wholeFarm ? rows.map((row, i) => [...row, of[i]?.place ?? '']) : rows;
+}
+
 export function renderFarmRecordDiary(
     doc: PDFKit.PDFDocument,
     data: FarmRecordData,
@@ -947,19 +972,22 @@ export function renderFarmRecordDiary(
         // attribution is unambiguous; with several it prints blank for completion
         // by hand, which is how the pre-printed form arrives anyway. Filling it
         // from an arbitrary field would be the misattribution this work removes.
-        const obsField = data.fields.length === 1 ? data.fields[0] : null;
+        // The whole-farm copy always leaves it blank: its one treated field is not
+        // where the observations were made.
+        const obsField = !data.wholeFarm && data.fields.length === 1 ? data.fields[0] : null;
         const obsHeaderBottom = drawFieldHeaderStrip(
             doc,
             doc.y + 8,
             L.obsFieldHeader,
             buildObsFieldHeaderRow(obsField),
         );
-        const obsRows = buildObservationRows(data.observations);
-        const obsCols: RuledColumn[] = L.obsCols.map(() => ({ weight: 1 }));
+        const obsRows = withPlace(data, buildObservationRows(data.observations), data.observations);
+        const obsHeaders = data.wholeFarm ? [...L.obsCols, L.placeCol] : L.obsCols;
+        const obsCols: RuledColumn[] = obsHeaders.map(() => ({ weight: 1 }));
         drawRuledTable(
             doc,
             obsHeaderBottom + 6,
-            L.obsCols,
+            obsHeaders,
             obsCols,
             obsRows,
             Math.max(0, 8 - obsRows.length),
@@ -1039,18 +1067,19 @@ export function renderFarmRecordDiary(
             width: doc.page.width - doc.page.margins.left - doc.page.margins.right,
             align: 'center',
         });
-        const fertRows = buildFertilizerRows(data.fertilizeLines);
+        const fertRows = withPlace(data, buildFertilizerRows(data.fertilizeLines), data.fertilizeLines);
         const fertCols: RuledColumn[] = [
             { weight: 0.5, align: 'center' },
             { weight: 1.2 },
             { weight: 3 },
             { weight: 1.6, align: 'right' },
             { weight: 1.4, align: 'right' },
+            ...(data.wholeFarm ? [{ weight: 2 }] : []),
         ];
         drawRuledTable(
             doc,
             doc.y + 8,
-            L.fertCols,
+            data.wholeFarm ? [...L.fertCols, L.placeCol] : L.fertCols,
             fertCols,
             fertRows,
             Math.max(0, 6 - fertRows.length),
@@ -1127,6 +1156,36 @@ interface CertSnapshot {
     applicationTechnique?: string | null;
 }
 
+interface MemberCerts {
+    applicatorCertNo: string | null;
+    agronomistCertNo: string | null;
+    agronomistName: string | null;
+}
+
+/**
+ * The certificates one spray line prints (#3801; owner decision, 2026-12-22).
+ *
+ * What was saved with the treatment never changes. Where nothing was saved,
+ * that person's CURRENT membership fills it in: an empty snapshot means the
+ * number was not in the app that day, not that the person had none. The
+ * agronomist's name and number are one person's, so the membership completes
+ * that pair only when it names the same agronomist.
+ */
+export function lineCertificates(
+    cond: CertSnapshot | undefined,
+    member: MemberCerts | undefined,
+): { operatorCertNo: string | null; agronomistName: string | null; agronomistCertNo: string | null } {
+    const name = cond?.agronomistName || null;
+    const certNo = cond?.agronomistCertNo || null;
+    const sameAgronomist =
+        (!name || name === member?.agronomistName) && (!certNo || certNo === member?.agronomistCertNo);
+    return {
+        operatorCertNo: cond?.operatorCertNo || member?.applicatorCertNo || null,
+        agronomistName: name ?? (sameAgronomist ? member?.agronomistName || null : null),
+        agronomistCertNo: certNo ?? (sameAgronomist ? member?.agronomistCertNo || null : null),
+    };
+}
+
 const EMPTY_PROFILE: FarmProfileData = {
     producerName: null,
     eik: null,
@@ -1151,7 +1210,15 @@ const EMPTY_PROFILE: FarmProfileData = {
 export type FarmRecordScope =
     | { kind: 'location'; locationId: string; from: string; to: string }
     /** One treatment, across every block it touched (#1740 item 3). */
-    | { kind: 'treatment'; treatmentGroupId: string };
+    | { kind: 'treatment'; treatmentGroupId: string }
+    /**
+     * Everything the farm recorded in a period, for the copy kept after a
+     * deleted farm is erased. Reads by the lines' own dates rather than by
+     * block, so a treatment whose block link is missing or whose field was
+     * removed is still in it, and takes no row limit: nothing left out here
+     * can be printed again.
+     */
+    | { kind: 'farm'; from: string; to: string };
 
 /**
  * The per-block register over a period — the original entry point, kept so
@@ -1166,18 +1233,36 @@ export async function gatherFarmRecordData(
     return gatherFarmRecord(ctx, { kind: 'location', locationId, from, to });
 }
 
+/**
+ * A value that could not be decrypted reads back as its envelope. Anywhere in
+ * the text, not only at its start: «block / field» joins two.
+ */
+const holdsEnvelope = (text: string | null | undefined): boolean =>
+    text != null && /(?<![A-Za-z0-9])v[12]:[A-Za-z0-9+/=]{16,}/.test(text);
+
+/** Names the field and rows that no key opens. Ids only, so it can be logged. */
+export class DiaryUnreadable extends Error {
+    constructor(field: string, ids: readonly string[]) {
+        const some = ids.slice(0, 20).join(', ') + (ids.length > 20 ? ` and ${ids.length - 20} more` : '');
+        super(`cannot decrypt ${field}${ids.length > 0 ? `: ${some}` : ''}`);
+        this.name = 'DiaryUnreadable';
+    }
+}
+
 export async function gatherFarmRecord(
     ctx: RequestContext,
     scope: FarmRecordScope,
 ): Promise<FarmRecordData> {
     const locationId = scope.kind === 'location' ? scope.locationId : null;
-    const from = scope.kind === 'location' ? scope.from : null;
-    const to = scope.kind === 'location' ? scope.to : null;
+    const wholeFarm = scope.kind === 'farm';
+    const from = scope.kind === 'treatment' ? null : scope.from;
+    const to = scope.kind === 'treatment' ? null : scope.to;
     // Report read-gate (same privilege model as year-on-farm). Read the
     // FarmProfile directly (NOT via getFarmProfile, which requires
     // admin-settings permission) — the Epic B extension still decrypts
     // eik/urn transparently on this read.
     assertCanRead(ctx);
+    assertCanExport(ctx);
     // A treatment-scoped document's period is the treatment's own DAY, which
     // is only known once its lines are read — so these are assigned below for
     // that scope. `toD` is load-bearing beyond the line filter: it also picks
@@ -1224,8 +1309,9 @@ export async function gatherFarmRecord(
         // within the period. By TREATMENT: the tasks carrying the handle —
         // one per block, which is why a treatment-scoped document spans
         // blocks without needing a location at all.
-        const taskIds =
-            locationId != null
+        const taskIds = wholeFarm
+            ? null // Every task: the lines are selected by their date alone.
+            : locationId != null
                 ? (
                       await db.taskLink.findMany({
                           where: {
@@ -1248,11 +1334,11 @@ export async function gatherFarmRecord(
                       })
                   ).map((t) => t.id);
 
-        const lines = taskIds.length
+        const lines = taskIds === null || taskIds.length
             ? await db.operationParcel.findMany({
                   where: {
                       tenantId: ctx.tenantId,
-                      taskId: { in: taskIds },
+                      ...(taskIds === null ? {} : { taskId: { in: taskIds } }),
                       status: 'DONE',
                         // A deleted treatment is GONE from the register, as if
                         // it had never been recorded (owner ruling 2026-10-22,
@@ -1278,7 +1364,7 @@ export async function gatherFarmRecord(
                       // The period narrows a BLOCK register. A treatment is
                       // already one day's work by construction, so filtering
                       // it by a range it defines would be circular.
-                      ...(locationId != null
+                      ...(scope.kind !== 'treatment'
                           ? { completedAt: { gte: fromD, lte: toD } }
                           : {}),
                   },
@@ -1304,7 +1390,12 @@ export async function gatherFarmRecord(
                           },
                       },
                       doseUnit: { select: { symbol: true } },
-                      parcel: { select: { name: true, cropType: true, areaHa: true } },
+                      parcel: {
+                          select: {
+                              name: true, cropType: true, areaHa: true,
+                              location: { select: { name: true } },
+                          },
+                      },
                   },
                   orderBy: { completedAt: 'asc' },
               })
@@ -1315,7 +1406,7 @@ export async function gatherFarmRecord(
         // write stamps them all with the same day — so the first is the day.
         // Falls back to the epoch-wide bounds when a handle resolves to
         // nothing, which the route turns into a 404 before rendering.
-        if (locationId == null) {
+        if (scope.kind === 'treatment') {
             const stamped = lines.find((l) => l.completedAt != null)?.completedAt ?? null;
             if (stamped) {
                 fromD = stamped;
@@ -1327,8 +1418,8 @@ export async function gatherFarmRecord(
         // diary-allow: soft-deleted — deliberate. The spray line itself prints
         // from OperationParcel regardless of the journal entry's lifecycle, and
         // the snapshot frozen at completion is the factual record of who held
-        // which certificate at that moment; falling back to LIVE membership
-        // certs (which may have changed since) would be LESS accurate.
+        // which certificate at that moment; preferring LIVE membership certs
+        // (which may have changed since) would be LESS accurate.
         const lineIds = lines.map((l) => l.id);
         const logs = lineIds.length
             ? await db.logEntry.findMany({
@@ -1346,20 +1437,35 @@ export async function gatherFarmRecord(
                 condByLine.set(le.operationParcelId, le.conditionsJson as CertSnapshot);
             }
         }
+        // The entry's own snapshot first; then what an ERASURE saved on a line
+        // that had no entry to hold it (`OperationParcel.certificatesJson`);
+        // then, through `lineCertificates`, the live membership.
+        const condOf = (l: (typeof lines)[number]): CertSnapshot | undefined => {
+            const own = condByLine.get(l.id);
+            if (own) return own;
+            const saved = l.certificatesJson;
+            return saved && typeof saved === 'object' && !Array.isArray(saved) ? (saved as CertSnapshot) : undefined;
+        };
 
-        // Live-membership fallback for legacy lines with no snapshot.
+        // Live membership for EVERY line with a gap, so what a line prints does
+        // not depend on which other lines are in the document (#3801). The person
+        // is the one the snapshot was taken from: the assignee, else whoever
+        // completed the line LAST. Completing a reopened line retakes the
+        // snapshot but keeps the journal entry, so that entry's author can be
+        // somebody else (#3809).
+        const applicatorOf = (l: (typeof lines)[number]) => l.task.assigneeUserId ?? l.completedByUserId;
         const fallbackUserIds = [
             ...new Set(
                 lines
-                    .filter((l) => !condByLine.get(l.id))
-                    .map((l) => l.task.assigneeUserId)
+                    .filter((l) => {
+                        const c = condOf(l);
+                        return !c?.operatorCertNo || !c.agronomistName || !c.agronomistCertNo;
+                    })
+                    .map(applicatorOf)
                     .filter((v): v is string => Boolean(v)),
             ),
         ];
-        const memberByUser = new Map<
-            string,
-            { applicatorCertNo: string | null; agronomistCertNo: string | null; agronomistName: string | null }
-        >();
+        const memberByUser = new Map<string, MemberCerts>();
         if (fallbackUserIds.length) {
             const members = await db.tenantMembership.findMany({
                 where: { tenantId: ctx.tenantId, userId: { in: fallbackUserIds } },
@@ -1400,10 +1506,13 @@ export async function gatherFarmRecord(
 
         const sprayLines: SprayLineData[] = [];
         const fertilizeLines: FertilizeLineData[] = [];
+        // Two blocks may each have a field «1», so the block is named with it.
+        const placeOf = (pc: { name: string; location: { name: string } | null } | null) =>
+            [pc?.location?.name, pc?.name].filter(Boolean).join(' / ') || null;
         for (const l of lines) {
             const opType = resolveOperationType(l.task);
-            const cond = condByLine.get(l.id);
-            const fb = l.task.assigneeUserId ? memberByUser.get(l.task.assigneeUserId) : undefined;
+            const cond = condOf(l);
+            const fb = memberByUser.get(applicatorOf(l) ?? '');
             const dose = `${Number(l.doseValue)} ${l.doseUnit?.symbol ?? ''}`.trim();
             const areaHa = l.parcel?.areaHa != null ? Number(l.parcel.areaHa) : null;
             const treatedAreaHa = l.treatedAreaHa != null ? Number(l.treatedAreaHa) : null;
@@ -1452,10 +1561,12 @@ export async function gatherFarmRecord(
                     areaHa,
                     treatedAreaHa,
                     corrected,
+                    ...(wholeFarm ? { place: placeOf(l.parcel) } : {}),
                 });
             } else {
                 sprayLines.push({
                     parcelId: l.parcelId,
+                    ...(wholeFarm ? { place: placeOf(l.parcel) } : {}),
                     completedAt: l.completedAt,
                     targetNote: l.targetNote,
                     productName: l.product?.name ?? '',
@@ -1473,9 +1584,7 @@ export async function gatherFarmRecord(
                     // line means "not captured", never zero.
                     quarantineDays:
                         l.quarantinePeriodDays ?? l.product?.quarantinePeriodDays ?? null,
-                    operatorCertNo: cond?.operatorCertNo ?? fb?.applicatorCertNo ?? null,
-                    agronomistName: cond?.agronomistName ?? fb?.agronomistName ?? null,
-                    agronomistCertNo: cond?.agronomistCertNo ?? fb?.agronomistCertNo ?? null,
+                    ...lineCertificates(cond, fb),
                 });
             }
         }
@@ -1495,7 +1604,7 @@ export async function gatherFarmRecord(
                 type: 'OBSERVATION',
                 deletedAt: null,
                 occurredAt: { gte: fromD, lte: toD },
-                OR: [
+                OR: wholeFarm ? undefined : [
                     { locations: { none: {} } },
                     // A treatment-scoped document carries no RECORDED
                     // observations — the issue asks for "only this entry's
@@ -1511,10 +1620,18 @@ export async function gatherFarmRecord(
                     { locations: { some: { locationId: locationId ?? '' } } },
                 ],
             },
-            select: { occurredAt: true, title: true, notes: true },
+            select: {
+                id: true,
+                occurredAt: true,
+                title: true,
+                notes: true,
+                locations: { select: { location: { select: { name: true } } } },
+            },
             orderBy: { occurredAt: 'asc' },
-            take: MAX_OBSERVATION_ROWS,
+            take: wholeFarm ? undefined : MAX_OBSERVATION_ROWS,
         });
+        const unreadable = wholeFarm ? obs.filter((o) => holdsEnvelope(o.notes)).map((o) => o.id) : [];
+        if (unreadable.length > 0) throw new DiaryUnreadable('LogEntry.notes', unreadable);
         const recorded: ObservationData[] = obs.map((o) => ({
             occurredAt: o.occurredAt,
             // `title` is already plain text (sanitizePlainText at the journal
@@ -1524,6 +1641,9 @@ export async function gatherFarmRecord(
             disease: htmlNotesToPlainText(o.notes),
             pest: null,
             derived: false,
+            ...(wholeFarm
+                ? { place: o.locations.map((x) => x.location.name).join(', ') || null }
+                : {}),
         }));
 
         // Recorded observations and rows derived from this document's own
@@ -1562,7 +1682,9 @@ export async function gatherFarmRecord(
         const parcels = await db.parcel.findMany({
             where: {
                 tenantId: ctx.tenantId,
-                deletedAt: null,
+                // A removed field's treatments are still in the lines above, so
+                // the farm's own copy keeps the sheet that names the field.
+                ...(wholeFarm ? {} : { deletedAt: null }),
                 ...(locationId != null
                     ? { locationId }
                     : { id: { in: treatedParcelIds ?? [] } }),
@@ -1576,9 +1698,10 @@ export async function gatherFarmRecord(
                 landDistrict: true,
                 locality: true,
                 produceStore: true,
+                location: { select: { name: true } },
             },
             orderBy: [{ name: 'asc' }, { id: 'asc' }],
-            take: MAX_FIELD_SHEETS,
+            take: wholeFarm ? undefined : MAX_FIELD_SHEETS,
         });
 
         // Култура / Сорт / Дата на сеитба / Предшественик come from the
@@ -1629,19 +1752,79 @@ export async function gatherFarmRecord(
         // `cropPlan.cropType.name` is farm-authored and prints as written.
         const cropLabels = await loadDocumentCropLabels();
 
-        const fields: FieldHeaderData[] = parcels.map((pc) => {
-            const history = historyByParcel.get(pc.id) ?? [];
+        type ParcelRow = (typeof parcels)[number];
+        // What the farmer noted for a field and year in its crop history.
+        const seasons = wholeFarm && parcelIds.length
+            ? await db.parcelCropSeason.findMany({
+                  where: { tenantId: ctx.tenantId, parcelId: { in: parcelIds }, deletedAt: null },
+                  select: { parcelId: true, year: true, cropType: true, sownAt: true, harvestedAt: true },
+              })
+            : [];
+        /**
+         * What the crop history says for that day; `null` when it says nothing,
+         * and a null `label` when it does not settle which crop it was.
+         *
+         * `year` is the HARVEST year. A crop with a sowing date is taken by it.
+         * Without one, this year's crop is certain until September; from then
+         * the field may be harvested, empty or already sown again.
+         */
+        const cropNoted = (parcelId: string, by: Date) => {
+            const year = by.getUTCFullYear();
+            const autumn = by.getUTCMonth() >= 8;
+            const notes = seasons.filter((x) =>
+                x.parcelId === parcelId && !(x.sownAt && x.sownAt > by)
+                && (x.year === year || (x.year === year + 1 && (x.sownAt || autumn))));
+            if (notes.length === 0) return null;
+            const label = (x: (typeof notes)[number]) => cropLabelForDocument(cropLabels, x.cropType);
+            const last = notes
+                .filter((x) => x.sownAt)
+                .sort((x, y) => y.sownAt!.getTime() - x.sownAt!.getTime())[0];
+            const could = last ? [last, ...notes.filter((x) => !x.sownAt && x.year >= last.year)] : notes;
+            const settled = new Set(could.map(label)).size === 1
+                && could.every((x) => !(x.harvestedAt && x.harvestedAt < by)
+                    && (!autumn || x.year > year || x.harvestedAt));
+            return {
+                label: settled ? label(could[0]!) : null,
+                sownAt: settled ? last?.sownAt ?? null : null,
+            };
+        };
+        /** The harvest a crop sown on that day is for. */
+        const harvestYear = (sown: Date) => sown.getUTCFullYear() + (sown.getUTCMonth() >= 7 ? 1 : 0);
+        /** Three weeks apart is one sowing entered in two places. */
+        const isLaterSowing = (a: Date, b: Date) => a.getTime() > b.getTime() + 21 * DAY_MS;
+        /**
+         * Whether the crop history shows, by that day, that a planting is over:
+         * harvested, followed by a later harvest year, or sown over.
+         */
+        const plantingIsOver = (parcelId: string, sown: Date, by: Date) => seasons.some((x) =>
+            x.parcelId === parcelId && !(x.sownAt && x.sownAt > by) && (
+                (x.harvestedAt !== null && x.year >= harvestYear(sown)
+                    && x.harvestedAt > sown && x.harvestedAt < by)
+                || (x.year > harvestYear(sown) && x.year <= by.getUTCFullYear())
+                || (x.sownAt !== null && isLaterSowing(x.sownAt, sown))
+            ));
+        /** One field's strip, from its plantings (newest first) as of `by`. */
+        const headerOf = (pc: ParcelRow, history: PlantingRow[], by: Date): FieldHeaderData => {
             // The crop this sheet is about: the most recent planting that had
             // gone in BY THE END of the reported period. A later one belongs
             // to the next season's register, not this one.
-            const current =
+            const planted =
                 history.find((h) => {
                     const d = sownOn(h);
-                    return d !== null && d <= toD;
+                    return d !== null && d <= by;
                 }) ?? null;
+            // The whole-farm copy also asks the crop history, which knows of
+            // crops that were never planned.
+            const current = wholeFarm && planted && plantingIsOver(pc.id, sownOn(planted)!, by)
+                ? null
+                : planted;
+            const noted = wholeFarm && !current ? cropNoted(pc.id, by) : null;
+            // The field's own label is its crop TODAY. The whole-farm copy
+            // reaches years back and nobody can correct it, so there the crop
+            // stays blank unless something recorded names it for that time.
             const cropName =
                 current?.cropPlan?.cropType?.name ??
-                cropLabelForDocument(cropLabels, pc.cropType);
+                (wholeFarm ? noted?.label ?? null : cropLabelForDocument(cropLabels, pc.cropType));
             // Предшественик — the most recent DIFFERENT crop before it. With
             // nothing currently planted, the last crop grown IS the
             // predecessor, which is why the scan starts at 0 in that case.
@@ -1653,9 +1836,24 @@ export async function gatherFarmRecord(
                     break;
                 }
             }
+            // Which crop came before is known only between two plantings with
+            // nothing else noted in between.
+            if (wholeFarm && predecessor !== null) {
+                const before = sownOn(history.find((h) => h.cropPlan?.cropType?.name === predecessor)!)!;
+                const now = current ? sownOn(current)! : null;
+                const known = [cropName, predecessor];
+                if (!now || seasons.some((x) => {
+                    if (x.parcelId !== pc.id || x.year < harvestYear(before) || x.year > harvestYear(now)) return false;
+                    if (x.year > harvestYear(before) && x.year < harvestYear(now)) return true;
+                    if (x.sownAt) return isLaterSowing(x.sownAt, before) && isLaterSowing(now, x.sownAt);
+                    return !known.includes(cropLabelForDocument(cropLabels, x.cropType));
+                })) {
+                    predecessor = null;
+                }
+            }
             return {
                 parcelId: pc.id,
-                fieldNo: pc.name || null,
+                fieldNo: (wholeFarm ? placeOf(pc) : pc.name) || null,
                 cadastralId: pc.cadastralId,
                 landDistrict: pc.landDistrict,
                 locality: pc.locality,
@@ -1664,11 +1862,44 @@ export async function gatherFarmRecord(
                 variety: current?.variety?.name ?? current?.cropPlan?.variety?.name ?? null,
                 areaHa: pc.areaHa != null ? Number(pc.areaHa) : null,
                 predecessor,
-                sowDate: current ? sownOn(current) : null,
+                sowDate: current ? sownOn(current) : noted?.sownAt ?? null,
             };
-        });
+        };
+
+        /**
+         * The whole-farm copy covers years, so one field can have been treated
+         * under two crops. Each treatment goes under the planting that was in
+         * the ground on ITS day: one sheet per field and planting, in the order
+         * the treatments were done. The lines are pointed at their sheet.
+         */
+        const sheetsByCrop = (pc: ParcelRow): FieldHeaderData[] => {
+            const all = historyByParcel.get(pc.id) ?? [];
+            const sheets = new Map<string, FieldHeaderData>();
+            for (const line of sprayLines) {
+                if (line.parcelId !== pc.id) continue;
+                const by = new Date(line.completedAt ?? toD);
+                // Sown and treated on one day, in whichever order they were typed.
+                by.setUTCHours(23, 59, 59, 999);
+                // A crop sown later is neither this treatment's nor its predecessor.
+                // An undated planting cannot be placed, so it is neither too.
+                const history = all.filter((h) => {
+                    const d = sownOn(h);
+                    return d !== null && d <= by;
+                });
+                const header = headerOf(pc, history, by);
+                const id = [pc.id, header.cropLabel, header.variety, header.sowDate?.getTime(), header.predecessor].join('|');
+                if (!sheets.has(id)) sheets.set(id, { ...header, parcelId: id });
+                line.parcelId = id;
+            }
+            return [...sheets.values()];
+        };
+
+        const fields: FieldHeaderData[] = wholeFarm
+            ? parcels.flatMap(sheetsByCrop)
+            : parcels.map((pc) => headerOf(pc, historyByParcel.get(pc.id) ?? [], toD));
 
         return {
+            ...(wholeFarm ? { wholeFarm } : {}),
             locationName: location?.name ?? '',
             // Days, not the raw inputs: a treatment-scoped document's period is
             // derived above rather than passed in, and the header must print what
@@ -1681,7 +1912,7 @@ export async function gatherFarmRecord(
             observations,
             fields,
         };
-    });
+    }, wholeFarm ? { timeout: 120_000, maxWait: 10_000 } : undefined);
 }
 
 export async function generateFarmRecordDiaryPdf(
@@ -1818,6 +2049,7 @@ export async function generateSeasonDiaryPdf(
     opts: { seasonId: string },
 ): Promise<PDFKit.PDFDocument> {
     assertCanRead(ctx);
+    assertCanExport(ctx);
 
     const { from, to, seasonName, locationIds } = await runInTenantContext(ctx, async (db) => {
         const season = await db.season.findFirst({
@@ -1915,6 +2147,71 @@ export async function generateSeasonDiaryPdf(
     return doc;
 }
 
+export interface WholeFarmDiary {
+    readonly pdf: Buffer;
+    readonly treatments: number;
+    readonly fertilizings: number;
+    readonly observations: number;
+}
+
+/**
+ * The form's own words, less the half-sentence that says earlier values are
+ * kept in the system: this copy outlives every other record of the farm.
+ */
+export const KEPT_COPY_LABELS: DiaryLabels = {
+    ...BG_LABELS,
+    correctedNote:
+        'Забележка: Редовете, отбелязани с (к), са коригирани след първоначалното вписване. '
+        + 'Отпечатаните стойности са актуалните към датата на изготвяне на това копие.',
+};
+
+/**
+ * The whole farm's diary between two instants, or `null` when nothing was
+ * recorded. One section per calendar year, each with its own cover and page
+ * numbers. A section is gathered, drawn and let go before the next, because the
+ * pages of a large farm's three years do not fit in the worker's memory at once.
+ */
+export async function generateWholeFarmDiaryPdf(
+    ctx: RequestContext,
+    opts: { from: Date; to: Date; farmName: string },
+): Promise<WholeFarmDiary | null> {
+    const doc = createPdfDocument({
+        tenantName: opts.farmName,
+        reportTitle: 'Дневник за проведените растителнозащитни мероприятия и торене',
+        reportSubtitle: opts.farmName,
+        generatedAt: new Date().toISOString(),
+        watermark: 'NONE',
+        fontFamily: 'unicode',
+    });
+    let sections = 0;
+    const counts = { treatments: 0, fertilizings: 0, observations: 0 };
+    for (let year = opts.from.getUTCFullYear(); year <= opts.to.getUTCFullYear(); year += 1) {
+        const start = new Date(Math.max(opts.from.getTime(), Date.UTC(year, 0, 1)));
+        const end = new Date(Math.min(opts.to.getTime(), Date.UTC(year + 1, 0, 1) - 1));
+        const data = await gatherFarmRecord(ctx, {
+            kind: 'farm', from: start.toISOString(), to: end.toISOString(),
+        });
+        if (isRegisterEmpty(data)) continue;
+        // Such a copy would look complete and say nothing, and the key goes next.
+        for (const [name, value] of Object.entries(data.profile)) {
+            if (holdsEnvelope(value)) throw new DiaryUnreadable(`FarmProfile.${name}`, []);
+        }
+        if (holdsEnvelope(JSON.stringify(data))) throw new DiaryUnreadable('another field', []);
+        if (sections > 0) doc.addPage({ size: 'A4', layout: 'portrait' });
+        // The cover's period line names the farm: a producer's own details may
+        // never have been filled in, and there is no block to name.
+        renderFarmRecordDiary(doc, { ...data, locationName: opts.farmName }, KEPT_COPY_LABELS, false);
+        stampPageNumbers(doc, KEPT_COPY_LABELS);
+        doc.flushPages();
+        sections += 1;
+        counts.treatments += data.sprayLines.length;
+        counts.fertilizings += data.fertilizeLines.length;
+        counts.observations += data.observations.filter((o) => !o.derived).length;
+    }
+    if (sections === 0) return null;
+    return { pdf: await collectPdfBuffer(doc), ...counts };
+}
+
 /**
  * Generate the ДНЕВНИК and PERSIST it as a FileRecord (domain 'reports') —
  * the single save seam shared by the manual route (`save:true`) and the
@@ -1945,8 +2242,11 @@ export async function saveFarmRecordDiary(
     const writeResult = await storage.write(pathKey, pdfBuffer, {
         mimeType: 'application/pdf',
     });
-    const fileRecord = (await runInTenantContext(ctx, (db) =>
-        db.fileRecord.create({
+    const fileRecord = (await recordingStoredObjects(ctx.tenantId, [pathKey], () => runInTenantContext(ctx, async (db) => {
+        // Not through `createPending` (this row is born STORED), so the farm's
+        // storage ceiling is asked for by name.
+        await reserveTenantStorage(db, ctx.tenantId, writeResult.sizeBytes);
+        return db.fileRecord.create({
             data: {
                 tenantId: ctx.tenantId,
                 pathKey,
@@ -1961,8 +2261,8 @@ export async function saveFarmRecordDiary(
                 domain: 'reports',
                 scanStatus: 'SKIPPED',
             },
-        }),
-    )) as { id: string };
+        });
+    }))) as { id: string };
 
     return { fileRecordId: fileRecord.id, fileName };
 }

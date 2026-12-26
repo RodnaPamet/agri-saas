@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 
@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { NucleoPhoto } from '@/components/ui/icons/nucleo';
 import { Heading } from '@/components/ui/typography';
+import { readAsDataUrl } from '@/lib/image/read-as-data-url';
 import { discardSharedPhoto, readSharedPhoto } from '@/lib/pwa/share-stash';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 
@@ -27,10 +28,12 @@ import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 type Phase =
     | { kind: 'reading' }
     | { kind: 'none' }
-    | { kind: 'ready'; file: File; previewUrl: string }
-    | { kind: 'sending'; file: File; previewUrl: string }
-    | { kind: 'shown'; hint: PhotoHintView; previewUrl: string }
-    | { kind: 'error'; file: File; previewUrl: string; message: string };
+    | { kind: 'ready'; file: File; previewUrl: string | null }
+    /** The consent check is out; the photo has not left, so «cancel» still works. */
+    | { kind: 'asking'; file: File; previewUrl: string | null }
+    | { kind: 'sending'; file: File; previewUrl: string | null }
+    | { kind: 'shown'; hint: PhotoHintView; previewUrl: string | null }
+    | { kind: 'error'; file: File; previewUrl: string | null; message: string };
 
 export function ShareClient({
     tenantSlug,
@@ -46,22 +49,25 @@ export function ShareClient({
     const apiUrl = useTenantApiUrl();
     const href = useTenantHref();
     const [phase, setPhase] = useState<Phase>({ kind: 'reading' });
+    // The one run under way, from the tap to the answer. A ref, not the phase:
+    // two taps in one frame both read the old phase.
+    const underWay = useRef<object | null>(null);
 
     useEffect(() => {
         let cancelled = false;
-        let url: string | null = null;
-        void readSharedPhoto().then((shared) => {
+        void readSharedPhoto().then(async (shared) => {
             if (cancelled) return;
             if (!shared) {
                 setPhase({ kind: 'none' });
                 return;
             }
-            url = URL.createObjectURL(shared.file);
-            setPhase({ kind: 'ready', file: shared.file, previewUrl: url });
+            // Without a preview the photo can still be sent.
+            const previewUrl = await readAsDataUrl(shared.file).catch(() => null);
+            if (!cancelled) setPhase({ kind: 'ready', file: shared.file, previewUrl });
         });
         return () => {
             cancelled = true;
-            if (url) URL.revokeObjectURL(url);
+            underWay.current = null; // left the page: an unsent photo does not go
         };
     }, []);
 
@@ -71,10 +77,24 @@ export function ShareClient({
 
     async function askHint() {
         if (phase.kind !== 'ready' && phase.kind !== 'error') return;
+        // Busy BEFORE the consent check, which may wait on the network: a
+        // second tap meanwhile would send, and pay for, the photo twice.
+        if (underWay.current) return;
+        const mine = {};
+        underWay.current = mine;
+        const before = phase;
         const { file, previewUrl } = phase;
-        if (!(await ensure())) return;
+        setPhase({ kind: 'asking', file, previewUrl });
+        const agreed = await ensure();
+        if (underWay.current !== mine) return; // cancelled while waiting
+        if (!agreed) {
+            underWay.current = null;
+            setPhase(before);
+            return;
+        }
         setPhase({ kind: 'sending', file, previewUrl });
         const outcome = await sendPhotoHint(tenantSlug, apiUrl('/photo-hint'), file);
+        underWay.current = null;
         if (outcome.kind === 'shown') {
             await discardSharedPhoto();
             setPhase({ kind: 'shown', hint: outcome.hint, previewUrl });
@@ -84,9 +104,12 @@ export function ShareClient({
     }
 
     async function cancel() {
+        underWay.current = null;
         await discardSharedPhoto();
         router.push(href('/dashboard'));
     }
+
+    const busy = phase.kind === 'asking' || phase.kind === 'sending';
 
     if (phase.kind === 'reading') {
         return (
@@ -125,13 +148,15 @@ export function ShareClient({
                 <p className="text-content-muted">{t('subtitle')}</p>
             </div>
 
-            {/* eslint-disable-next-line @next/next/no-img-element -- an object URL of the person's own shared photo; next/image cannot load a blob: URL. */}
-            <img
-                src={phase.previewUrl}
-                alt={t('previewAlt')}
-                id="share-preview"
-                className="max-h-[40svh] w-auto rounded-lg border border-border-subtle object-contain"
-            />
+            {phase.previewUrl && (
+                // eslint-disable-next-line @next/next/no-img-element -- the person's own shared photo, read on the device; there is no remote address to optimise.
+                <img
+                    src={phase.previewUrl}
+                    alt={t('previewAlt')}
+                    id="share-preview"
+                    className="max-h-[40svh] w-auto rounded-lg border border-border-subtle object-contain"
+                />
+            )}
 
             {phase.kind === 'shown' ? (
                 <div className="space-y-default">
@@ -154,8 +179,8 @@ export function ShareClient({
                             variant="primary"
                             icon={<NucleoPhoto className="size-4" />}
                             onClick={() => void askHint()}
-                            loading={phase.kind === 'sending'}
-                            disabled={phase.kind === 'sending'}
+                            loading={busy}
+                            disabled={busy}
                             id="share-photo-hint"
                         >
                             {t('askHint')}

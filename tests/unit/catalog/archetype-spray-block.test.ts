@@ -21,13 +21,15 @@
  *    exactly the data it exists to clean up.
  */
 const mockDb = {
+    // The stock lock, taken before the audit row of a line with a product.
+    $executeRawUnsafe: jest.fn(async () => 1),
     operationParcel: { findFirst: jest.fn(), updateMany: jest.fn(), update: jest.fn(), count: jest.fn() },
     task: { findFirst: jest.fn(), update: jest.fn() },
     // Touched after the status flip — the cert snapshot and the
     // already-applied check. Mocked so the ALLOWED paths reach the end
     // rather than dying past the assertion under test.
     tenantMembership: { findUnique: jest.fn() },
-    logEntry: { findUnique: jest.fn() },
+    logEntry: { findUnique: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
 };
 jest.mock('@/lib/db-context', () => ({
     __esModule: true,
@@ -41,6 +43,14 @@ jest.mock('../../../src/app-layer/usecases/inventory', () => ({
     // The stock/journal side effect of completing a spray. Not under test
     // here, and letting it run would exercise inventory against a mock db.
     recordInputApplication: jest.fn(async () => ({ journalEntryId: null })),
+}));
+jest.mock('../../../src/app-layer/usecases/stock-use-sync', () => ({
+    // The same for what the store gives or takes back when a line changes.
+    syncInputConsumption: jest.fn(async () => ({ lines: new Map() })),
+}));
+jest.mock('../../../src/app-layer/usecases/harvest-lineage', () => ({
+    // Re-reads the harvests around a harvest activity. Not under test here.
+    relinkFieldHarvests: jest.fn(async () => ({ lots: 0, linksAdded: 0 })),
 }));
 jest.mock('@/lib/observability', () => ({
     traceAgUsecase: (_n: string, _c: unknown, fn: () => unknown) => fn(),

@@ -3,7 +3,10 @@
 import { useTranslations } from 'next-intl';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { useAiConsentGate } from '@/components/ai/ai-consent';
+import {
+    AiExtraDataInvitation,
+    useAiConsentGate,
+} from '@/components/ai/ai-consent';
 import { ApiClientError } from '@/lib/api-client';
 import { Heading } from '@/components/ui/typography';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
@@ -40,6 +43,11 @@ export function FieldBriefingCard() {
     // 2026-12-21). That refusal is a QUESTION, not a failure: offer the
     // one-time consent screen rather than hiding the card silently.
     if (error instanceof ApiClientError && error.code === 'AI_CONSENT_REQUIRED') {
+        // The refusal itself cleared this page's "agreed" memo
+        // (`parseApiError`), so `ensure()` asks.
+        const askAgain = async () => {
+            if (await ensure()) await mutate();
+        };
         return (
             <Card>
                 <div className="space-y-default" id="field-briefing-consent">
@@ -48,14 +56,31 @@ export function FieldBriefingCard() {
                     <Button
                         variant="secondary"
                         id="field-briefing-consent-enable"
-                        onClick={async () => {
-                            if (await ensure()) await mutate();
-                        }}
+                        onClick={askAgain}
                     >
                         {tc('enable')}
                     </Button>
                 </div>
                 {dialog}
+            </Card>
+        );
+    }
+
+    // AI features are on, the second switch is not (owner ruling 2026-12-22):
+    // the briefing is made from the farm's data, so it needs «Асистентът да
+    // вижда данните на стопанството». Invite, with that switch's own words.
+    if (error instanceof ApiClientError && error.code === 'AI_EXTRA_DATA_CONSENT_REQUIRED') {
+        return (
+            <Card>
+                <div className="space-y-default" id="field-briefing-extra-consent">
+                    <Heading level={3}>{t('title')}</Heading>
+                    <AiExtraDataInvitation
+                        lead={tc('briefingExtra')}
+                        onEnabled={async () => {
+                            await mutate();
+                        }}
+                    />
+                </div>
             </Card>
         );
     }
@@ -128,8 +153,8 @@ export function FieldBriefingCard() {
 
                 {/* W2/#90 — a grounded answer whose sources are invisible reads
                     exactly like an ungrounded one. `data.sources` is empty
-                    whenever retrieval found nothing (no crop mapped yet, or a
-                    keyword-only miss) — the footer simply doesn't render, it
+                    whenever the knowledge base has no passage about the farm's
+                    crop, or no crop is mapped yet — the footer simply doesn't render, it
                     never claims a grounding that didn't happen. `?? []` covers
                     a Redis-cached payload written by a pre-W1 deploy (up to the
                     6h cache TTL) that predates this field. */}

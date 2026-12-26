@@ -1,15 +1,17 @@
 /**
- * POST /api/t/[tenantSlug]/knowledge/ask behind `ai.advisor-routing` (#3505).
+ * POST /api/t/[tenantSlug]/knowledge/ask always answers through the safety
+ * advisor (#3505; the `ai.advisor-routing` flag retired 2026-12-24).
  *
- * Mocks only what needs a database or a model: the tenant context, the flag,
- * the knowledge-base usecase and the advisor's audit sink. The REAL
+ * Mocks only what needs a database or a model: the tenant context, the flag
+ * table, the knowledge-base usecase and the advisor's audit sink. The REAL
  * `askAdvisor`, the real guard, the real classifier and the real disclaimer
- * run, so a Bulgarian dosage question with the flag ON is graded on what the
- * route actually returns.
+ * run, so a Bulgarian dosage question is graded on what the route returns.
  *
- * OFF is asserted as the exact pre-#3505 body: `{ answer, sources }` and not
- * one key more. That is the "unchanged behaviour" half, and a test that only
- * checked `answer` would pass with the advisor's optional members leaking.
+ * Every flag reads OFF here, which is what the all-flags kill switch does and
+ * what a missing row does. This file used to assert that the off state
+ * returned a dose answer with no intent, no fallback and no disclaimer; the
+ * owner ruled that layer permanent, so the same questions now assert the
+ * opposite.
  */
 import { NextRequest } from 'next/server';
 
@@ -23,7 +25,7 @@ const auditMock = jest.fn<Promise<void>, unknown[]>(async () => undefined);
 // tests/unit/ai-consent-route.test.ts covers the gate itself.
 jest.mock('@/lib/legal/ai-consent', () => ({
     ...jest.requireActual('@/lib/legal/ai-consent'),
-    assertAiConsent: jest.fn(async () => undefined),
+    assertAiConsent: jest.fn(async () => ({ extraData: true })),
 }));
 
 jest.mock('@/app-layer/context', () => ({
@@ -52,6 +54,7 @@ import {
     SAFE_FALLBACK_ANSWER_BG,
 } from '@/app-layer/ai/safety/disclaimer';
 import { NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
+import { assertAiConsent } from '@/lib/legal/ai-consent';
 
 const CHUNK = {
     id: 'c1',
@@ -78,37 +81,14 @@ beforeEach(() => {
     getTenantCtxMock.mockResolvedValue(ctx);
 });
 
-describe('flag OFF — the route is the knowledge base, unchanged', () => {
+describe('with every flag off, the answer still goes through the safety advisor', () => {
     beforeEach(() => isFeatureEnabledMock.mockResolvedValue(false));
 
-    it('returns exactly { answer, sources } from askKnowledgeBase', async () => {
-        askKnowledgeBaseMock.mockResolvedValue({ answer: 'Отговор [1]', sources: [CHUNK] });
-        const res = await call('Каква е дозата на глифозат на декар?');
-        expect(res.status).toBe(200);
-        const body = await res.json();
-        expect(body).toEqual({
-            answer: 'Отговор [1]',
-            sources: [{ id: 'c1', source: CHUNK.source, sourceType: 'TENANT', language: 'bg' }],
-        });
-        expect(Object.keys(body).sort()).toEqual(['answer', 'sources']);
-        expect(auditMock).not.toHaveBeenCalled();
-    });
-
-    it('reads the flag by its literal key with the caller', async () => {
+    it('and no flag is asked', async () => {
         askKnowledgeBaseMock.mockResolvedValue({ answer: 'x', sources: [] });
         await call('Кога да сея?');
-        expect(isFeatureEnabledMock).toHaveBeenCalledWith('ai.advisor-routing', ctx.userId);
+        expect(isFeatureEnabledMock).not.toHaveBeenCalled();
     });
-
-    it('a high-stakes question with no sources keeps the plain "not in my sources"', async () => {
-        askKnowledgeBaseMock.mockResolvedValue({ answer: NO_SOURCES_ANSWER, sources: [] });
-        const body = await (await call('Каква е дозата на декар?')).json();
-        expect(body).toEqual({ answer: NO_SOURCES_ANSWER, sources: [] });
-    });
-});
-
-describe('flag ON — the route goes through the safety advisor', () => {
-    beforeEach(() => isFeatureEnabledMock.mockResolvedValue(true));
 
     it('a Bulgarian dosage question gets its intent and the Bulgarian disclaimer, answer unchanged', async () => {
         askKnowledgeBaseMock.mockResolvedValue({ answer: 'Отговор [1]', sources: [CHUNK] });
@@ -141,6 +121,26 @@ describe('flag ON — the route goes through the safety advisor', () => {
         expect(auditMock.mock.calls[0][2]).toBe('regulatory');
     });
 
+    it('the model answering "not in my sources" over retrieved passages is refused the same way', async () => {
+        askKnowledgeBaseMock.mockResolvedValue({ answer: NO_SOURCES_ANSWER, sources: [CHUNK] });
+        const body = await (await call('Колко Раундъп да сложа на декар?')).json();
+        expect(body).toEqual({
+            answer: SAFE_FALLBACK_ANSWER_BG,
+            sources: [],
+            intent: 'dosage',
+            disclaimer: ADVISORY_DISCLAIMER_BG,
+        });
+        expect(auditMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('an invented dose never reaches the farmer', async () => {
+        askKnowledgeBaseMock.mockResolvedValue({ answer: 'Пръскайте с 900 мл/дка [1].', sources: [CHUNK] });
+        const body = await (await call('Каква е дозата на глифозат на декар?')).json();
+        expect(body.answer).toBe(SAFE_FALLBACK_ANSWER_BG);
+        askKnowledgeBaseMock.mockResolvedValue({ answer: 'По 300 мл/дка [1].', sources: [CHUNK] });
+        expect((await (await call('Каква е дозата на глифозат на декар?')).json()).answer).toBe('По 300 мл/дка [1].');
+    });
+
     it('a general question keeps the knowledge base answer, with the disclaimer', async () => {
         askKnowledgeBaseMock.mockResolvedValue({ answer: NO_SOURCES_ANSWER, sources: [] });
         const body = await (await call('When should I plant tomatoes?')).json();
@@ -151,5 +151,19 @@ describe('flag ON — the route goes through the safety advisor', () => {
             disclaimer: ADVISORY_DISCLAIMER,
         });
         expect(auditMock).not.toHaveBeenCalled();
+    });
+});
+
+/*
+ * The farm's OWN articles are searched only with the second switch on: the
+ * excerpts go to the AI provider with the question. The route forwards the
+ * scope the consent gate returned.
+ */
+describe('own articles follow «Асистентът да вижда данните на стопанството»', () => {
+    it.each([false, true])('extraData %s', async (extraData) => {
+        jest.mocked(assertAiConsent).mockResolvedValueOnce({ extraData });
+        askKnowledgeBaseMock.mockResolvedValue({ answer: 'x', sources: [] });
+        await call('Кога да сея?');
+        expect(askKnowledgeBaseMock.mock.calls[0][2]).toEqual({ includeOwn: extraData });
     });
 });

@@ -50,7 +50,8 @@ export function formatBytesIn(locale: string, bytes: number): string {
         }).format(v);
     if (bytes < 1024) return `${nf(bytes, 0)} B`;
     if (bytes < 1024 * 1024) return `${nf(bytes / 1024, 1)} KB`;
-    return `${nf(bytes / (1024 * 1024), 1)} MB`;
+    if (bytes < 1024 ** 3) return `${nf(bytes / 1024 ** 2, 1)} MB`;
+    return `${nf(bytes / 1024 ** 3, 1)} GB`;
 }
 
 /** A whole number in the reader's locale — «10 000», not «10000». */
@@ -70,7 +71,7 @@ export function formatCountIn(locale: string, n: number): string {
  * `null` means the code's sentence takes no interpolation.
  */
 const BYTE_PARAMS = new Set(['sizeBytes', 'limitBytes', 'unpackedBytes']);
-const COUNT_PARAMS = new Set(['count', 'limit', 'vertices', 'skipped']);
+const COUNT_PARAMS = new Set(['count', 'total', 'limit', 'vertices', 'skipped']);
 
 /**
  * Every code this module has a sentence for.
@@ -87,6 +88,9 @@ export const KNOWN_REFUSAL_CODES = [
     'SPATIAL_ARCHIVE_UNPACKS_TOO_LARGE',
     'UPLOAD_BODY_TOO_LARGE',
     'UPLOAD_LENGTH_REQUIRED',
+    // The scan verdict the job asks for again before it opens the file.
+    'FILE_SCAN_PENDING',
+    'FILE_SCAN_REJECTED',
     // The file could not be read.
     'SPATIAL_FILE_UNREADABLE',
     'SPATIAL_KMZ_NO_KML',
@@ -98,9 +102,12 @@ export const KNOWN_REFUSAL_CODES = [
     'SPATIAL_PARCEL_TOO_COMPLEX',
     'SPATIAL_IMPORT_TOO_COMPLEX',
     'SPATIAL_PARSE_TIMEOUT',
+    'SPATIAL_FILE_TOO_COMPLEX',
     // The write stage.
     'SPATIAL_GEOMETRY_UNPARSEABLE',
     'SPATIAL_GEOMETRY_INVALID',
+    // Not a fault of the file: a question, which the form asks (#3973).
+    'SPATIAL_IMPORT_LEAVES_OUT',
     // Server faults — a sentence that does not blame the farmer's file.
     'SPATIAL_IMPORT_INTERNAL',
     // The cadastre walk.

@@ -55,6 +55,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import prisma from '@/lib/prisma';
 import { hashPassword, validatePasswordPolicy } from '@/lib/auth/passwords';
+import { assertPasswordAccountsOpen } from '@/lib/auth/password-accounts';
 import { isDisposableEmail } from '@/lib/auth/disposable-email';
 import { checkPasswordAgainstHIBP } from '@/lib/security/password-check';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
@@ -85,6 +86,7 @@ const SAME_ANSWER = { ok: true } as const;
 
 export const POST = withApiErrorHandling(
     async (req: NextRequest) => {
+        assertPasswordAccountsOpen();
         let body: unknown;
         try {
             body = await req.json();

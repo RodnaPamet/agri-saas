@@ -51,6 +51,7 @@ import { createPrivateKey, sign as cryptoSign } from 'node:crypto';
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
 import { TransportOutcome, noSend } from './transport-outcome';
+import { withoutEndedSessions } from './ended-sessions';
 import { runInTenantContext } from '@/lib/db-context';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import type { RequestContext } from '@/app-layer/types';
@@ -162,6 +163,8 @@ interface DeviceRow {
     id: string;
     deviceToken: string;
     apnsEnvironment: 'DEVELOPMENT' | 'PRODUCTION' | null;
+    /** The session that registered it; null when that is not known. */
+    userSessionId: string | null;
 }
 
 /**
@@ -185,9 +188,10 @@ export async function sendApnsToUser(
                 // `platform: 'IOS'` is load-bearing, not tidiness: this table
                 // holds Web Push rows too, and they have no device token.
                 where: { userId: recipientUserId, platform: 'IOS', deviceToken: { not: null } },
-                select: { id: true, deviceToken: true, apnsEnvironment: true },
+                select: { id: true, deviceToken: true, apnsEnvironment: true, userSessionId: true },
             }),
         ) as DeviceRow[];
+        rows = await withoutEndedSessions(recipientUserId, 'IOS', rows);
     } catch (err) {
         logger.warn('apns.device_read_failed', {
             component: 'apns',
@@ -249,13 +253,14 @@ export async function sendApnsToPerson(
                 // the tenant-scoped sibling: this table holds Web Push rows
                 // too, and they have no device token.
                 where: { userId: recipientUserId, platform: 'IOS', deviceToken: { not: null } },
-                select: { id: true, deviceToken: true, apnsEnvironment: true },
+                select: { id: true, deviceToken: true, apnsEnvironment: true, userSessionId: true },
                 // A bound, because this read is no longer narrowed by a tenant.
-                // 25 matches the Web Push sibling's `take`.
-                take: 25,
+                // The Web Push sibling's `take`, for its reason: rows are
+                // farms times phones, before the dedupe.
+                take: 200,
             }),
         );
-        rows = dedupeByToken(raw as DeviceRow[]);
+        rows = dedupeByToken(await withoutEndedSessions(recipientUserId, 'IOS', raw as DeviceRow[]));
     } catch (err) {
         logger.warn('apns.device_read_failed', {
             component: 'apns',

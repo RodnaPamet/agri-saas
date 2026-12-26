@@ -4,13 +4,16 @@ import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startText } from '@/lib/assistant/form-start';
+import { useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
 import { useTenantSWR, usePrefetchTenant } from '@/lib/hooks/use-tenant-swr';
-import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
-import { apiPost } from '@/lib/api-client';
+import { usePermissions, useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { Heading } from '@/components/ui/typography';
 import { Modal } from '@/components/ui/modal';
 import { SeuExportDialog } from '@/components/agro/SeuExportDialog';
@@ -23,6 +26,7 @@ import { Fab } from '@/components/ui/fab';
 import { PullToRefresh } from '@/components/ui/hooks';
 import { ScrollToTop } from '@/components/ui/scroll-to-top';
 import { Plus } from '@/components/ui/icons/nucleo';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 interface LocationItem {
     id: string;
@@ -35,6 +39,7 @@ interface LocationItem {
 export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
     const t = useTranslations('locations');
     const tCommon = useTranslations('common');
+    const tTables = useTranslations('tables');
     const buildUrl = useTenantApiUrl();
     const prefetchData = usePrefetchTenant();
     const router = useRouter();
@@ -54,18 +59,44 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
     const tSeu = useTranslations('ag.seuExport');
     const [showStreetSlope, setShowStreetSlope] = useState(false);
     const tStreet = useTranslations('ag.streetSlope');
-    const { isPlatformTenant } = useTenantContext();
+    const { isPlatformTenant, permissions } = useTenantContext();
+    const canExport = usePermissions().reports.export;
     const [name, setName] = useState('');
+    const writeKey = useWriteKey();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+
+    // What the assistant left for this page (#3891). As for the button that
+    // opens the same form, whether the person may add a block is the server's answer.
+    const { start: blockStart, done: forgetStart } = useFormStart('block', true);
+    const [filled, setFilled] = useState(false);
+    useFillOnce(
+        blockStart,
+        true,
+        (blockStart) => {
+            setName(startText(blockStart.values, 'name') ?? '');
+            setError(null);
+            setFilled(true);
+            setShowNew(true);
+        },
+        forgetStart,
+    );
+    // An assistant's name must not stay behind in the form the person opens next.
+    const showForm: React.Dispatch<React.SetStateAction<boolean>> = (next) => {
+        setShowNew(next);
+        if (!filled || (typeof next === 'function' ? next(true) : next)) return;
+        setFilled(false);
+        setName('');
+    };
 
     const create = async (e: React.FormEvent) => {
         e.preventDefault();
         setBusy(true);
         setError(null);
         try {
-            await apiPost(buildUrl('/locations'), { name });
+            await writeKey.post(buildUrl('/locations'), { name });
             setShowNew(false);
+            setFilled(false);
             setName('');
             await mutate();
         } catch (err) {
@@ -123,11 +154,16 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
                     </div>
                     <div className="flex items-center gap-compact">
                         {/* The whole farm's СЕУ pack (#3540); a block's own is in its page's menu. */}
-                        <Button variant="secondary" size="sm" onClick={() => setShowSeu(true)}>{tSeu('menuItem')}</Button>
+                        {canExport ? (
+                            <Button variant="secondary" size="sm" onClick={() => setShowSeu(true)}>{tSeu('menuItem')}</Button>
+                        ) : null}
                         {/* Worldwide street slope (#3597) — the platform farm only (owner 2026-12-19). */}
                         {isPlatformTenant ? (
                             <Button id="street-slope-open" variant="secondary" size="sm" onClick={() => setShowStreetSlope(true)}>{tStreet('menuItem')}</Button>
                         ) : null}
+                        {permissions.canWrite && (
+                            <Link href={`/t/${tenantSlug}/tables`} className={buttonVariants({ variant: 'secondary', size: 'sm' })}>{tTables('title')}</Link>
+                        )}
                         <Button variant="primary" size="sm" onClick={() => setShowNew(true)}>{t('newLocation')}</Button>
                     </div>
                 </div>
@@ -197,10 +233,11 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
                 </AsyncState>
             </ListPageShell.Body>
 
-            <Modal showModal={showNew} setShowModal={setShowNew} size="md" title={t('modalTitle')} description={t('modalDescription')}>
+            <Modal showModal={showNew} setShowModal={showForm} size="md" title={t('modalTitle')} description={t('modalDescription')}>
                 <Modal.Header title={t('modalTitle')} description={t('modalHeaderDescription')} />
                 <Modal.Form id="new-location-form" onSubmit={create}>
                     <Modal.Body>
+                        <FilledByAssistant shown={filled} />
                         {error && (
                             <div role="alert" className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error">
                                 {error}
@@ -211,7 +248,7 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
                         </FormField>
                     </Modal.Body>
                     <Modal.Actions>
-                        <Button variant="secondary" size="sm" type="button" onClick={() => setShowNew(false)}>{tCommon('cancel')}</Button>
+                        <Button variant="secondary" size="sm" type="button" onClick={() => showForm(false)}>{tCommon('cancel')}</Button>
                         <Button variant="primary" size="sm" type="submit" loading={busy} disabled={!name || busy}>{tCommon('create')}</Button>
                     </Modal.Actions>
                 </Modal.Form>

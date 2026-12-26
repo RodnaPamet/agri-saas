@@ -40,6 +40,7 @@ async function signInWithCredentials(
     page: Page,
     email: string,
     password: string,
+    landing: RegExp = /\/(tenants|t\/[^/]+\/dashboard)/,
 ): Promise<string> {
     await safeGoto(page, '/login', { waitUntil: 'domcontentloaded', timeout: 60_000 });
 
@@ -68,10 +69,7 @@ async function signInWithCredentials(
     await credentialsForm.locator('input[type="password"]').fill(password);
     await credentialsForm.locator('button[type="submit"]').click();
 
-    await page.waitForURL(/\/(tenants|t\/[^/]+\/dashboard)/, {
-        waitUntil: 'domcontentloaded',
-        timeout: 60_000,
-    });
+    await page.waitForURL(landing, { waitUntil: 'domcontentloaded', timeout: 60_000 });
     return page.url();
 }
 
@@ -138,8 +136,11 @@ test.describe('Invitation journey (Epic 1)', () => {
             );
 
             expect(result.status).toBe(201);
-            expect(result.invite?.token).toBeTruthy();
-            expect(result.url).toContain('/invite/');
+            // Only a digest is stored, so the token exists in the link alone
+            // and the invite itself carries neither of them.
+            expect(result.invite?.id).toBeTruthy();
+            expect(result.invite).not.toHaveProperty('token');
+            expect(result.url).toMatch(/^\/invite\/[\w-]{20,}$/);
             invitePath = result.url as string;
         });
 
@@ -310,6 +311,57 @@ test.describe('Invitation journey (Epic 1)', () => {
     });
 
     // Independent — needs no tenant, no shared state.
+    test('somebody already signed in accepts and the farm opens', async ({
+        authedPage,
+        isolatedTenant,
+        browser,
+    }) => {
+        const email = `r5-signedin-${Date.now()}@e2e.test`;
+        const password = `InvT3st!${Date.now()}`;
+        await prisma.user.create({
+            data: {
+                email,
+                emailHash: hashForLookup(email),
+                name: 'Signed-in invitee',
+                passwordHash: await hashPassword(password),
+                emailVerified: new Date(),
+                acceptedTermsAt: new Date(),
+                acceptedTermsVersion: TERMS_VERSION,
+                accessGrantedAt: new Date(),
+            },
+        });
+
+        const ctx: BrowserContext = await browser.newContext();
+        const page = await ctx.newPage();
+        try {
+            // Signed in BEFORE the invitation exists, so the cookie names no farm.
+            await signInWithCredentials(page, email, password, /\/(tenants|no-tenant)/);
+
+            const invitePath = await authedPage.evaluate(
+                async ({ slug, to }: { slug: string; to: string }) => {
+                    const res = await fetch(`/api/t/${slug}/admin/invites`, {
+                        method: 'POST',
+                        credentials: 'include',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ email: to, role: 'EDITOR' }),
+                    });
+                    return ((await res.json()) as { url: string }).url;
+                },
+                { slug: isolatedTenant.tenantSlug, to: email },
+            );
+
+            await safeGoto(page, invitePath, { waitUntil: 'domcontentloaded' });
+            await page.getByRole('button', { name: /Accept invitation|Приемане на поканата/ }).click();
+            await page.waitForURL(`**/t/${isolatedTenant.tenantSlug}/dashboard`, {
+                waitUntil: 'domcontentloaded',
+                timeout: 60_000,
+            });
+            await expect(page.locator('aside')).toBeVisible({ timeout: 30_000 });
+        } finally {
+            await ctx.close();
+        }
+    });
+
     test('invalid token shows a clear error on the preview page', async ({
         browser,
     }) => {

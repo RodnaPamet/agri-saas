@@ -73,10 +73,18 @@
  *
  * ## `settledAt` is stamped for two different reasons
  *
- * After a successful send, and when the person has NO transport at all —
- * because nothing will ever deliver those rows and every later run would
- * reach the same conclusion, so leaving them would grow the table without
- * bound. A send that THROWS leaves them NULL, which is the per-row retry.
+ * After a successful send, and when nothing will ever deliver those rows: the
+ * person has NO transport at all, or may no longer be told about any of them.
+ * Every later run would reach the same conclusion, so leaving them would grow
+ * the table without bound. A send that THROWS leaves them NULL, which is the
+ * per-row retry.
+ *
+ * ## Each held item is asked about again — #3793
+ *
+ * The night is eight hours long, so `recheckPushItems` drops what the person
+ * may no longer be told about (muted, blocked, removed, retracted, account or
+ * flag gone) BEFORE anything is counted. The number they read and the link
+ * both come from what is left.
  */
 import type { PersonPushDeferralKind } from '@prisma/client';
 
@@ -84,6 +92,7 @@ import { enqueue } from '@/app-layer/jobs/queue';
 import { prisma } from '@/lib/prisma';
 import type { PersonPushSummaryPayload } from '@/app-layer/jobs/types';
 import { resolvePersonDelivery } from '@/app-layer/notifications/person-delivery';
+import { MAX_RECHECK_ITEMS, recheckPushItems } from '@/app-layer/notifications/push-recheck';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { translateFor } from '@/lib/i18n/server-messages';
@@ -139,13 +148,10 @@ export const FOR_YOU_PATH = '/channels/for-you';
 /**
  * Where the summary push lands, farm-relative, or null for "just open the app".
  *
- * `offSurfaceCount` is the number of unsettled rows whose kind «За Вас» does
- * NOT render, and it is a COUNT rather than a scan of `rows` because `rows` is
- * `take: 2` — enough to answer "is there exactly one", which is all the
- * original rule needed, and not enough to answer "is every one of them channel
- * activity". Reading the kinds off those two rows would send a night of two
- * mentions and one DM to a page showing two of its three items, and the third
- * would be the one a farmer was actually waiting for.
+ * `offSurfaceCount` is the number of items whose kind «За Вас» does NOT
+ * render, over EVERY item the summary names: a night of two mentions and one
+ * DM must not open a page showing two of its three items, when the third may
+ * be the one a farmer was actually waiting for.
  *
  * Exported because the no-link branch is unobservable from the push itself: a
  * missing destination and a destination that shows nothing look identical to
@@ -169,49 +175,40 @@ export function summaryPath(input: {
     return input.offSurfaceCount === 0 ? FOR_YOU_PATH : null;
 }
 
+/**
+ * DISTINCT posts, not rows: one held channel post can carry two rows (its own
+ * `throttled` send and the trailing job can both write one), and the copy
+ * names a real number. A row with no post (a direct message) is its own item.
+ */
+function distinctItems(rows: ReadonlyArray<{ postId: string | null }>): number {
+    const posts = new Set(rows.flatMap((r) => (r.postId ? [r.postId] : [])));
+    return posts.size + rows.filter((r) => !r.postId).length;
+}
+
 export async function runPersonPushSummary(
     input: PersonPushSummaryPayload,
 ): Promise<PersonPushSummaryResult> {
     const { recipientUserId, nightKey } = input;
 
-    // Two rows is all the link rule needs: the count decides the copy and
-    // "is it exactly one" decides the link, so a second row is proof of
-    // "several" without reading the rest. The COUNT is a separate aggregate
-    // because the copy names a real number, not "2+".
-    const { rows, count, offSurfaceCount } = await runWithoutRls(
-        { reason: 'person-push-deferral' },
-        async (db) => {
-            const where = { recipientUserId, settledAt: null } as const;
-            const [found, total, offSurface] = await Promise.all([
-                db.personPushDeferral.findMany({
-                    where,
-                    orderBy: { createdAt: 'asc' },
-                    take: 2,
-                    select: {
-                        id: true,
-                        kind: true,
-                        channelId: true,
-                        postId: true,
-                        conversationId: true,
-                    },
-                }),
-                db.personPushDeferral.count({ where }),
-                // Rows «За Вас» would not show. Counted in the DATABASE and
-                // bounded, because the destination rule is about EVERY
-                // unsettled row and `take: 2` cannot see past the second.
-                db.personPushDeferral.count({
-                    // Spread, because Prisma's `notIn` takes a MUTABLE array
-                    // and the allowlist is `readonly` — which it stays: a
-                    // module constant another file can push onto is not an
-                    // allowlist. One copy per run, against a count query.
-                    where: { ...where, kind: { notIn: [...FOR_YOU_KINDS] } },
-                }),
-            ]);
-            return { rows: found, count: total, offSurfaceCount: offSurface };
-        },
+    const rows = await runWithoutRls({ reason: 'person-push-deferral' }, (db) =>
+        db.personPushDeferral.findMany({
+            where: { recipientUserId, settledAt: null },
+            orderBy: { createdAt: 'asc' },
+            // A bound, not a page: a night holds a few dozen. Past it the
+            // number is short, and `settle` still clears every row.
+            take: MAX_RECHECK_ITEMS,
+            select: {
+                kind: true,
+                channelId: true,
+                postId: true,
+                conversationId: true,
+                createdAt: true,
+            },
+        }),
     );
+    const held = distinctItems(rows);
 
-    if (count === 0) {
+    if (held === 0) {
         // Not an error and not unexpected: the person's previous summary may
         // have settled these, or a duplicate job id was refused and this is
         // the second arrival.
@@ -237,9 +234,9 @@ export async function runPersonPushSummary(
         logger.warn('person-push.summary_too_late', {
             component: 'person-push',
             nightKey,
-            count,
+            count: held,
         });
-        return { count, delivered: 0 };
+        return { count: held, delivered: 0 };
     }
 
     if (!decision.webPush && !decision.apns) {
@@ -251,10 +248,29 @@ export async function runPersonPushSummary(
         logger.info('person-push.summary_suppressed', {
             component: 'person-push',
             nightKey,
-            count,
+            count: held,
             reason: decision.suppressedBecause,
         });
-        return { count, delivered: 0 };
+        return { count: held, delivered: 0 };
+    }
+
+    // After the clock: a run too late for this morning leaves its rows for the
+    // next one, which asks then.
+    const { kept, dropped } = await recheckPushItems(
+        recipientUserId,
+        rows.map((r) => ({ ...r, occurredAt: r.createdAt })),
+    );
+    const count = distinctItems(kept);
+    if (count === 0) {
+        // SETTLED: otherwise these rows would be read again every morning.
+        await settle(recipientUserId);
+        logger.info('person-push.summary_nothing_left', {
+            component: 'person-push',
+            nightKey,
+            held,
+            dropped,
+        });
+        return { count: 0, delivered: 0 };
     }
 
     // The RECIPIENT's language, never the actor's — `translateFor` with an
@@ -272,7 +288,11 @@ export async function runPersonPushSummary(
 
     // One -> that item. Several, all channel activity -> «За Вас». Mixed, or
     // direct messages alone -> nothing. See the docblock.
-    const farmRelativePath = summaryPath({ count, offSurfaceCount, first: rows[0] ?? null });
+    const farmRelativePath = summaryPath({
+        count,
+        offSurfaceCount: kept.filter((r) => !FOR_YOU_KINDS.includes(r.kind)).length,
+        first: kept[0] ?? null,
+    });
 
     // Delegated to `person-push-send` rather than sending here, so the farm
     // slug resolution, the two transports and the no-link fallback stay in ONE
@@ -314,12 +334,14 @@ export async function runPersonPushSummary(
         component: 'person-push',
         nightKey,
         count,
+        held,
+        dropped,
         linked: farmRelativePath !== null,
     });
     return { count, delivered: 1 };
 }
 
-/** Settle every row this summary covered. */
+/** Settle every row this summary covered, the dropped ones included. */
 async function settle(recipientUserId: string): Promise<void> {
     await runWithoutRls({ reason: 'person-push-deferral' }, (db) =>
         db.personPushDeferral.updateMany({

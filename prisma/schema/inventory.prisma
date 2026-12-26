@@ -34,7 +34,8 @@
 //    • agriculture.prisma Item:     lots InventoryLot[]
 //    • agriculture.prisma Location: inventoryLots InventoryLot[]
 //    • agriculture.prisma Unit:     invLots / stockTransactions
-//    • journal.prisma  LogEntry: stockTx StockTransaction[] / lotLinks LotLink[]
+//  NOT journal.prisma: `logEntryId` on StockTransaction and LotLink is a plain
+//  column with no key and no relation. A movement outlives the entry it names.
 // ═══════════════════════════════════════════════════════════════════
 
 /// A physical batch of an Item — one fertiliser-product delivery, one
@@ -62,6 +63,20 @@ model InventoryLot {
   /// Per-unit acquisition cost (valuation snapshot source).
   unitCostAmount   Decimal?  @db.Decimal(14, 4)
   unitCostCurrency String?
+  /// The caller's `Idempotency-Key`: a re-send returns THIS row instead of
+  /// recording a second one. Null for a write without one. See
+  /// `CostEntry.clientMutationId`.
+  clientMutationId String?
+  /// SHA-256 of the request that key arrived with, so the same key on a
+  /// DIFFERENT body is refused rather than answered with this lot. Null for a
+  /// write without a key and for lots recorded before the column. See
+  /// `src/lib/http/request-digest.ts`.
+  requestDigest    String?
+  /// Set when the HARVEST that minted this lot was withdrawn as recorded by
+  /// mistake (`withdrawHarvestLot`): its remaining stock was written off, it
+  /// no longer ends its field's season, and the trace labels it. Null for every
+  /// other lot. Who and why are on the audit row and the ledger's ADJUSTMENT.
+  withdrawnAt      DateTime?
   /// "Try it with sample data" tag — see Location.isSampleData
   /// (agriculture.prisma). Default-false; reversible via clearSampleData.
   isSampleData     Boolean   @default(false)
@@ -83,6 +98,7 @@ model InventoryLot {
   linksAsChild  LotLink[]          @relation("LotLinkChild")
 
   @@unique([id, tenantId])
+  @@unique([tenantId, clientMutationId])
   @@unique([tenantId, itemId, lotCode])
   @@index([tenantId, itemId])
   @@index([tenantId, locationId])
@@ -103,11 +119,22 @@ model StockTransaction {
   type           StockTransactionType
   /// Signed delta in `unitId` units: positive for RECEIPT/HARVEST_IN,
   /// negative for CONSUMPTION/SALE_OUT/DISPOSAL, either for ADJUSTMENT.
+  /// A reversal carries its original's type and the opposite sign, so a
+  /// positive CONSUMPTION and a negative HARVEST_IN are a deleted record's
+  /// movement taken back (usecases/stock-consumption.ts).
   quantityDelta  Decimal              @db.Decimal(16, 4)
   unitId         String
   occurredAt     DateTime
   /// Journal linkage — set for CONSUMPTION/HARVEST_IN so the
   /// traceability walk pivots here (field → lot).
+  ///
+  /// A plain column on purpose, with NO relation and no foreign key: a
+  /// ledger row outlives the record that caused it. The id is inside the
+  /// entry hash and the table refuses UPDATE, so no `onDelete` action can
+  /// work here — SET NULL is what made every entry with a movement
+  /// undeletable. Do not add `@relation` back: Prisma would generate the
+  /// key again with the next migration. Read across it with a join
+  /// (InventoryRepository) and expect the entry to be gone.
   logEntryId     String?
   /// Required (usecase-enforced) for ADJUSTMENT — the audited escape
   /// hatch for count corrections.
@@ -128,11 +155,10 @@ model StockTransaction {
   /// WHERE). NULL for ad-hoc movements (receipts, manual adjustments).
   idempotencyKey String?
 
-  tenant   Tenant       @relation(fields: [tenantId], references: [id])
-  lot      InventoryLot @relation(fields: [lotId, tenantId], references: [id, tenantId])
-  unit     Unit         @relation("StockTransactionUnit", fields: [unitId], references: [id])
-  logEntry LogEntry?    @relation(fields: [logEntryId, tenantId], references: [id, tenantId])
-  actor    User?        @relation("StockTxActor", fields: [actorUserId], references: [id])
+  tenant Tenant       @relation(fields: [tenantId], references: [id])
+  lot    InventoryLot @relation(fields: [lotId, tenantId], references: [id, tenantId])
+  unit   Unit         @relation("StockTransactionUnit", fields: [unitId], references: [id])
+  actor  User?        @relation("StockTxActor", fields: [actorUserId], references: [id])
 
   @@unique([id, tenantId])
   @@index([tenantId, lotId, occurredAt])
@@ -162,6 +188,8 @@ model LotLink {
   childLotId  String
   type        LotLinkType @default(DERIVATION)
   /// The HARVEST journal entry that recorded this derivation (provenance).
+  /// No relation, for the reason on `StockTransaction.logEntryId`: the edge
+  /// is append-only and outlives the entry.
   logEntryId  String?
   note        String?
   actorUserId String?
@@ -170,7 +198,6 @@ model LotLink {
   tenant    Tenant       @relation(fields: [tenantId], references: [id])
   parentLot InventoryLot @relation("LotLinkParent", fields: [parentLotId, tenantId], references: [id, tenantId])
   childLot  InventoryLot @relation("LotLinkChild", fields: [childLotId, tenantId], references: [id, tenantId])
-  logEntry  LogEntry?    @relation(fields: [logEntryId, tenantId], references: [id, tenantId])
   actor     User?        @relation("LotLinkActor", fields: [actorUserId], references: [id])
 
   @@unique([id, tenantId])

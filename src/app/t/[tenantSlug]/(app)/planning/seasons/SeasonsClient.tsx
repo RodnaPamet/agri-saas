@@ -3,8 +3,8 @@
 import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { useTranslations } from 'next-intl';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
-import { useTenantApiUrl } from '@/lib/tenant-context-provider';
-import { apiPost, apiPatch } from '@/lib/api-client';
+import { usePermissions, useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { apiPatch } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Plus, CalendarIcon, PenWriting } from '@/components/ui/icons/nucleo';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -20,6 +20,11 @@ import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { parseContentDispositionFilename } from '@/lib/http/content-disposition';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startDay, startText, type FormStartValues } from '@/lib/assistant/form-start';
+import { useFormStart } from '@/lib/hooks/use-form-start';
+import { useStartRecord } from '@/lib/hooks/use-start-record';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 interface SeasonRow {
     id: string;
@@ -43,9 +48,11 @@ export function SeasonsClient({ initialSeasons, tenantSlug, permissions }: Seaso
     const fanfare = useDownloadFanfare();
     const tenantHref = (path: string) => `/t/${tenantSlug}${path}`;
     const buildUrl = useTenantApiUrl();
+    const canExport = usePermissions().reports.export;
     const toast = useToast();
     const [isCreateOpen, setIsCreateOpen] = useState(false);
     const [editSeason, setEditSeason] = useState<SeasonRow | null>(null);
+    const seasonStart = useFormStart('season', permissions.canWrite);
 
     // Season-wide БАБХ ДНЕВНИК — one combined diary across every location with
     // completed ops in the season (one section-set per location, page-break
@@ -87,6 +94,19 @@ export function SeasonsClient({ initialSeasons, tenantSlug, permissions }: Seaso
     });
     const seasons = seasonsSWR.data ?? [];
     const loading = seasonsSWR.isLoading && !seasonsSWR.data;
+
+    // What the assistant left for this page: a new season, or a correction
+    // (#3891).
+    const startSeasonId = seasonStart.start?.record?.id;
+    const { done: forgetStart } = seasonStart;
+    const startSeason = useStartRecord<SeasonRow>({
+        id: startSeasonId,
+        rows: seasons,
+        // A season has no address of its own; the list holds every one.
+        url: () => buildUrl('/planning/seasons'),
+        onMissing: forgetStart,
+    });
+    const newSeasonFilled = seasonStart.start !== null && startSeasonId === undefined;
 
     const columns = useMemo(
         () =>
@@ -149,26 +169,28 @@ export function SeasonsClient({ initialSeasons, tenantSlug, permissions }: Seaso
                                     </button>
                                 </Tooltip>
                             )}
-                            <Tooltip content={t('diaryTooltip')}>
-                                <button
-                                    type="button"
-                                    aria-label={t('diaryAria')}
-                                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-content-muted hover:bg-bg-muted hover:text-content-emphasis"
-                                    data-testid={`season-diary-${row.original.id}`}
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        void downloadSeasonDiary(row.original);
-                                    }}
-                                >
-                                    <CalendarIcon className="h-3.5 w-3.5" aria-hidden />
-                                </button>
-                            </Tooltip>
+                            {canExport && (
+                                <Tooltip content={t('diaryTooltip')}>
+                                    <button
+                                        type="button"
+                                        aria-label={t('diaryAria')}
+                                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-content-muted hover:bg-bg-muted hover:text-content-emphasis"
+                                        data-testid={`season-diary-${row.original.id}`}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            void downloadSeasonDiary(row.original);
+                                        }}
+                                    >
+                                        <CalendarIcon className="h-3.5 w-3.5" aria-hidden />
+                                    </button>
+                                </Tooltip>
+                            )}
                         </div>
                     ),
                     meta: { mobileCard: { slot: 'actions' } },
                 },
             ]),
-        [downloadSeasonDiary, t, permissions.canWrite, formatDate],
+        [downloadSeasonDiary, t, permissions.canWrite, canExport, formatDate],
     );
 
     return (
@@ -220,10 +242,22 @@ export function SeasonsClient({ initialSeasons, tenantSlug, permissions }: Seaso
             {permissions.canWrite && (
                 <>
                     <SeasonModal
-                        open={isCreateOpen}
-                        setOpen={setIsCreateOpen}
+                        key={newSeasonFilled ? 'filled' : 'empty'}
+                        open={isCreateOpen || newSeasonFilled}
+                        setOpen={seasonStart.closing(setIsCreateOpen)}
+                        starting={newSeasonFilled ? seasonStart.start?.values : undefined}
                         onSaved={() => void seasonsSWR.mutate()}
                     />
+                    {startSeason && (
+                        <SeasonModal
+                            key={`filled-${startSeason.id}`}
+                            open
+                            setOpen={seasonStart.closing(setIsCreateOpen)}
+                            season={startSeason}
+                            starting={seasonStart.start?.values}
+                            onSaved={() => void seasonsSWR.mutate()}
+                        />
+                    )}
                     {editSeason && (
                         <SeasonModal
                             open
@@ -245,12 +279,15 @@ function SeasonModal({
     open,
     setOpen,
     season,
+    starting,
     onSaved,
 }: {
     open: boolean;
     setOpen: Dispatch<SetStateAction<boolean>>;
     /** When provided, the modal edits this season (PATCH) instead of creating. */
     season?: SeasonRow | null;
+    /** What the assistant filled in. Read once, when the modal is mounted. */
+    starting?: FormStartValues;
     onSaved?: () => void;
 }) {
     const t = useTranslations('planning.seasons');
@@ -264,10 +301,15 @@ function SeasonModal({
         ],
         [t],
     );
-    const [name, setName] = useState(season?.name ?? '');
+    const [name, setName] = useState(startText(starting, 'name') ?? season?.name ?? '');
+    const writeKey = useWriteKey();
     const [status, setStatus] = useState(season?.status ?? 'PLANNING');
-    const [startDate, setStartDate] = useState<Date | null>(season ? new Date(season.startDate) : new Date());
-    const [endDate, setEndDate] = useState<Date | null>(season ? new Date(season.endDate) : null);
+    const [startDate, setStartDate] = useState<Date | null>(
+        startDay(starting, 'startDate') ?? (season ? new Date(season.startDate) : new Date()),
+    );
+    const [endDate, setEndDate] = useState<Date | null>(
+        startDay(starting, 'endDate') ?? (season ? new Date(season.endDate) : null),
+    );
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -288,7 +330,7 @@ function SeasonModal({
             if (isEdit && season) {
                 await apiPatch(buildUrl(`/planning/seasons/${season.id}`), body);
             } else {
-                await apiPost(buildUrl('/planning/seasons'), body);
+                await writeKey.post(buildUrl('/planning/seasons'), body);
                 setName('');
                 setStatus('PLANNING');
                 setStartDate(new Date());
@@ -324,6 +366,7 @@ function SeasonModal({
                 }}
             >
                 <Modal.Body>
+                    <FilledByAssistant shown={starting !== undefined} />
                     {error && (
                         <div
                             className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error"

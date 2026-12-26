@@ -32,7 +32,7 @@ const mockTenantDb = {
             return { findUnique: find, findFirst: find };
         })(),
     tenantMembership: { findUnique: jest.fn() },
-    tenantInvite: { upsert: jest.fn(), updateMany: jest.fn(), findUnique: jest.fn(), findMany: jest.fn() },
+    tenantInvite: { upsert: jest.fn(), updateMany: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
 } as any;
 
 jest.mock('@/lib/db-context', () => ({
@@ -95,7 +95,7 @@ describe('createInviteToken', () => {
         const res = await createInviteToken(ownerCtx, { email: 'new@e', role: 'OWNER' });
 
         expect(res.invite).toMatchObject({ id: 'inv-1' });
-        expect(res.url).toBe('/invite/abc');
+        expect(res.url).toMatch(/^\/invite\/[\w-]{43}$/);
     });
 
     it('rejects when the email already has an ACTIVE membership', async () => {
@@ -112,7 +112,7 @@ describe('createInviteToken', () => {
         (mockTenantDb.tenantInvite.upsert as jest.Mock).mockResolvedValue({ id: 'inv-1', token: 'abc' });
 
         await expect(createInviteToken(adminCtx, { email: 'former@e', role: 'EDITOR' }))
-            .resolves.toMatchObject({ url: '/invite/abc' });
+            .resolves.toMatchObject({ url: expect.stringMatching(/^\/invite\/[\w-]{43}$/) });
     });
 
     it('normalises the email (lowercase + trim) before persistence', async () => {
@@ -241,13 +241,13 @@ describe('listPendingInvites', () => {
 
 describe('previewInviteByToken', () => {
     it('returns null when the token does not exist', async () => {
-        (prisma.tenantInvite.findUnique as jest.Mock).mockResolvedValue(null);
+        (prisma.tenantInvite.findFirst as jest.Mock).mockResolvedValue(null);
         const res = await previewInviteByToken('nope', null);
         expect(res).toBeNull();
     });
 
     it('returns null when the invite is revoked', async () => {
-        (prisma.tenantInvite.findUnique as jest.Mock).mockResolvedValue({
+        (prisma.tenantInvite.findFirst as jest.Mock).mockResolvedValue({
             email: 'x@e', role: 'EDITOR', revokedAt: new Date(), acceptedAt: null,
             expiresAt: new Date(Date.now() + 86400000),
             tenant: { name: 'T', slug: 't' },
@@ -257,7 +257,7 @@ describe('previewInviteByToken', () => {
     });
 
     it('returns null when already accepted', async () => {
-        (prisma.tenantInvite.findUnique as jest.Mock).mockResolvedValue({
+        (prisma.tenantInvite.findFirst as jest.Mock).mockResolvedValue({
             email: 'x@e', role: 'EDITOR', revokedAt: null, acceptedAt: new Date(),
             expiresAt: new Date(Date.now() + 86400000),
             tenant: { name: 'T', slug: 't' },
@@ -266,7 +266,7 @@ describe('previewInviteByToken', () => {
     });
 
     it('returns null when expired', async () => {
-        (prisma.tenantInvite.findUnique as jest.Mock).mockResolvedValue({
+        (prisma.tenantInvite.findFirst as jest.Mock).mockResolvedValue({
             email: 'x@e', role: 'EDITOR', revokedAt: null, acceptedAt: null,
             expiresAt: new Date(Date.now() - 86400000),
             tenant: { name: 'T', slug: 't' },
@@ -275,7 +275,7 @@ describe('previewInviteByToken', () => {
     });
 
     it('returns the preview with matchesSession=false when sessionEmail is null', async () => {
-        (prisma.tenantInvite.findUnique as jest.Mock).mockResolvedValue({
+        (prisma.tenantInvite.findFirst as jest.Mock).mockResolvedValue({
             email: 'x@e', role: 'EDITOR', revokedAt: null, acceptedAt: null,
             expiresAt: new Date(Date.now() + 86400000),
             tenant: { name: 'Acme', slug: 'acme' },
@@ -287,7 +287,7 @@ describe('previewInviteByToken', () => {
     });
 
     it('matchesSession is case-insensitive trimmed comparison', async () => {
-        (prisma.tenantInvite.findUnique as jest.Mock).mockResolvedValue({
+        (prisma.tenantInvite.findFirst as jest.Mock).mockResolvedValue({
             email: 'User@Example.com', role: 'EDITOR', revokedAt: null, acceptedAt: null,
             expiresAt: new Date(Date.now() + 86400000),
             tenant: { name: 'A', slug: 'a' },

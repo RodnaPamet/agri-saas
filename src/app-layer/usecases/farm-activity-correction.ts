@@ -36,9 +36,8 @@
  *
  * ## No stock, in either direction
  *
- * A bare activity moves no stock (`recordedInDiary: true` suppresses the
- * deduction per #1740, and there is no product to deduct), and a correction must
- * not introduce one. Nothing here touches inventory, and the БАБХ register is
+ * A bare activity moves no stock, because it has no product to deduct, and a
+ * correction must not introduce one. Nothing here touches inventory, and the БАБХ register is
  * untouched too: bare activities are excluded from it, so no correction made
  * here can alter a regulated document. That is why this route can be narrower
  * than the treatment one rather than merely smaller.
@@ -56,6 +55,8 @@ import {
 } from '@/lib/errors/types';
 import { parseRecordedDay } from '@/lib/operations/recorded-day';
 import { sameTreatedArea } from '@/lib/operations/printed-area';
+import { relinkFieldHarvests } from './harvest-lineage';
+import { lockStockLedger } from '@/lib/inventory/stock-ledger';
 import { classifyFromRows, classifyHandle } from './handle-kind';
 import { readCorrectionTrail, type CorrectionTrail } from './correction-trail';
 import { dayKeyInTz, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
@@ -64,7 +65,9 @@ import { assertCanRead, assertCanWrite } from '../policies/common';
 import { assertCanEditTreatment } from '../policies/task.policies';
 import { logEvent } from '../events/audit';
 import { resolveHarvestTarget } from './farm-activity';
+import { moveHarvestYieldDates } from './yield-record';
 import { createFieldOperation, markOperationParcel } from './field-operation';
+import { lockTreatmentRows, STOCK_REVERSAL_TX, undoEntryEffects } from './stock-consumption';
 import { ACTIVITY_LABELS_BG } from '@/lib/operations/activity-labels';
 
 /** One recorded parcel line of an activity, for the prefill. */
@@ -633,6 +636,16 @@ export async function correctFarmActivity(
         // every `If-Match` another client was holding.
         if (changed.length === 0) return previous;
 
+        // BEFORE the first write, and for the whole activity: a parcel dropped
+        // while it is being marked must wait for that mark, and the lines and
+        // entries that stay are written after the farm-wide locks are taken.
+        const movesSeason = previous.kind === 'HARVEST' && (day != null || setChange !== null);
+        const lockedEntries = setChange || movesSeason
+            ? await lockTreatmentRows(db, ctx, { taskIds, treatmentGroupId: handle })
+            : [];
+        // The harvests around this one are read again below, after audit rows.
+        if (movesSeason) await lockStockLedger(db, ctx);
+
         if (day) {
             // BOTH, and the register-versus-list split is why. The journal list
             // sorts and filters on `LogEntry.occurredAt`; the printed record
@@ -652,6 +665,7 @@ export async function correctFarmActivity(
                 where: { tenantId: ctx.tenantId, treatmentGroupId: handle },
                 data: { occurredAt: day.day },
             });
+            await moveHarvestYieldDates(db, ctx, lockedEntries, day.day);
         }
 
         // ── Dropped parcels ──
@@ -672,14 +686,26 @@ export async function correctFarmActivity(
                 // deleting the line would leave its entry live, listed and
                 // printed, with a null link and its `treatmentGroupId` intact.
                 // The treatment withdrawal documents the same trap.
+                const entryIds = lockedEntries
+                    .filter((e) => e.operationParcelId != null && ids.includes(e.operationParcelId))
+                    .map((e) => e.id);
+                // Whatever stock those entries moved goes back before they do.
+                const { seasons } = await undoEntryEffects(db, ctx, {
+                    logEntryIds: entryIds,
+                    reason: 'DIARY_PARCEL_REMOVED',
+                    subject: { entityType: 'TreatmentGroup', entityId: handle },
+                });
                 await db.logEntry.deleteMany({
-                    where: { tenantId: ctx.tenantId, operationParcelId: { in: ids } },
+                    where: { tenantId: ctx.tenantId, id: { in: entryIds } },
                 });
                 // PHYSICAL: `OperationParcel` has no `deletedAt` column at all,
                 // so there is no soft-delete to prefer here.
                 await db.operationParcel.deleteMany({
                     where: { tenantId: ctx.tenantId, id: { in: ids } },
                 });
+                if (seasons) {
+                    await relinkFieldHarvests(db, ctx, { ...seasons, reason: 'parcel_removed' });
+                }
             }
         }
 
@@ -845,6 +871,20 @@ export async function correctFarmActivity(
             harvestKg = next;
         }
 
+        // A harvest activity ends its field's season, so moving its day or its
+        // parcels moves which inputs the harvest lots around it rest on.
+        if (movesSeason) {
+            const before = previous.occurredOn ? parseRecordedDay(previous.occurredOn).day : null;
+            // The entries' own dates as well, read under the lock: an edit that
+            // was waited for has moved them since `previous` was read.
+            const dates = [before, day?.day, ...lockedEntries.map((e) => e.occurredAt)].filter((d): d is Date => !!d);
+            await relinkFieldHarvests(db, ctx, {
+                parcelIds: [...previous.lines.map((l) => l.parcelId), ...(setChange?.added ?? [])],
+                since: dates.length ? new Date(Math.min(...dates.map((d) => d.getTime()))) : new Date(0),
+                reason: 'harvest_activity_corrected',
+            });
+        }
+
         // The WHOLE previous definition, not a diff. A diff reconstructed from
         // field names needs the reader to already hold the state it was a diff
         // against, and the point of the record is that the state is gone.
@@ -910,5 +950,5 @@ export async function correctFarmActivity(
             ...(day ? { occurredOn: input.occurredOn ?? previous.occurredOn } : {}),
             harvestKg,
         };
-    });
+    }, STOCK_REVERSAL_TX);
 }

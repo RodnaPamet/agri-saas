@@ -12,10 +12,9 @@
  *     GLOBAL by design (an e-mail address carries no tenant), and it
  *     lower-cases before matching, because the domain arrives from
  *     whatever the user typed into the login box.
- *   - a newly created IdP must land DISABLED and UNENFORCED. Enforcement
- *     on create would lock a tenant out of their own account the instant
- *     they saved a half-finished SAML config.
- *   - `remove` / `setEnabled` / `setEnforced` carry the tenant in the
+ *   - a newly created IdP must land DISABLED: a half-finished SAML config
+ *     must not be offered at sign-in the instant it is saved.
+ *   - `remove` / `setEnabled` carry the tenant in the
  *     `where` themselves, so a leaked provider id is not enough to toggle
  *     or delete another tenant's IdP.
  */
@@ -88,7 +87,8 @@ describe('SsoConfigRepository.findByDomain', () => {
 
         expect(whereOf(idp.findFirst)).toEqual({
             isEnabled: true,
-            emailDomains: { has: 'acme.com' },
+            // Proved domains only: typing a domain into the form proves nothing.
+            verifiedDomains: { has: 'acme.com' },
         });
     });
 
@@ -116,34 +116,29 @@ describe('SsoConfigRepository.upsert — create branch', () => {
         expect(idp.update).not.toHaveBeenCalled();
     });
 
-    it('creates a provider DISABLED and UNENFORCED by default', async () => {
-        // Break: defaulting either flag to true. `isEnforced` in
-        // particular turns password sign-in off for the whole tenant — an
-        // admin who saves a draft SAML config would lock every member of
-        // their organisation out, themselves included.
+    it('creates a provider DISABLED by default', async () => {
+        // Break: defaulting the flag to true, which would offer a draft
+        // configuration at sign-in.
         await SsoConfigRepo.upsert('tenant-1', { name: 'Okta', type: 'SAML' });
 
         expect(dataOf(idp.create)).toMatchObject({
             isEnabled: false,
-            isEnforced: false,
             emailDomains: [],
             configJson: {},
         });
     });
 
-    it('honours explicitly supplied flags and domains', async () => {
+    it('honours an explicitly supplied flag and domains', async () => {
         await SsoConfigRepo.upsert('tenant-1', {
             name: 'Okta',
             type: 'OIDC',
             isEnabled: true,
-            isEnforced: true,
             emailDomains: ['acme.com'],
             configJson: { issuer: 'https://idp.example.invalid' },
         });
 
         expect(dataOf(idp.create)).toMatchObject({
             isEnabled: true,
-            isEnforced: true,
             emailDomains: ['acme.com'],
             configJson: { issuer: 'https://idp.example.invalid' },
         });
@@ -156,10 +151,9 @@ describe('SsoConfigRepository.upsert — create branch', () => {
             name: 'Okta',
             type: 'SAML',
             isEnabled: false,
-            isEnforced: false,
         });
 
-        expect(dataOf(idp.create)).toMatchObject({ isEnabled: false, isEnforced: false });
+        expect(dataOf(idp.create)).toMatchObject({ isEnabled: false });
     });
 });
 
@@ -235,26 +229,9 @@ describe('SsoConfigRepository — tenant-scoped mutations', () => {
         expect(res).toEqual({ id: 'idp-1' });
     });
 
-    it('toggles enforcement tenant-scoped, then returns the refreshed row', async () => {
-        // Enforcement is the flag that disables password sign-in for the
-        // tenant — the most consequential single boolean in this file.
-        await SsoConfigRepo.setEnforced('tenant-1', 'idp-1', true);
-
-        expect(whereOf(idp.updateMany)).toEqual({ id: 'idp-1', tenantId: 'tenant-1' });
-        expect(dataOf(idp.updateMany)).toEqual({ isEnforced: true });
-        expect(whereOf(idp.findFirstOrThrow)).toEqual({ id: 'idp-1', tenantId: 'tenant-1' });
-    });
-
-    it('can turn both flags back off', async () => {
+    it('can turn the flag back off', async () => {
         await SsoConfigRepo.setEnabled('tenant-1', 'idp-1', false);
         expect(dataOf(idp.updateMany)).toEqual({ isEnabled: false });
-
-        jest.clearAllMocks();
-        idp.updateMany.mockResolvedValue({ count: 1 });
-        idp.findFirstOrThrow.mockResolvedValue({ id: 'idp-1' });
-
-        await SsoConfigRepo.setEnforced('tenant-1', 'idp-1', false);
-        expect(dataOf(idp.updateMany)).toEqual({ isEnforced: false });
     });
 
     it('surfaces the not-found throw when the row is not the caller’s', async () => {

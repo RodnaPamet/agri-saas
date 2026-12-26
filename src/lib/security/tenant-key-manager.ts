@@ -301,12 +301,16 @@ export async function createTenantWithDek(
 export async function ensureTenantDek(tenantId: string): Promise<void> {
     const tenant = await prisma.tenant.findUnique({
         where: { id: tenantId },
-        select: { encryptedDek: true },
+        select: { encryptedDek: true, erasedAt: true },
     });
     if (!tenant) {
         throw new Error(
             `ensureTenantDek: tenant ${tenantId} not found`,
         );
+    }
+    // An erased farm's key was destroyed on purpose; a CHECK refuses a new one.
+    if (tenant.erasedAt) {
+        throw new Error(`ensureTenantDek: tenant ${tenantId} was erased`);
     }
     if (tenant.encryptedDek !== null) return;
 
@@ -622,6 +626,10 @@ export async function rotateTenantDek(
     const newWrapped = wrapDek(newDek);
     const oldWrapped = tenant.encryptedDek;
 
+    // Predicated on the wrap that was read as well, because it is about to be
+    // stored as the previous one: a master-key re-wrap landing in between
+    // would otherwise be undone here.
+    //
     // Atomic swap — predicated on previousEncryptedDek being NULL so
     // a concurrent caller that beat us to the read sees count=0 and
     // can be told "already rotating" without inventing a generic
@@ -630,7 +638,7 @@ export async function rotateTenantDek(
     // crypto.randomBytes(32) collision is astronomically unlikely but
     // the constraint catches the operator-injected mistake too.
     const swap = await prisma.tenant.updateMany({
-        where: { id: tenantId, previousEncryptedDek: null },
+        where: { id: tenantId, previousEncryptedDek: null, encryptedDek: oldWrapped },
         data: {
             encryptedDek: newWrapped,
             previousEncryptedDek: oldWrapped,

@@ -1,7 +1,8 @@
 /**
  * /api/invites/:token/accept-redirect
  *
- * POST — redeem the invite and 303 to /t/<slug>/dashboard.
+ * POST — redeem the invite and 303 to /invite/accepted, which refreshes the
+ *        session and then opens /t/<slug>/dashboard.
  * GET  — 303 to /invite/<token>, where the accept control lives. It does NOT
  *        redeem, since #3347; see the GET's own docblock below.
  *
@@ -21,23 +22,17 @@ import { authWithSuspension } from '@/lib/auth/session-gate';
 import { recordSuspendedRefusal } from '@/lib/auth/suspended-refusal-audit';
 import { resolvePublicOrigin } from '@/lib/http/request-origin';
 import { redeemInvite } from '@/app-layer/usecases/tenant-invites';
-import { INVITE_REDEEM_LIMIT } from '@/lib/security/rate-limit';
-import { enforceRateLimit, getClientIp, isRateLimitBypassed } from '@/lib/security/rate-limit-middleware';
+import { acceptedInvitePath } from '@/lib/invites/accepted';
+import { limitInviteStep } from '@/lib/invites/redeem-limit';
 
 async function handle(
     req: NextRequest,
     routeArgs: { params: Promise<{ token: string }> },
 ) {
-    if (!isRateLimitBypassed()) {
-        const enforcement = await enforceRateLimit(req, {
-            scope: 'invite-redeem',
-            config: INVITE_REDEEM_LIMIT,
-            ip: getClientIp(req),
-        });
-        if (enforcement.response) return enforcement.response;
-    }
-
     const { token } = await routeArgs.params;
+    const limited = await limitInviteStep(req, 'invite-redeem', token);
+    if (limited) return limited;
+
     const origin = resolvePublicOrigin(req);
     // `authWithSuspension` rather than the throwing sibling: this is a bare
     // `GET` a BROWSER navigates to, so a thrown 403 would be rendered as raw
@@ -83,8 +78,10 @@ async function handle(
             userId: session.user.id,
             userEmail: session.user.email,
         });
-        const dashUrl = new URL(`/t/${result.slug}/dashboard`, origin);
-        return NextResponse.redirect(dashUrl);
+        return NextResponse.redirect(
+            new URL(acceptedInvitePath({ farm: result.slug }), origin),
+            303,
+        );
     } catch (err) {
         const inviteUrl = new URL(`/invite/${token}`, origin);
         inviteUrl.searchParams.set('error', inviteErrorCode(err));

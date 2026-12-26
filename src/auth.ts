@@ -38,7 +38,7 @@ import Google from 'next-auth/providers/google';
 // Microsoft's product rename. v4 still ships under the original name.
 // Same provider, same OAuth endpoints, same scopes.
 import AzureAD from 'next-auth/providers/azure-ad';
-import Apple from 'next-auth/providers/apple';
+import Apple, { type AppleProfile } from 'next-auth/providers/apple';
 import { PrismaAdapter } from '@next-auth/prisma-adapter';
 import type { Adapter } from 'next-auth/adapters';
 import { refuseImplicitAccountLinks } from '@/lib/auth/refuse-implicit-links';
@@ -57,8 +57,11 @@ import { mintAppleClientSecret } from '@/lib/auth/apple-client-secret';
 import { secureCookiesEnabled } from '@/lib/auth/secure-cookies';
 import { redeemPendingInvites } from '@/lib/auth/invite-redemption';
 import { markEmailVerifiedByIdp } from '@/lib/auth/email-verified-by-idp';
+import { farmsHeldByEntraGate } from '@/lib/auth/entra-gate';
+import { NO_FACTORS } from '@/lib/auth/mfa-requirement';
 import { isAccessPending } from '@/lib/auth/access-pending';
 import { isAgeConfirmationPending } from '@/lib/legal/age';
+import { isTermsPending } from '@/lib/legal/terms';
 import { verifyPasskeySignIn } from '@/app-layer/usecases/passkeys';
 
 /**
@@ -129,6 +132,8 @@ declare module 'next-auth' {
             mfaPending?: boolean;
             /** Tenant IDs owing a second factor this session has not presented. */
             mfaPendingTenantIds?: string[];
+            /** Slug of the first farm in the list above, for a refusal to name. */
+            mfaOwingSlug?: string | null;
             /** True when `memberships` was capped, so the list above is incomplete. */
             membershipsTruncated?: boolean;
             /** P3.1 — no recorded terms acceptance; the Edge holds at /accept-terms. */
@@ -160,7 +165,7 @@ declare module 'next-auth' {
         };
         /**
          * The `jwt` callback's soft-error flag (`SessionRevoked`,
-         * `MfaDependencyFailure`, `EntraGroupGateDenied`), surfaced so `auth()`
+         * `MfaDependencyFailure`), surfaced so `auth()`
          * can refuse it in Node (#3200). Never sent to a client: `auth()`
          * returns null instead of a session carrying it.
          */
@@ -181,6 +186,12 @@ declare module 'next-auth/jwt' {
         mfaPending?: boolean;
         /** Tenant IDs owing a second factor this session has not presented. */
         mfaPendingTenantIds?: string[];
+        /**
+         * #3798 — slug of the first farm in `mfaPendingTenantIds`, where a
+         * person path is sent for its code. Read from the database, so it is
+         * known for a farm the capped `memberships` claim does not list.
+         */
+        mfaOwingSlug?: string | null;
         /**
          * #3478 — signed in with a passkey, which counts as the second factor
          * (owner ruling 2026-12-10). Set once at sign-in; every later pass
@@ -236,19 +247,19 @@ declare module 'next-auth/jwt' {
          * Drive or Calendar — those come from their own consent flow and their
          * own store (`IntegrationConnection.secretEncrypted`, #2005).
          *
-         * The tokens themselves are NOT gone: `Account.access_token` /
-         * `refresh_token` and the `access_type=offline` grant stay exactly as
-         * they were. What left is the cookie copy and the schedule. Whatever
-         * needs a provider token later reads the `Account` row — which is
-         * authoritative, unlike a JWT snapshot — through the Prisma client,
-         * never `$queryRaw`: the PII dual-write path decrypts on read, so raw
-         * SQL hands back ciphertext that would be adopted as a bearer token.
+         * The `Account` row does not keep them either: `NEVER_STORED` in
+         * `lib/security/pii-middleware.ts` nulls the provider tokens on every
+         * write, because nothing read those. Whatever needs a provider token
+         * asks for its own consent and keeps its own encrypted store.
          */
         /** Operational session row id (Epic C.3). */
         userSessionId?: string;
         /**
-         * Soft-error flag — `SessionRevoked` / `MfaDependencyFailure` /
-         * `EntraGroupGateDenied`. Middleware denies any non-empty value.
+         * Soft-error flag — `SessionRevoked` / `MfaDependencyFailure`.
+         * Middleware denies any non-empty value, and so does every route that
+         * mints a credential from a token (`isUsableSessionToken`). It refuses the
+         * WHOLE session, so a reason that concerns one farm does not belong here:
+         * the Entra gate's verdict is on the membership.
          *
          * `RefreshTokenError` was a fourth producer until #1986 removed the
          * proactive OAuth refresh. Its removal is a user-facing improvement
@@ -328,10 +339,15 @@ async function applyMembershipClaims(
             : null;
         token.accountCreatedAt = dbUser.createdAt.getTime();
 
+        // A farm whose Entra group gate refused this person is not one a token
+        // may name. The other farms stay.
+        const heldFarms = await farmsHeldByEntraGate(dbUser.tenantMemberships);
+        const openMemberships = dbUser.tenantMemberships.filter((m) => !heldFarms.has(m.tenantId));
+
         // Active tenant memberships, capped at MAX_JWT_MEMBERSHIPS so the
         // cookie stays bounded; `membershipsTruncated` flags the rare
         // over-cap case for the middleware gate.
-        token.memberships = dbUser.tenantMemberships
+        token.memberships = openMemberships
             .slice(0, MAX_JWT_MEMBERSHIPS)
             .map((m) => ({
                 slug: m.tenant.slug,
@@ -339,7 +355,7 @@ async function applyMembershipClaims(
                 tenantId: m.tenantId,
             }));
         token.membershipsTruncated =
-            dbUser.tenantMemberships.length > MAX_JWT_MEMBERSHIPS;
+            openMemberships.length > MAX_JWT_MEMBERSHIPS;
 
         // Same pattern (and cap) for the org layer so the middleware can
         // gate `/org/:slug/*` with no DB hit.
@@ -547,6 +563,18 @@ if (appleClientSecret && env.APPLE_SERVICES_ID) {
             // the form_post flow, and Apple then omits the email on every
             // subsequent sign-in. The account is keyed on `sub` for exactly
             // that reason — see `src/app/api/auth/native/apple/route.ts`.
+            //
+            // The provider's own `profile`, plus Apple's relay claim. The
+            // adapter creates the row from it, so a first web sign-in records
+            // the fact the native route already did, and the new account can be
+            // told it may not be the person's first (#3741).
+            profile: (profile: AppleProfile) => ({
+                id: profile.sub,
+                name: profile.name,
+                email: profile.email,
+                image: null,
+                isPrivateRelay: String(profile.is_private_email) === 'true',
+            }),
         }),
     );
 } else if (env.APPLE_BUNDLE_ID) {
@@ -612,11 +640,16 @@ export const authOptions: NextAuthOptions = {
      * cross-site POST, so it failed for every attempt and would have failed
      * for every user.
      *
-     * ## Only these two cookies, and only over HTTPS
+     * `next-auth.callback-url` is lost the same way. Sign-in succeeds without
+     * it, and the person lands on `/` instead of where they started: a farmer
+     * registering at `/start` with Apple left the wizard. Its value is only
+     * ever a path here, checked by the `redirect` callback.
+     *
+     * ## Only these three cookies, and only over HTTPS
      *
      * The session cookie keeps `Lax` — it is not part of an OAuth callback and
-     * widening it would be a real loss. These two are short-lived (15 minutes,
-     * next-auth's own `maxAge`, preserved below) and `httpOnly`.
+     * widening it would be a real loss. The first two are short-lived (15
+     * minutes, next-auth's own `maxAge`, preserved below); all are `httpOnly`.
      *
      * `sameSite: 'none'` REQUIRES `Secure`, and a `Secure` cookie is not sent
      * over plain http — so on a local `http://` origin this stays `Lax`, which
@@ -651,6 +684,11 @@ export const authOptions: NextAuthOptions = {
             maxAge: 60 * 15,
         };
         return {
+            callbackUrl: {
+                name: `${prefix}next-auth.callback-url`,
+                // next-auth's default: a browser-session cookie, no `maxAge`.
+                options: { ...crossSiteCallback, maxAge: undefined },
+            },
             pkceCodeVerifier: {
                 name: `${prefix}next-auth.pkce.code_verifier`,
                 options: crossSiteCallback,
@@ -679,6 +717,25 @@ export const authOptions: NextAuthOptions = {
     // outlive a lifetime nobody had chosen (issue #618).
     session: { strategy: 'jwt', maxAge: SESSION_MAX_AGE_SECONDS },
     secret: env.AUTH_SECRET,
+    events: {
+        // Signing out ends the session, not only this browser's memory of it.
+        // Best-effort: NextAuth clears the cookie whatever happens here, and a
+        // person asking to leave must not be held by a database error.
+        async signOut({ token }) {
+            const userId = token?.userId ?? token?.sub;
+            if (!token?.userSessionId || !userId) return;
+            try {
+                const { endSignedOutSession } = await import('@/lib/security/session-tracker');
+                await endSignedOutSession({ sessionId: token.userSessionId, userId });
+            } catch (err) {
+                edgeLogger.warn('auth.sign_out_session_not_ended', {
+                    component: 'auth',
+                    userId,
+                    error: err instanceof Error ? err.message : String(err),
+                });
+            }
+        },
+    },
     callbacks: {
         /**
          * signIn — runs on EVERY sign-in attempt. One responsibility:
@@ -757,12 +814,9 @@ export const authOptions: NextAuthOptions = {
                                     type: account.type,
                                     provider: account.provider,
                                     providerAccountId: account.providerAccountId,
-                                    refresh_token: (account.refresh_token as string) ?? null,
-                                    access_token: (account.access_token as string) ?? null,
                                     expires_at: (account.expires_at as number) ?? null,
                                     token_type: (account.token_type as string) ?? null,
                                     scope: (account.scope as string) ?? null,
-                                    id_token: (account.id_token as string) ?? null,
                                     session_state: (account.session_state as string) ?? null,
                                 },
                             });
@@ -796,6 +850,30 @@ export const authOptions: NextAuthOptions = {
         async jwt({ token, user, account, profile, trigger }) {
             // Initial sign in.
             if (account && user) {
+                // An OAuth sign-in confirms the address (#3178). Before the
+                // claims are read, so this very session carries the timestamp
+                // and is not held in slow mode for the age of its token, and
+                // before an invite is redeemed, so no farm is granted to an
+                // account whose earlier password still works.
+                //
+                // The first confirmation also retires a password chosen before
+                // anybody proved the address, so it fails CLOSED: carrying on
+                // would sign the owner in beside a credential they never set.
+                // The thrown message is the fixed code `signIn` uses, because
+                // next-auth copies it into the redirect URL.
+                if (isIdpProvider(account.provider)) {
+                    try {
+                        await markEmailVerifiedByIdp(user.id);
+                    } catch (err) {
+                        edgeLogger.error('jwt address-verification step failed', {
+                            component: 'auth',
+                            provider: account.provider,
+                            error: err instanceof Error ? err.message : String(err),
+                        });
+                        throw new Error('Callback');
+                    }
+                }
+
                 // Redeem any pending invite BEFORE reading membership
                 // claims, using the PERSISTED User.id resolved by email.
                 // The adapter has created the row by now, so a first-time
@@ -819,11 +897,40 @@ export const authOptions: NextAuthOptions = {
                     });
                 }
 
-                // An OAuth sign-in confirms the address (#3178). Before the
-                // claims are read, so this very session carries the timestamp
-                // and is not held in slow mode for the age of its token.
-                if (isIdpProvider(account.provider)) {
-                    await markEmailVerifiedByIdp(user.id);
+                // ── EI-1 — extract AAD security-group membership from the ID
+                //    token so the Epic EI-2 mapper has the raw group list. The
+                //    `groups` claim is omitted for users in > ~200 groups
+                //    (Entra sets `_claim_names.groups` instead) — fall back to
+                //    a Graph `/me/memberOf` fetch in that overage case. A Graph
+                //    failure is reported as incomplete and never blocks sign-in.
+                if (account.provider === 'microsoft-entra-id') {
+                    const { resolveEntraGroupClaims } = await import(
+                        '@/lib/auth/entra-group-claims'
+                    );
+                    const { groups, overage, complete } = await resolveEntraGroupClaims({
+                        profile,
+                        accessToken: account.access_token as string | undefined,
+                    });
+                    // The resolved `groups` are consumed in-callback by EI-3's
+                    // group sync (below) — NOT persisted on the token: an
+                    // unbounded array of group GUIDs would bloat the JWT cookie
+                    // for the overage population with no downstream reader. Only
+                    // the bounded overage flag rides along.
+                    token.aadGroupsOverage = overage;
+
+                    // ── EI-3 — sync the role and record the group gate's
+                    //    verdict for every farm this person belongs to. BEFORE
+                    //    the claims are read, so this very token carries the
+                    //    result: the synced role, and no farm whose gate
+                    //    refused them. Not from an incomplete list: the
+                    //    verdict outlives this session, so an outage would
+                    //    keep a member out until their next good sign-in.
+                    if (complete) {
+                        const { syncEntraMembershipsAtSignIn } = await import(
+                            '@/lib/auth/entra-group-sync'
+                        );
+                        await syncEntraMembershipsAtSignIn({ userId: user.id, aadGroups: groups });
+                    }
                 }
 
                 await applyMembershipClaims(token, user.id);
@@ -834,52 +941,6 @@ export const authOptions: NextAuthOptions = {
                     // The three token fields that stood here left with the
                     // refresh they existed for — see the JWT declaration.
                     token.provider = account.provider;
-                }
-
-                // ── EI-1 — extract AAD security-group membership from the ID
-                //    token so the Epic EI-2 mapper has the raw group list. The
-                //    `groups` claim is omitted for users in > ~200 groups
-                //    (Entra sets `_claim_names.groups` instead) — fall back to
-                //    a Graph `/me/memberOf` fetch in that overage case. A Graph
-                //    failure resolves to [] and never blocks sign-in.
-                if (account.provider === 'microsoft-entra-id') {
-                    const { resolveEntraGroupClaims } = await import(
-                        '@/lib/auth/entra-group-claims'
-                    );
-                    const { groups, overage } = await resolveEntraGroupClaims({
-                        profile,
-                        accessToken: account.access_token as string | undefined,
-                    });
-                    // The resolved `groups` are consumed in-callback by EI-3's
-                    // role sync (below) — NOT persisted on the token: an
-                    // unbounded array of group GUIDs would bloat the JWT cookie
-                    // for the overage population with no downstream reader. Only
-                    // the bounded overage flag rides along.
-                    token.aadGroupsOverage = overage;
-
-                    // ── EI-3 — sync the active-tenant membership role from the
-                    //    tenant's group → role mappings, and enforce the group
-                    //    gate. Scoped to the primary tenant (the session's
-                    //    active tenant). A failure here must never block
-                    //    sign-in, so it's best-effort.
-                    if (token.tenantId && token.userId) {
-                        try {
-                            const { syncEntraMembershipRole, applyEntraSyncToToken } =
-                                await import('@/lib/auth/entra-group-sync');
-                            const activeTenantId = token.tenantId;
-                            const result = await syncEntraMembershipRole({
-                                userId: token.userId,
-                                tenantId: activeTenantId,
-                                aadGroups: groups,
-                            });
-                            applyEntraSyncToToken(token, activeTenantId, result);
-                        } catch (err) {
-                            edgeLogger.error('Entra group role-sync failed', {
-                                component: 'entra',
-                                error: err instanceof Error ? err.message : String(err),
-                            });
-                        }
-                    }
                 }
 
                 // ── Terms acceptance (P3.1 / #1376) ──
@@ -918,9 +979,16 @@ export const authOptions: NextAuthOptions = {
                 try {
                     const consent = await prisma.user.findUnique({
                         where: { id: token.userId! },
-                        select: { acceptedTermsAt: true, accessGrantedAt: true, ageConfirmedAt: true },
+                        select: {
+                            acceptedTermsAt: true,
+                            acceptedTermsVersion: true,
+                            accessGrantedAt: true,
+                            ageConfirmedAt: true,
+                        },
                     });
-                    token.termsPending = consent?.acceptedTermsAt == null;
+                    // Never accepted, OR accepted a version no longer current
+                    // (#3846): `isTermsPending` is the one spelling.
+                    token.termsPending = isTermsPending(consent);
                     token.accessPending = await isAccessPending(prisma, token.userId!, consent?.accessGrantedAt);
                     token.agePending = await isAgeConfirmationPending(token.userId!, consent?.ageConfirmedAt);
                 } catch (err) {
@@ -1004,6 +1072,39 @@ export const authOptions: NextAuthOptions = {
                     if (token.error === 'MfaDependencyFailure') delete token.error;
                 }
 
+                // ── Every farm, not only the primary (#3798) ──
+                // The check above answers for the PRIMARY farm alone. Without
+                // this, the first cookie knew nothing of another farm that
+                // asks for a code, and the Edge let its pages through until a
+                // later pass re-minted the cookie. A fresh session has
+                // presented nothing, so every farm whose policy asks for a
+                // code is owed — the same rule as every later pass.
+                if (token.mfaByPasskey === true) {
+                    token.mfaPendingTenantIds = [];
+                    token.mfaOwingSlug = null;
+                } else if (token.userId) {
+                    const { resolveMfaRequirementsForTenants } = await import(
+                        '@/lib/auth/mfa-requirement'
+                    );
+                    const verdict = await resolveMfaRequirementsForTenants({
+                        userId: token.userId,
+                        factors: NO_FACTORS,
+                    });
+                    if (verdict.dependencyFailure) {
+                        // As on every later pass: hold only where a farm
+                        // asked to fail closed; otherwise the primary's
+                        // answer above stands and the next pass asks again.
+                        if (verdict.failClosed || token.mfaFailClosed) {
+                            token.mfaPending = true;
+                            token.error = 'MfaDependencyFailure';
+                        }
+                    } else {
+                        token.mfaPendingTenantIds = verdict.pendingTenantIds;
+                        token.mfaOwingSlug = verdict.owingSlug;
+                        if (verdict.pendingTenantIds.length > 0) token.mfaPending = true;
+                    }
+                }
+
                 // ── Epic C.3 — record operational session row ──
                 try {
                     const { recordNewSession } = await import(
@@ -1013,6 +1114,7 @@ export const authOptions: NextAuthOptions = {
                         userId: token.userId!,
                         tenantId: token.tenantId ?? null,
                         expiresAt: new Date(Date.now() + SESSION_MAX_AGE_MS),
+                        mfaByPasskey: token.mfaByPasskey === true,
                     });
                     token.userSessionId = recorded.sessionId;
                 } catch {
@@ -1031,10 +1133,25 @@ export const authOptions: NextAuthOptions = {
             // gate immediately, with no full re-login. Falls through to the
             // session-revocation + OAuth-refresh checks below.
             if (trigger === 'update' && token.email) {
+                // Re-reading claims must not renew the credential.
+                // `applyMembershipClaims` stamps the CURRENT `sessionVersion`,
+                // which is right at sign-in and would here let a revoked
+                // session adopt the version that revoked it. Keep the one it
+                // was minted with, and compare on this very request rather
+                // than within the throttle window.
+                const mintedVersion = token.sessionVersion;
                 await applyMembershipClaims(token);
+                if (typeof mintedVersion === 'number') {
+                    token.sessionVersion = mintedVersion;
+                    token.sessionVersionCheckedAt = 0;
+                }
             }
 
-            // Epic C.3 — verify session row still exists + isn't revoked.
+            // Epic C.3 — verify session row still exists + isn't revoked. The
+            // same read says which second factors this session has presented;
+            // a session with no row has presented none it can show.
+            let factors = NO_FACTORS;
+            let factorsUnavailable = false;
             if (typeof token.userSessionId === 'string' && token.userSessionId) {
                 try {
                     const { verifyAndTouchSession } = await import(
@@ -1046,10 +1163,13 @@ export const authOptions: NextAuthOptions = {
                     if (result.revoked) {
                         return { ...token, error: 'SessionRevoked' };
                     }
+                    factors = result.factors ?? NO_FACTORS;
+                    factorsUnavailable = result.unavailable === true;
                 } catch {
                     // Helper already logs; fail-open on telemetry-side
                     // failures so a transient DB blip doesn't sign every
                     // user out.
+                    factorsUnavailable = true;
                 }
             }
 
@@ -1071,13 +1191,11 @@ export const authOptions: NextAuthOptions = {
              *
              * So this spent a network round trip to Google, per session per
              * token lifetime, to keep a value no reader consumed. Owner
-             * decision 2026-10-16: keep the storage, drop the schedule. A
-             * caller that needs a provider token refreshes at the point of
-             * use, from the `Account` row, which is where the SharePoint and
-             * Google integration token modules already go.
+             * decision 2026-10-16: drop the schedule. The 2026-12-21 security
+             * review then stopped storing the sign-in tokens on `Account` at
+             * all; the SharePoint and Google integrations use their own store.
              *
-             * Deliberately NOT removed: `Account.access_token` /
-             * `refresh_token`, the `access_type=offline` grant, and
+             * Deliberately NOT removed: the `access_type=offline` grant and
              * `isTokenExpired` — the last is correct and is reused by both
              * integration token modules.
              *
@@ -1097,9 +1215,9 @@ export const authOptions: NextAuthOptions = {
                 try {
                     const consent = await prisma.user.findUnique({
                         where: { id: token.userId },
-                        select: { acceptedTermsAt: true },
+                        select: { acceptedTermsAt: true, acceptedTermsVersion: true },
                     });
-                    if (consent?.acceptedTermsAt != null) {
+                    if (!isTermsPending(consent)) {
                         token.termsPending = false;
                     }
                 } catch {
@@ -1144,9 +1262,15 @@ export const authOptions: NextAuthOptions = {
                 }
             }
 
-            // MFA challenge completion check.
-            if (token.mfaByPasskey !== true && token.mfaPending === true && token.userId && token.tenantId) {
+            // MFA challenge completion check, for the session's primary farm.
+            // The factor has to be on THIS session's row: another session of
+            // the same person presenting it says nothing about this one.
+            const byPasskey = token.mfaByPasskey === true || factors.byPasskey;
+            if (byPasskey) {
+                token.mfaPending = false;
+            } else if (token.mfaPending === true && token.userId && token.tenantId) {
                 try {
+                    if (factorsUnavailable) throw new Error('session factors unavailable');
                     const enrollment = await prisma.userMfaEnrollment.findUnique({
                         where: {
                             userId_tenantId_type: {
@@ -1155,15 +1279,11 @@ export const authOptions: NextAuthOptions = {
                                 type: 'TOTP',
                             },
                         },
-                        select: { lastChallengeAt: true, isVerified: true },
+                        select: { id: true, isVerified: true },
                     });
 
-                    if (enrollment?.lastChallengeAt) {
-                        const tokenIat = (token.iat as number | undefined) ?? 0;
-                        const challengeTime = Math.floor(enrollment.lastChallengeAt.getTime() / 1000);
-                        if (challengeTime >= tokenIat) {
-                            token.mfaPending = false;
-                        }
+                    if (enrollment?.isVerified && factors.enrollmentIds.includes(enrollment.id)) {
+                        token.mfaPending = false;
                     }
                 } catch {
                     if (token.mfaFailClosed) {
@@ -1183,53 +1303,53 @@ export const authOptions: NextAuthOptions = {
             // factor. On the web as much as a phone: the phone only changes
             // the slug in the URL.
             //
-            // Computed HERE rather than at the two gates, because this is the
-            // only place with both a database and the token's `iat`, and
-            // satisfaction is `lastChallengeAt >= iat` per enrolment.
-            // `middleware.ts` has no database, and `getSession()` narrows
-            // `iat` away before a handler sees it.
+            // Computed HERE rather than at the two gates: `middleware.ts` has
+            // no database, and a handler reads the verdict off the session.
+            // Satisfaction is per SESSION, from the row read above, so
+            // re-encoding the cookie (which NextAuth stamps with a new `iat`)
+            // changes nothing.
             //
             // TWO queries regardless of how many farms: one for the settings,
             // one for the enrolments of only the farms whose policy can oblige
             // anything. A farm with MFA off — the common case — costs nothing.
-            if (token.mfaByPasskey === true) {
+            if (byPasskey) {
                 // Every farm's factor was presented at sign-in (#3478).
                 token.mfaPendingTenantIds = [];
-            } else if (token.userId) {
-                const membershipTenantIds = (token.memberships ?? [])
-                    .map((m) => m.tenantId)
-                    .filter((id): id is string => typeof id === 'string' && id.length > 0);
+                token.mfaOwingSlug = null;
+            } else if (token.userId && !factorsUnavailable) {
+                // Which farms is read from the database (#3798): the
+                // `memberships` claim stops at 50 and still names a farm
+                // the person has left.
+                const { resolveMfaRequirementsForTenants } = await import(
+                    '@/lib/auth/mfa-requirement'
+                );
+                const verdict = await resolveMfaRequirementsForTenants({
+                    userId: token.userId,
+                    factors,
+                });
 
-                if (membershipTenantIds.length > 0) {
-                    const { resolveMfaRequirementsForTenants } = await import(
-                        '@/lib/auth/mfa-requirement'
-                    );
-                    const verdict = await resolveMfaRequirementsForTenants({
-                        userId: token.userId,
-                        tenantIds: membershipTenantIds,
-                        tokenIssuedAt: token.iat as number | undefined,
-                    });
-
-                    if (verdict.dependencyFailure) {
-                        // Leave the previous list in place rather than
-                        // replacing it with an empty one: an empty list reads
-                        // as "nothing owed", so a failed read would RELEASE
-                        // every farm. Same direction as the single-tenant
-                        // block above, which keeps holding on a failure.
-                        if (verdict.failClosed || token.mfaFailClosed) {
-                            token.error = 'MfaDependencyFailure';
-                        }
-                    } else {
-                        token.mfaPendingTenantIds = verdict.pendingTenantIds;
-                        // Keep the session-wide boolean in agreement: it still
-                        // gates PERSON paths, which carry no slug and so have
-                        // no tenant to test. A factor owed anywhere holds
-                        // somebody's own account pages, which is the session a
-                        // stolen first factor produces.
-                        if (verdict.pendingTenantIds.length > 0) token.mfaPending = true;
+                if (verdict.dependencyFailure) {
+                    // Leave the previous list in place rather than
+                    // replacing it with an empty one: an empty list reads
+                    // as "nothing owed", so a failed read would RELEASE
+                    // every farm. Same direction as the single-tenant
+                    // block above, which keeps holding on a failure.
+                    if (verdict.failClosed || token.mfaFailClosed) {
+                        token.error = 'MfaDependencyFailure';
                     }
                 } else {
-                    token.mfaPendingTenantIds = [];
+                    token.mfaPendingTenantIds = verdict.pendingTenantIds;
+                    token.mfaOwingSlug = verdict.owingSlug;
+                    // Keep the session-wide boolean in agreement: it still
+                    // gates PERSON paths, which carry no slug and so have
+                    // no tenant to test. A factor owed anywhere holds
+                    // somebody's own account pages, which is the session a
+                    // stolen first factor produces. BOTH directions: left
+                    // set after the last farm was answered, it would hold
+                    // those pages for the rest of the session. The list is
+                    // complete — read from the database, not the capped
+                    // claim — so "nothing owed" is the whole answer.
+                    token.mfaPending = verdict.pendingTenantIds.length > 0;
                 }
             }
 
@@ -1292,6 +1412,9 @@ export const authOptions: NextAuthOptions = {
                 // `mfaPending` is: `getSession()` narrows the session and
                 // anything not listed is simply unavailable to `getTenantCtx`.
                 session.user.mfaPendingTenantIds = token.mfaPendingTenantIds ?? [];
+                // The farm a `MFA_REQUIRED` on a person route names, so a client
+                // knows where to send the code (#3792). The caller's own farm.
+                session.user.mfaOwingSlug = token.mfaOwingSlug ?? null;
                 // Carried so the gate can tell "no tenant owes one" from "the
                 // list is capped and I cannot see all of them".
                 session.user.membershipsTruncated = token.membershipsTruncated ?? false;
@@ -1381,13 +1504,10 @@ export const authOptions: NextAuthOptions = {
  *       cookie session without going through the `jwt` callback at all. The
  *       requirement is resolved from the tenant's policy here.
  *
- * Why 'evaluate' is NOT simply the default for everything: the cookie's
- * clearing rule compares the enrollment's `lastChallengeAt` against the
- * token's `iat`, which works because a cookie token is MUTATED across
- * requests and keeps its sign-in `iat`. A refresh mints a FRESH token whose
- * `iat` is always newer than any past challenge, so evaluating there would
- * produce a claim that can never clear — every refresh re-challenging, which
- * is a lockout rather than a gate and the reverse of the bug being fixed.
+ * Why 'evaluate' is NOT simply the default for everything: it asks what the
+ * policy wants and not what this session presented, so on a refresh it would
+ * claim a factor owed that was already given. The live per-farm answer is
+ * `resolveMfaRequirementsForTenants`, from the session's own row.
  */
 export type MfaClaimSource = 'inherit-satisfied' | 'passkey' | 'evaluate';
 
@@ -1401,7 +1521,13 @@ export async function buildSessionClaims(input: {
 }): Promise<JWT | null> {
     const dbUser = await prisma.user.findUnique({
         where: { id: input.userId },
-        select: { email: true, acceptedTermsAt: true, accessGrantedAt: true, ageConfirmedAt: true },
+        select: {
+            email: true,
+            acceptedTermsAt: true,
+            acceptedTermsVersion: true,
+            accessGrantedAt: true,
+            ageConfirmedAt: true,
+        },
     });
     if (!dbUser?.email) return null;
 
@@ -1428,7 +1554,7 @@ export async function buildSessionClaims(input: {
         // and the caller refuses to mint. That is stricter than holding at the
         // consent page, and strictness is affordable on a path with no session
         // yet — there is nobody to lock out of their own account.
-        termsPending: dbUser.acceptedTermsAt == null,
+        termsPending: isTermsPending(dbUser),
         // #3463, the same argument: present on every hand-minted token (the
         // phone's exchange, Apple, refresh), a pure function of the row.
         accessPending: await isAccessPending(prisma, input.userId, dbUser.accessGrantedAt),
@@ -1532,26 +1658,3 @@ export async function auth(): Promise<Session | null> {
 
 // Re-export `getServerSession` for ergonomics.
 export { getServerSession };
-
-// ─── Server-side signOut shim ───────────────────────────────────────
-//
-// v5 exported a server-side `signOut()` from the NextAuth() return.
-// v4 does not — sign-out is a client-side `next-auth/react` flow OR a
-// direct DELETE of the session cookie. The two server components that
-// call `signOut()` (no-tenant page, tenant-picker page) use it to log
-// the user out before showing a "you don't have access" UI. We
-// preserve that behavior by providing a thin server-side helper that
-// redirects to the canonical NextAuth signout page.
-//
-// Returns a redirect Response that the page should `return`.
-export async function signOut(options?: {
-    redirectTo?: string;
-}): Promise<void> {
-    const { redirect } = await import('next/navigation');
-    const target = options?.redirectTo ?? '/login';
-    // NextAuth's signout endpoint clears the cookie and then redirects
-    // to `callbackUrl`. Hitting it from a server component this way
-    // matches the v5 behavior — the user lands at `target` with no
-    // active session. `redirect()` throws and never returns.
-    redirect(`/api/auth/signout?callbackUrl=${encodeURIComponent(target)}`);
-}

@@ -216,26 +216,29 @@ Subcommands:
   (NDVI/NDMI/NDRE/GNDVI/EVI, bg + en, `tenantId` NULL) — every tenant sees
   these for free, no per-tenant step. Idempotent on `(tenantId: null,
   slug)`.
-- **`corpus`** — seeds the GLOBAL RAG corpus (~34 licensed/original
-  agronomy chunks, WITH embeddings) that the AI advisor cites from.
-  Idempotent on `(source, sourceRef)`. **Requires a configured embeddings
+- **`corpus`** — seeds the GLOBAL RAG corpus (the licensed/original agronomy
+  passages in `scripts/rag/corpus.ts`, WITH embeddings) that the AI advisor
+  cites from. It brings the table in line with the corpus in the image, keyed
+  on `(source, sourceRef)`: a new passage is added, a corrected one is
+  rewritten and embedded again, and one withdrawn from the corpus is deleted.
+  Run it after every release that changes the corpus; until then the old text
+  is still what is cited. Two runs at once cannot create a passage twice (a
+  partial unique index). **Requires a configured embeddings
   backend** — `AI_EMBED_BASE_URL` + `AI_EMBED_API_KEY` (or `AI_BASE_URL`
   as a fallback for a self-hosted Ollama-serves-both deploy) — see the
-  `AI_EMBED_*` block in `deploy/env.prod.example`. As of this writing
-  NEITHER is set on the `agrent` VM's `.env` (no Ollama runs there, by
-  design — a 768-dim embedding model alongside 7 other Compose services
-  is a memory risk that VM doesn't need to take), so `corpus` currently
-  exits non-zero with a message naming the missing env var. It never
-  silently writes a chunk with no usable embedding. Configure one of the
-  two working backends in that block before running this subcommand —
-  multilingual-e5-base behind TEI (`AI_EMBED_BACKEND=tei`, with the
-  `query: ` / `passage: ` prefixes) or OpenAI's text-embedding-3-small
+  `AI_EMBED_*` block in `deploy/env.prod.example`. Without one it exits
+  non-zero with a message naming the missing env var, and never silently
+  writes a chunk with no usable embedding. Production has one since
+  2026-12-21: multilingual-e5-base behind TEI (`AI_EMBED_BACKEND=tei`, with
+  the `query: ` / `passage: ` prefixes), set in `deploy/docker-compose.vm.yml`.
+  The other wired backend is OpenAI's text-embedding-3-small
   (`AI_EMBED_BACKEND=openai`, which alone is asked for 768 dimensions; a
-  hosted OpenAI URL WITHOUT that value does not embed at all). Neither is
-  set in production; the owner picks one after measuring both (2026-12-18).
-  Switching backend, model or prefix leaves every stored vector in the
-  wrong space and `corpus` fills only NULL vectors, so clear them first
-  (`UPDATE "KnowledgeChunk" SET "embedding" = NULL`) — the block says so.
+  hosted OpenAI URL WITHOUT that value does not embed at all); it is not used.
+  Switching backend, model, revision or prefix leaves every stored vector in
+  the wrong space, and `corpus` embeds only a passage whose vector is NULL or
+  whose text changed, so clear them first
+  (`UPDATE "KnowledgeChunk" SET "embedding" = NULL`) — `docs/runbooks/production-vm.md`
+  §1d has the order.
   **`corpus --keyword-only`** is the explicit alternative (owner decision
   2026-12-18): it needs no backend, writes the chunks WITHOUT vectors, and
   the keyword branch of retrieval finds them. A later plain `corpus` run
@@ -276,18 +279,15 @@ re-run, reporting skips instead of creating duplicates:
 ```
 [knowledge] OK — tenant <id>: 0 created, 8 already present.
 [satellite] OK — GLOBAL: 0 created, 10 already present.
-[corpus] FAILED — RAG corpus ingestion needs an embeddings backend, but
-AI_EMBED_BASE_URL and AI_EMBED_API_KEY are not set (AI_BASE_URL is not
-set either, ...). Set AI_EMBED_BASE_URL + AI_EMBED_API_KEY to a hosted,
-OpenAI-compatible embeddings endpoint before running this step — see
-deploy/env.prod.example.
+[corpus] OK — GLOBAL: 0 created, 44 already present (0 corrected), 0 withdrawn, 0 embedded that had no vector.
+[channels] OK — GLOBAL: 0 created, 43 already present (43 in the catalogue).
 
-2/3 step(s) OK, 1/3 step(s) failed.
+4/4 step(s) OK.
 ```
 
-(That is the ACTUAL state of the `agrent` VM as of 2026-08-10 — the
-`knowledge` + `satellite` content was seeded by hand before this CLI
-existed, and `corpus` has never successfully run.)
+A `corrected`, `withdrawn` or `embedded` figure above zero means the run changed
+something: the image carries a changed corpus, or a passage had no vector.
+`capabilities.embeddings` on `/api/readyz` says whether any still lacks one.
 
 Local dev keeps the original `tsx`-based scripts (`npm run
 import:knowledge`, `npm run rag:ingest:satellite`, `npm run rag:ingest`)

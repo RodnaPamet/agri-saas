@@ -2,9 +2,9 @@
  * POST /api/auth/token/refresh — spend a refresh token, get a new pair.
  *
  * Unauthenticated BY CONSTRUCTION: the refresh token is the credential, which
- * is why this sits in the same abuse position as `/api/auth/signin` and is
- * classified 'high' (10/min per IP+UA) rather than inheriting the 'low'
- * default.
+ * is why it is limited under that token (hashed) with a ceiling on the address,
+ * and never locked out by address: every phone in use renews about once in 15
+ * minutes, and thousands of them share a mobile operator's address (#3869).
  *
  * FAILS CLOSED, unlike per-request verification. `rotateRefreshToken` checks
  * the underlying session live and refuses if it is revoked or expired. That is
@@ -19,7 +19,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { encode } from 'next-auth/jwt';
 import { withApiErrorHandling } from '@/lib/errors/api';
-import { LOGIN_LIMIT } from '@/lib/security/rate-limit';
+import { TOKEN_REFRESH_ADDRESS_LIMIT, TOKEN_REFRESH_LIMIT } from '@/lib/security/rate-limit';
+import { limitPresentedSecret } from '@/lib/security/shared-address-limit';
 import { env } from '@/env';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
@@ -36,17 +37,20 @@ function refused(): NextResponse {
 }
 
 async function handleRefresh(req: NextRequest): Promise<NextResponse> {
-    let body: unknown;
-    try {
-        body = await req.json();
-    } catch {
-        return refused();
-    }
-
+    const body: unknown = await req.json().catch(() => null);
     const refreshToken =
         typeof body === 'object' && body !== null && 'refreshToken' in body
             ? (body as { refreshToken: unknown }).refreshToken
             : undefined;
+
+    const limited = await limitPresentedSecret(req, {
+        scope: 'native-token-refresh',
+        secret: typeof refreshToken === 'string' ? refreshToken : null,
+        perSecret: TOKEN_REFRESH_LIMIT,
+        perAddress: TOKEN_REFRESH_ADDRESS_LIMIT,
+    });
+    if (limited) return limited;
+
     if (typeof refreshToken !== 'string' || refreshToken.length === 0) {
         return refused();
     }
@@ -81,10 +85,8 @@ async function handleRefresh(req: NextRequest): Promise<NextResponse> {
     const { buildSessionClaims } = await import('@/auth');
     const claims = await buildSessionClaims({
         // 'inherit-satisfied': a refresh token is only issued alongside a
-        // session that cleared the gate. Re-EVALUATING here would be the
-        // lockout — a fresh `iat` can never satisfy the cookie's
-        // `lastChallengeAt >= iat` clearing rule, so every refresh would
-        // re-challenge forever.
+        // session that cleared the gate, and which farms are owed is answered
+        // per request from that session's row (`resolveBearerSession`).
         mfa: 'inherit-satisfied',
         userId: sessionRow.userId,
         tenantId: sessionRow.tenantId,
@@ -113,12 +115,5 @@ async function handleRefresh(req: NextRequest): Promise<NextResponse> {
     });
 }
 
-/**
- * Same wrapper and the same two-layer limit as the issue route. Note the
- * middleware tier is the load-bearing one here: this endpoint is
- * unauthenticated by construction, so a per-userId cap has no user to key on
- * until AFTER the token is validated.
- */
-export const POST = withApiErrorHandling(handleRefresh, {
-    rateLimit: { config: LOGIN_LIMIT, scope: 'native-token-refresh' },
-});
+/** `rateLimit: false` because the handler limits itself, once it has the token. */
+export const POST = withApiErrorHandling(handleRefresh, { rateLimit: false });

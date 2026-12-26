@@ -78,7 +78,7 @@ jest.mock('@/lib/tenant-context-provider', () => {
         useTenantCurrencySymbol: () => '€',
         // EXACT, not compact: the compact hook would round €18,750 to €19K.
         useExactMoneyFormatter: () => (v: number | null | undefined) =>
-            formatExactCurrency(v, '€'),
+            formatExactCurrency(v, '€', 'en'),
         useTenantContext: () => ({
             tenantName: 'Acme Farms',
             tenantSlug: 'acme',
@@ -256,6 +256,7 @@ function wheatRow(over: Partial<CalculatorRow> = {}): CalculatorRow {
 
         costCurrencyCodes: ['EUR'],
         rentCurrencyUnknown: false,
+        stockUseByCategory: [],
         ...over,
     });
 }
@@ -300,8 +301,23 @@ function maizeRow(over: Partial<CalculatorRow> = {}): CalculatorRow {
 
         costCurrencyCodes: ['EUR'],
         rentCurrencyUnknown: false,
+        stockUseByCategory: [],
         ...over,
     });
+}
+
+function noStockUse(): CalculatorData['stockUse'] {
+    return {
+        total: 0,
+        currency: 'EUR',
+        byCategory: [],
+        byCrop: [],
+        unpriced: { count: 0, products: [], lots: [] },
+        withoutParcel: 0,
+        replacedByTyped: [],
+        otherCurrencies: [],
+        capped: false,
+    };
 }
 
 function data(over: Partial<CalculatorData> = {}): CalculatorData {
@@ -336,6 +352,8 @@ function data(over: Partial<CalculatorData> = {}): CalculatorData {
         },
         unvalued: { noUnitCost: 0, unitMismatch: 0 },
         cashOut: [],
+        // Empty by default: a farm that records no use of stock sees no line.
+        stockUse: noStockUse(),
         // Both empty by default: a farm with every parcel cropped and no
         // owned land has neither figure, and the card carrying them stays
         // off the page entirely.
@@ -1616,6 +1634,106 @@ describe('grain calculator — cash out (setViewport("mobile"))', () => {
             data({ cashOut: [{ currency: 'BGN', amount: 99_999, categories: ['FUEL'] }] }),
         );
         expect(screen.getAllByText('€18,750').length).toBeGreaterThan(0);
+    });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// USED FROM THE STORE — a cost of use, already inside the crop costs.
+//
+// It sits above what was PAID and the same bag is in both, so the page has to
+// name each and add neither. What has no price is said in words with the lot
+// to open; a zero there would be a claim nobody made.
+// ─────────────────────────────────────────────────────────────────────
+
+describe('grain calculator — used from the store (setViewport("mobile"))', () => {
+    const used = (over: Partial<CalculatorData['stockUse']> = {}): CalculatorData['stockUse'] => ({
+        ...noStockUse(),
+        total: 1_260,
+        byCategory: [
+            { category: 'FERTILIZER', amount: 1_200 },
+            { category: 'SEED', amount: 60 },
+        ],
+        byCrop: [
+            { commodity: 'wheat', amount: 1_200 },
+            { commodity: null, amount: 40 },
+        ],
+        withoutParcel: 20,
+        ...over,
+    });
+
+    it('is ABSENT, for the farm and for every crop, when nothing was used', () => {
+        setViewport('mobile');
+        renderPage();
+        expect(screen.queryByText(COPY.stockUseLabel)).not.toBeInTheDocument();
+        expect(screen.queryByText(COPY.stockUseNote)).not.toBeInTheDocument();
+    });
+
+    it('prints one total and opens to the kinds and to what no crop carries', () => {
+        setViewport('mobile');
+        renderPage(data({ stockUse: used() }));
+
+        const line = screen.getByRole('button', { name: new RegExp(COPY.stockUseLabel) });
+        expect(line).toHaveTextContent('1,260 EUR');
+        expect(screen.queryByText('1,200 EUR')).not.toBeInTheDocument();
+
+        fireEvent.click(line);
+        expect(screen.getByText('1,200 EUR')).toBeVisible();
+        expect(screen.getByText('60 EUR')).toBeVisible();
+        expect(screen.getByText(COPY.stockUseWithoutCrop).nextSibling).toHaveTextContent('40 EUR');
+        expect(screen.getByText(COPY.stockUseWithoutParcel).nextSibling).toHaveTextContent('20 EUR');
+    });
+
+    it('leads from each use without a price to its lot, and prints no zero for it', () => {
+        setViewport('mobile');
+        renderPage(
+            data({
+                stockUse: {
+                    ...noStockUse(),
+                    unpriced: {
+                        count: 2,
+                        products: ['Product A'],
+                        lots: [{ lotId: 'lot-7', lotCode: 'L-7', productName: 'Product A' }],
+                    },
+                },
+            }),
+        );
+
+        const card = screen.getByRole('heading', { name: COPY.stockUseLabel }).closest('section')!;
+        expect(card).toHaveTextContent('No price: 2.');
+        expect(card).toHaveTextContent('Product A · L-7');
+        expect(within(card).getByRole('link')).toHaveAttribute('href', '/t/acme/inventory?lotId=lot-7');
+        expect(card).not.toHaveTextContent('0 EUR');
+    });
+
+    it('puts the crop’s own part inside that crop, and says what a typed cost replaced', () => {
+        setViewport('mobile');
+        renderPage(
+            data({
+                rows: [wheatRow({ stockUseByCategory: [{ category: 'SEED', amount: 60 }] }), maizeRow()],
+                stockUse: used({
+                    replacedByTyped: [{ commodity: 'wheat', category: 'FERTILIZER', amount: 1_200 }],
+                }),
+            }),
+        );
+
+        const [wheat, maize] = screen.getAllByRole('group', { name: COPY.waterfallAria });
+        expect(within(wheat).getByRole('button', { name: new RegExp(COPY.stockUseLabel) })).toHaveTextContent('€60');
+        expect(within(wheat).getByText(COPY.stockUseReplaced)).toBeVisible();
+        expect(within(wheat).getByText('€1,200')).toBeVisible();
+        expect(within(maize).queryByText(COPY.stockUseLabel)).not.toBeInTheDocument();
+        expect(within(maize).queryByText(COPY.stockUseReplaced)).not.toBeInTheDocument();
+    });
+
+    it('is not added to what was paid', () => {
+        setViewport('mobile');
+        renderPage(
+            data({
+                stockUse: used(),
+                cashOut: [{ currency: 'EUR', amount: 1_260, categories: ['FERTILIZER'] }],
+            }),
+        );
+        expect(document.body).not.toHaveTextContent('2,520');
+        expect(screen.getByText(COPY.stockUseNote)).toBeVisible();
     });
 });
 

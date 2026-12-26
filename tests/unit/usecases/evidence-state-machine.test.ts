@@ -8,6 +8,7 @@ const policyCalls: string[] = [];
 
 jest.mock('@/app-layer/policies/common', () => ({
     assertCanRead: jest.fn(),
+    assertNotWithheld: jest.fn(),
     assertCanWrite: jest.fn(() => policyCalls.push('write')),
     assertCanAdmin: jest.fn(() => policyCalls.push('admin')),
     assertCanAudit: jest.fn(),
@@ -39,6 +40,7 @@ jest.mock('@/lib/cache/list-cache', () => ({
 
 const tenantDb: any = {
     user: { findUnique: jest.fn(), findFirst: jest.fn() },
+    tenantMembership: { findFirst: jest.fn() },
     notification: { create: jest.fn() },
 };
 jest.mock('@/lib/db-context', () => {
@@ -59,6 +61,7 @@ beforeEach(() => {
     repoAddReview.mockReset();
     tenantDb.user.findUnique.mockReset();
     tenantDb.user.findFirst.mockReset();
+    tenantDb.tenantMembership.findFirst.mockReset();
     tenantDb.notification.create.mockReset();
 });
 
@@ -159,15 +162,15 @@ describe('reviewEvidence — Audit S3 free-text fallback retired', () => {
         });
         repoUpdate.mockResolvedValueOnce({});
         await reviewEvidence(ctx, 'e1', { action: 'APPROVED' });
-        // No findFirst — only findUnique gated on ownerUserId.
+        // No lookup by name, and none by membership: ownerUserId was null.
+        expect(tenantDb.tenantMembership.findFirst).not.toHaveBeenCalled();
         expect(tenantDb.user.findFirst).not.toHaveBeenCalled();
-        // ownerUserId was null, so findUnique not called either.
         expect(tenantDb.user.findUnique).not.toHaveBeenCalled();
         // And no notification fired.
         expect(tenantDb.notification.create).not.toHaveBeenCalled();
     });
 
-    it('fires notification via findUnique when ownerUserId is set', async () => {
+    it('notifies the owner found through their ACTIVE membership', async () => {
         repoGetById.mockResolvedValueOnce({
             id: 'e1',
             status: 'SUBMITTED',
@@ -176,11 +179,11 @@ describe('reviewEvidence — Audit S3 free-text fallback retired', () => {
             title: 'Quarterly access report',
         });
         repoUpdate.mockResolvedValueOnce({});
-        tenantDb.user.findUnique.mockResolvedValueOnce({ id: 'u-1', name: 'Alice' });
+        tenantDb.tenantMembership.findFirst.mockResolvedValueOnce({ user: { id: 'u-1', name: 'Alice' } });
         await reviewEvidence(ctx, 'e1', { action: 'APPROVED' });
-        expect(tenantDb.user.findUnique).toHaveBeenCalledWith({
-            where: { id: 'u-1' },
-        });
+        expect(tenantDb.tenantMembership.findFirst.mock.calls[0][0].where).toEqual(
+            expect.objectContaining({ userId: 'u-1', status: 'ACTIVE' }),
+        );
         expect(tenantDb.notification.create).toHaveBeenCalled();
     });
 });

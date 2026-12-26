@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import { env } from '@/env';
+import { BACKUP_COPY_MAX_DAYS, FARM_DIARY_RETENTION_YEARS, FARM_RETENTION_DAYS } from '@/lib/privacy/farm-retention';
 import {
     PROMOTION_LEAD_RETENTION_DAYS,
     PROMOTION_LEAD_PURGE_GRACE_DAYS,
@@ -81,7 +82,9 @@ export default async function PrivacyPage() {
         // declare Location (Табло's weather, rounded to ~5 km, agrent-ios#671)
         // and Sentry's crash/performance diagnostics (agrent-ios#494), and the
         // notice must say what the label says.
-        { key: 'collect', body: ['collectAccount', 'collectFarm', 'collectRequests', 'collectInsurance', 'collectUsage', 'collectPositions', 'collectWeatherPlace', 'collectDiagnostics'] },
+        // `collectFarmNumber` (OD76, #3862): a farmer verified by a УРН is asked to
+        // email a document, so the notice says what happens to that email.
+        { key: 'collect', body: ['collectAccount', 'collectFarm', 'collectFarmNumber', 'collectRequests', 'collectInsurance', 'collectUsage', 'collectPositions', 'collectWeatherPlace', 'collectDiagnostics'] },
         // `useExchange` added with #1348: the exchange now shares a name with
         // the other farm, exactly as an offer request does. The notice said so
         // for offer requests only, and a document that describes one of two
@@ -94,8 +97,9 @@ export default async function PrivacyPage() {
         // the same four facts the one-time consent screen states, so the
         // screen and the notice cannot tell a person different things.
         // Disclosure precedes use: every AI route refuses until the person
-        // agrees (`@/lib/legal/ai-consent`).
-        { key: 'ai', body: ['aiIntro', 'aiSent', 'aiTraining', 'aiWithdraw'] },
+        // agrees (`@/lib/legal/ai-consent`). `aiExtra` is the second switch
+        // (owner ruling 2026-12-22): what the assistant reads and sends with it.
+        { key: 'ai', body: ['aiIntro', 'aiSent', 'aiExtra', 'aiTraining', 'aiWithdraw'] },
         // Google user data — required by Google's OAuth consent-screen review
         // for the `drive.file` and `calendar.app.created` scopes (#3070).
         //
@@ -179,6 +183,16 @@ export default async function PrivacyPage() {
                     {t('keepRequests', {
                         months: retentionMonths,
                         graceDays: PROMOTION_LEAD_PURGE_GRACE_DAYS,
+                    })}
+                </p>
+                {/* Owner, 2026-12-23: a deleted farm. "Due to be erased", not
+                    "erased", because the sweep is a dry run until its flag is
+                    on; the numbers are the constants it reads. */}
+                <p className="text-content-muted">
+                    {t('keepDeletedFarm', {
+                        farmDays: FARM_RETENTION_DAYS,
+                        diaryYears: FARM_DIARY_RETENTION_YEARS,
+                        backupDays: BACKUP_COPY_MAX_DAYS,
                     })}
                 </p>
                 {/* Owner, 2026-11-20: insurance quote requests keep the same

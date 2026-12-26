@@ -32,6 +32,7 @@ let swrReturn: any = { data: undefined, isLoading: false, mutate: jest.fn(async 
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({ useTenantSWR: () => swrReturn }));
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
+    useTenantContext: () => ({ tenantId: 't-acme' }),
 }));
 jest.mock('@/components/ui/map/MapCanvas', () => ({ MapCanvas: () => null }));
 // OfflineFieldPanel now renders <AgStatusBadge> (→ next-intl). Mock it so
@@ -203,5 +204,26 @@ describe('OfflineFieldPanel — offline operator flow', () => {
             ),
         );
         await waitFor(async () => expect(await store.all()).toHaveLength(0));
+    });
+
+    it('a mark made with no signal is sent with the time it was MADE, not the time it left', async () => {
+        // Break: the server dates the diary, and picks the harvest the applied
+        // lot belongs to, from the moment the phone found signal again.
+        swrReturn = { data: fieldOp(), isLoading: false, mutate: jest.fn(async () => {}) };
+        render(<OfflineFieldPanel taskId="task-1" vapidPublicKey={null} />);
+        await screen.findByText('North 40');
+        setOnline(false);
+        await act(async () => window.dispatchEvent(new Event('offline')));
+        const before = Date.now();
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+        });
+        const after = Date.now();
+
+        const [queued] = await store.all();
+        expect(queued.body).toEqual({ status: 'DONE', occurredAt: expect.any(String) });
+        const at = Date.parse(queued.body.occurredAt);
+        expect(at).toBeGreaterThanOrEqual(before);
+        expect(at).toBeLessThanOrEqual(after);
     });
 });

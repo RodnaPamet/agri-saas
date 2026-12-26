@@ -81,7 +81,7 @@ export function ParcelCadastralInfo({
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1 text-brand hover:underline"
+            className="inline-flex items-center gap-1 text-content-link hover:underline"
             title={t('viewInKais')}
         >
             <span className="tabular-nums">{cadastralId}</span>

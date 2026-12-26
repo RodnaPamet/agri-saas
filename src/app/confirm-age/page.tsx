@@ -6,6 +6,8 @@ import { redirectIfSuspended } from '@/lib/auth/suspension-page';
 import { sanitizeRedirectPath } from '@/lib/auth/guard';
 import { Heading } from '@/components/ui/typography';
 import { Card } from '@/components/ui/card';
+import { OpenAccepted } from '@/app/invite/accepted/OpenAccepted';
+import { HeldAccountExits } from '@/app/account/security/HeldAccountExits';
 import { ConfirmAgeForm } from './ConfirmAgeForm';
 
 /**
@@ -40,18 +42,29 @@ export default async function ConfirmAgePage({ searchParams }: PageProps) {
     const { next } = await searchParams;
     const safeNext = sanitizeRedirectPath(next);
     const destination = safeNext === '/' ? '/tenants' : safeNext;
-    if (session.user.agePending !== true) {
-        redirect(destination);
-    }
-
     const t = await getTranslations('confirmAge');
+    const held = session.user.agePending === true;
+
     return (
         <main className="mx-auto w-full max-w-xl px-4 py-12 space-y-default">
-            <Heading level={1}>{t('title')}</Heading>
-            <p className="text-content-muted">{t('why')}</p>
-            <Card className="p-6 space-y-default">
-                <ConfirmAgeForm next={destination} />
-            </Card>
+            <Heading level={1}>{held ? t('title') : t('openTitle')}</Heading>
+            {held ? (
+                <>
+                    <p className="text-content-muted">{t('why')}</p>
+                    <Card className="p-6 space-y-default">
+                        <ConfirmAgeForm next={destination} />
+                    </Card>
+                    <HeldAccountExits userId={session.user.id} />
+                </>
+            ) : (
+                // Settled since the cookie was written, for example on the
+                // phone. The Edge reads the cookie, so a plain redirect would
+                // come straight back here: refresh it first (#3847).
+                <OpenAccepted
+                    destination={destination}
+                    labels={{ opening: t('opening'), failed: t('openFailed'), retry: t('openRetry') }}
+                />
+            )}
         </main>
     );
 }

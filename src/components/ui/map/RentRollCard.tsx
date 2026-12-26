@@ -14,7 +14,7 @@
  */
 import { useTranslations } from 'next-intl';
 import { useDownloadFanfare } from '@/components/ui/hooks';
-import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { usePermissions, useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Heading } from '@/components/ui/typography';
 import { leaseExpiryTier, LEASE_EXPIRY_TONE } from '@/lib/agro/lease-expiry';
@@ -41,6 +41,8 @@ export interface RentRollData {
         rentTotal: number | null;
         paid: number;
         outstanding: number;
+        /** Paid in a unit the contract is not in; not part of `paid`. */
+        paidOther: Array<{ unit: string; amount: number }>;
     }>;
     expiringSoon: Array<{
         leaseId: string;
@@ -67,6 +69,7 @@ export function RentRollCard({
     // The first download of the day plays the fanfare (owner, 2026-12-19).
     const fanfare = useDownloadFanfare();
     const buildUrl = useTenantApiUrl();
+    const canExport = usePermissions().reports.export;
     const scope = locationId ? `?locationId=${locationId}` : '';
 
     // Loading / not fetched yet → nothing.
@@ -91,14 +94,16 @@ export function RentRollCard({
         <div className="space-y-default rounded-lg border border-border-subtle bg-bg-default p-4">
             <div className="flex items-center justify-between gap-default">
                 <Heading level={3}>{t('title')}</Heading>
-                <div className="flex items-center gap-default text-sm">
-                    {/* CSV stays ungated (ReportsClient precedent); PDF is a
-                        PDF_EXPORTS feature and the route enforces it too. */}
-                    <a href={exportUrl('csv')} className="text-brand hover:underline">CSV</a>
-                    <UpgradeGate feature="PDF_EXPORTS">
-                        <a href={exportUrl('pdf')} onClick={fanfare} className="text-brand hover:underline">PDF</a>
-                    </UpgradeGate>
-                </div>
+                {canExport ? (
+                    <div className="flex items-center gap-default text-sm">
+                        {/* CSV needs no paid plan; PDF is a
+                            PDF_EXPORTS feature and the route enforces it too. */}
+                        <a href={exportUrl('csv')} className="text-content-link hover:underline">CSV</a>
+                        <UpgradeGate feature="PDF_EXPORTS">
+                            <a href={exportUrl('pdf')} onClick={fanfare} className="text-content-link hover:underline">PDF</a>
+                        </UpgradeGate>
+                    </div>
+                ) : null}
             </div>
 
             <dl className="grid grid-cols-2 gap-default text-sm sm:grid-cols-5">
@@ -136,6 +141,21 @@ export function RentRollCard({
                     </dd>
                 </div>
             </dl>
+
+            {data.byLessor.some((l) => l.paidOther.length > 0) ? (
+                <ul className="space-y-tight text-sm text-content-warning" id="rent-roll-paid-other">
+                    {data.byLessor.flatMap((l) =>
+                        l.paidOther.map((o) => (
+                            <li key={`${l.lessorName}-${l.lessorEik ?? ''}-${l.rentUnit ?? ''}-${o.unit}`}>
+                                {t('paidOther', {
+                                    lessor: l.lessorName,
+                                    amount: `${num(o.amount)} ${rentTotalSuffix(o.unit)}`,
+                                })}
+                            </li>
+                        )),
+                    )}
+                </ul>
+            ) : null}
 
             {data.expiringSoon.length > 0 ? (
                 <div>

@@ -31,7 +31,9 @@ VM_ZONE="${VM_ZONE:-europe-west1-b}"
 REMOTE_DIR="${REMOTE_DIR:-/opt/agrent}"
 COMPOSE_BASENAME="${COMPOSE_BASENAME:-docker-compose.vm.yml}"
 # Public origin used for post-deploy health checks (no trailing slash).
-HEALTH_ORIGIN="${HEALTH_ORIGIN:-https://35-187-80-26.sslip.io}"
+# The sslip.io address serves only /api/readyz and redirects the rest, so the
+# manifest and service-worker probes below would fail there.
+HEALTH_ORIGIN="${HEALTH_ORIGIN:-https://app.agrent.bg}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOCAL_COMPOSE="${SCRIPT_DIR}/${COMPOSE_BASENAME}"
@@ -169,6 +171,18 @@ if ! ssh_vm "cd '${REMOTE_DIR}' && sudo docker compose -f '${COMPOSE_BASENAME}' 
     exit 1
 fi
 
+# ── 3b. The ZarnoBorsa handoff volume belongs to the user that writes it ──
+#
+# The fetch container runs as uid 1000 with no capabilities, so it cannot fix
+# this itself, and a root-owned volume would make every read end in a write it
+# is not allowed to do. Done BEFORE `up -d`: the container running now is
+# unaffected (root can write anywhere), so there is no window either way.
+# Idempotent, and a failure only WARNS: a missing price feed must never stop a
+# deploy. verify-chain.sh Q4 reports the outcome.
+log "handoff volume ownership (zarnoborsa, uid 1000)"
+ssh_vm "if sudo docker volume inspect agrent-zarnoborsa >/dev/null 2>&1 && sudo docker image inspect agrent-zarnoborsa:local >/dev/null 2>&1; then sudo docker run --rm --network none --user 0:0 --entrypoint chown -v agrent-zarnoborsa:/handoff agrent-zarnoborsa:local -R 1000:1000 /handoff; fi" \
+    || err "could not set the handoff volume's owner; the price feed may stop. The deploy continues."
+
 # ── 4. Apply ─────────────────────────────────────────────────────────────
 log "docker compose up -d"
 ssh_vm "cd '${REMOTE_DIR}' && sudo docker compose -f '${COMPOSE_BASENAME}' up -d"
@@ -198,7 +212,7 @@ ssh_vm "cd '${REMOTE_DIR}' && sudo docker compose -f '${COMPOSE_BASENAME}' up -d
 # with a different name. Run once readyz has answered, a 404 there is a REAL
 # 404, which is the case that strands offline-installed mobile clients and the
 # one worth failing on immediately.
-READY_GRACE="$(sed -n '/^  app:/,/^  [a-z]/p' "${LOCAL_COMPOSE}" | sed -n 's/^[[:space:]]*start_period:[[:space:]]*\([0-9]\+\)s[[:space:]]*$/\1/p' | head -1)"
+READY_GRACE="$(sed -n '/^  app:/,/^  [a-z]/p' "${LOCAL_COMPOSE}" | sed -n 's/^[[:space:]]*start_period:[[:space:]]*\([0-9]\{1,\}\)s[[:space:]]*$/\1/p' | head -1)"
 if [ -z "${READY_GRACE}" ]; then
     # Fail LOUD rather than silently substituting a default. An empty
     # substitution here would mean the deadline became `0 + 30`, which is

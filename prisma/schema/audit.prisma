@@ -110,6 +110,11 @@ enum PlatformAuditAction {
   // argument four lines up: a moderation history that recorded only removals
   // would show every removed listing as still removed.
   MODERATION_CONTENT_RESTORED
+  // #3758 — a moderator opened the saved copy of a reported item. Written
+  // BEFORE the text is returned and the text is withheld when it cannot be:
+  // reading a private message with nothing recording who did is what this
+  // entry exists to prevent. Notice id and subject kind only, never the text.
+  MODERATION_EVIDENCE_OPENED
   // #1656 — a suspended account's attempt to act was REFUSED. In the same
   // `moderation` scope: a platform admin reading "what has this suspension
   // done" needs the consequences next to the decision, and an attempt to join
@@ -136,6 +141,19 @@ enum PlatformAuditAction {
   // chain is both the record and the source of truth for "what was before".
   LAUNCH_OPENED
   LAUNCH_ROLLED_BACK
+  // #3741 — the ways a person signs in, in the `account` scope: a provider
+  // connected, moved from an empty second account (which is then closed), or
+  // removed. The provider's name only, never its subject or an address.
+  SIGN_IN_METHOD_CONNECTED
+  SIGN_IN_METHOD_MOVED
+  SIGN_IN_METHOD_DISCONNECTED
+  // A deleted farm was erased for good, in the `farm-erasure` scope. The farm's
+  // own trail goes with it, so this entry is the only record that it happened:
+  // the farm's id and row counts, never a name.
+  FARM_ERASED
+  // An operator took out the diary kept from an erased farm. Appended BEFORE
+  // the document is handed over: it names people. The archive's id and the erased farm's.
+  FARM_DIARY_OPENED
 }
 
 model PlatformAuditLog {

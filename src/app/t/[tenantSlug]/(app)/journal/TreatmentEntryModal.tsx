@@ -90,6 +90,10 @@ const MapCanvas = dynamic(
     { ssr: false },
 );
 import { DatePicker } from '@/components/ui/date-picker';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import type { DailyValues } from '@/lib/assistant/daily-forms';
+import { useFillOnce } from '@/lib/hooks/use-form-start';
+import { sameProductName } from '@/lib/inventory/similar-products';
 
 type Kind = 'SPRAY' | 'FERTILIZE';
 
@@ -148,7 +152,18 @@ interface Props {
      */
     offlineSubmit: OfflineSync['submit'];
     onSaved: (saved: TreatmentSaved) => void;
+    /** What the assistant prepared (#3903). The person still chooses the parcels. */
+    start?: DailyValues<'treatment'> | null;
 }
+
+/** The start is forgotten when the form closes, not when it is filled. */
+const NOTHING = () => {};
+
+/** «л / дка» and «л/дка» are one unit. */
+const sameUnit = (a: string, b: string) => {
+    const plain = (unit: string) => unit.toLowerCase().replace(/[\s.]/g, '');
+    return plain(a) === plain(b);
+};
 
 /** Every field that defines the treatment — the idempotency key's input. */
 interface Draft {
@@ -204,7 +219,18 @@ function emptyDraft(): Draft {
 }
 
 
-export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved }: Props) {
+type Said = DailyValues<'treatment'>;
+
+const kindSaid = (said: Said) =>
+    said.kind === 'FERTILIZE' || (!said.productName && said.fertilizerName) ? 'FERTILIZE' : 'SPRAY';
+
+/** This form records one crop at a time: parcels of several are not chosen. */
+function parcelsOfOneCrop(said: Said) {
+    const parcels = said.chosenParcels ?? [];
+    return parcels.every((p) => p.crop !== undefined && p.crop === parcels[0].crop) ? parcels : [];
+}
+
+export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, start = null }: Props) {
     const t = useTranslations('journal.treatmentForm');
     const apiUrl = useTenantApiUrl();
 
@@ -258,10 +284,57 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved }: P
         () => treatmentItems.map((i) => ({ value: i.id, label: i.name })),
         [treatmentItems],
     );
-    const unitOptions: ComboboxOption[] = useMemo(() => {
-        const list = Array.isArray(units) ? units : (units?.units ?? []);
-        return list.map((u) => ({ value: u.id, label: u.symbol }));
-    }, [units]);
+    const unitList = useMemo(() => (Array.isArray(units) ? units : (units?.units ?? [])), [units]);
+    // What was said and has no field here, or no product by that name.
+    const [left, setLeft] = useState<string[]>([]);
+    // At once, and not with the lists below: by then the person may have typed.
+    useFillOnce(
+        start,
+        open,
+        (said) => {
+            const parcels = parcelsOfOneCrop(said);
+            if (parcels.length > 0) {
+                setCrop(parcels[0].crop ?? null);
+                setSelected(parcels.map((p) => p.id));
+            }
+            setDraft((d) => ({
+                ...d,
+                kind: kindSaid(said),
+                occurredOn: said.occurredOn ?? d.occurredOn,
+                doseValue: said.doseValue === undefined ? '' : String(said.doseValue),
+                targetNote: said.targetNote ?? '',
+                applicationTechnique: said.applicationTechnique ?? '',
+                quarantinePeriodDays:
+                    said.quarantinePeriodDays === undefined ? '' : String(said.quarantinePeriodDays),
+            }));
+        },
+        NOTHING,
+    );
+    useFillOnce(
+        start,
+        open && items !== undefined && units !== undefined,
+        (said) => {
+            const name = (kindSaid(said) === 'SPRAY' ? said.productName : said.fertilizerName) ?? said.productName;
+            const product = name ? treatmentItems.find((i) => sameProductName(i.name, name)) : undefined;
+            const heard = said.doseUnitLabel;
+            const unit = heard ? unitList.find((u) => sameUnit(u.symbol, heard)) : undefined;
+            setDraft((d) => ({ ...d, productItemId: product?.id ?? null, doseUnitId: unit?.id ?? null }));
+            setLeft(
+                [
+                    product ? undefined : name,
+                    unit ? undefined : heard,
+                    said.phenophase,
+                    said.pppRegistrationNo,
+                    ...(parcelsOfOneCrop(said).length > 0 ? [] : (said.chosenParcels ?? []).map((p) => p.label)),
+                ].filter((one): one is string => one !== undefined),
+            );
+        },
+        NOTHING,
+    );
+    const unitOptions: ComboboxOption[] = useMemo(
+        () => unitList.map((u) => ({ value: u.id, label: u.symbol })),
+        [unitList],
+    );
 
     // ── Step 2 reference data ───────────────────────────────────────────
     const { data: cropData } = useTenantSWR<{ crops?: CropTotal[] }>(
@@ -332,6 +405,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved }: P
         setCrop(null);
         setSelected([]);
         setError(null);
+        setLeft([]);
         setOpen(false);
     }, [setOpen]);
 
@@ -609,8 +683,10 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved }: P
                     else void submit();
                 }}
             >
+                <Modal.Body>
                 {step === 1 ? (
                     <div className="space-y-default">
+                        <FilledByAssistant shown={start !== null} left={left} />
                         <FormField label={t('kind')} required>
                             <Combobox
                                 selected={{ value: draft.kind, label: t(`kind_${draft.kind}`) }}
@@ -857,7 +933,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved }: P
                 )}
 
                 {error ? <p className="text-content-error">{error}</p> : null}
-
+                </Modal.Body>
                 <Modal.Footer>
                     {step > 1 ? (
                         <Button

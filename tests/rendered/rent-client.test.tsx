@@ -19,11 +19,15 @@ jest.mock('next/navigation', () => ({
     useSearchParams: () => new URLSearchParams(),
     useParams: () => ({ tenantSlug: 'acme' }),
 }));
+let mockCanExport = true;
+afterEach(() => { mockCanExport = true; });
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
     useTenantHref: () => (p: string) => `/t/acme${p}`,
     // RentRollCard's PDF link is wrapped in <UpgradeGate>, which reads the plan.
     useTenantContext: () => ({ plan: 'ENTERPRISE' }),
+    // Whose role may export decides whether the downloads are offered.
+    usePermissions: () => ({ reports: { export: mockCanExport } }),
 }));
 
 const apiPatch = jest.fn(async (..._a: unknown[]) => ({}));
@@ -33,6 +37,7 @@ jest.mock('@/lib/api-client', () => ({
     apiPost: (...a: unknown[]) => apiPost(...a),
     apiPatch: (...a: unknown[]) => apiPatch(...a),
     apiDelete: (...a: unknown[]) => apiDelete(...a),
+    apiPut: jest.fn(async () => ({})),
     ApiClientError: class extends Error {},
 }));
 
@@ -40,6 +45,7 @@ jest.mock('@/lib/api-client', () => ({
 // we can assert the CARD key is revalidated on save.
 const leasesMutate = jest.fn(async () => undefined);
 const rentRollMutate = jest.fn(async () => undefined);
+const registerMutate = jest.fn(async () => undefined);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let leasesData: any = { leases: [] };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -54,6 +60,9 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
         }
         if (key.startsWith('/leases')) {
             return { data: leasesData, isLoading: false, mutate: leasesMutate };
+        }
+        if (key.startsWith('/arenda/')) {
+            return { data: { properties: [] }, isLoading: false, mutate: registerMutate };
         }
         return { data: undefined, isLoading: false, mutate: jest.fn() };
     },
@@ -128,4 +137,44 @@ it('revalidates the rent-roll card key when a lease is saved', async () => {
     // Both keys revalidate — the card key is the regression this locks.
     await waitFor(() => expect(rentRollMutate).toHaveBeenCalled());
     expect(leasesMutate).toHaveBeenCalled();
+});
+
+it('lists a payment in another unit apart from the money still due', async () => {
+    const row = { lessorEik: null, leaseCount: 1, leasedDca: 60, rentTotal: 3000, rentUnit: 'EUR_PER_DCA', paid: 0, outstanding: 3000 };
+    rentRollData = {
+        totalLeasedDca: 120, totals: [{ unit: '€/дка', total: 6000, paid: 0, outstanding: 6000 }],
+        activeLeaseCount: 1, lessorCount: 2, seasonYear: 2026, truncated: false, leaseCap: 2000,
+        byLessor: [
+            { ...row, lessorName: 'Синт ЕООД', paidOther: [{ unit: 'кг/дка', amount: 500 }] },
+            { ...row, lessorName: 'Синт Друг', paidOther: [] },
+        ],
+        expiringSoon: [],
+    };
+    renderClient();
+    await waitFor(() => expect(document.getElementById('rent-roll-paid-other')).not.toBeNull());
+    const text = document.getElementById('rent-roll-paid-other')!.textContent ?? '';
+    expect(text).toContain('Синт ЕООД: 500 кг');
+    expect(text).not.toContain('Синт Друг');
+});
+
+it('reads the contracts again once one\'s parcels are saved: they decide where its rent is paid', async () => {
+    leasesData = { leases: [lease({ id: 'l1' })] };
+    renderClient();
+    fireEvent.click(screen.getByRole('button', { name: 'Parcels on the contract' }));
+    await waitFor(() => expect(document.getElementById('lease-parcels-form')).not.toBeNull());
+    expect(leasesMutate).not.toHaveBeenCalled();
+    fireEvent.submit(document.getElementById('lease-parcels-form')!);
+    await waitFor(() => expect(leasesMutate).toHaveBeenCalled());
+    expect(rentRollMutate).toHaveBeenCalled();
+    // And the parcels themselves, so the form opened again starts from them.
+    expect(registerMutate).toHaveBeenCalled();
+});
+
+it.each([[true, 2], [false, 0]])('offers the rent-roll files only to a role that may export (%s)', (mayExport, links) => {
+    mockCanExport = mayExport;
+    // The card offers its files only once there is a contract to list.
+    rentRollData = { totalLeasedDca: 60, totals: [{ unit: 'лв/дка', total: 3600, paid: 0, outstanding: 3600 }], activeLeaseCount: 1, lessorCount: 1, seasonYear: 2026, truncated: false, leaseCap: 2000, byLessor: [], expiringSoon: [] };
+    renderClient();
+    const files = Array.from(document.querySelectorAll('a')).filter((a) => a.href.includes('/reports/rent-roll'));
+    expect(files).toHaveLength(links);
 });

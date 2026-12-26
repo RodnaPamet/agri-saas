@@ -11,6 +11,9 @@
  *   - a movement form whose two modes hit two different endpoints with two
  *     different bodies, gated on two different rules;
  *   - a lot move that PATCHes position without touching quantity;
+ *   - «Нова доставка», the one action that brings stock in: product, quantity,
+ *     price and purchase in ONE keyed POST, never two writes that can half-fail;
+ *   - a lot's price, which reads «без цена» until somebody types one;
  *   - `?lotId` deep-link entry, which is what the printed QR codes rely on.
  *
  * Every `it()` below names the production break it catches.
@@ -18,6 +21,7 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
+import { axe } from 'jest-axe';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { restoreViewport, setViewport } from './viewport';
 
@@ -36,18 +40,30 @@ jest.mock('next/navigation', () => ({
     useParams: () => ({ tenantSlug: 'acme' }),
 }));
 
+// The modules this farm has. GRAIN is the one that carries «Разходи».
+let availableModules: string[] | undefined;
 jest.mock('@/lib/tenant-context-provider', () => {
     const apiUrl = (p: string) => `/api/t/acme${p}`;
     return {
         useTenantApiUrl: () => apiUrl,
         useTenantHref: () => (p: string) => `/t/acme${p}`,
+        useTenantContext: () => ({ availableModules, permissions: { canWrite: true } }),
     };
 });
+
+const invalidateQueries = jest.fn();
+jest.mock('@tanstack/react-query', () => ({
+    ...jest.requireActual('@tanstack/react-query'),
+    useQueryClient: () => ({ invalidateQueries }),
+}));
 
 const apiGet = jest.fn();
 const apiPost = jest.fn();
 const apiPatch = jest.fn();
 jest.mock('@/lib/api-client', () => ({
+    // The error class and what reads it are the real ones: which sentence a
+    // failed save gets is decided by them.
+    ...jest.requireActual('@/lib/api-client'),
     apiGet: (...a: unknown[]) => apiGet(...a),
     apiPost: (...a: unknown[]) => apiPost(...a),
     apiPatch: (...a: unknown[]) => apiPatch(...a),
@@ -58,15 +74,19 @@ jest.mock('@/lib/api-client', () => ({
 
 type Any = Record<string, unknown>;
 let lotPage: Any | undefined;
+let lotsAsked = '';
 let itemsData: Any[] | undefined;
 let lotDetailData: Any | undefined;
 let traceData: Any | undefined;
 // The product-edit modal mirrors the cost register for that product.
 let costPanelData: Any | undefined;
 let traceLoading = false;
+// «Преброяване»: what the count route answers. The page asks only when it may.
+let stockCount: Any | undefined;
 const mutateLots = jest.fn(async () => undefined);
 const mutateItems = jest.fn(async () => undefined);
 const mutateLot = jest.fn(async () => undefined);
+const mutateCount = jest.fn(async () => undefined);
 
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({
     useTenantSWR: (key: string | null) => {
@@ -75,15 +95,22 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
             return { data: traceData, isLoading: traceLoading, mutate: jest.fn() };
         }
         if (key.startsWith('/inventory/lots?')) {
+            lotsAsked = key;
             return { data: lotPage, isLoading: false, mutate: mutateLots };
         }
         if (key.startsWith('/inventory/lots/')) {
             return { data: lotDetailData, isLoading: false, mutate: mutateLot };
         }
         if (key === '/items') return { data: itemsData, isLoading: false, mutate: mutateItems };
+        if (key === '/inventory/count') return { data: stockCount, isLoading: false, mutate: mutateCount };
         if (key === '/units') {
             return {
-                data: [{ id: 'u-l', name: 'Litre', symbol: 'L', measure: 'VOLUME' }],
+                data: [
+                    { id: 'u-l', key: 'l', name: 'Litre', symbol: 'L', measure: 'VOLUME' },
+                    { id: 'u-kg', key: 'kg', name: 'Kilogram', symbol: 'kg', measure: 'WEIGHT' },
+                    { id: 'u-t', key: 't', name: 'Tonne', symbol: 't', measure: 'WEIGHT' },
+                    { id: 'u-pct', key: 'pct', name: 'Percent', symbol: '%', measure: 'OTHER' },
+                ],
                 isLoading: false,
                 mutate: jest.fn(),
             };
@@ -106,6 +133,7 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
 }));
 
 import { InventoryClient } from '@/app/t/[tenantSlug]/(app)/inventory/InventoryClient';
+import { API_OFFLINE_CODE, API_TIMEOUT_CODE, ApiClientError } from '@/lib/api-client';
 
 // ─── Fixtures ────────────────────────────────────────────────────────
 
@@ -116,6 +144,7 @@ const LOT_A = {
     unit: { id: 'u-l', symbol: 'L' },
     location: { id: 'bin-1', name: 'Silo 1' },
     quantityOnHand: 40,
+    unitCostAmount: 12.5,
     expiresAt: '2027-04-01T00:00:00.000Z',
     lowStock: true,
 };
@@ -126,13 +155,28 @@ const LOT_B = {
     unit: { id: 'u-l', symbol: 'L' },
     location: null,
     quantityOnHand: 900,
+    unitCostAmount: null,
     expiresAt: null,
     lowStock: false,
 };
 
 const LOT_DETAIL = {
     ...LOT_A,
+    supplier: null,
     ledger: [],
+};
+
+const ROUNDUP = {
+    id: 'item-1',
+    name: 'Roundup',
+    category: 'PESTICIDE',
+    defaultUnit: { id: 'u-l', key: 'l', symbol: 'L', measure: 'VOLUME' },
+};
+const NITRATE = {
+    id: 'item-2',
+    name: 'Ammonium nitrate',
+    category: 'FERTILIZER',
+    defaultUnit: { id: 'u-kg', key: 'kg', symbol: 'kg', measure: 'WEIGHT' },
 };
 
 const ITEM_DETAIL = {
@@ -163,14 +207,16 @@ const user = () => userEvent.setup({ delay: null, pointerEventsCheck: 0 });
 // executing test for the helper itself.
 afterEach(restoreViewport);
 
-function renderPage() {
-    return render(
-        <TooltipProvider>
-            <main>
-                <InventoryClient tenantSlug="acme" />
-            </main>
-        </TooltipProvider>,
-    );
+const pageElement = (canCount = false) => (
+    <TooltipProvider>
+        <main>
+            <InventoryClient tenantSlug="acme" canCount={canCount} />
+        </main>
+    </TooltipProvider>
+);
+
+function renderPage(canCount = false) {
+    return render(pageElement(canCount));
 }
 
 /** Resolve a Combobox trigger by its FormField label (aria-label is not forwarded). */
@@ -201,7 +247,8 @@ beforeEach(() => {
     jest.clearAllMocks();
     searchParams = new URLSearchParams();
     lotPage = page([LOT_A, LOT_B]);
-    itemsData = [{ id: 'item-1', name: 'Roundup', category: 'PESTICIDE' }];
+    availableModules = undefined;
+    itemsData = [ROUNDUP, NITRATE];
     lotDetailData = LOT_DETAIL;
     traceData = undefined;
     traceLoading = false;
@@ -246,6 +293,17 @@ describe('InventoryClient — lot table', () => {
         expect(within(rowB).getAllByText('—')).toHaveLength(2); // expiry + location
     });
 
+    it('prints the price of a lot, and says "no price" instead of a zero', async () => {
+        // Break: `unitCostAmount ?? 0` turns "nobody typed a price" into "it was
+        // free", which is a number a farmer would add up.
+        setViewport('desktop');
+        renderPage();
+        const rowA = (await screen.findByText('BATCH-A')).closest('tr')!;
+        const rowB = screen.getByText('BATCH-B').closest('tr')!;
+        expect(within(rowA).getByText('€12.50/L')).toBeInTheDocument();
+        expect(within(rowB).getByText('no price')).toBeInTheDocument();
+    });
+
     it('swaps the table for cards on a phone, keeping the on-hand + Low pill', async () => {
         // Break: dropping `mobileFallback="card"` (or the per-column
         // `meta.mobileCard` slots) leaves the field operator scrolling a
@@ -265,10 +323,12 @@ describe('InventoryClient — lot table', () => {
 
     it('shows the empty state, not a blank table, for a tenant with no lots', async () => {
         // Break: an empty-state regression leaves a brand-new tenant with no
-        // route into the create-product flow.
+        // route into the first delivery.
         lotPage = page([]);
         renderPage();
         expect(await screen.findByText('No stock yet')).toBeInTheDocument();
+        // Header, empty state and the phone's round button all open it.
+        expect(screen.getAllByRole('button', { name: 'New delivery' })).toHaveLength(3);
     });
 });
 
@@ -345,6 +405,17 @@ describe('InventoryClient — QR deep link', () => {
                 '/api/t/acme/inventory/lots/lot-a/ledger?limit=50',
             ),
         );
+    });
+
+    it('shows one product\'s lots from ?itemId, says so, and leads back to all (#3927)', async () => {
+        lotPage = { items: [], pageInfo: { nextCursor: null, hasNextPage: false } };
+        itemsData = [{ id: 'it-9', name: 'Синтетична селитра', category: 'FERTILIZER' }];
+        searchParams = new URLSearchParams('itemId=it-9');
+        render(<InventoryClient tenantSlug="acme" canCount={false} />);
+        expect(lotsAsked).toBe('/inventory/lots?limit=50&itemId=it-9');
+        const said = await screen.findByTestId('inventory-one-product');
+        expect(said).toHaveTextContent('Синтетична селитра');
+        expect(within(said).getByRole('link')).toHaveAttribute('href', '/t/acme/inventory');
     });
 
     it('stays on the list when there is no ?lotId', async () => {
@@ -482,6 +553,32 @@ describe('InventoryClient — product modal', () => {
         expect(mutateLots).toHaveBeenCalled();
     });
 
+    it('shows why the server refused an edit, and keeps the form open', async () => {
+        // Break: swallowing the refusal closes the modal on a unit that did not
+        // change. The unit of a product with lots is refused by the server, and
+        // its sentence is the only place the farmer is told why.
+        const u = user();
+        const reason = 'Този продукт вече има партиди в склада.';
+        apiPatch.mockRejectedValueOnce(new Error(reason));
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        await u.click(screen.getByRole('button', { name: 'Edit product' }));
+        await waitFor(() =>
+            expect(screen.getByPlaceholderText('e.g. Roundup PowerMAX')).toHaveValue('Roundup'),
+        );
+        await u.click(screen.getByRole('button', { name: 'Save product' }));
+
+        // Inside the product dialog itself: the lot sheet behind it shares the
+        // page's error state and shows the sentence too.
+        await waitFor(() => {
+            const save = screen.getByRole('button', { name: 'Save product' });
+            const dialog = save.closest<HTMLElement>('[role="dialog"]');
+            expect(dialog).not.toBeNull();
+            expect(within(dialog as HTMLElement).getByRole('alert')).toHaveTextContent(reason);
+        });
+        expect(mutateItems).not.toHaveBeenCalled();
+    });
+
     it('surfaces a failed product load instead of opening a blank edit form', async () => {
         // Break: opening the modal regardless leaves the operator editing an
         // empty form that would overwrite the product with blanks.
@@ -543,77 +640,542 @@ describe('InventoryClient — product modal', () => {
     });
 });
 
-// ─── New lot ─────────────────────────────────────────────────────────
+// ─── New delivery ────────────────────────────────────────────────────
 
-describe('InventoryClient — new lot', () => {
-    it('sends a blank quantity + expiry as null, not "" ', async () => {
-        // Break: posting `''` for `initialQuantity` creates an opening
-        // RECEIPT of NaN; posting `''` for `expiresAt` fails date parsing.
+const RECEIPT_ANSWER = {
+    item: {
+        id: 'item-2',
+        name: 'Ammonium nitrate',
+        category: 'FERTILIZER',
+        unit: { id: 'u-kg', key: 'kg', symbol: 'kg' },
+        created: false,
+    },
+    lot: { id: 'lot-n', lotCode: '2027-04-01-1', quantity: 100, unitCostAmount: 0.8 },
+    onHandBefore: 120,
+    onHandAfter: 220,
+    costEntryId: 'ce-9',
+};
+
+const type = (label: RegExp | string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+const openDelivery = async (u: ReturnType<typeof user>) => {
+    await u.click(screen.getAllByRole('button', { name: 'New delivery' })[0]);
+    return screen.findByRole('button', { name: 'Save delivery' });
+};
+
+const postedBody = () => apiPost.mock.calls[0][1] as Any;
+
+describe('InventoryClient — new delivery', () => {
+    beforeEach(() => apiPost.mockResolvedValue(RECEIPT_ANSWER));
+
+    it('needs only a product and a quantity, and sends nothing the farmer did not type', async () => {
+        // Break: a blank price sent as 0 books free fertiliser; a blank lot code
+        // sent as '' is refused by the server, which is meant to give one.
         const u = user();
         renderPage();
-        await u.click(screen.getByRole('button', { name: 'New lot' }));
-        await pick(u, 'Product', 'Roundup');
-        fireEvent.change(screen.getByPlaceholderText('e.g. BATCH-2027-04'), {
-            target: { value: 'BATCH-C' },
-        });
-        await u.click(screen.getByRole('button', { name: 'Create lot' }));
+        const save = await openDelivery(u);
+        expect(save).toBeDisabled();
+
+        await pick(u, 'Product', 'Ammonium nitrate');
+        expect(save).toBeDisabled(); // no quantity yet
+        type(/^Quantity/, '100');
+        await waitFor(() => expect(save).not.toBeDisabled());
+        await u.click(save);
+
+        await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(1));
+        expect(apiPost.mock.calls[0][0]).toBe('/api/t/acme/inventory/receipts');
+        expect(postedBody()).toEqual({ itemId: 'item-2', quantity: 100, unitId: 'u-kg' });
+        expect(apiPost.mock.calls[0][3].headers['Idempotency-Key']).toEqual(expect.any(String));
+        expect(mutateLots).toHaveBeenCalled();
+        expect(mutateItems).toHaveBeenCalled();
+    });
+
+    it('says what the stock was and what it is now', async () => {
+        const u = user();
+        renderPage();
+        const save = await openDelivery(u);
+        await pick(u, 'Product', 'Ammonium nitrate');
+        type(/^Quantity/, '100');
+        type(/^Price/, '0.8');
+        await u.click(save);
+
+        const notice = await screen.findByTestId('delivery-saved');
+        expect(notice).toHaveTextContent('Ammonium nitrate');
+        expect(notice).toHaveTextContent('120 → 220 kg');
+        expect(notice).toHaveTextContent('2027-04-01-1');
+        expect(notice).toHaveTextContent('The purchase is in “Costs”.');
+        // The dialog is gone; a cost list opened seconds ago must not stay stale.
+        await waitFor(() =>
+            expect(screen.queryByRole('button', { name: 'Save delivery' })).toBeNull(),
+        );
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['grain-costs', 'acme'] });
+    });
+
+    it('offers only units of the same measure as the product', async () => {
+        // Break: litres for a product kept in kilograms is a 400 the form could
+        // have prevented, and "%" is not a quantity of anything.
+        const u = user();
+        renderPage();
+        await openDelivery(u);
+        await pick(u, 'Product', 'Ammonium nitrate');
+        await u.click(comboboxFor('Unit'));
+        expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+            'kg',
+            't',
+        ]);
+        await u.click(screen.getByRole('option', { name: 't' }));
+        type(/^Quantity/, '1,5');
+        await u.click(screen.getByRole('button', { name: 'Save delivery' }));
+        await waitFor(() => expect(apiPost).toHaveBeenCalled());
+        // A Bulgarian keyboard types a comma.
+        expect(postedBody()).toMatchObject({ quantity: 1.5, unitId: 'u-t' });
+    });
+
+    it('sends the price as typed — per unit or for all of it — and books the purchase', async () => {
+        const u = user();
+        renderPage();
+        const save = await openDelivery(u);
+        await pick(u, 'Product', 'Ammonium nitrate');
+        type(/^Quantity/, '100');
+        type(/^Price/, '80');
+        expect(screen.getByText('Total: €8,000.00')).toBeInTheDocument();
+        await u.click(screen.getByRole('radio', { name: 'for all' }));
+        expect(screen.getByText('That is €0.80/kg')).toBeInTheDocument();
+        type('Supplier', 'Sample supplier');
+        await u.click(save);
 
         await waitFor(() => expect(apiPost).toHaveBeenCalled());
-        expect(apiPost.mock.calls[0][0]).toBe('/api/t/acme/inventory/lots');
-        expect(apiPost.mock.calls[0][1]).toEqual({
-            itemId: 'item-1',
-            lotCode: 'BATCH-C',
-            initialQuantity: null,
-            expiresAt: null,
-            locationId: null,
+        expect(postedBody()).toEqual({
+            itemId: 'item-2',
+            quantity: 100,
+            unitId: 'u-kg',
+            totalCostAmount: 80,
+            supplier: 'Sample supplier',
+            recordPurchase: true,
         });
+    });
+
+    it('asks about “Costs” only when there is a price to record', async () => {
+        const u = user();
+        renderPage();
+        const save = await openDelivery(u);
+        await pick(u, 'Product', 'Ammonium nitrate');
+        type(/^Quantity/, '100');
+        const box = () => screen.queryByRole('checkbox', { name: 'Record it in “Costs” too' });
+        expect(box()).toBeNull();
+        type(/^Price/, '0'); // free: nothing was paid
+        expect(box()).toBeNull();
+        type(/^Price/, '0.8');
+        expect(box()).toBeChecked();
+        await u.click(box()!);
+        await u.click(save);
+        await waitFor(() => expect(apiPost).toHaveBeenCalled());
+        expect(postedBody()).toEqual({
+            itemId: 'item-2',
+            quantity: 100,
+            unitId: 'u-kg',
+            unitCostAmount: 0.8,
+        });
+    });
+
+    it('does not offer “Costs” to a farm without that module', async () => {
+        // Break: the box is on by default, so every priced delivery of a free
+        // farm would be refused with a module error.
+        availableModules = ['INVENTORY'];
+        const u = user();
+        renderPage();
+        const save = await openDelivery(u);
+        await pick(u, 'Product', 'Ammonium nitrate');
+        type(/^Quantity/, '100');
+        type(/^Price/, '0.8');
+        expect(screen.queryByRole('checkbox', { name: /Costs/ })).toBeNull();
+        await u.click(save);
+        await waitFor(() => expect(apiPost).toHaveBeenCalled());
+        expect(postedBody()).not.toHaveProperty('recordPurchase');
+    });
+
+    it('keeps batch number, expiry and storage behind "More"', async () => {
+        const u = user();
+        renderPage();
+        const save = await openDelivery(u);
+        await pick(u, 'Product', 'Ammonium nitrate');
+        type(/^Quantity/, '100');
+        expect(screen.queryByLabelText('Batch number')).toBeNull();
+        const more = screen.getByRole('button', { name: 'More' });
+        expect(more).toHaveAttribute('aria-expanded', 'false');
+        await u.click(more);
+        expect(more).toHaveAttribute('aria-expanded', 'true');
+        type('Batch number', 'BATCH-C');
+        await pick(u, 'Storage location', 'Silo 2');
+        await u.click(save);
+        await waitFor(() => expect(apiPost).toHaveBeenCalled());
+        expect(postedBody()).toMatchObject({ lotCode: 'BATCH-C', locationId: 'bin-2' });
+    });
+
+    it('adds a new product in the same dialog, with the unit it is counted in', async () => {
+        const u = user();
+        renderPage();
+        const save = await openDelivery(u);
+        await u.click(comboboxFor('Product'));
+        await u.type(await screen.findByPlaceholderText('Search products…'), 'Diesel');
+        await u.click(await screen.findByRole('option', { name: 'New product “Diesel”' }));
+
+        expect(screen.getByLabelText(/^Name/)).toHaveValue('Diesel');
+        type(/^Quantity/, '500');
+        expect(save).toBeDisabled(); // neither a category nor a unit was guessed
+        await pick(u, 'Category', 'Fuel');
+        await pick(u, 'Unit', 'L');
+        await waitFor(() => expect(save).not.toBeDisabled());
+        await u.click(save);
+
+        await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(1));
+        expect(postedBody()).toEqual({
+            newItem: { name: 'Diesel', category: 'FUEL', defaultUnitId: 'u-l' },
+            quantity: 500,
+            unitId: 'u-l',
+        });
+    });
+
+    it('shows the products that look like the new name, and takes one instead', async () => {
+        // Break: without it "Amonium nitrate" becomes a second product and the
+        // stock of one fertiliser is split across two rows.
+        const u = user();
+        renderPage();
+        const save = await openDelivery(u);
+        await u.click(comboboxFor('Product'));
+        await u.click(await screen.findByRole('option', { name: 'New product' }));
+        type(/^Name/, 'amonium nitrat');
+        await u.click(await screen.findByRole('button', { name: 'Ammonium nitrate' }));
+
+        expect(screen.queryByLabelText(/^Name/)).toBeNull();
+        type(/^Quantity/, '100');
+        await u.click(save);
+        await waitFor(() => expect(apiPost).toHaveBeenCalled());
+        expect(postedBody()).toMatchObject({ itemId: 'item-2', unitId: 'u-kg' });
+        expect(postedBody()).not.toHaveProperty('newItem');
+    });
+
+    it('will not save a second product under a name the farm already has', async () => {
+        const u = user();
+        renderPage();
+        const save = await openDelivery(u);
+        await u.click(comboboxFor('Product'));
+        await u.click(await screen.findByRole('option', { name: 'New product' }));
+        type(/^Name/, ' AMMONIUM  nitrate ');
+        await pick(u, 'Category', 'Fertilizer');
+        await pick(u, 'Unit', 'kg');
+        type(/^Quantity/, '100');
+        expect(screen.getByText('You already have this product. Choose it below.')).toBeInTheDocument();
+        expect(save).toBeDisabled();
+    });
+
+    it('asks a plant-protection product for the two fields the diary prints', async () => {
+        const u = user();
+        renderPage();
+        const save = await openDelivery(u);
+        await u.click(comboboxFor('Product'));
+        await u.click(await screen.findByRole('option', { name: 'New product' }));
+        type(/^Name/, 'Sample herbicide');
+        expect(screen.queryByLabelText(/^PPP registration no/)).toBeNull();
+        await pick(u, 'Category', 'Pesticide');
+        await pick(u, 'Unit', 'L');
+        type(/^Quantity/, '5');
+        expect(save).toBeDisabled();
+        type(/^PPP registration no/, 'PPP-7');
+        type(/^Quarantine period/, '14');
+        await waitFor(() => expect(save).not.toBeDisabled());
+        await u.click(save);
+        await waitFor(() => expect(apiPost).toHaveBeenCalled());
+        expect(postedBody().newItem).toEqual({
+            name: 'Sample herbicide',
+            category: 'PESTICIDE',
+            defaultUnitId: 'u-l',
+            pppRegistrationNo: 'PPP-7',
+            quarantinePeriodDays: 14,
+        });
+    });
+
+    it('starts on a new product for a farm that has none', async () => {
+        // Break: the old dialog was disabled until a product existed, so the
+        // first delivery needed a trip through another form.
+        itemsData = [];
+        const u = user();
+        renderPage();
+        await openDelivery(u);
+        expect(screen.getByLabelText(/^Name/)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Choose from the list' })).toBeNull();
+    });
+
+    const sentKey = (i: number) => apiPost.mock.calls[i][3].headers['Idempotency-Key'];
+    // What `apiPost` throws when the answer never came: English, and status 0.
+    const timedOut = () =>
+        new ApiClientError('The server is taking too long to respond.', API_TIMEOUT_CODE, 0);
+
+    it('keeps the form and the same key when the save fails', async () => {
+        // Break: a fresh key on the second press records the delivery twice when
+        // only the ANSWER of the first one was lost.
+        apiPost.mockRejectedValueOnce(timedOut());
+        const u = user();
+        renderPage();
+        const save = await openDelivery(u);
+        await pick(u, 'Product', 'Ammonium nitrate');
+        type(/^Quantity/, '100');
+        await u.click(save);
+        await screen.findByRole('alert');
+        expect(screen.getByLabelText(/^Quantity/)).toHaveValue('100');
+
+        await u.click(save);
+        await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(2));
+        expect(sentKey(1)).toBe(sentKey(0));
+    });
+
+    it.each([
+        [
+            'offline',
+            new ApiClientError('You are offline. Your data is saved locally.', API_OFFLINE_CODE, 0),
+            'No connection. Press “Save delivery” again. It will not be recorded twice.',
+        ],
+        [
+            'no answer in time',
+            timedOut(),
+            'No answer from the server. Press “Save delivery” again. It will not be recorded twice.',
+        ],
+        [
+            'a gateway error',
+            new ApiClientError('Request failed with status 502', 'UNKNOWN', 502),
+            'No answer from the server. Press “Save delivery” again. It will not be recorded twice.',
+        ],
+        [
+            'a refusal without a code',
+            new ApiClientError('Request failed with status 400', 'UNKNOWN', 400),
+            'The delivery was not saved. Try again.',
+        ],
+        [
+            'a refusal the server has words for',
+            new ApiClientError('Няма такъв продукт.', 'PRODUCT_NOT_FOUND', 404),
+            'Няма такъв продукт.',
+        ],
+    ])('says what happened in the reader\'s language: %s', async (_, failure, sentence) => {
+        // Break: the api client's own sentences are English, and two of them
+        // promise things about the data that are not true of this form.
+        apiPost.mockRejectedValueOnce(failure);
+        const u = user();
+        renderPage();
+        const save = await openDelivery(u);
+        await pick(u, 'Product', 'Ammonium nitrate');
+        type(/^Quantity/, '100');
+        await u.click(save);
+        expect((await screen.findByRole('alert')).textContent).toBe(sentence);
+    });
+
+    it.each([
+        ['has products', [ROUNDUP, NITRATE]],
+        ['had none', []],
+    ])('sends the same new product again after a lost answer — a farm that %s', async (_, before) => {
+        // Break: the product list is re-read (a glance at another window is
+        // enough) and now holds the product the lost answer was about. The form
+        // then said "you already have it, choose it below", which is another
+        // body, another key and a second delivery.
+        itemsData = before;
+        apiPost.mockRejectedValueOnce(timedOut());
+        const u = user();
+        const { rerender } = renderPage();
+        const save = await openDelivery(u);
+        if (before.length > 0) {
+            await u.click(comboboxFor('Product'));
+            await u.click(await screen.findByRole('option', { name: 'New product' }));
+        }
+        type(/^Name/, 'Diesel');
+        await pick(u, 'Category', 'Fuel');
+        await pick(u, 'Unit', 'L');
+        type(/^Quantity/, '500');
+        await u.click(save);
+        await screen.findByRole('alert');
+
+        itemsData = [
+            ...before,
+            {
+                id: 'item-9',
+                name: 'Diesel',
+                category: 'FUEL',
+                defaultUnit: { id: 'u-l', key: 'l', symbol: 'L', measure: 'VOLUME' },
+            },
+        ];
+        rerender(pageElement());
+
+        expect(screen.getByLabelText(/^Name/)).toHaveValue('Diesel');
+        expect(screen.queryByText('You already have this product. Choose it below.')).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Diesel' })).toBeNull();
+        expect(save).not.toBeDisabled();
+        await u.click(save);
+        await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(2));
+        expect(apiPost.mock.calls[1][1]).toEqual(apiPost.mock.calls[0][1]);
+        expect(sentKey(1)).toBe(sentKey(0));
+    });
+
+    it('does not turn a half-filled new product into the list when another one appears', async () => {
+        itemsData = [];
+        const u = user();
+        const { rerender } = renderPage();
+        await openDelivery(u);
+        type(/^Name/, 'Diesel');
+        itemsData = [NITRATE];
+        rerender(pageElement());
+        expect(screen.getByLabelText(/^Name/)).toHaveValue('Diesel');
+    });
+
+    it('keeps the key of a delivery that got no answer, whatever is changed in the form', async () => {
+        // Break: a corrected quantity after a lost answer got a key of its own,
+        // and both quantities were in stock. With one key the server either
+        // records the corrected one or says that the first is already in.
+        apiPost
+            .mockRejectedValueOnce(timedOut())
+            .mockRejectedValueOnce(
+                new ApiClientError('Ключът е използван.', 'IDEMPOTENCY_KEY_REUSED', 409),
+            );
+        const u = user();
+        renderPage();
+        const save = await openDelivery(u);
+        await pick(u, 'Product', 'Ammonium nitrate');
+        type(/^Quantity/, '100');
+        await u.click(save);
+        await screen.findByRole('alert');
+        // The lists show whether it is there after all.
+        expect(mutateLots).toHaveBeenCalled();
+        expect(mutateItems).toHaveBeenCalled();
+
+        type(/^Quantity/, '120');
+        await u.click(save);
+        await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(2));
+        expect(sentKey(1)).toBe(sentKey(0));
+        await waitFor(() =>
+            expect(screen.getByRole('alert')).toHaveTextContent(
+                'This delivery is already recorded, as you first sent it. Close the form and check it in the list.',
+            ),
+        );
+
+        // Told so, the person opens a new form: that is a new delivery.
+        await u.click(screen.getByRole('button', { name: 'Cancel' }));
+        const saveAgain = await openDelivery(u);
+        await pick(u, 'Product', 'Ammonium nitrate');
+        type(/^Quantity/, '120');
+        await u.click(saveAgain);
+        await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(3));
+        expect(sentKey(2)).not.toBe(sentKey(0));
+    });
+
+    it('the same delivery typed again in a new form keeps the key of the lost answer', async () => {
+        apiPost.mockRejectedValueOnce(timedOut());
+        const u = user();
+        renderPage();
+        for (let i = 0; i < 2; i++) {
+            const save = await openDelivery(u);
+            await pick(u, 'Product', 'Ammonium nitrate');
+            type(/^Quantity/, '100');
+            await u.click(save);
+            await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(i + 1));
+            if (i === 0) {
+                await screen.findByRole('alert');
+                await u.click(screen.getByRole('button', { name: 'Cancel' }));
+            }
+        }
+        expect(sentKey(1)).toBe(sentKey(0));
+    });
+
+    it('has a name for every control, with everything open', async () => {
+        const u = user();
+        renderPage();
+        await openDelivery(u);
+        await u.click(comboboxFor('Product'));
+        await u.click(await screen.findByRole('option', { name: 'New product' }));
+        type(/^Name/, 'amonium nitrat');
+        await pick(u, 'Category', 'Pesticide');
+        type(/^Price/, '0.8');
+        await u.click(screen.getByRole('button', { name: 'More' }));
+        const results = await axe(screen.getByRole('dialog'));
+        expect(results.violations.map((v) => `${v.id}: ${v.nodes[0]?.html}`)).toEqual([]);
+    });
+
+    it('opens empty the second time', async () => {
+        const u = user();
+        renderPage();
+        const save = await openDelivery(u);
+        await pick(u, 'Product', 'Ammonium nitrate');
+        type(/^Quantity/, '100');
+        await u.click(save);
+        await screen.findByTestId('delivery-saved');
+        await waitFor(() =>
+            expect(screen.queryByRole('button', { name: 'Save delivery' })).toBeNull(),
+        );
+        await openDelivery(u);
+        expect(screen.getByLabelText(/^Quantity/)).toHaveValue('');
+        // The last delivery's sentence is not about this one.
+        expect(screen.queryByTestId('delivery-saved')).toBeNull();
+    });
+});
+
+// ─── Price of a lot ──────────────────────────────────────────────────
+
+describe('InventoryClient — the price of a lot', () => {
+    const priceField = () => screen.getByLabelText('Price per L (€)');
+
+    it('adds a price to a lot that has none', async () => {
+        lotDetailData = { ...LOT_DETAIL, unitCostAmount: null };
+        const u = user();
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        expect(priceField()).toHaveValue('');
+        const add = screen.getByRole('button', { name: 'Add price' });
+        expect(add).toBeDisabled();
+        type('Price per L (€)', '12,5');
+        await u.click(add);
+        await waitFor(() => expect(apiPatch).toHaveBeenCalled());
+        // Only the price: sending the location too would "move" the lot.
+        expect(apiPatch.mock.calls[0]).toEqual([
+            '/api/t/acme/inventory/lots/lot-a',
+            { unitCostAmount: 12.5 },
+        ]);
+        expect(mutateLot).toHaveBeenCalled();
         expect(mutateLots).toHaveBeenCalled();
     });
 
-    it('attaches the chosen bin and the opening quantity', async () => {
-        // Break: dropping `locationId` from the body makes stock invisible to
-        // every bin view — the lot exists but no silo shows it.
+    it('corrects one, and an emptied field means "no price", not zero', async () => {
         const u = user();
         renderPage();
-        await u.click(screen.getByRole('button', { name: 'New lot' }));
-        await pick(u, 'Product', 'Roundup');
-        fireEvent.change(screen.getByPlaceholderText('e.g. BATCH-2027-04'), {
-            target: { value: 'BATCH-C' },
-        });
-        fireEvent.change(screen.getByPlaceholderText('0'), { target: { value: '250' } });
-        await pick(u, 'Storage location', 'Silo 2');
-        await u.click(screen.getByRole('button', { name: 'Create lot' }));
-
-        await waitFor(() => expect(apiPost).toHaveBeenCalled());
-        expect(apiPost.mock.calls[0][1]).toMatchObject({
-            initialQuantity: 250,
-            locationId: 'bin-2',
-        });
+        await openLot(u, 'BATCH-A');
+        expect(priceField()).toHaveValue('12.5');
+        const save = screen.getByRole('button', { name: 'Save price' });
+        expect(save).toBeDisabled(); // unchanged
+        type('Price per L (€)', 'abc');
+        expect(save).toBeDisabled();
+        type('Price per L (€)', '');
+        await u.click(save);
+        await waitFor(() => expect(apiPatch).toHaveBeenCalled());
+        expect(apiPatch.mock.calls[0][1]).toEqual({ unitCostAmount: null });
     });
 
-    it('keeps create disabled until a product and a lot code are given', async () => {
+    it.each([
+        [new ApiClientError('You are offline.', API_OFFLINE_CODE, 0), 'No connection. Try again.'],
+        [new ApiClientError('Request timed out.', API_TIMEOUT_CODE, 0), 'No answer from the server. Try again.'],
+        [new ApiClientError('Request failed with status 400', 'UNKNOWN', 400), 'The price was not saved. Try again.'],
+        [new ApiClientError('Цената е твърде малка.', 'DELIVERY_COST_OUT_OF_RANGE', 400), 'Цената е твърде малка.'],
+    ])('says why a price was not saved: %s', async (failure, sentence) => {
+        apiPatch.mockRejectedValueOnce(failure);
         const u = user();
         renderPage();
-        await u.click(screen.getByRole('button', { name: 'New lot' }));
-        const submit = await screen.findByRole('button', { name: 'Create lot' });
-        expect(submit).toBeDisabled();
-
-        await pick(u, 'Product', 'Roundup');
-        expect(submit).toBeDisabled(); // no lot code yet
-        fireEvent.change(screen.getByPlaceholderText('e.g. BATCH-2027-04'), {
-            target: { value: 'BATCH-C' },
-        });
-        await waitFor(() => expect(submit).not.toBeDisabled());
+        await openLot(u, 'BATCH-A');
+        type('Price per L (€)', '7');
+        await u.click(screen.getByRole('button', { name: 'Save price' }));
+        expect((await screen.findByRole('alert')).textContent).toBe(sentence);
     });
 
-    it('refuses the New lot action while the tenant has no products', async () => {
-        // Break: an enabled New lot with no products opens a modal whose
-        // required Product picker can never be satisfied.
-        itemsData = [];
+    it('names the supplier the delivery came from', async () => {
+        lotDetailData = { ...LOT_DETAIL, supplier: 'Sample supplier' };
+        const u = user();
         renderPage();
-        await waitFor(() =>
-            expect(screen.getByRole('button', { name: 'New lot' })).toBeDisabled(),
-        );
+        await openLot(u, 'BATCH-A');
+        expect(screen.getByText('Supplier: Sample supplier')).toBeInTheDocument();
     });
 });
 
@@ -693,6 +1255,9 @@ describe('InventoryClient — stock movements', () => {
         expect(apiPost.mock.calls[0]).toEqual([
             '/api/t/acme/inventory/lots/lot-a/receive',
             { quantity: 12 },
+            undefined,
+            // Repeated on a re-send, so the stock moves once.
+            { headers: { 'Idempotency-Key': expect.any(String) } },
         ]);
         // The ledger is re-read after a movement, not left stale.
         await waitFor(() =>
@@ -742,6 +1307,9 @@ describe('InventoryClient — stock movements', () => {
         expect(apiPost.mock.calls[0]).toEqual([
             '/api/t/acme/inventory/lots/lot-a/adjust',
             { delta: -2.5, reason: 'spillage' },
+            undefined,
+            // Repeated on a re-send, so the stock moves once.
+            { headers: { 'Idempotency-Key': expect.any(String) } },
         ]);
     });
 
@@ -755,6 +1323,70 @@ describe('InventoryClient — stock movements', () => {
 
         expect(await screen.findByText('Would take the lot negative')).toBeInTheDocument();
         expect(document.getElementById('movement-form')).not.toBeNull();
+    });
+});
+
+// ─── Withdrawing a harvest ───────────────────────────────────────────
+
+describe('InventoryClient — withdrawing a harvest recorded by mistake', () => {
+    const button = () => document.getElementById('lot-withdraw-harvest');
+
+    it('is offered only for a lot a harvest made', async () => {
+        const u = user();
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        expect(button()).toBeNull();
+    });
+
+    it('needs a reason, posts it, and refreshes the lot', async () => {
+        const u = user();
+        lotDetailData = { ...LOT_DETAIL, isHarvest: true, withdrawnAt: null };
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        await u.click(button()!);
+        const form = await waitFor(() => {
+            const f = document.getElementById('withdraw-harvest-form');
+            expect(f).not.toBeNull();
+            return f!;
+        });
+        const confirm = within(form).getByRole('button', { name: 'Withdraw harvest' });
+        expect(confirm).toBeDisabled();
+        fireEvent.change(document.getElementById('withdraw-harvest-reason')!, { target: { value: 'wrong field' } });
+        await waitFor(() => expect(confirm).not.toBeDisabled());
+        await u.click(confirm);
+
+        await waitFor(() => expect(apiPost).toHaveBeenCalled());
+        expect(apiPost.mock.calls[0].slice(0, 2)).toEqual([
+            '/api/t/acme/inventory/lots/lot-a/withdraw',
+            { reason: 'wrong field' },
+        ]);
+        await waitFor(() => expect(mutateLot).toHaveBeenCalled());
+        await waitFor(() => expect(document.getElementById('withdraw-harvest-form')).toBeNull());
+    });
+
+    it('keeps the dialog and the reason when the server refuses', async () => {
+        const u = user();
+        apiPost.mockRejectedValueOnce(new Error('No permission'));
+        lotDetailData = { ...LOT_DETAIL, isHarvest: true, withdrawnAt: null };
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        await u.click(button()!);
+        await waitFor(() => expect(document.getElementById('withdraw-harvest-reason')).not.toBeNull());
+        const reason = document.getElementById('withdraw-harvest-reason') as HTMLInputElement;
+        fireEvent.change(reason, { target: { value: 'wrong field' } });
+        fireEvent.submit(document.getElementById('withdraw-harvest-form')!);
+        expect(await screen.findByText('No permission')).toBeInTheDocument();
+        expect(reason.value).toBe('wrong field');
+    });
+
+    it('a withdrawn lot says so, and takes no movement and no second withdrawal', async () => {
+        lotDetailData = { ...LOT_DETAIL, isHarvest: true, withdrawnAt: '2026-08-05T00:00:00.000Z' };
+        renderPage();
+        await user().click(screen.getByText('BATCH-A'));
+        await waitFor(() => expect(document.getElementById('lot-withdrawn-note')).not.toBeNull());
+        expect(document.getElementById('lot-withdrawn-note')).toHaveTextContent('The lot takes no more movements.');
+        expect(document.getElementById('movement-form')).toBeNull();
+        expect(button()).toBeNull();
     });
 });
 
@@ -929,6 +1561,7 @@ describe('InventoryClient — lot genealogy', () => {
             ancestors: [node({ id: 'n-anc', lotCode: 'SEED-1' })],
             descendants: [node({ id: 'n-desc', lotCode: 'FLOUR-1' })],
             edges: [],
+            unharvestedUses: [],
             completeness: {
                 upstream: { status: 'TRUNCATED', reasons: ['DEPTH'] },
                 downstream: { status: 'COMPLETE', reasons: [] },
@@ -946,13 +1579,14 @@ describe('InventoryClient — lot genealogy', () => {
         expect(screen.queryByText(/not every lot produced from this one/)).toBeNull();
     });
 
-    it('names WIDTH on the downstream note, and nothing when the server sends no completeness', async () => {
+    it('names WIDTH on the downstream note, and says unknown when the server sends no completeness', async () => {
         const u = user();
         traceData = {
             root: node({ id: 'n-root', lotCode: 'BATCH-A' }),
             ancestors: [],
             descendants: [node({ id: 'n-desc', lotCode: 'FLOUR-1' })],
             edges: [],
+            unharvestedUses: [],
             completeness: {
                 upstream: { status: 'COMPLETE', reasons: [] },
                 downstream: { status: 'TRUNCATED', reasons: ['WIDTH'] },
@@ -966,7 +1600,8 @@ describe('InventoryClient — lot genealogy', () => {
         );
         unmount();
 
-        // An older server: no completeness field. Unknown, so no claim either way.
+        // An older server: no completeness field. Unknown, and SAID so: until
+        // agr-A1-2b this window was silent, which reads as a whole trace.
         traceData = {
             root: node({ id: 'n-root', lotCode: 'BATCH-A' }),
             ancestors: [node({ id: 'n-anc', lotCode: 'SEED-1' })],
@@ -976,7 +1611,77 @@ describe('InventoryClient — lot genealogy', () => {
         await openLot(u, 'BATCH-A');
         await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
         expect(await screen.findByText('SEED-1')).toBeInTheDocument();
-        expect(screen.queryByRole('note')).toBeNull();
+        expect(screen.getAllByRole('note').map((n) => n.textContent)).toEqual([
+            'Upstream: unknown — the server did not say whether every lot this one derives from was read.',
+            'Downstream: unknown — the server did not say whether every lot produced from this one was read.',
+            'Unknown: the server did not say whether stock was used on fields whose harvest is not listed here.',
+        ]);
+    });
+
+    it('says unknown, not only that nothing is linked, for an empty genealogy from a silent server', async () => {
+        const u = user();
+        traceData = { root: node({ id: 'n-root', lotCode: 'BATCH-A' }), ancestors: [], descendants: [] };
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
+        expect(await screen.findAllByText(/: unknown — the server did not say/)).toHaveLength(2);
+        expect(document.getElementById('lot-unharvested-unknown')).toHaveTextContent('Unknown: the server did not say');
+    });
+
+    it('tells stock used on an unharvested field and under a switched-off journal, five at most', async () => {
+        const u = user();
+        traceData = {
+            root: node({
+                id: 'n-root',
+                lotCode: 'BATCH-A',
+                fields: [{ id: 'f0', name: 'North block', usedWithoutJournalEntry: true }],
+            }),
+            ancestors: [],
+            descendants: [],
+            edges: [],
+            completeness: {
+                upstream: { status: 'COMPLETE', reasons: [] },
+                downstream: { status: 'COMPLETE', reasons: [] },
+            },
+            unharvestedUses: Array.from({ length: 7 }, (_, i) => ({
+                lotId: 'n-root',
+                field: { id: `f${i}`, name: `Field ${i}` },
+                lastUsedAt: '2026-04-10T09:00:00.000Z',
+                harvestedSince: false,
+            })),
+        };
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
+        await screen.findByText(/BATCH-A was used on Field 0/);
+        const uses = document.getElementById('lot-unharvested-uses');
+        expect(uses).toHaveTextContent('No harvest from that field has gone into stock since.');
+        expect(uses).toHaveTextContent('Not shown here: 2 more. Open the full trace to see them.');
+        expect(uses).not.toHaveTextContent('Field 5');
+        expect(document.getElementById('lot-used-without-journal')).toHaveTextContent('BATCH-A on North block');
+    });
+
+    it('says a harvest was cut at its source lots, and that the field list is short', async () => {
+        const u = user();
+        traceData = {
+            root: node({ id: 'n-root', lotCode: 'BATCH-A' }),
+            ancestors: [node({ id: 'n-anc', lotCode: 'SEED-1', withdrawnAt: '2026-08-05T00:00:00.000Z' })],
+            descendants: [],
+            edges: [],
+            completeness: {
+                upstream: { status: 'TRUNCATED', reasons: ['DERIVATION'] },
+                downstream: { status: 'COMPLETE', reasons: [] },
+            },
+            fieldsTruncated: true,
+        };
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
+        expect(await screen.findByText(/One harvest had more source lots than are recorded for it/)).toBeInTheDocument();
+        expect(document.getElementById('trace-fields-cut')).toHaveTextContent('The list of fields is incomplete');
+        // At 360 px the badge pushed the quantity out of the card. Nothing here
+        // measures, so this holds that the code and its badges may wrap.
+        expect(screen.getByText('Withdrawn').closest('.flex-wrap')).toHaveTextContent('SEED-1');
     });
 
     describe('witness path — how a lot got here', () => {
@@ -1034,6 +1739,7 @@ describe('InventoryClient — lot genealogy', () => {
                 }),
             ],
             edges: [],
+            unharvestedUses: [],
             completeness: {
                 upstream: { status: 'COMPLETE', reasons: [] },
                 downstream: { status: 'COMPLETE', reasons: [] },
@@ -1074,6 +1780,25 @@ describe('InventoryClient — lot genealogy', () => {
 
             await u.click(screen.getByRole('button', { name: 'Hide path' }));
             expect(screen.queryByRole('list', { name: 'Path from this lot to SEED-1' })).toBeNull();
+        });
+
+        it.each([
+            ['NO_EARLIER_HARVEST', true, /no earlier harvest is recorded for its field/],
+            ['OUTSIDE_SEASON', false, /no longer in the harvest’s season/],
+        ])('says why a link is in doubt: %s', async (seasonState, seasonBounded, text) => {
+            // Break: an unbounded harvest read as season-bounded, or every
+            // doubt given the one reason that belongs to old records.
+            const u = user();
+            const data = witnessTrace();
+            const steps = (data.ancestors[0] as unknown as { witness: { steps: Any[] } }).witness.steps;
+            Object.assign(steps[0], { seasonState, seasonBounded });
+            traceData = data;
+            renderPage();
+            await openLot(u, 'BATCH-A');
+            await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
+            await screen.findByText('SEED-1');
+            await u.click(screen.getAllByRole('button', { name: 'How it got here' })[0]);
+            expect((await screen.findByRole('note')).textContent).toMatch(text);
         });
 
         it('adds no season note to a season-bounded harvest or a blend (phone)', async () => {
@@ -1124,5 +1849,56 @@ describe('InventoryClient — lot genealogy', () => {
         await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
 
         expect(await screen.findByText('Loading genealogy…')).toBeInTheDocument();
+    });
+});
+
+describe('InventoryClient — the count', () => {
+    const NOT_COUNTED = {
+        stockUseFrom: null,
+        days: ['2026-05-04', '2026-05-05'],
+        usedToday: false,
+        products: [{ itemId: 'item-1', name: 'Roundup', unit: { id: 'u-l', symbol: 'L' }, onHand: 40, hasLots: true }],
+    };
+    beforeEach(() => {
+        mutateCount.mockClear();
+        stockCount = NOT_COUNTED;
+        lotPage = page([LOT_A]);
+        itemsData = [ROUNDUP];
+    });
+
+    it('is not on the page of somebody who may not count', () => {
+        renderPage();
+        expect(screen.queryByRole('button', { name: 'Stock count' })).toBeNull();
+        expect(screen.queryByTestId('count-needed')).toBeNull();
+    });
+
+    it('says the diary does not deduct yet, and what the count did', async () => {
+        const u = user();
+        apiPost.mockResolvedValue({ stockUseFrom: '2026-05-04', products: [{ itemId: 'item-1' }], settledUses: 2 });
+        renderPage(true);
+        expect(screen.getByTestId('count-needed')).toBeInTheDocument();
+
+        await u.click(screen.getByRole('button', { name: 'Stock count' }));
+        fireEvent.change(screen.getByLabelText('Roundup (L)'), { target: { value: '38' } });
+        await u.click(screen.getByRole('button', { name: 'Save count' }));
+
+        await waitFor(() =>
+            expect(apiPost).toHaveBeenCalledWith('/api/t/acme/inventory/count', {
+                from: '2026-05-04',
+                lines: [{ itemId: 'item-1', quantity: 38 }],
+            }),
+        );
+        expect(await screen.findByTestId('count-saved')).toBeInTheDocument();
+        await waitFor(() => expect(screen.queryByLabelText('Roundup (L)')).toBeNull());
+        expect(mutateCount).toHaveBeenCalled();
+        expect(mutateLots).toHaveBeenCalled();
+    });
+
+    it('stops asking once the farm has counted', () => {
+        stockCount = { ...NOT_COUNTED, stockUseFrom: '2026-05-04' };
+        renderPage(true);
+        expect(screen.queryByTestId('count-needed')).toBeNull();
+        expect(screen.getByText(/The diary deducts from stock from/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Stock count' })).toBeInTheDocument();
     });
 });

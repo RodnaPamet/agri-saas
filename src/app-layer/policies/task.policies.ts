@@ -1,22 +1,34 @@
 import { RequestContext } from '../types';
 import { codedForbidden, forbidden } from '@/lib/errors/types';
+import { assertNotWithheld } from './common';
 
 /**
- * All authenticated roles can read tasks.
+ * All built-in roles can read tasks; a custom role can have it switched off.
  */
 export function assertCanReadTasks(ctx: RequestContext) {
     if (!ctx.permissions.canRead) {
         throw forbidden('You do not have permission to view tasks.');
     }
+    assertNotWithheld(ctx, 'tasks.view');
 }
 
 /**
- * ADMIN and EDITOR can create/update/assign/link tasks.
+ * ADMIN and EDITOR can create/update/assign/link tasks, less whichever of the
+ * three a custom role switched off. The action is REQUIRED so a new call site
+ * has to say which switch it answers to.
  */
-export function assertCanWriteTasks(ctx: RequestContext) {
+export function assertCanWriteTasks(ctx: RequestContext, action: 'create' | 'edit' | 'assign') {
     if (!ctx.permissions.canWrite) {
-        throw forbidden('You do not have permission to modify tasks.');
+        // Coded like `assertCanWrite`. A bare FORBIDDEN is also what somebody
+        // with no membership gets, so the offline queue holds everything on it;
+        // this refusal is about one write.
+        throw codedForbidden(
+            'WRITE_FORBIDDEN_FOR_ROLE',
+            'You do not have permission to modify tasks.',
+            { role: ctx.role },
+        );
     }
+    assertNotWithheld(ctx, `tasks.${action}`);
 }
 
 /**
@@ -65,6 +77,28 @@ export function assertCanEditTask(
     throw codedForbidden(
         'TASK_EDIT_NOT_PERMITTED',
         'Only the person who created this task, or a farm administrator, can edit it.',
+    );
+}
+
+/**
+ * The same rule for a BULK edit, refusing the WHOLE call like
+ * `assertCanDeleteTasks` below, and for its reasons.
+ *
+ * Moving one task's due date is an edit, so moving twenty is too: a list
+ * action must not be the way round a rule the single task holds.
+ */
+export function assertCanEditTasks(
+    ctx: RequestContext,
+    tasks: ReadonlyArray<{ id: string; createdByUserId: string }>,
+) {
+    if (ctx.permissions.canAdmin) return;
+    const refusedTasks = tasks.filter((t) => t.createdByUserId !== ctx.userId);
+    if (refusedTasks.length === 0) return;
+    throw codedForbidden(
+        'TASK_EDIT_NOT_PERMITTED',
+        'Some of the selected tasks were created by somebody else, so none were changed.',
+        { refused: refusedTasks.length, selected: tasks.length },
+        { refusedTaskIds: refusedTasks.map((t) => t.id) },
     );
 }
 

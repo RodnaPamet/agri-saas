@@ -2,10 +2,10 @@
  * Stock ledger writer + verifier.
  *
  * This is the ONLY module that may INSERT into StockTransaction. Every
- * append flows through `appendStockTransaction` so that, within one
- * advisory-locked step:
+ * append flows through `appendStockTransactions` (or `appendStockTransaction`,
+ * a batch of one) so that, within one advisory-locked step:
  *   1. the per-tenant hash chain (previousHash → entryHash) is extended,
- *   2. the row is inserted, and
+ *   2. the rows are inserted, and
  *   3. the denormalised `InventoryLot.quantityOnHand` cache is recomputed
  *      from the ledger sum.
  *
@@ -13,7 +13,10 @@
  * handle) so the append is atomic with whatever drove it — a lot
  * receipt, an adjustment, or the spray-completion CONSUMPTION. The
  * StockTransaction table is append-only (DB trigger blocks UPDATE/DELETE);
- * corrections are posted as ADJUSTMENT entries, never edits.
+ * nothing is ever edited. A count correction is an ADJUSTMENT; the movement
+ * of a diary record that was deleted is taken back by a row of the SAME type
+ * with the opposite sign (`usecases/stock-consumption.ts`), because the cost
+ * rollups sum by type and must net to zero.
  *
  * Direct `db.stockTransaction.create/update/delete` from usecases is
  * banned by `tests/guardrails/no-direct-stock-writes.test.ts`.
@@ -86,77 +89,154 @@ export interface StockAppendResult {
 }
 
 /**
+ * Serialise this transaction against every other writer of the farm's ledger,
+ * until it commits. A distinct lock namespace from the audit chain's
+ * `hashtext(tenantId)`.
+ *
+ * `appendStockTransaction` takes it itself; taking it twice in one transaction
+ * is free. A caller takes it early in two cases: the QUANTITY it is about to
+ * append depends on a balance it reads first, or it writes an audit row before
+ * the movement.
+ *
+ * ## The lock order
+ *
+ *     operation lines → their tasks → journal entries → STOCK → AUDIT
+ *
+ * The audit chain has a farm-wide lock of its own, held to the end of the
+ * transaction as this one is. Taken in both orders, a delete and a mark on two
+ * unrelated tasks wait for each other until both fail (2026-12-24: 5 rounds of
+ * 12). Stock comes first because every inventory write already ends with its
+ * audit row, and because a large delete would otherwise hold up every audited
+ * write of the farm, not only the stock ones.
+ *
+ * Rows come before both: a line, a task or an entry is updated and then
+ * audited everywhere else. `lockTreatmentRows` (usecases/stock-consumption.ts)
+ * takes them for a delete.
+ */
+export async function lockStockLedger(db: PrismaTx, ctx: RequestContext): Promise<void> {
+    await db.$executeRawUnsafe(
+        'SELECT pg_advisory_xact_lock(hashtext($1))',
+        `stock:${ctx.tenantId}`,
+    );
+}
+
+/** What `appendStockTransactions` takes: everything but the balance guard, which reads one lot. */
+export type StockBatchInput = Omit<StockAppendInput, 'disallowNegative'>;
+
+export interface StockBatchResult {
+    /** One per input, in the order they were given. */
+    rows: Array<{ id: string; entryHash: string; previousHash: string | null; deduplicated: boolean }>;
+    /** Every lot the batch named, after it. In the lot's own unit. */
+    onHand: Map<string, string>;
+}
+
+/** Rows per INSERT. 16 columns each; Postgres takes 65,535 parameters. */
+const INSERT_CHUNK = 1_000;
+/** Keys per lookup, under the same limit. */
+const KEY_CHUNK = 10_000;
+
+const canonicalQuantity = (value: unknown) =>
+    decimalToCanonical((value ?? 0) as { toFixed(n: number): string }, QUANTITY_SCALE)!;
+
+/**
  * Append one row to the tenant's stock ledger and refresh the lot cache.
  * MUST be called inside a `runInTenantContext` transaction.
+ *
+ * A batch of one, so there is a single place where a row is hashed and linked.
  */
 export async function appendStockTransaction(
     db: PrismaTx,
     ctx: RequestContext,
     input: StockAppendInput,
 ): Promise<StockAppendResult> {
-    // 1 — serialise appends for this tenant's chain (distinct lock
-    //     namespace from the audit chain's `hashtext(tenantId)`).
-    await db.$executeRawUnsafe(
-        'SELECT pg_advisory_xact_lock(hashtext($1))',
-        `stock:${ctx.tenantId}`,
-    );
-
-    // 1b — idempotency: a retried emit carrying the same dedup key is a
-    //      no-op. The check-then-insert is race-free because we already
-    //      hold the per-tenant advisory lock; the partial unique index is
-    //      the DB backstop. Return the ORIGINAL row + the lot's current
-    //      on-hand so the caller sees an identical result on retry.
-    if (input.idempotencyKey) {
-        const existing = await db.stockTransaction.findFirst({
-            where: { tenantId: ctx.tenantId, idempotencyKey: input.idempotencyKey },
-            select: { id: true, entryHash: true, previousHash: true, lotId: true },
-        });
-        if (existing) {
-            const lot = await db.inventoryLot.findFirst({
-                where: { id: existing.lotId, tenantId: ctx.tenantId },
-                select: { quantityOnHand: true },
-            });
-            return {
-                id: existing.id,
-                entryHash: existing.entryHash,
-                previousHash: existing.previousHash,
-                quantityOnHand: decimalToCanonical(
-                    (lot?.quantityOnHand ?? 0) as unknown as { toFixed(n: number): string },
-                    QUANTITY_SCALE,
-                )!,
-                deduplicated: true,
-            };
-        }
+    const { disallowNegative, ...row } = input;
+    // Conservation guard (opt-in; see StockAppendInput.disallowNegative). The
+    // lock comes first, so no concurrent append can slip between this read and
+    // the insert and turn a green check into a negative balance. A retry is
+    // answered with the original row, whatever the balance is by now.
+    if (disallowNegative) {
+        await lockStockLedger(db, ctx);
+        const retried =
+            row.idempotencyKey != null &&
+            (await db.stockTransaction.findFirst({
+                where: { tenantId: ctx.tenantId, idempotencyKey: row.idempotencyKey },
+                select: { id: true },
+            })) !== null;
+        if (!retried) await assertStaysAboveZero(db, ctx, row);
     }
 
-    // 1c — conservation guard (opt-in; see StockAppendInput.disallowNegative).
-    //      Runs under the advisory lock so the sum read + the insert below
-    //      are one race-free step: no concurrent append can slip between
-    //      them and turn a green check into a negative balance.
-    if (input.disallowNegative) {
-        const guardAgg = await db.stockTransaction.aggregate({
-            where: { tenantId: ctx.tenantId, lotId: input.lotId },
-            _sum: { quantityDelta: true },
-        });
-        const current = Number(guardAgg._sum.quantityDelta ?? 0);
-        const resulting = Math.round((current + input.quantityDelta) * 10 ** QUANTITY_SCALE) / 10 ** QUANTITY_SCALE;
-        if (resulting < 0) {
-            throw badRequest(
-                'negative_on_hand',
-                `Movement would drive lot on-hand to ${resulting} (below zero).`,
-            );
-        }
-    }
+    const { rows, onHand } = await appendStockTransactions(db, ctx, [row]);
+    const [appended] = rows;
+    // A deduplicated row may sit on another lot than the one named now.
+    const quantityOnHand = [...onHand.values()][0]!;
+    return {
+        id: appended.id,
+        entryHash: appended.entryHash,
+        previousHash: appended.previousHash,
+        quantityOnHand,
+        ...(appended.deduplicated ? { deduplicated: true } : {}),
+    };
+}
 
-    // 2 — the tail of the chain (deterministic total order). Read the
-    //     tail's createdAt too — the append timestamp below is clamped
-    //     strictly above it.
+async function assertStaysAboveZero(db: PrismaTx, ctx: RequestContext, input: StockBatchInput): Promise<void> {
+    const guardAgg = await db.stockTransaction.aggregate({
+        where: { tenantId: ctx.tenantId, lotId: input.lotId },
+        _sum: { quantityDelta: true },
+    });
+    const current = Number(guardAgg._sum.quantityDelta ?? 0);
+    const resulting = Math.round((current + input.quantityDelta) * 10 ** QUANTITY_SCALE) / 10 ** QUANTITY_SCALE;
+    if (resulting < 0) {
+        throw badRequest(
+            'negative_on_hand',
+            `Movement would drive lot on-hand to ${resulting} (below zero).`,
+        );
+    }
+}
+
+/**
+ * Append many rows, in the order given, as one step of the chain: one lock, one
+ * read of the tail, one check for keys already used, and one sum per lot. The
+ * rows are the ones that many calls of `appendStockTransaction` would write
+ * (`stock-ledger-batch.test.ts` holds the two to each other).
+ *
+ * Each row is hashed onto the one before it in memory; nobody else can append
+ * in between, because the lock is held until the transaction ends.
+ *
+ * A key the ledger already has, or one repeated inside the batch, is a retry:
+ * no second row, and the original comes back marked `deduplicated`.
+ */
+export async function appendStockTransactions(
+    db: PrismaTx,
+    ctx: RequestContext,
+    inputs: readonly StockBatchInput[],
+): Promise<StockBatchResult> {
+    if (inputs.length === 0) return { rows: [], onHand: new Map() };
+
+    // 1 — serialise appends for this tenant's chain.
+    await lockStockLedger(db, ctx);
+
+    // 2 — idempotency. The check-then-insert is race-free because the lock is
+    //     already held; the partial unique index is the DB backstop.
+    const keys = [...new Set(inputs.flatMap((i) => (i.idempotencyKey ? [i.idempotencyKey] : [])))];
+    const used = [];
+    for (let i = 0; i < keys.length; i += KEY_CHUNK) {
+        used.push(
+            ...(await db.stockTransaction.findMany({
+                where: { tenantId: ctx.tenantId, idempotencyKey: { in: keys.slice(i, i + KEY_CHUNK) } },
+                select: { id: true, entryHash: true, previousHash: true, lotId: true, idempotencyKey: true },
+                // guardrail-allow: unbounded — at most one row per key of this batch.
+            })),
+        );
+    }
+    const byKey = new Map(used.map((u) => [u.idempotencyKey!, u]));
+
+    // 3 — the tail of the chain (deterministic total order), with its
+    //     createdAt: every timestamp below is clamped strictly above it.
     const last = await db.stockTransaction.findFirst({
         where: { tenantId: ctx.tenantId },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: { entryHash: true, createdAt: true },
     });
-    const previousHash = last?.entryHash ?? null;
 
     // Stamp `createdAt` HERE — AFTER the advisory lock — so the ledger's
     // physical order matches the lock-serialized CHAIN order. Mirrors the
@@ -165,75 +245,115 @@ export async function appendStockTransaction(
     // transaction's START time, captured BEFORE the lock (migration) — so
     // under concurrent appends with staggered pre-lock work, createdAt
     // order could disagree with the actual link order and fake a "DRIFT"
-    // fork. We additionally CLAMP the timestamp strictly above the tail's
-    // createdAt (+1ms) so the order is monotonic even for two appends in
-    // the same millisecond: createdAt is the sole ordering key the writer
-    // tail-pick and verifyStockChain agree on, and the cuid `id` tiebreak
-    // is not time-ordered. Safe to nudge — createdAt is NOT part of the
-    // entry hash (only occurredAt is).
-    const nowMs = Date.now();
-    const tailMs = last?.createdAt ? last.createdAt.getTime() : 0;
-    const createdAt = new Date(Math.max(nowMs, tailMs + 1));
+    // fork. We additionally step the timestamp strictly above the row before
+    // (+1ms) so the order is monotonic even for two appends in the same
+    // millisecond: createdAt is the sole ordering key the writer tail-pick
+    // and verifyStockChain agree on, and the cuid `id` tiebreak is not
+    // time-ordered. A batch of 10,000 therefore ends 10 s ahead of the clock.
+    // Safe to nudge — createdAt is NOT part of the entry hash (only
+    // occurredAt is).
+    let at = Math.max(Date.now(), (last?.createdAt.getTime() ?? 0) + 1);
+    let previousHash = last?.entryHash ?? null;
+    const planned: ReturnType<typeof chainRow>[] = [];
+    /** Per input: the hash of the row it became, or the row it repeats. */
+    const outcome = inputs.map((input) => {
+        const known = input.idempotencyKey ? byKey.get(input.idempotencyKey) : undefined;
+        if (known) return { entryHash: known.entryHash, deduplicated: true };
+        const row = chainRow(ctx, input, previousHash, new Date(at));
+        planned.push(row);
+        previousHash = row.entryHash;
+        at += 1;
+        // `id` is the database's; it is read back below by the hash.
+        if (input.idempotencyKey) byKey.set(input.idempotencyKey, { ...row, id: '' });
+        return { entryHash: row.entryHash, deduplicated: false };
+    });
 
+    // 4 — append (INSERT is permitted; only UPDATE/DELETE are blocked).
+    const byHash = new Map(used.map((u) => [u.entryHash, { id: u.id, previousHash: u.previousHash }]));
+    for (let i = 0; i < planned.length; i += INSERT_CHUNK) {
+        const created = await db.stockTransaction.createManyAndReturn({
+            data: planned.slice(i, i + INSERT_CHUNK),
+            select: { id: true, entryHash: true, previousHash: true },
+        });
+        for (const c of created) byHash.set(c.entryHash, { id: c.id, previousHash: c.previousHash });
+    }
+
+    return {
+        rows: outcome.map((o) => ({ ...o, ...byHash.get(o.entryHash)! })),
+        onHand: await refreshOnHand(db, ctx, planned.map((r) => r.lotId), used.map((u) => u.lotId)),
+    };
+}
+
+/** One row of the chain: its columns, and the hash that seals them to the row before. */
+function chainRow(ctx: RequestContext, input: StockBatchInput, previousHash: string | null, createdAt: Date) {
     const occurredAt = input.occurredAt ?? createdAt;
-    const quantityCanonical = decimalToCanonical(input.quantityDelta, QUANTITY_SCALE)!;
-    const costCanonical = decimalToCanonical(input.costAmount ?? null, COST_SCALE);
-
-    const entryHash = computeStockEntryHash({
+    const row = {
         tenantId: ctx.tenantId,
         lotId: input.lotId,
         type: input.type,
-        quantityDelta: quantityCanonical,
         unitId: input.unitId,
-        occurredAt: toCanonicalTimestamp(occurredAt),
         logEntryId: input.logEntryId ?? null,
         reason: input.reason ?? null,
-        costAmount: costCanonical,
         costCurrency: input.costCurrency ?? null,
         actorUserId: input.actorUserId ?? ctx.userId ?? null,
         previousHash,
-        version: STOCK_HASH_VERSION,
-    });
-
-    // 3 — append (INSERT is permitted; only UPDATE/DELETE are blocked).
-    const row = await db.stockTransaction.create({
-        data: {
-            tenantId: ctx.tenantId,
-            lotId: input.lotId,
-            type: input.type,
-            quantityDelta: input.quantityDelta,
-            unitId: input.unitId,
-            occurredAt,
-            createdAt,
-            logEntryId: input.logEntryId ?? null,
-            reason: input.reason ?? null,
-            costAmount: input.costAmount ?? null,
-            costCurrency: input.costCurrency ?? null,
-            actorUserId: input.actorUserId ?? ctx.userId ?? null,
-            previousHash,
-            entryHash,
-            idempotencyKey: input.idempotencyKey ?? null,
-        },
-        select: { id: true, entryHash: true, previousHash: true },
-    });
-
-    // 4 — refresh the denormalised on-hand cache from the ledger sum.
-    const agg = await db.stockTransaction.aggregate({
-        where: { tenantId: ctx.tenantId, lotId: input.lotId },
-        _sum: { quantityDelta: true },
-    });
-    const onHand = agg._sum.quantityDelta ?? 0;
-    await db.inventoryLot.update({
-        where: { id_tenantId: { id: input.lotId, tenantId: ctx.tenantId } },
-        data: { quantityOnHand: onHand },
-    });
-
-    return {
-        id: row.id,
-        entryHash: row.entryHash,
-        previousHash: row.previousHash,
-        quantityOnHand: decimalToCanonical(onHand as unknown as { toFixed(n: number): string }, QUANTITY_SCALE)!,
     };
+    return {
+        ...row,
+        quantityDelta: input.quantityDelta,
+        costAmount: input.costAmount ?? null,
+        occurredAt,
+        createdAt,
+        idempotencyKey: input.idempotencyKey ?? null,
+        entryHash: computeStockEntryHash({
+            ...row,
+            quantityDelta: decimalToCanonical(input.quantityDelta, QUANTITY_SCALE)!,
+            costAmount: decimalToCanonical(input.costAmount ?? null, COST_SCALE),
+            occurredAt: toCanonicalTimestamp(occurredAt),
+            version: STOCK_HASH_VERSION,
+        }),
+    };
+}
+
+/**
+ * Refresh the denormalised on-hand cache of the lots that moved from the ledger
+ * sum, and read it for the ones that did not.
+ */
+async function refreshOnHand(
+    db: PrismaTx,
+    ctx: RequestContext,
+    moved: string[],
+    unmoved: string[],
+): Promise<Map<string, string>> {
+    const onHand = new Map<string, string>();
+    const movedIds = [...new Set(moved)];
+    if (movedIds.length > 0) {
+        const sums = await db.stockTransaction.groupBy({
+            by: ['lotId'],
+            where: { tenantId: ctx.tenantId, lotId: { in: movedIds } },
+            _sum: { quantityDelta: true },
+        });
+        for (const s of sums) {
+            const quantity = s._sum.quantityDelta ?? 0;
+            await db.inventoryLot.update({
+                where: { id_tenantId: { id: s.lotId, tenantId: ctx.tenantId } },
+                data: { quantityOnHand: quantity },
+            });
+            onHand.set(s.lotId, canonicalQuantity(quantity));
+        }
+    }
+    const restIds = [...new Set(unmoved)].filter((id) => !onHand.has(id));
+    if (restIds.length > 0) {
+        const lots = await db.inventoryLot.findMany({
+            where: { tenantId: ctx.tenantId, id: { in: restIds } },
+            select: { id: true, quantityOnHand: true },
+            // guardrail-allow: unbounded — the lots of the retried keys.
+        });
+        for (const id of restIds) {
+            onHand.set(id, canonicalQuantity(lots.find((l) => l.id === id)?.quantityOnHand));
+        }
+    }
+    return onHand;
 }
 
 // ─── Lot genealogy (append-only provenance graph) ───────────────────
@@ -264,12 +384,24 @@ export async function appendLotLink(
     ctx: RequestContext,
     input: LotLinkInput,
 ): Promise<{ created: boolean }> {
-    if (input.parentLotId === input.childLotId) {
-        return { created: false };
-    }
-    const res = await db.lotLink.createMany({
-        data: [
-            {
+    const { created } = await appendLotLinks(db, ctx, [input]);
+    return { created: created > 0 };
+}
+
+/** Edges per INSERT: far under the driver's 65,535 bind parameters. */
+const LOT_LINK_CHUNK = 1_000;
+
+/** `appendLotLink` for many edges at once, under the same rules. */
+export async function appendLotLinks(
+    db: PrismaTx,
+    ctx: RequestContext,
+    inputs: LotLinkInput[],
+): Promise<{ created: number }> {
+    const edges = inputs.filter((input) => input.parentLotId !== input.childLotId);
+    let created = 0;
+    for (let i = 0; i < edges.length; i += LOT_LINK_CHUNK) {
+        const res = await db.lotLink.createMany({
+            data: edges.slice(i, i + LOT_LINK_CHUNK).map((input) => ({
                 tenantId: ctx.tenantId,
                 parentLotId: input.parentLotId,
                 childLotId: input.childLotId,
@@ -277,11 +409,12 @@ export async function appendLotLink(
                 logEntryId: input.logEntryId ?? null,
                 note: input.note ?? null,
                 actorUserId: input.actorUserId ?? ctx.userId ?? null,
-            },
-        ],
-        skipDuplicates: true,
-    });
-    return { created: res.count > 0 };
+            })),
+            skipDuplicates: true,
+        });
+        created += res.count;
+    }
+    return { created };
 }
 
 export interface StockChainVerification {
@@ -388,13 +521,17 @@ export interface LotBalanceVerification {
     /** Lots whose cache disagrees with the ledger sum (empty when balanced). */
     drift: LotBalanceDrift[];
     /**
-     * Lots whose AUTHORITATIVE ledger sum is below zero — a conservation
-     * violation (more consumed than ever received). Distinct from `drift`:
-     * the cache can faithfully mirror a negative sum, so this is a SEPARATE
-     * anomaly the reconciliation must not silently pass.
+     * Lots whose AUTHORITATIVE ledger sum is below zero: more consumed than
+     * ever received, usually a delivery nobody entered yet. Distinct from
+     * `drift`: the cache can faithfully mirror a negative sum, so the
+     * reconciliation reports it apart — and pages nobody for it, because the
+     * ledger itself is right.
      */
     negative: LotNegativeBalance[];
-    /** The single "is the balance layer clean?" flag: balanced AND no negatives. */
+    /**
+     * Balanced AND no negatives: what an admin is shown. NOT what the drift
+     * alert keys on — that is `balanced` (with the chain).
+     */
     healthy: boolean;
 }
 
@@ -447,11 +584,10 @@ export async function verifyLotBalances(
         if (cached !== computed) {
             drift.push({ lotId: lot.id, lotCode: lot.lotCode, cached, computed });
         }
-        // Conservation: the AUTHORITATIVE ledger sum must never be
-        // negative. A negative sum means more was consumed than ever
-        // received (over-consumption / untracked stock) — flag it even
-        // when the cache faithfully mirrors it, so a "balanced" cache
-        // can't hide an impossible on-hand.
+        // Conservation: a negative AUTHORITATIVE sum means more was
+        // consumed than ever received (over-consumption / untracked stock).
+        // Report it even when the cache faithfully mirrors it, so a
+        // "balanced" cache can't hide an impossible on-hand.
         if (Number(rawSum) < 0) {
             negative.push({ lotId: lot.id, lotCode: lot.lotCode, onHand: computed });
         }

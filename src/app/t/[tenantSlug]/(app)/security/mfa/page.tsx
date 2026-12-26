@@ -13,7 +13,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { sanitizeRedirectPath } from '@/lib/auth/safe-redirect';
-import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { useTenantApiUrl, useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
+import { goToFullPage } from '@/lib/navigation/full-page';
 import { Button } from '@/components/ui/button';
 import { ShieldCheck, QrCode as QrCodeIcon, Copy, CheckCircle, XCircle, Trash2, AlertTriangle, X } from 'lucide-react';
 // The REAL one. Both modules export `QrCode`; importing the icon by that
@@ -47,6 +48,10 @@ export default function UserMfaPage() {
     const te = useTranslations('mfa.enroll');
     const searchParams = useSearchParams();
     const apiUrl = useTenantApiUrl();
+    const tenantHref = useTenantHref();
+    // A machine operator may reach this page to present or set up a code, and
+    // nothing else: removing one is refused for them, so it is not offered.
+    const isOperator = useTenantContext().role === 'MECHANISATOR';
     const [status, setStatus] = useState<MfaStatus | null>(null);
     const [step, setStep] = useState<Step>('status');
     const [enrollment, setEnrollment] = useState<EnrollmentResult | null>(null);
@@ -117,7 +122,21 @@ export default function UserMfaPage() {
                 // as there, because this page can also be opened directly.
                 const resume = searchParams.get('next');
                 if (resume) {
-                    window.location.href = sanitizeRedirectPath(resume);
+                    goToFullPage(sanitizeRedirectPath(resume));
+                    return;
+                }
+                // A first verified code (this card offers set-up only while
+                // nothing is verified) makes a farm with a code policy owe
+                // one from now on, and this session has not presented it: the
+                // cookie still says nothing is owed, so the next in-app
+                // navigation is refused until a full load. Go to the code page
+                // now, by a full load, and come back here. If the session owes
+                // nothing after all, that page re-mints and sends it straight
+                // back.
+                if (status && status.tenantMfaPolicy !== 'DISABLED') {
+                    goToFullPage(
+                        `${tenantHref('/auth/mfa')}?next=${encodeURIComponent(tenantHref('/security/mfa'))}`,
+                    );
                     return;
                 }
                 setSuccess(te('enrolledSuccess'));
@@ -146,9 +165,13 @@ export default function UserMfaPage() {
                 setSuccess(te('mfaRemoved'));
                 await fetchStatus();
                 setTimeout(() => setSuccess(null), 3000);
+            } else {
+                // Refused (a code still owed, an operator, a farm that requires
+                // one): say so, rather than closing the dialog on nothing.
+                setError(te('removeRefused'));
             }
         } catch {
-            setError('Failed to remove MFA');
+            setError(te('removeRefused'));
         } finally {
             setSubmitting(false);
         }
@@ -263,7 +286,7 @@ export default function UserMfaPage() {
                                 {submitting ? te('starting') : t('setUpMfa')}
                             </Button>
                         )}
-                        {status.isVerified && status.tenantMfaPolicy !== 'REQUIRED' && (
+                        {status.isVerified && status.tenantMfaPolicy !== 'REQUIRED' && !isOperator && (
                             <Button
                                 variant="destructive-outline"
                                 onClick={removeMfa}

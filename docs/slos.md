@@ -405,6 +405,12 @@ rather than merely checking the snapshot exists.
 
 ### Measurement / Verification
 
+- **Where it runs.** Both legs run in our project, as a Cloud Build in
+  `europe-west1`, which `.github/workflows/restore-test.yml` submits and
+  waits for (owner ruling 2026-12-22). The workflow passes only on a
+  `SUCCESS` build AND a result object naming that build with both legs
+  passed, so "the drill ran" is proved rather than inferred. See
+  `docs/backup-restore.md`, "Where the drill runs".
 - **`infra/scripts/restore-test-dump.sh`** runs **monthly** (and on
   demand) via `.github/workflows/restore-test.yml`. It restores the
   newest `*.dump` from `gs://agrent-db-backups-hazel` — requiring its
@@ -480,7 +486,7 @@ Procedures for every row: `docs/runbooks/production-vm.md`.
 | Bad deploy, no migration or an additive one | Pin `app` + `worker` to the previous `sha-<short>` image and re-apply with `deploy/apply.sh`. Watchtower runs `--cleanup`, so the pull is from GHCR, not from a local copy | 10-20 minutes |
 | Bad deploy carrying a **destructive** migration | Apply `deploy/rollback/<migration>.down.sql` against the direct connection, THEN pin the image back. An image-only rollback fails outright here | 20-45 minutes **if the inverse script exists** |
 | Bad structural compose change | Restore the `<file>.bak.<timestamp>` that `deploy/apply.sh` wrote and printed, `up -d` | < 5 minutes |
-| Database corrupt / VM will not boot | **No snapshot exists since 2026-10-12.** Restore the newest `*.dump` + its `*.globals.sql` from `gs://agrent-db-backups-hazel` into a fresh stack — globals FIRST, or every GRANT fails. **`DATA_ENCRYPTION_KEY` is not in that backup (#2357)**, so encrypted columns stay unreadable until it is recovered separately | 60-120 minutes. **About 5 minutes of data loss** by point-in-time restore from `gs://agrent-wal-hazel` (SLO 6), or **up to 24 h** from the dump alone |
+| Database corrupt / VM will not boot | **No snapshot exists since 2026-10-12.** Restore the newest `*.dump` + its `*.globals.sql` from `gs://agrent-db-backups-hazel` into a fresh stack — globals FIRST, or every GRANT fails. **`DATA_ENCRYPTION_KEY` is not in that backup (#2357)**, so encrypted columns stay unreadable until it is recovered separately | 60-120 minutes. The database half of a point-in-time restore took 5 minutes on this VM (game day, 2026-12-23). **About 5 minutes of data loss** by point-in-time restore from `gs://agrent-wal-hazel` (SLO 6), or **up to 24 h** from the dump alone |
 | Zone outage (`europe-west1-b`) | The BUCKET is `eu` multi-region (snapshots no longer exist): stand up a stack in another zone, restore the newest dump, re-point DNS. There is no warm standby and no replica | 2-4 hours |
 | `DATA_ENCRYPTION_KEY` loss | **No longer recoverable from the backup — see #2357.** That sentence was true under disk snapshots, which carried the key on the same disk; the nightly `pg_dump` is database-only, so the dump holds ciphertext and nothing holds the key. A pgdata-only copy without the key is unrecoverable | with the disk: as above. Without it: **unrecoverable** |
 

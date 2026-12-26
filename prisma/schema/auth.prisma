@@ -47,6 +47,11 @@ model Tenant {
   /// silently change the day this ships — depreciation only appears
   /// once a farm opts in and sets a useful life on its machines.
   depreciationMethod       DepreciationMethod           @default(NONE)
+  /// The farm's opening stock count: uses on or after this day come off the
+  /// store, whether they were recorded as a task or in the diary. Earlier ones
+  /// are already in the count. NULL = no count yet: a completed task is
+  /// deducted, a diary record is not. Read by `syncInputConsumption`.
+  stockUseFrom             DateTime?                    @db.Date
   industry                 String?
   scope                    String?
   context                  String?
@@ -59,9 +64,22 @@ model Tenant {
   /// tenant is filtered out of tenant resolution (getTenantContext →
   /// 404), the org portfolio list, the tenant picker, and the JWT
   /// membership claims — making it inaccessible — while the underlying
-  /// data is retained for compliance + possible restore. A hard purge
-  /// is a separate, deliberate operation.
+  /// data is retained for compliance + possible restore. After
+  /// `FARM_RETENTION_DAYS` the farm-erasure sweep removes them for good and
+  /// this row stays as a nameless tombstone. See docs/runbooks/farm-restore.md.
   deletedAt                DateTime?
+  /// Set when the sweep begins erasing this farm. From then on it cannot be
+  /// restored: a CHECK refuses to clear `deletedAt`.
+  erasureStartedAt         DateTime?
+  /// Set last, with the name, slug and keys gone. NULL while `deletedAt` is
+  /// past the retention period IS the queue.
+  erasedAt                 DateTime?
+  /// Failed attempts, so a farm that cannot be erased goes behind the others
+  /// (the shape of `User.erasureAttempts`).
+  erasureAttempts          Int       @default(0)
+  erasureLastAttemptAt     DateTime?
+  /// Why the last attempt stopped: a short code, never an error text.
+  erasureBlockedReason     String?
   /// Epic B.2 — wrapped per-tenant Data Encryption Key.
   /// Shape: the existing `encryptField()` envelope (`v1:base64(...)`),
   /// wrapping a 32-byte random DEK. See `src/lib/security/tenant-keys.ts`.
@@ -170,11 +188,13 @@ model Tenant {
   parcelLeases               ParcelLease[]
   landOwners                 LandOwner[]
   taskTemplates              TaskTemplate[]
+  idempotentRequests         IdempotentRequest[]
   landOwnerShares            LandOwnerShare[]
   landOwnerHeirs             LandOwnerHeir[]
   landProperties             LandProperty[]
   leaseProperties            LeaseProperty[]
   rentProducePrices          RentProducePrice[]
+  ownerRentPayouts           OwnerRentPayout[]
   leasePayments              LeasePayment[]
   items                      Item[]
   operationParcels           OperationParcel[]
@@ -315,6 +335,8 @@ model OrgInvite {
   organizationId      String
   email               String
   role                OrgRole   @default(ORG_READER)
+  /// `sha256:<hex>` of the emailed token, never the token itself — see
+  /// `src/lib/invites/invite-token.ts`.
   token               String    @unique
   invitedById         String
   expiresAt           DateTime
@@ -516,6 +538,10 @@ model TenantMembership {
   /// (The deprovision usecase is the canonical cleanup path; the FK
   /// rule is referential-integrity defence-in-depth.)
   provisionedByOrgId    String?
+  /// When the farm's Entra group gate last refused this member; NULL = passed
+  /// or never checked. Written by `entra-group-sync.ts`, enforced on every
+  /// request by `lib/auth/entra-gate.ts` while the farm keeps its gate on.
+  entraGateDeniedAt     DateTime?
   customRole            TenantCustomRole?      @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
   invitedBy             User?                  @relation("MembershipInviter", fields: [invitedByUserId], references: [id])
   tenant                Tenant                 @relation(fields: [tenantId], references: [id])
@@ -640,6 +666,20 @@ model User {
   /// agreed to anything yet, and inventing it would file consent nobody gave.
   aiConsentAt      DateTime?
   aiConsentVersion String?
+  /// The SECOND AI choice (owner ruling 2026-12-22): whether the assistant
+  /// may read this farm's records, earlier conversations and remembered notes
+  /// and send them to the provider. Off unless the person turned it on, and
+  /// only counted while `aiConsentAt` is current too. Same shape as the first:
+  /// when, and under which `AI_CONSENT_VERSION`. NULL means off.
+  aiExtraDataConsentAt      DateTime?
+  aiExtraDataConsentVersion String?
+  /// When this person agreed that their VOICE may be sent to the speech service
+  /// (Google, in the EU), and under which wording (`@/lib/legal/voice-consent`,
+  /// #3902). Separate from the two above: another company, another kind of data
+  /// and its own version, so a change to one never re-asks the other. NULL means
+  /// not agreed, or withdrawn, and the sound is refused. No backfill.
+  voiceConsentAt      DateTime?
+  voiceConsentVersion String?
   /// When platform moderation withheld this account's access (P5.9, #1600).
   ///
   /// A TIMESTAMP rather than a boolean, because "suspended since when" is a
@@ -833,6 +873,7 @@ model User {
   /// #3478 — passkeys this person signs in with, and their pending ceremonies.
   passkeys                      PasskeyCredential[]
   passkeyChallenges             PasskeyChallenge[]
+  signInLinkAttempts            SignInLinkAttempt[]
   assignedTasks                 Task[]                       @relation("TaskAssignee")
   createdTasks                  Task[]                       @relation("TaskCreator")
   reviewingTasks                Task[]                       @relation("TaskReviewer")
@@ -974,6 +1015,21 @@ model UserSession {
   /// "user:self"). Not displayed to end users; surfaced in the audit
   /// log entry.
   revokedReason String?
+  /// `UserMfaEnrollment` ids whose code THIS session has presented. A farm's
+  /// second factor is satisfied for a session, never for a person: read by
+  /// `resolveMfaRequirementsForTenants`, written by `recordSecondFactor`. An
+  /// enrolment that is removed and set up again has a new id, so it is owed
+  /// again.
+  mfaEnrollmentIds String[] @default([])
+  /// Signed in with a passkey, which is the second factor for every farm
+  /// (#3478). On the row so a refresh or the webview adopt, which mint fresh
+  /// tokens from it, keep the answer.
+  mfaByPasskey Boolean @default(false)
+  /// The farm whose own identity provider signed this session in, or NULL. Such
+  /// a session lives only while that farm is all the person reaches; see
+  /// `@/lib/auth/sso-session-origin`. A plain id: the session dies with its
+  /// membership, so no relation is needed.
+  ssoTenantId String?
 
   user User @relation("UserSessionOwner", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1272,9 +1328,18 @@ model TenantIdentityProvider {
   type          IdentityProviderType
   name          String
   isEnabled     Boolean              @default(false)
+  /// Reserved: nothing reads or writes it. Kept because dropping the column
+  /// would break a rollback to an image that still selects it.
   isEnforced    Boolean              @default(false)
   emailDomains  String[]             @default([])
+  /// The `emailDomains` this farm has proved it controls, by a DNS record. Only
+  /// an address in one of them may be linked or provisioned.
+  verifiedDomains String[]           @default([])
   configJson    Json                 @default("{}")
+  /// The OIDC client secret, hand-encrypted with the global KEK as
+  /// `IntegrationConnection.secretEncrypted` is. Written and read only through
+  /// `@/lib/security/sso-provider-config`; never part of an API response.
+  secretEncrypted String?
   createdAt     DateTime             @default(now())
   updatedAt     DateTime             @updatedAt
   tenant        Tenant               @relation(fields: [tenantId], references: [id])
@@ -1420,6 +1485,8 @@ model TenantInvite {
   tenantId            String
   email               String
   role                Role      @default(READER)
+  /// `sha256:<hex>` of the emailed token, never the token itself — see
+  /// `src/lib/invites/invite-token.ts`.
   token               String    @unique
   invitedById         String
   expiresAt           DateTime
@@ -1566,6 +1633,44 @@ model PasskeyChallenge {
   user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
   expiresAt DateTime
   createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// One attempt by a signed-in person to add Google or Apple to their account
+/// (#3741). It binds the provider's answer to the SESSION that asked for it:
+/// the callback records WHO the provider named, and only that session can then
+/// attach it. Ten minutes long, single-use, and no secret is stored raw.
+model SignInLinkAttempt {
+  id                String    @id @default(cuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// `UserSession.sessionId` of the session that started it. Another session of
+  /// the same person cannot finish it.
+  userSessionId     String
+  /// `google` or `apple`, the `Account.provider` spelling.
+  provider          String
+  /// `WEB`, `NATIVE_BROWSER` (Google from the phone) or `NATIVE_APPLE`.
+  channel           String
+  /// SHA-256 of the random value the attempt starts from. For native Apple that
+  /// value is the nonce handed to the phone.
+  ticketHash        String    @unique
+  /// SHA-256 of the OAuth `state`.
+  stateHash         String    @unique
+  /// SHA-256 of the cookie in the browser that must bring the answer back. NULL
+  /// for native Apple, which has no browser.
+  browserHash       String?
+  /// Where the phone's browser sheet returns to. Checked against the allowlist
+  /// again before it is used.
+  redirectUri       String?
+  /// The provider's subject, once the provider has answered.
+  providerAccountId String?
+  /// SHA-256 of the one-time code that finishes the attempt.
+  codeHash          String?   @unique
+  consumedAt        DateTime?
+  expiresAt         DateTime
+  createdAt         DateTime  @default(now())
 
   @@index([userId])
   @@index([expiresAt])

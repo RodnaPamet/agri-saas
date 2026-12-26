@@ -36,11 +36,14 @@ import {
     checkTenantAccess,
     checkOrgAccess,
     isOperatorAllowedPath,
+    isOperatorSecondFactorPath,
     isPersonPath,
+    isPersonHoldPath,
     isOperatorBlockedPersonPath,
     isTermsAllowedPath,
     isAccessKeyAllowedPath,
     isAgeConfirmationAllowedPath,
+    REQUEST_PATHNAME_HEADER,
 } from '@/lib/auth/guard';
 import { generateNonce, buildCspHeader, CSP_NONCE_HEADER, CSP_REPORT_PATH, CSP_REPORT_GROUP, getCspHeaderName, isCspReportOnly } from '@/lib/security/csp';
 import { AUTH_SURFACE_HEADER, isAuthSurface } from '@/lib/i18n/auth-surface';
@@ -48,6 +51,7 @@ import { isPublicSurface, PUBLIC_SURFACE_HEADER } from '@/lib/i18n/public-surfac
 import { applySecurityHeaders } from '@/lib/security/headers';
 import { resolveCorsConfig, isOriginAllowed, applyCorsHeaders, CORS_PREFLIGHT_HEADERS } from '@/lib/security/cors';
 import { shouldBlockAdminRequest } from '@/lib/security/admin-session-guard';
+import { isForeignCookieWrite } from '@/lib/security/foreign-origin';
 import {
     LOCALE_COOKIE,
     LOCALE_COOKIE_MAX_AGE_SECONDS,
@@ -202,6 +206,16 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
         return NextResponse.next();
     }
 
+    // ── 1c. Cookie-authenticated API write from another origin ──
+    // After the public paths and the API-key carve-out on purpose: webhooks,
+    // anonymous forms, NextAuth and provider callbacks never reach this line.
+    if (
+        isApiRoute(pathname) &&
+        isForeignCookieWrite(req, resolveCorsConfig(env.CORS_ALLOWED_ORIGINS, env.NODE_ENV))
+    ) {
+        return forbiddenJson('CSRF_BLOCKED', 'Requests from another site are not allowed');
+    }
+
     // ── 2. Verify JWT cookie ──
     // v4 — `getToken()` reads + verifies the JWT cookie set by NextAuth.
     // Returns null if no cookie / bad signature / expired.
@@ -224,15 +238,13 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
 
     // ── 2b. Reject a token whose session is no longer valid ──
     //
-    // The `jwt` callback signals three distinct failure modes by setting
+    // The `jwt` callback signals its failure modes by setting
     // `token.error`, and until this check existed NOTHING READ ANY OF THEM:
     //
     //   SessionRevoked        admin revoke, expiry, maxConcurrentSessions
     //                         eviction, or a User.sessionVersion bump
     //   MfaDependencyFailure  a FAIL-CLOSED MFA check could not complete
     //                         — so it was failing OPEN
-    //   EntraGroupGateDenied  Entra group gate refused
-    //                         (lib/auth/entra-group-sync.ts)
     //
     // There was a FOURTH, `RefreshTokenError`, set when the proactive OAuth
     // refresh failed. #1986 removed that refresh, so the producer is gone and
@@ -377,37 +389,74 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
             : null;
 
         const mfaPending = (() => {
-            // `memberships` is capped at MAX_JWT_MEMBERSHIPS, so an incomplete
-            // list must not read as "nothing owed" — and a slug we cannot map
-            // is the same situation. Both fall back to the session-wide
-            // boolean, which holds rather than releases.
-            if (token.membershipsTruncated === true) return token.mfaPending === true;
+            const perTenant = token.mfaPendingTenantIds;
+            // A session minted before this claim existed has no list; it falls
+            // back to the session-wide boolean, which holds rather than
+            // releases.
+            if (!Array.isArray(perTenant)) return token.mfaPending === true;
             // A PERSON path carries no slug, so there is no tenant to test: a
             // factor owed anywhere holds it. That is the session a stolen
             // first factor produces, and someone's own account is what it is
             // most useful against.
             if (!pathSlug) return token.mfaPending === true;
-            if (!pathTenantId) return token.mfaPending === true;
-            // A session minted before this claim existed has no list; it falls
-            // back to the primary-tenant boolean, exactly as before.
-            const perTenant = token.mfaPendingTenantIds;
-            if (!Array.isArray(perTenant)) return token.mfaPending === true;
-            return perTenant.includes(pathTenantId);
+            if (pathTenantId) return perTenant.includes(pathTenantId);
+            // `memberships` is capped at MAX_JWT_MEMBERSHIPS, so a farm past
+            // the cap has a slug this cookie cannot map. The owed LIST is read
+            // from the database for every farm, so it is complete: the one
+            // owing farm the cookie can name by slug is `mfaOwingSlug`, and
+            // any other farm's page and API check the list by id on the server
+            // (`redirectIfSecondFactorOwed`, `assertSecondFactorPresented`).
+            // Holding every farm on the session-wide boolean here would hold
+            // farms that owe nothing.
+            if (token.membershipsTruncated === true) return pathSlug === token.mfaOwingSlug;
+            return token.mfaPending === true;
         })();
 
         if (mfaPending) {
             // Extract tenant slug from path: /t/:slug/... or /api/t/:slug/...
             const segments = pathname.split('/');
             const tIndex = segments.indexOf('t');
-            // A person path carries no slug, so fall back to the session's
-            // primary tenant: the MFA challenge page is tenant-scoped
-            // (`/t/:slug/auth/mfa`) and has no person-scoped equivalent.
+            // A person path carries no slug, so send them to a farm that
+            // actually OWES the code (#3798): `mfaOwingSlug`, which the jwt
+            // callback reads from the database with that list, so it names a
+            // farm past the capped `memberships` claim too. The challenge page is
+            // tenant-scoped (`/t/:slug/auth/mfa`) and has no person-scoped
+            // equivalent.
+            //
+            // It used to be the PRIMARY farm, always. When the primary owed
+            // nothing and another farm did, that page cleared the primary —
+            // or offered to enrol a code it never asked for — the re-mint
+            // still listed the other farm, and `next` led straight back here:
+            // a loop that never offered the farm that owed the code.
+            //
+            // A cookie written before that claim existed falls back to the
+            // first listed membership that owes, then the primary.
+            const owingSlug = (() => {
+                if (typeof token.mfaOwingSlug === 'string' && token.mfaOwingSlug) return token.mfaOwingSlug;
+                if (token.membershipsTruncated === true) return null;
+                const owed = token.mfaPendingTenantIds;
+                if (!Array.isArray(owed) || owed.length === 0) return null;
+                return (token.memberships ?? []).find((m) => owed.includes(m.tenantId))?.slug ?? null;
+            })();
             const tenantSlug = (tIndex >= 0 ? segments[tIndex + 1] : null)
+                ?? owingSlug
                 ?? (token.tenantSlug as string | undefined)
                 ?? null;
 
             if (isApiRoute(pathname)) {
-                return forbiddenJson('MFA_REQUIRED', 'MFA verification required');
+                // Names the farm owed, so a client on a person route (no slug
+                // in the path) knows where to send the code (#3792): the
+                // path's farm when it is one of the caller's own (a listed
+                // membership, or the owing farm a capped claim names), else the
+                // first owing farm. Never a slug the caller merely typed: the
+                // spec promises the caller's own farm. Absent when unknown.
+                const ownPathSlug = pathSlug && (pathTenantId || pathSlug === token.mfaOwingSlug) ? pathSlug : null;
+                const owed = ownPathSlug ?? owingSlug;
+                return forbiddenJson(
+                    'MFA_REQUIRED',
+                    'MFA verification required',
+                    owed ? { tenantSlug: owed } : undefined,
+                );
             }
 
             if (tenantSlug) {
@@ -435,15 +484,15 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
     //
     // A NEW account nobody has let in — no key spent, no invitation accepted —
     // is held at `/access-key` (owner, 2026-12-08: the first users get in with
-    // a key). The terms gate's shape exactly: the same path families, an
-    // allowlist with the ways out, a JSON 403 for an API route so the phone
-    // can show its own screen.
+    // a key). The terms gate's shape exactly: the same path families
+    // (`isPersonHoldPath`), an allowlist with the ways out, a JSON 403 for an
+    // API route so the phone can show its own screen.
     //
     // BEFORE the terms gate: a person who cannot get in has nothing to agree
     // to yet. AFTER MFA, for the reason terms is: a security control first.
     // An ABSENT claim does not hold — tokens minted before this shipped belong
     // to accounts the migration let in.
-    if ((isTenantPath(pathname) || isPersonPath(pathname)) && !isAccessKeyAllowedPath(pathname)) {
+    if (isPersonHoldPath(pathname) && !isAccessKeyAllowedPath(pathname)) {
         if (token.accessPending === true) {
             if (isApiRoute(pathname)) {
                 return forbiddenJson('ACCESS_KEY_REQUIRED', 'An access key is required');
@@ -468,7 +517,7 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
     // allowlist exempts the MFA paths too, so the two cannot deadlock if this
     // order is ever changed.
     //
-    // Scoped to the same path families as MFA — tenant and person paths —
+    // Scoped to `isPersonHoldPath` — farm, person and organization paths —
     // rather than everything. The gate's job is to stop an unconsented
     // session USING the product; it has no business on a public page, and
     // `/` is a public landing page now.
@@ -479,7 +528,7 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
     // (#1376). Recording an acceptance there would have been worse than this
     // — it files an agreement nobody gave. So the product asks, which is also
     // what the terms themselves promise: "we will ask".
-    if ((isTenantPath(pathname) || isPersonPath(pathname)) && !isTermsAllowedPath(pathname)) {
+    if (isPersonHoldPath(pathname) && !isTermsAllowedPath(pathname)) {
         if (token.termsPending === true) {
             if (isApiRoute(pathname)) {
                 return forbiddenJson('TERMS_ACCEPTANCE_REQUIRED', 'Terms acceptance required');
@@ -506,7 +555,7 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
     // hold — tokens minted before this shipped are asked at their next
     // sign-in or refresh, which is the "once, at the next session" the ruling
     // asked for.
-    if ((isTenantPath(pathname) || isPersonPath(pathname)) && !isAgeConfirmationAllowedPath(pathname)) {
+    if (isPersonHoldPath(pathname) && !isAgeConfirmationAllowedPath(pathname)) {
         if (token.agePending === true) {
             if (isApiRoute(pathname)) {
                 return forbiddenJson('AGE_CONFIRMATION_REQUIRED', 'Age confirmation required');
@@ -568,7 +617,13 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
         const membership = slug
             ? memberships?.find((m) => m.slug === slug)
             : undefined;
-        if (membership?.role === 'MECHANISATOR' && slug && !isOperatorAllowedPath(pathname, slug)) {
+        if (
+            membership?.role === 'MECHANISATOR' &&
+            slug &&
+            !isOperatorAllowedPath(pathname, slug) &&
+            // The farm's code steps, so an operator can present one (#3798).
+            !isOperatorSecondFactorPath(pathname, slug, req.method)
+        ) {
             if (isApiRoute(pathname)) {
                 return NextResponse.json({ error: 'operator_scope' }, { status: 403 });
             }
@@ -696,6 +751,9 @@ export default async function middleware(
     const requestHeaders = new Headers(req.headers);
     requestHeaders.set(CSP_NONCE_HEADER, nonce);
     requestHeaders.set('x-request-id', requestId);
+    // For `lib/auth/session-holds`: a page has no request to read its path
+    // from. SET unconditionally, so a client-sent value never survives.
+    requestHeaders.set(REQUEST_PATHNAME_HEADER, pathname);
     // ── P6.4 (#1813): tell the root layout this render is for a stranger ──
     //
     // A layout cannot see the pathname — it receives only `children` — so the

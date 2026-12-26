@@ -30,6 +30,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startText } from '@/lib/assistant/form-start';
+import { useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
 import { useTenantApiUrl, useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
@@ -39,6 +42,7 @@ import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { FormField } from '@/components/ui/form-field';
 import { Heading } from '@/components/ui/typography';
 import { InlineNotice } from '@/components/ui/inline-notice';
+import { useUnsavedChanges } from '@/components/ui/hooks';
 import { Input } from '@/components/ui/input';
 import { ShareKitPanel } from '@/components/share/ShareKitPanel';
 import { SHARE_EVENT_NAMES } from '@/app-layer/telemetry/usage-events';
@@ -56,6 +60,7 @@ import { cardVariants } from '@/components/ui/card';
 import { shareKit } from '@/lib/public-profile/share-links';
 import { CONSENT_TEXT_VERSION } from '@/lib/public-profile/consent';
 import { cn } from '@/lib/cn';
+import { PublicProfileLogoField } from './PublicProfileLogoField';
 
 /** The four `FarmBrand` columns an eye toggle can set (P6.6, #1815). */
 type HideColumn = 'hideTagline' | 'hideAbout' | 'hideOblast' | 'hideCrops';
@@ -124,6 +129,16 @@ function VisibilityToggle({
         </label>
     );
 }
+
+/** What the text fields hold for a draft: to fill them, and to see what changed. */
+const fieldsOf = (d: Draft | null) => ({
+    displayName: d?.displayName ?? '',
+    tagline: d?.tagline ?? '',
+    about: d?.about ?? '',
+    oblast: d?.oblast ?? '',
+    crops: (d?.crops ?? []).join(', '),
+    handle: d?.handle ?? '',
+});
 
 export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
     const t = useTranslations('admin.publicProfile');
@@ -196,22 +211,41 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
      * and snaps back if they cancel.
      */
     const [consentPending, setConsentPending] = useState(false);
+    // The logo as the editor holds it — owned here rather than by the logo
+    // field so the live preview follows an upload at once.
+    const [logo, setLogo] = useState<string | null>(null);
+    // A removal inside its undo window: hidden in the field AND the preview.
+    const [logoPending, setLogoPending] = useState<string | null>(null);
 
     const hydrate = useCallback((d: Draft | null) => {
         setDraft(d);
-        setDisplayName(d?.displayName ?? '');
-        setTagline(d?.tagline ?? '');
-        setAbout(d?.about ?? '');
-        setOblast(d?.oblast ?? '');
-        setCrops((d?.crops ?? []).join(', '));
-        setHandleInput(d?.handle ?? '');
+        setLogo(d?.logoMediaHash ?? null);
+        const fields = fieldsOf(d);
+        setDisplayName(fields.displayName);
+        setTagline(fields.tagline);
+        setAbout(fields.about);
+        setOblast(fields.oblast);
+        setCrops(fields.crops);
+        setHandleInput(fields.handle);
     }, []);
+
+    // The switches and the logo save themselves; only the text waits for a button.
+    const saved = fieldsOf(draft);
+    useUnsavedChanges(
+        displayName !== saved.displayName ||
+            tagline !== saved.tagline ||
+            about !== saved.about ||
+            oblast !== saved.oblast ||
+            crops !== saved.crops ||
+            handleInput !== saved.handle,
+    );
 
     const load = useCallback(async () => {
         try {
             const res = await fetch(apiUrl('/farm-brand'));
             if (!res.ok) throw new Error();
             hydrate((await res.json()) as Draft | null);
+            setLoaded(true);
         } catch {
             setError(t('loadFailed'));
         } finally {
@@ -222,8 +256,50 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
         // on every render, which would refetch the draft each time.
     }, [apiUrl, hydrate, t]);
 
+    /**
+     * Re-read the draft WITHOUT touching the form — for the logo field (#3802).
+     *
+     * `load` re-hydrates every text field from the server, which is right
+     * after the form's own save and wrong after a logo save: an owner who
+     * typed a tagline and then uploaded a logo lost the tagline. What a logo
+     * save changes on the draft is the consent / publication / withheld
+     * state, and that is all this replaces. The logo itself is the field's to
+     * hold, so it is not reset from the server either.
+     */
+    const refreshDraft = useCallback(async () => {
+        try {
+            const res = await fetch(apiUrl('/farm-brand'));
+            if (!res.ok) return;
+            setDraft((await res.json()) as Draft | null);
+        } catch {
+            // A failed refresh leaves the last draft on screen; the save
+            // itself succeeded, and the next full load corrects any drift.
+        }
+    }, [apiUrl]);
+
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the setState lands after an await, in a later task, so this is not the synchronous render cascade the rule is about; the loader is an async useCallback whose deps cannot change while mounted, so it runs once (`hydrate` is useCallback with EMPTY deps and `t` is memoised by next-intl, so #1952 does not apply here — checked rather than assumed)
-    useEffect(() => { load(); }, [load]);
+    useEffect(() => { void load(); }, [load]);
+
+    // What the assistant was told, over the saved words (#3891). Saving sends
+    // every field, so nothing is filled in until the saved ones are here.
+    const { start, done: forgetStart } = useFormStart('public_page', true);
+    const [filled, setFilled] = useState(false);
+    const [loaded, setLoaded] = useState(false);
+    useFillOnce(
+        start,
+        loaded,
+        (start) => {
+            const said = (field: string) => startText(start.values, field);
+            setDisplayName((saved) => said('displayName') ?? saved);
+            setTagline((saved) => said('tagline') ?? saved);
+            setAbout((saved) => said('about') ?? saved);
+            setOblast((saved) => said('oblast') ?? saved);
+            setCrops((saved) => said('crops') ?? saved);
+            setSuccess(null);
+            setFilled(true);
+        },
+        forgetStart,
+    );
 
     /**
      * One request helper, because all four endpoints fail the same way and a
@@ -289,6 +365,7 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
         });
         if (ok) {
             setSuccess(t('saved'));
+            setFilled(false);
             await load();
         }
     };
@@ -390,9 +467,11 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
             setConsentPending(false);
             setSuccess(t('saved'));
         }
-        // Reload either way: the consent is recorded even when the publication
-        // that followed it was refused, and the form must show that.
-        await load();
+        // Re-read either way: the consent is recorded even when the publication
+        // that followed it was refused, and the form must show that. The draft
+        // only — confirming consent must not reset text the owner has typed
+        // and not yet saved (#3802).
+        await refreshDraft();
     };
 
     /**
@@ -411,7 +490,7 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
         const ok = await send('/farm-brand', { [column]: hidden });
         if (ok) {
             setSuccess(t('saved'));
-            await load();
+            await refreshDraft();
         }
     };
 
@@ -419,7 +498,7 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
         const ok = await send('/farm-brand', { indexable: next });
         if (ok) {
             setSuccess(t('saved'));
-            await load();
+            await refreshDraft();
         }
     };
 
@@ -439,8 +518,11 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
         );
     }
 
+    // A moderator's takedown overrides the owner's switch (owner ruling
+    // 2026-12-21): nothing is public, so nothing is offered for sharing.
+    const removedByModeration = draft?.removedByModeration ?? false;
     const kit =
-        draft?.published && draft.handle
+        draft?.published && draft.handle && !removedByModeration
             ? shareKit(draft.handle, draft.displayName ?? draft.handle, baseUrl)
             : null;
 
@@ -472,6 +554,7 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
 
             {/* ── content ── */}
             <section className={cn(cardVariants(), 'flex flex-col gap-default')}>
+                <FilledByAssistant shown={filled} />
                 <FormField label={t('displayNameLabel')} description={t('displayNameHelp')}>
                     <Input
                         value={displayName}
@@ -538,6 +621,17 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                     </Button>
                 </div>
             </section>
+
+            {/* ── logo (no photos: owner ruling 2026-12-22) ── */}
+            <PublicProfileLogoField
+                logo={logo}
+                setLogo={setLogo}
+                pending={logoPending}
+                setPending={setLogoPending}
+                apiUrl={apiUrl}
+                disabled={busy}
+                onSaved={refreshDraft}
+            />
 
             {/* ── address ── */}
             <section className={cn(cardVariants(), 'flex flex-col gap-default')}>
@@ -625,16 +719,24 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                                     // invent a flag the allowlist says does
                                     // not exist.
                                     //
-                                    // This previews what the page would show
-                                    // for the state on the server. Once the
-                                    // upload field lands it will have to feed
-                                    // the preview from local state too, or a
-                                    // just-uploaded photo would be missing
-                                    // from the pane that claims to show the
-                                    // page — which is this component's whole
-                                    // reason for being shared.
-                                    logoUrl: draft?.logoUrl ?? null,
-                                    photoUrls: draft?.photoUrls ?? [],
+                                    // The logo is fed from the logo field's
+                                    // LOCAL state, through the owner's own
+                                    // route: the public route answers only
+                                    // for a published hash, so a just-
+                                    // uploaded logo would be missing from the
+                                    // pane that claims to show the page.
+                                    //
+                                    // Withheld exactly as the projection
+                                    // withholds it while a live page's
+                                    // consent predates the text naming the
+                                    // logo: a preview showing it would be
+                                    // believed. No photographs: the page
+                                    // shows none (owner ruling 2026-12-22).
+                                    logoUrl:
+                                        logo && logo !== logoPending && !draft?.logoWithheld
+                                            ? apiUrl(`/farm-brand/media/${logo}`)
+                                            : null,
+                                    photoUrls: [],
                                 }}
                                 labels={{
                                     oblastLine: visible.oblast
@@ -664,8 +766,35 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
             {/* ── visibility, and the consent it raises ── */}
             <section className={cn(cardVariants(), 'flex flex-col gap-default')}>
                 <Heading level={2}>{t('visibilityHeading')}</Heading>
+                {removedByModeration && (
+                    <InlineNotice variant="warning">{t('removedByModeration')}</InlineNotice>
+                )}
+                {/* The page is live without its logo because the recorded
+                    consent predates the text naming it (v3). The way back
+                    is the same consent panel turning visibility on raises —
+                    confirming it records the current text and republishes. */}
+                {draft?.logoWithheld && !consentPending && (
+                    <InlineNotice variant="warning">
+                        <span className="flex flex-col gap-tight">
+                            <span>{t('logoWithheld')}</span>
+                            <span>
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    disabled={busy}
+                                    onClick={() => {
+                                        setConsentChecked(false);
+                                        setConsentPending(true);
+                                    }}
+                                >
+                                    {t('logoWithheldAction')}
+                                </Button>
+                            </span>
+                        </span>
+                    </InlineNotice>
+                )}
                 <p className="text-content-muted">
-                    {draft?.published && draft.publishedAt
+                    {draft?.published && draft.publishedAt && !removedByModeration
                         ? t('publishedAt', {
                               date: formatDate(draft.publishedAt),
                           })
@@ -684,7 +813,11 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                     <Switch
                         checked={(draft?.published ?? false) || consentPending}
                         onCheckedChange={setVisible}
-                        disabled={busy}
+                        // Under a moderator's hold only the way OFF stays
+                        // open, as the API allows: a farm may always withdraw
+                        // its own page, and withdrawing means a later restore
+                        // will not bring it back. Turning it ON is refused.
+                        disabled={busy || (removedByModeration && !draft?.published)}
                     />
                 </label>
 
@@ -694,10 +827,19 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                 {consentPending && (
                     <div className="flex flex-col gap-default border-t border-border-subtle pt-default">
                         <Heading level={3}>{t('consentHeading')}</Heading>
+                        {/* A LIVE page reaches this panel only from the
+                            «logo withheld» notice: it is already public and
+                            stays so, and the new text is what brings the logo
+                            onto it. «before the page becomes public» would be
+                            false there. */}
                         {draft?.consentedAt && (
-                            <InlineNotice variant="warning">{t('consentStale')}</InlineNotice>
+                            <InlineNotice variant="warning">
+                                {t(draft.published ? 'consentStaleLive' : 'consentStale')}
+                            </InlineNotice>
                         )}
-                        <p className="text-content-muted">{t('consentIntro')}</p>
+                        <p className="text-content-muted">
+                            {t(draft?.published ? 'consentIntroLive' : 'consentIntro')}
+                        </p>
                         {/* `whitespace-pre-line`, because the text has
                             paragraphs and a consent record should describe what
                             was actually on screen — collapsing it would change

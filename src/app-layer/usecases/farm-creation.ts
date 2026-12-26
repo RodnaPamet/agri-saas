@@ -18,13 +18,17 @@
  * here by construction rather than by review.
  *
  * A person may hold SEVERAL farms (owner ruling, same day), so there is no
- * one-farm-per-account guard and a second call is not a conflict.
+ * one-farm-per-account guard and a second call is not a conflict. There IS a
+ * ceiling on farms owned at once, `FARM_LIMIT_REACHED` — see `farm-limit.ts`.
  */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
+import { ownedFarmBySlugEnding } from '@/app-layer/usecases/my-farms';
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
-import { isValidEik, looksLikeEgn } from '@/lib/bg-identifiers';
 import { toSlug } from '@/lib/bg-transliterate';
+import { fileUrnClaim } from '@/app-layer/usecases/farm-identity-claim';
+import { assertUsableEik } from '@/lib/farm-identity/eik-input';
+import { usableUrn } from '@/lib/farm-identity/urn-input';
 import { hashForLookup } from '@/lib/security/encryption';
 import { runInTenantContext } from '@/lib/db-context';
 import { codedBadRequest } from '@/lib/errors/types';
@@ -64,7 +68,8 @@ export interface FarmCreator {
 }
 
 /**
- * How the caller's ЕИК was handled. Three states, and each is load-bearing.
+ * How the caller's ЕИК and УРН were handled, one answer for whatever was given.
+ * Three states, and each is load-bearing.
  *
  * `pending_review` covers a claim that landed PENDING **and** one that landed
  * DISPUTED, deliberately. P3.4 requires byte-identical responses for a free, a
@@ -84,6 +89,10 @@ export interface CreateFarmInput {
     name: string;
     /** Optional: «Земеделски стопанин — физическо лице» supplies none. */
     eik?: string | null;
+    /** Optional, beside the ЕИК or instead of it (OD76). */
+    urn?: string | null;
+    /** The caller's own name for this creation; every retry of it sends the same. */
+    idempotencyKey?: string | null;
 }
 
 export interface CreateFarmResult {
@@ -104,6 +113,18 @@ const SLUG_ATTEMPTS = 4;
  */
 function candidateSlug(base: string): string {
     return `${base}-${randomBytes(4).toString('hex')}`;
+}
+
+/**
+ * The slug suffix a creation with this key always gets.
+ *
+ * It is what makes a retry recognisable without a table of keys: `Tenant.slug`
+ * is unique, so two attempts of one creation cannot both be stored, and the farm
+ * the first one made can be found by its ending. Per person, so nobody can name
+ * another person's creation.
+ */
+function suffixForKey(userId: string, key: string): string {
+    return createHash('sha256').update(`farm-create:${userId}:${key}`).digest('hex').slice(0, 8);
 }
 
 export async function createFarmForUser(
@@ -156,29 +177,10 @@ export async function createFarmForUser(
         });
     }
 
-    // ── the ЕИК is validated BEFORE it is hashed or stored ───────────
-    //
-    // So a number that cannot exist never creates a row, never creates an
-    // index entry, and never becomes a collision candidate — which keeps
-    // DISPUTED meaning "two farms claim this" rather than "someone typed it
-    // wrong". This rejection is NOT uniformity-constrained: "this number
-    // cannot exist" is a statement about the checksum, and leaks nothing
-    // about who holds it.
+    // Validated BEFORE it is hashed or stored; `assertUsableEik` says why.
     const eik = input.eik?.trim() || null;
-    if (eik !== null) {
-        // ЕГН first. It is a personal identifier, and the point of the check is
-        // to refuse it rather than to store it — so this must precede any
-        // handling that could persist the value, including the hash.
-        if (looksLikeEgn(eik)) {
-            throw codedBadRequest(
-                'EIK_LOOKS_LIKE_EGN',
-                'That looks like a personal identity number (ЕГН) rather than a company number (ЕИК).',
-            );
-        }
-        if (!isValidEik(eik)) {
-            throw codedBadRequest('EIK_INVALID', 'That is not a valid ЕИК — the checksum does not match.');
-        }
-    }
+    if (eik !== null) assertUsableEik(eik);
+    const urn = input.urn?.trim() ? usableUrn(input.urn) : null;
 
     const base = toSlug(name);
     // `toSlug` returns null when nothing survives transliteration — a name of
@@ -191,16 +193,24 @@ export async function createFarmForUser(
         );
     }
 
+    // A retry of a creation whose answer was lost gets the farm it made, even
+    // when the person has changed the name in between.
+    const key = input.idempotencyKey?.trim() || null;
+    const keySuffix = key ? suffixForKey(creator.userId, key) : null;
+
     let created: { tenant: { id: string; slug: string; name: string } } | null = null;
+    const earlier = keySuffix ? await ownedFarmBySlugEnding(creator.userId, `-${keySuffix}`) : null;
+    if (earlier) created = { tenant: earlier };
     let lastError: unknown = null;
     for (let attempt = 0; attempt < SLUG_ATTEMPTS && created === null; attempt += 1) {
-        const slug = candidateSlug(base);
+        const slug = keySuffix && attempt === 0 ? `${base}-${keySuffix}` : candidateSlug(base);
         try {
             const result = await createTenantWithOwner({
                 name,
                 slug,
                 ownerEmail: creator.userEmail,
                 requestId: creator.requestId,
+                enforceOwnerFarmLimit: true,
             });
             created = { tenant: result.tenant };
         } catch (err) {
@@ -209,6 +219,12 @@ export async function createFarmForUser(
             // times under a different slug.
             if (!isUniqueViolation(err)) throw err;
             lastError = err;
+            // Two attempts of one creation at once: the other one made it.
+            const other = keySuffix ? await ownedFarmBySlugEnding(creator.userId, `-${keySuffix}`) : null;
+            if (other) {
+                created = { tenant: other };
+                break;
+            }
             logger.warn('farm-creation.slug_collision_retry', {
                 component: 'farm-creation',
                 attempt: attempt + 1,
@@ -227,15 +243,15 @@ export async function createFarmForUser(
     }
 
     const farm = created.tenant;
-    const identityVerification = eik === null
+    const identityVerification = eik === null && urn === null
         ? 'not_requested'
-        : await fileIdentityClaim(creator, farm.id, eik);
+        : await fileIdentityClaims(creator, farm.id, { eik, urn });
 
     return { farm: { id: farm.id, slug: farm.slug, name: farm.name }, identityVerification };
 }
 
 /**
- * File the PENDING claim, in a SEPARATE transaction from the farm.
+ * File the PENDING claims, in a SEPARATE transaction from the farm.
  *
  * ## Creation NEVER produces a DISPUTED row, and that is not an omission
  *
@@ -268,10 +284,10 @@ export async function createFarmForUser(
  * an unrecorded ЕИК is recoverable from settings, a farm that was never created
  * is not.
  */
-async function fileIdentityClaim(
+async function fileIdentityClaims(
     creator: FarmCreator,
     tenantId: string,
-    eik: string,
+    { eik, urn }: { eik: string | null; urn: string | null },
 ): Promise<IdentityVerificationState> {
     // OWNER, because the creator IS the owner of the farm just made. The role
     // and permissions are type-only here — `runInTenantContext` reads just
@@ -293,16 +309,22 @@ async function fileIdentityClaim(
     };
 
     try {
-        await runInTenantContext(claimCtx, (db) =>
-            db.farmIdentityClaim.create({
+        await runInTenantContext(claimCtx, async (db) => {
+            if (urn !== null) await fileUrnClaim(db, { tenantId, userId: creator.userId }, urn);
+            if (eik === null) return;
+            // `submitFarmEik`'s lock and rule, one number per farm: a retried
+            // creation may find the claim its first attempt filed.
+            await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`farm-eik:${tenantId}`}))`;
+            if ((await db.farmIdentityClaim.count({ where: { tenantId, kind: 'EIK' } })) > 0) return;
+            await db.farmIdentityClaim.create({
                 data: {
                     tenantId,
                     eikHash: hashForLookup(eik, 'eik'),
                     status: 'PENDING',
                     claimedByUserId: creator.userId,
                 },
-            }),
-        );
+            });
+        });
         return 'pending_review';
     } catch (err) {
         // The farm is already committed, so this cannot become a failed

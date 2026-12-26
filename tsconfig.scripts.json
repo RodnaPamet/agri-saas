@@ -86,6 +86,9 @@
     // `tests/guards/data-writing-scripts-are-typechecked.test.ts` DERIVES this
     // set from the filesystem and fails when a new data-writing script is
     // absent — a curated list is a list somebody forgets (#805).
+    // The farm and conflict runs write articles to a scratch database.
+    "scripts/ai/eval/advisor-eval.ts",
+    "scripts/ai/eval/farm-retrieval.ts",
     "scripts/audit-details-conformance.ts",
     "scripts/add-tenant-owner.ts",
     "scripts/add-test-user.ts",
@@ -97,16 +100,18 @@
     "scripts/import-units.ts",
     "scripts/itest-spray.ts",
     "scripts/migrate-files-to-cloud.ts",
+    "scripts/audit/clean-stored-values.ts",
+    "scripts/redact-audit-log.ts",
     "scripts/rag/corpus.ts",
     "scripts/rag/ingest-satellite-guide.ts",
-    "scripts/rag/ingest-tenant.ts",
     "scripts/retire-sample-products.ts",
     "scripts/seed-agri-events.ts",
     "scripts/seed-demo.ts",
     "scripts/seed-load-channels.ts",
         "scripts/seed-load-streams.ts",
     "scripts/seed-promotions.ts",
-    "scripts/seed-staging.ts"
+    "scripts/seed-staging.ts",
+    "scripts/seed-trace-user-test.ts"
   ],
   "exclude": [
     "node_modules"

@@ -17,6 +17,10 @@
 // fires it at all. These tests assert the repository-call + audit shape.
 const mockDb = {
     logEntry: { findFirst: jest.fn().mockResolvedValue(null) },
+    // No task under the handle: an ordinary note, not a treatment's row.
+    task: { groupBy: jest.fn(async () => []) },
+    // The lot a harvest entry made, asked for on every read; none here.
+    stockTransaction: { findFirst: jest.fn().mockResolvedValue(null) },
     frameworkRequirement: { findMany: jest.fn().mockResolvedValue([]) },
     practiceRequirementLink: { findMany: jest.fn().mockResolvedValue([]) },
     evidence: {
@@ -34,6 +38,21 @@ const mockDb = {
 
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: jest.fn(async (_ctx: any, fn: (db: any) => any) => fn(mockDb)),
+}));
+
+// What the entry did to the stock is the ledger's business, and it is proved
+// against a real database in `stock-returns-on-delete.test.ts`. Here only the
+// call matters, and that it comes before the row it reads is gone.
+const undoEntryEffects = jest.fn().mockResolvedValue({ seasons: null });
+const relinkFieldHarvests = jest.fn();
+const lockEntryRows = jest.fn().mockResolvedValue(true);
+jest.mock('@/app-layer/usecases/stock-consumption', () => ({
+    lockEntryRows: (...args: unknown[]) => lockEntryRows(...args),
+    undoEntryEffects: (...args: unknown[]) => undoEntryEffects(...args),
+}));
+
+jest.mock('@/app-layer/usecases/harvest-lineage', () => ({
+    relinkFieldHarvests: (...args: unknown[]) => relinkFieldHarvests(...args),
 }));
 
 jest.mock('@/app-layer/repositories/JournalRepository', () => ({
@@ -247,6 +266,29 @@ describe('getLogEntry', () => {
         expect(out.id).toBe('log-1');
     });
 
+    describe('says whether this caller may change the row', () => {
+        const read = async (ctx: typeof editorCtx, authors: string[]) => {
+            (JournalRepository.getById as jest.Mock).mockResolvedValue({ id: 'log-1', treatmentGroupId: 'g1' });
+            mockDb.task.groupBy.mockResolvedValueOnce(authors.map((createdByUserId) => ({ createdByUserId })));
+            const { mayEdit, mayDelete } = await getLogEntry(ctx, 'log-1');
+            return { mayEdit, mayDelete };
+        };
+        const yes = { mayEdit: true, mayDelete: true };
+        const no = { mayEdit: false, mayDelete: false };
+
+        it('an ordinary note is open to every writer and closed to a reader', async () => {
+            expect(await read(editorCtx, [])).toEqual(yes);
+            expect(await read(readerCtx, [])).toEqual(no);
+        });
+
+        it('a treatment row is open to its author and to an admin only', async () => {
+            expect(await read(editorCtx, [editorCtx.userId])).toEqual(yes);
+            expect(await read(editorCtx, ['somebody-else'])).toEqual(no);
+            expect(await read(editorCtx, [editorCtx.userId, 'somebody-else'])).toEqual(no);
+            expect(await read(adminCtx, ['somebody-else'])).toEqual(yes);
+        });
+    });
+
     it('throws notFound for a missing entry', async () => {
         (JournalRepository.getById as jest.Mock).mockResolvedValue(null);
         await expect(getLogEntry(readerCtx, 'nope')).rejects.toThrow(/not found/i);
@@ -255,10 +297,15 @@ describe('getLogEntry', () => {
 
 // ─── update ─────────────────────────────────────────────────────────
 
+/** The columns an edit compares to tell whether a field's season moved. */
+const ENTRY = {
+    id: 'log-1', type: 'ACTIVITY', status: 'DONE', operationParcelId: null, occurredAt: new Date('2026-05-01T00:00:00Z'),
+};
+
 describe('updateLogEntry', () => {
     it('updates and audits', async () => {
-        (JournalRepository.getById as jest.Mock).mockResolvedValue({ id: 'log-1', title: 'old' });
-        (JournalRepository.updateLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1', type: 'ACTIVITY', title: 'new', status: 'DONE' });
+        (JournalRepository.getById as jest.Mock).mockResolvedValue({ ...ENTRY, title: 'old' });
+        (JournalRepository.updateLogEntry as jest.Mock).mockResolvedValue({ ...ENTRY, title: 'new' });
 
         const out = await updateLogEntry(editorCtx, 'log-1', { title: 'new' });
         expect(out.title).toBe('new');
@@ -275,8 +322,8 @@ describe('updateLogEntry', () => {
     });
 
     it('sanitizes notes on update', async () => {
-        (JournalRepository.getById as jest.Mock).mockResolvedValue({ id: 'log-1', title: 'old' });
-        (JournalRepository.updateLogEntry as jest.Mock).mockResolvedValue({ id: 'log-1', type: 'ACTIVITY', title: 'old', status: 'DONE' });
+        (JournalRepository.getById as jest.Mock).mockResolvedValue({ ...ENTRY, title: 'old' });
+        (JournalRepository.updateLogEntry as jest.Mock).mockResolvedValue({ ...ENTRY, title: 'old' });
         await updateLogEntry(editorCtx, 'log-1', { notes: 'ok<script>evil()</script>' });
         const passed = (JournalRepository.updateLogEntry as jest.Mock).mock.calls[0][3];
         expect(passed.notes).not.toMatch(/<script>/i);
@@ -297,10 +344,36 @@ describe('deleteLogEntry', () => {
         const out = await deleteLogEntry(editorCtx, 'log-1');
         expect(out).toEqual({ success: true });
         expect(JournalRepository.hardDelete).toHaveBeenCalledWith(mockDb, editorCtx, 'log-1');
+        expect(undoEntryEffects).toHaveBeenCalledWith(
+            mockDb, editorCtx, expect.objectContaining({ logEntryIds: ['log-1'] }),
+        );
+        expect(undoEntryEffects.mock.invocationCallOrder[0]).toBeLessThan(
+            (JournalRepository.hardDelete as jest.Mock).mock.invocationCallOrder[0],
+        );
         expect(logEvent).toHaveBeenCalledWith(
             mockDb, editorCtx,
             expect.objectContaining({ action: 'ENTITY_DELETED', entityType: 'LogEntry' }),
         );
+    });
+
+    it('reads the field’s harvests again AFTER the entry is gone', async () => {
+        const seasons = { parcelIds: ['p-1'], since: new Date('2026-05-01T00:00:00Z') };
+        (JournalRepository.getById as jest.Mock).mockResolvedValue({ id: 'log-1', title: 'a' });
+        (JournalRepository.hardDelete as jest.Mock).mockClear();
+        undoEntryEffects.mockResolvedValueOnce({ seasons });
+        await deleteLogEntry(editorCtx, 'log-1');
+        expect(relinkFieldHarvests).toHaveBeenCalledWith(mockDb, editorCtx, { ...seasons, reason: 'record_deleted' });
+        expect((JournalRepository.hardDelete as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+            relinkFieldHarvests.mock.invocationCallOrder[0],
+        );
+    });
+
+    it('answers 404 when another delete took the entry while this one waited for it', async () => {
+        (JournalRepository.getById as jest.Mock).mockResolvedValue({ id: 'log-1', title: 'a' });
+        lockEntryRows.mockResolvedValueOnce(false);
+        await expect(deleteLogEntry(editorCtx, 'log-1')).rejects.toMatchObject({ code: 'JOURNAL_ENTRY_NOT_FOUND' });
+        expect(undoEntryEffects).not.toHaveBeenCalled();
+        expect(JournalRepository.hardDelete).not.toHaveBeenCalled();
     });
 });
 

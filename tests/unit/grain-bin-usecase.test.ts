@@ -295,7 +295,7 @@ describe('createBin — plan gate', () => {
 
         await createBin(adminCtx, { name: 'Bin A', capacityTonnes: 100 });
 
-        expect(assertWithinLimit).toHaveBeenCalledWith(adminCtx, 'location');
+        expect(assertWithinLimit).toHaveBeenCalledWith(adminCtx, 'location', mockDb);
     });
 
     it('checks the limit BEFORE writing the row', async () => {

@@ -1,4 +1,6 @@
 import { Readable } from 'stream';
+import type { Prisma } from '@prisma/client';
+import { recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { RequestContext } from '../types';
 import {
     JournalRepository,
@@ -9,13 +11,28 @@ import {
     type LogQuantityInput,
 } from '../repositories/JournalRepository';
 import { FileRepository } from '../repositories/FileRepository';
+import { InventoryRepository } from '../repositories/InventoryRepository';
+import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
 import { assertNotPastDueRestricted, assertTenantNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { recordHarvestLot } from './inventory';
-import { recordYieldFromHarvest, type HarvestYieldResult } from './yield-record';
+import { lockEntryRows, undoEntryEffects } from './stock-consumption';
+import { stockOfRecord } from './stock-use-read';
+import { assertModuleEnabled } from './modules';
+import { relinkFieldHarvests } from './harvest-lineage';
+import { lockStockLedger } from '@/lib/inventory/stock-ledger';
+import { harvestedFromParcelId } from '@/lib/inventory/harvest-season';
+import { resolveEnabledModules } from '@/lib/modules';
+import { moveHarvestYieldDates, recordYieldFromHarvest, type HarvestYieldResult } from './yield-record';
 import { advancePlantingStatusForLinks } from './crop-planning';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
+import {
+    assertCanDeleteTreatment,
+    assertCanEditTreatment,
+    canDeleteTreatment,
+    canEditTreatment,
+} from '../policies/task.policies';
 import { logEvent } from '../events/audit';
-import { codedBadRequest, codedNotFound, staleData } from '@/lib/errors/types';
+import { codedBadRequest, codedConflict, codedNotFound, staleData } from '@/lib/errors/types';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { createLogEntryWithAudit } from './journal-write';
 import { sanitizePlainText, sanitizeRichTextHtml } from '@/lib/security/sanitize';
@@ -27,6 +44,7 @@ import {
     FILE_MAX_SIZE_BYTES,
 } from '@/lib/storage';
 import { scanUploadedBuffer } from '@/lib/storage/av-scan';
+import { assertNotInfected } from '@/lib/upload/scan-verdict';
 import { env } from '@/env';
 import { traceAgUsecase, logger } from '@/lib/observability';
 import { trace } from '@opentelemetry/api';
@@ -119,17 +137,37 @@ interface UpdateLogEntryData {
     operationParcelId?: string | null;
     costAmount?: number | null;
     costCurrency?: string | null;
+    /** Put this finished harvest in stock. Once per entry. */
+    harvest?: HarvestPayload | null;
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────
 
-/** Validate location + equipment links belong to the tenant; throws otherwise. */
+/**
+ * Validate location, equipment and operation-line links belong to the tenant;
+ * throws otherwise. The operation line has a single-column foreign key, so the
+ * database alone would accept another farm's.
+ */
 async function assertLinksValid(
     db: PrismaTx,
     ctx: RequestContext,
     locationIds: string[] | undefined,
     equipmentIds: string[] | undefined,
+    operationParcelId: string | null | undefined,
 ) {
+    if (operationParcelId) {
+        const line = await db.operationParcel.findFirst({
+            where: { id: operationParcelId, tenantId: ctx.tenantId },
+            select: { id: true },
+        });
+        if (!line) {
+            throw codedBadRequest(
+                'INVALID_OPERATION_PARCEL',
+                'The operation this entry belongs to was not found.',
+                { id: operationParcelId },
+            );
+        }
+    }
     if (locationIds && locationIds.length) {
         const valid = await JournalRepository.validLocationIds(db, ctx, locationIds);
         const missing = locationIds.filter((id) => !valid.has(id));
@@ -192,7 +230,38 @@ export async function getLogEntry(ctx: RequestContext, id: string) {
             }
         }
 
-        return { ...entry, fieldOperation };
+        // Whether THIS caller may change the row, by the rule the two writes
+        // apply, so a client does not offer a button that answers 403.
+        const authors = await treatmentRowAuthors(db, ctx, entry.treatmentGroupId);
+        const mayEdit = ctx.permissions.canWrite && authors.every((a) => canEditTreatment(ctx, a));
+        const mayDelete = ctx.permissions.canWrite && authors.every((a) => canDeleteTreatment(ctx, a));
+
+        const stock = entry.operationParcelId
+            ? await stockOfRecord(db, ctx, { lineId: entry.operationParcelId })
+            : null;
+
+        // The lot this entry's harvest made, so a client knows whether to ask for one.
+        // A withdrawn one may stand beside the lot of the real harvest: that one first.
+        const harvested = await db.stockTransaction.findFirst({
+            where: { tenantId: ctx.tenantId, logEntryId: id, type: 'HARVEST_IN', quantityDelta: { gt: 0 } },
+            select: { lot: { select: { id: true, lotCode: true, withdrawnAt: true } } },
+            orderBy: [{ lot: { withdrawnAt: { sort: 'desc', nulls: 'first' } } }, { id: 'asc' }],
+        });
+        // The field it would be stocked from when the farmer picks none.
+        const harvestParcelId =
+            entry.type === 'HARVEST' && (!harvested || harvested.lot.withdrawnAt)
+                ? await harvestFieldOf(db, ctx, entry.operationParcelId, await harvestedPlantingIds(db, ctx, id))
+                : null;
+
+        return {
+            ...entry,
+            fieldOperation,
+            harvestLot: harvested?.lot ?? null,
+            harvestParcelId,
+            mayEdit,
+            mayDelete,
+            stock,
+        };
     });
 }
 
@@ -270,6 +339,17 @@ async function createLogEntryImpl(
         plantingLinks: data.plantingLinks,
     };
 
+    // Harvested stock exists once the harvest is done. Before this, a harvest
+    // PLANNED for August put the grain in the store in June, fixed its source
+    // lots before the season's later sprays, and ended the season for the real
+    // harvest that followed.
+    if (data.type === 'HARVEST' && data.harvest && data.status === 'PLANNED') {
+        throw codedBadRequest(
+            'HARVEST_OUTPUT_NEEDS_DONE',
+            'A planned harvest cannot record stock. Save it without the harvested product, and record the harvest when it is done.',
+        );
+    }
+
     // Captured inside the tx and read after it commits. It was captured this
     // way so an automation rule could never observe a yield record the
     // transaction might still roll back; the emit went with «Процеси» and the
@@ -278,7 +358,7 @@ async function createLogEntryImpl(
     let mintedYield: HarvestYieldResult | null = null;
 
     const created = await runInTenantContext(ctx, async (db) => {
-        await assertLinksValid(db, ctx, data.locationIds, data.equipmentIds);
+        await assertLinksValid(db, ctx, data.locationIds, data.equipmentIds, data.operationParcelId);
         // Crop-planning actuals — validate every linked planting belongs
         // to the tenant before the LogPlanting rows are written (no
         // orphan link on a foreign/bad id).
@@ -299,6 +379,11 @@ async function createLogEntryImpl(
             }
         }
 
+        // The harvest below appends to the ledger, and the entry's audit row
+        // comes first: the stock lock has to be taken before it. See the lock
+        // order on `lockStockLedger`.
+        if (data.type === 'HARVEST' && data.harvest) await lockStockLedger(db, ctx);
+
         const entry = await createLogEntryWithAudit(db, ctx, input, 'manual');
 
         // Plan-vs-actual — a DONE entry that realises a planting milestone
@@ -313,45 +398,13 @@ async function createLogEntryImpl(
         // A HARVEST entry can mint its output lot + record genealogy in the
         // same transaction (INVENTORY-module gated inside recordHarvestLot).
         if (data.type === 'HARVEST' && data.harvest) {
-            await recordHarvestLot(db, ctx, {
-                logEntryId: entry.id,
-                itemId: data.harvest.itemId,
-                quantity: data.harvest.quantity,
-                lotCode: data.harvest.lotCode ?? null,
-                locationId: data.harvest.locationId ?? null,
-                expiresAt: data.harvest.expiresAt ?? null,
-                parcelId: data.harvest.parcelId ?? null,
-                // The entry's own instant, so a backdated harvest bounds its
-                // genealogy by when it happened, not when it was typed (#3504).
-                harvestedAt: entry.occurredAt,
-                sourceLotIds: data.harvest.sourceLotIds,
-                costAmount: data.harvest.costAmount ?? null,
-                costCurrency: data.harvest.costCurrency ?? null,
-            });
-
-            // …and, when the farmer asked for it, ALSO record the production
-            // side in the SAME transaction. This is the harvest-
-            // reconciliation link: before it, a harvest logged here produced
-            // stock but left the yield figure at zero, while a harvest typed
-            // on /grain/yield produced a tonnage with empty bins — two
-            // systems both claiming to record "the harvest" and no way to
-            // tell whether a group total was double-counting.
-            //
-            // Opt-in and never silent: `recordYield` is a checkbox in the
-            // harvest section, shown only when the tonnage is actually
-            // derivable, with the derived figure displayed next to it.
-            if (data.harvest.recordYield) {
-                mintedYield = await recordYieldFromHarvest(db, ctx, {
-                    logEntryId: entry.id,
-                    itemId: data.harvest.itemId,
-                    quantity: data.harvest.quantity,
-                    parcelId: data.harvest.parcelId ?? null,
-                    plantingIds: (data.plantingLinks ?? [])
-                        .filter((p) => p.stage === 'HARVEST')
-                        .map((p) => p.plantingId),
-                    occurredAt: entry.occurredAt,
-                });
-            }
+            mintedYield = await recordHarvestOutput(
+                db,
+                ctx,
+                entry,
+                data.harvest,
+                (data.plantingLinks ?? []).filter((p) => p.stage === 'HARVEST').map((p) => p.plantingId),
+            );
         }
 
         trace.getActiveSpan()?.setAttributes({
@@ -382,6 +435,297 @@ async function createLogEntryImpl(
     }
 
     return created;
+}
+
+/**
+ * Put a finished harvest in stock: the lot with its genealogy, and, when the
+ * farmer asked for it, the production side in the SAME transaction.
+ *
+ * The yield is the harvest-reconciliation link: before it, a harvest logged here
+ * produced stock but left the yield figure at zero, while a harvest typed on
+ * /grain/yield produced a tonnage with empty bins, and no way to tell whether a
+ * group total was double-counting. Opt-in and never silent: `recordYield` is a
+ * checkbox shown only when the tonnage is derivable, with the figure beside it.
+ */
+async function recordHarvestOutput(
+    db: PrismaTx,
+    ctx: RequestContext,
+    entry: { id: string; occurredAt: Date; operationParcelId: string | null },
+    harvest: HarvestPayload,
+    plantingIds: string[],
+    replacesWithdrawn = false,
+): Promise<HarvestYieldResult | null> {
+    if (harvest.parcelId) {
+        // Checked like every other linked id. Stored unread, one that names no
+        // field would leave the trace saying that the field is known.
+        const own = await db.parcel.findFirst({
+            where: { id: harvest.parcelId, tenantId: ctx.tenantId, deletedAt: null },
+            select: { id: true },
+        });
+        if (!own) throw codedNotFound('PARCEL_NOT_FOUND', 'That field was not found.');
+    }
+    const parcelId = harvest.parcelId || (await harvestFieldOf(db, ctx, entry.operationParcelId, plantingIds));
+    const made = await recordHarvestLot(db, ctx, {
+        logEntryId: entry.id,
+        itemId: harvest.itemId,
+        quantity: harvest.quantity,
+        lotCode: harvest.lotCode ?? null,
+        locationId: harvest.locationId ?? null,
+        expiresAt: harvest.expiresAt ?? null,
+        parcelId,
+        // The entry's own instant, so a backdated harvest bounds its
+        // genealogy by when it happened, not when it was typed (#3504).
+        harvestedAt: entry.occurredAt,
+        sourceLotIds: harvest.sourceLotIds,
+        costAmount: harvest.costAmount ?? null,
+        costCurrency: harvest.costCurrency ?? null,
+    });
+    // Refused, with the entry: saved without its stock, the harvest looked
+    // recorded and the quantity was gone. With INVENTORY switched off there is
+    // no stock to record, so the diary entry still stands.
+    if (made.note === 'item_not_found') throw codedNotFound('PRODUCT_NOT_FOUND', 'That product was not found.');
+    if (!harvest.recordYield) return null;
+    return recordYieldFromHarvest(db, ctx, {
+        logEntryId: entry.id,
+        itemId: harvest.itemId,
+        quantity: harvest.quantity,
+        parcelId,
+        plantingIds,
+        occurredAt: entry.occurredAt,
+        replacesWithdrawn,
+    });
+}
+
+/**
+ * The field a harvest entry already names: the line of the operation it records,
+ * or the plantings it harvested. Plantings on two fields name neither, because
+ * one lot is linked to the inputs of one field.
+ */
+async function harvestFieldOf(
+    db: PrismaTx,
+    ctx: RequestContext,
+    operationParcelId: string | null,
+    plantingIds: string[],
+): Promise<string | null> {
+    if (operationParcelId) {
+        const line = await db.operationParcel.findFirst({
+            where: { id: operationParcelId, tenantId: ctx.tenantId },
+            select: { parcelId: true },
+        });
+        if (line) return line.parcelId;
+    }
+    if (plantingIds.length === 0) return null;
+    const plantings = await db.planting.findMany({
+        where: { id: { in: plantingIds }, tenantId: ctx.tenantId, deletedAt: null, parcelId: { not: null } },
+        select: { parcelId: true },
+        distinct: ['parcelId'],
+        take: 2,
+    });
+    return plantings.length === 1 ? plantings[0].parcelId : null;
+}
+
+/** The plantings an entry harvested, first linked first. */
+async function harvestedPlantingIds(db: PrismaTx, ctx: RequestContext, logEntryId: string): Promise<string[]> {
+    const links = await db.logPlanting.findMany({
+        where: { tenantId: ctx.tenantId, logEntryId, stage: 'HARVEST' },
+        select: { plantingId: true },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: 100,
+    });
+    return links.map((l) => l.plantingId);
+}
+
+/** Everybody who recorded work under this handle; empty for an ordinary note. */
+function treatmentRowAuthors(db: PrismaTx, ctx: RequestContext, treatmentGroupId: string) {
+    return db.task.groupBy({
+        by: ['createdByUserId'],
+        where: { tenantId: ctx.tenantId, treatmentGroupId, deletedAt: null },
+    });
+}
+
+/**
+ * A row of a recorded treatment or activity follows the treatment's rule:
+ * whoever recorded it, or a farm admin. Without this the row's own route would
+ * undo what the treatment's route refuses, one block at a time.
+ *
+ * `LogEntry.treatmentGroupId` is NOT NULL on every entry, so it does not say
+ * which kind this is; a task under the same handle does. An ordinary note has
+ * none and stays open to every writer. A handle several people wrote under is
+ * open only to an admin, because no one of them recorded all of it.
+ */
+async function assertMayChangeTreatmentRow(
+    db: PrismaTx,
+    ctx: RequestContext,
+    treatmentGroupId: string,
+    assertRule: (ctx: RequestContext, treatment: { createdByUserId: string }) => void,
+) {
+    const authors = await treatmentRowAuthors(db, ctx, treatmentGroupId);
+    for (const author of authors) assertRule(ctx, author);
+}
+
+// ─── What an entry's change does to lot genealogy ───────────────────
+
+interface LineageEntry {
+    id: string;
+    type: string;
+    status: string;
+    occurredAt: Date;
+    operationParcelId: string | null;
+}
+
+/**
+ * A corrected date, type, status or operation line can move a field's season:
+ * the entry is a harvest that ends one, or an application that belongs to one.
+ * Every harvest from the earlier of the two dates on is re-read, on the old
+ * field and the new. An entry that is neither takes no lock: one read says so,
+ * and it cannot change under us, because a movement is written in a transaction
+ * that also writes its entry, and this one holds that row.
+ */
+async function relinkAfterEntryChange(
+    db: PrismaTx,
+    ctx: RequestContext,
+    before: LineageEntry,
+    after: LineageEntry,
+): Promise<void> {
+    const repointed = before.operationParcelId !== after.operationParcelId;
+    if (
+        !repointed
+        && before.type === after.type
+        && before.status === after.status
+        && before.occurredAt.getTime() === after.occurredAt.getTime()
+    ) return;
+
+    if (before.type !== 'HARVEST' && after.type !== 'HARVEST') {
+        const applied = await db.stockTransaction.findFirst({
+            where: { tenantId: ctx.tenantId, logEntryId: before.id, type: { in: ['CONSUMPTION', 'HARVEST_IN'] } },
+            select: { id: true },
+        });
+        if (!applied) return;
+    }
+
+    const lineIds = [before.operationParcelId, after.operationParcelId].filter((v): v is string => v !== null);
+    const lines = lineIds.length
+        ? await db.operationParcel.findMany({
+              where: { tenantId: ctx.tenantId, id: { in: lineIds } },
+              select: { id: true, parcelId: true },
+          })
+        : [];
+    await lockStockLedger(db, ctx);
+    const movements = await db.stockTransaction.findMany({
+        where: { tenantId: ctx.tenantId, logEntryId: before.id, type: { in: ['CONSUMPTION', 'HARVEST_IN'] } },
+        select: { type: true, lot: { select: { id: true, attributesJson: true } } },
+        take: 100,
+    });
+
+    const parcelIds = lines.map((l) => l.parcelId);
+    const newField = repointed ? lines.find((l) => l.id === after.operationParcelId)?.parcelId : undefined;
+    for (const { lot } of movements.filter((m) => m.type === 'HARVEST_IN')) {
+        const field = harvestedFromParcelId(lot.attributesJson);
+        if (field) parcelIds.push(field);
+        // The harvest was moved to another field's operation: that is its field now.
+        if (newField && newField !== field) {
+            await InventoryRepository.setLotAttributes(db, ctx, lot.id, {
+                ...((lot.attributesJson as Prisma.JsonObject | null) ?? {}),
+                harvestedFromParcelId: newField,
+            } as Prisma.InputJsonObject);
+        }
+    }
+    await relinkFieldHarvests(db, ctx, {
+        parcelIds,
+        since: before.occurredAt < after.occurredAt ? before.occurredAt : after.occurredAt,
+        reason: 'entry_corrected',
+    });
+}
+
+/** The entry's harvest that is in stock now: its lot is neither withdrawn nor undone. */
+function standingHarvest(db: PrismaTx, ctx: RequestContext, logEntryId: string) {
+    return db.stockTransaction.findFirst({
+        where: {
+            tenantId: ctx.tenantId,
+            logEntryId,
+            type: 'HARVEST_IN',
+            quantityDelta: { gt: 0 },
+            lot: { is: { withdrawnAt: null, deletedAt: null } },
+        },
+        select: { lotId: true, lot: { select: { lotCode: true } } },
+    });
+}
+
+/**
+ * A harvest entry made without its stock (from the planting board, or as a field
+ * activity) gets it here, once, and so does one whose recorded harvest was
+ * withdrawn: withdrawing is how a wrong one is undone, so the real one must have
+ * somewhere to go. The caller has just written the entry's row, so a second
+ * request for the same entry waits for this one and then finds the lot.
+ */
+async function putHarvestInStock(
+    db: PrismaTx,
+    ctx: RequestContext,
+    entry: LineageEntry,
+    harvest: HarvestPayload,
+    /** The entry's version before this edit; the refusal rolls the edit back. */
+    entryVersion: number,
+): Promise<void> {
+    if (entry.type !== 'HARVEST' || entry.status !== 'DONE') {
+        throw codedBadRequest(
+            'HARVEST_OUTPUT_NEEDS_DONE',
+            'Only a finished harvest can record stock. Set the entry to a harvest that is done first.',
+        );
+    }
+    // New stock is new work, like a new entry (#1325).
+    await assertNotPastDueRestricted(ctx, 'journal.create', db);
+    const made = await standingHarvest(db, ctx, entry.id);
+    if (made) {
+        throw codedConflict(
+            'JOURNAL_HARVEST_LOT_EXISTS',
+            'This harvest already has a lot in stock. Correct the quantity on that lot, or withdraw it there.',
+            undefined,
+            // The version lets a client send the rest of the edit without
+            // `harvest` and still be told if somebody changed the entry.
+            { lotId: made.lotId, lotCode: made.lot.lotCode, currentVersion: entryVersion },
+        );
+    }
+    const withdrawn = await db.stockTransaction.findFirst({
+        where: {
+            tenantId: ctx.tenantId,
+            logEntryId: entry.id,
+            type: 'HARVEST_IN',
+            lot: { is: { withdrawnAt: { not: null } } },
+        },
+        select: { id: true },
+    });
+    await recordHarvestOutput(db, ctx, entry, harvest, await harvestedPlantingIds(db, ctx, entry.id), !!withdrawn);
+}
+
+/**
+ * An entry stops being a finished harvest only after its lot is withdrawn. The
+ * lot, its links and its yield would stay behind, and the trace would list the
+ * harvested lot and say in the same answer that the field was not harvested.
+ *
+ * Asked only when the edit changes the type or the status, so an old entry that
+ * is already in that state can still have its title corrected.
+ */
+async function assertHarvestLotMayGo(
+    db: PrismaTx,
+    ctx: RequestContext,
+    entry: { id: string; type: string; status: string; version: number },
+    data: Pick<UpdateLogEntryData, 'type' | 'status'>,
+): Promise<void> {
+    const type = data.type ?? entry.type;
+    const status = data.status ?? entry.status;
+    if (type === entry.type && status === entry.status) return;
+    if (type === 'HARVEST' && status === 'DONE') return;
+    const standing = await standingHarvest(db, ctx, entry.id);
+    if (!standing) return;
+    // With INVENTORY off the lot cannot be withdrawn, and the farm keeps no stock
+    // for the entry to disagree with. Creating a harvest treats it the same way.
+    if (!resolveEnabledModules(await ModuleSettingsRepository.get(db, ctx)).includes('INVENTORY')) return;
+    throw codedConflict(
+        'JOURNAL_HARVEST_LOT_STANDS',
+        'This harvest has a lot in stock. Withdraw the harvest on that lot first, then change the type or the status of the entry.',
+        { lotCode: standing.lot.lotCode },
+        { lotId: standing.lotId, lotCode: standing.lot.lotCode, currentVersion: entry.version },
+    );
 }
 
 // ─── Update ─────────────────────────────────────────────────────────
@@ -434,11 +778,38 @@ export async function updateLogEntry(
         throw codedBadRequest('JOURNAL_TITLE_REQUIRED', 'Title is required');
     }
 
-    return runInTenantContext(ctx, async (db) => {
-        const existing = await JournalRepository.getById(db, ctx, id);
-        if (!existing) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+    const harvest = data.harvest ?? null;
+    // Asked before the write: with the module off the figures would be dropped.
+    if (harvest) await assertModuleEnabled(ctx, 'INVENTORY');
 
-        await assertLinksValid(db, ctx, data.locationIds, data.equipmentIds);
+    return runInTenantContext(ctx, async (db) => {
+        const found = await JournalRepository.getById(db, ctx, id);
+        if (!found) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+        await assertMayChangeTreatmentRow(db, ctx, found.treatmentGroupId, assertCanEditTreatment);
+        let existing = found;
+
+        // The form sends back every machine the entry has, and one of them may
+        // have been deleted since. Only what is being added is checked.
+        const linked = new Set(existing.equipment?.map((e) => e.assetId));
+        const added = data.equipmentIds?.filter((assetId) => !linked.has(assetId));
+        await assertLinksValid(db, ctx, data.locationIds, added, data.operationParcelId);
+
+        // What can move a field's season takes the farm-wide stock lock below, so
+        // the operation line comes before the entry, as it does when the line is
+        // completed again. See the lock order on `lockStockLedger`.
+        const movesSeason =
+            harvest !== null
+            || data.occurredAt !== undefined
+            || data.type !== undefined
+            || data.status !== undefined
+            || data.operationParcelId !== undefined;
+        if (movesSeason) {
+            // Read again under the lock: an edit waited for has moved the entry,
+            // and the season is re-read from where it stood until now.
+            const locked = (await lockEntryRows(db, ctx, found)) && (await JournalRepository.getById(db, ctx, id));
+            if (!locked) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+            existing = locked;
+        }
 
         // ── Optimistic lock (#919) ──────────────────────────────────────
         // A compare-and-swap on `version`, as its OWN statement rather than a
@@ -475,7 +846,11 @@ export async function updateLogEntry(
             }
         }
 
+        await assertHarvestLotMayGo(db, ctx, existing, data);
         const entry = await JournalRepository.updateLogEntry(db, ctx, id, input);
+        await relinkAfterEntryChange(db, ctx, existing, entry);
+        if (harvest) await putHarvestInStock(db, ctx, entry, harvest, existing.version);
+        if (input.occurredAt) await moveHarvestYieldDates(db, ctx, [existing], entry.occurredAt);
 
         await logEvent(db, ctx, {
             action: 'UPDATE',
@@ -496,16 +871,31 @@ export async function updateLogEntry(
     });
 }
 
-// ─── Delete (soft) ──────────────────────────────────────────────────
+// ─── Delete ─────────────────────────────────────────────────────────
 
+/**
+ * Delete an entry for good, and undo what it did outside the diary: the stock
+ * it consumed comes back, the stock it produced goes, and so does the yield it
+ * minted. See `undoEntryEffects`.
+ */
 export async function deleteLogEntry(ctx: RequestContext, id: string) {
     assertCanWrite(ctx);
 
     return runInTenantContext(ctx, async (db) => {
         const existing = await JournalRepository.getById(db, ctx, id);
         if (!existing) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+        await assertMayChangeTreatmentRow(db, ctx, existing.treatmentGroupId, assertCanDeleteTreatment);
 
+        if (!(await lockEntryRows(db, ctx, existing))) {
+            throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+        }
+        const { seasons } = await undoEntryEffects(db, ctx, {
+            logEntryIds: [id],
+            reason: 'DIARY_RECORD_DELETED',
+            subject: { entityType: 'LogEntry', entityId: id },
+        });
         await JournalRepository.hardDelete(db, ctx, id);
+        if (seasons) await relinkFieldHarvests(db, ctx, { ...seasons, reason: 'record_deleted' });
 
         await logEvent(db, ctx, {
             action: 'ENTITY_DELETED',
@@ -583,6 +973,17 @@ export async function uploadLogEntryPhoto(
         );
     }
 
+    // The entry first: bytes for an entry that does not exist are never
+    // written. Asked again inside the write below.
+    //
+    // No early storage check here, unlike the other upload paths: a photo
+    // replayed from the offline queue may already be attached, needs no room,
+    // and must be answered with its existing link even on a full farm.
+    await runInTenantContext(ctx, async (db) => {
+        const entry = await JournalRepository.getById(db, ctx, logEntryId);
+        if (!entry) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+    });
+
     const storage = getStorageProvider();
     const originalName = file.name || 'photo';
     const pathKey = buildTenantObjectKey(ctx.tenantId, 'general', originalName);
@@ -613,6 +1014,10 @@ export async function uploadLogEntryPhoto(
     // Ahead of the write since #1812, because the strip below decodes the
     // caller's bytes and that decode wants scanned input.
     const scanStatus = await scanUploadedBuffer(buffer);
+    // Refused here, with nothing decoded and nothing written: no mode would
+    // ever serve it back. A PENDING file is kept, and the download gate holds
+    // it — the split `ingestUploadedFile` calls `storeUnverified`.
+    assertNotInfected(scanStatus, { component: 'journal', subjectId: ctx.tenantId });
 
     // EXIF/GPS stripped before the bytes land — #1812. A journal attachment
     // is a photo taken at the operation it records, so its GPS tag is the
@@ -644,7 +1049,7 @@ export async function uploadLogEntryPhoto(
 
     const cleanCaption = caption != null ? sanitizePlainText(caption) || null : null;
 
-    const attached = await runInTenantContext(ctx, async (db) => {
+    const attached = await recordingStoredObjects(ctx.tenantId, [pathKey], () => runInTenantContext(ctx, async (db) => {
         const entry = await JournalRepository.getById(db, ctx, logEntryId);
         if (!entry) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
 
@@ -728,7 +1133,7 @@ export async function uploadLogEntryPhoto(
         });
 
         return link;
-    });
+    }));
 
     return attached;
 }

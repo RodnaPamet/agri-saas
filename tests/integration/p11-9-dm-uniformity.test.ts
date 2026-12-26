@@ -195,7 +195,7 @@ describeFn('P11.9 — direct-message uniformity', () => {
 
             // Control: A can fetch it before the block.
             const before = await readDirectPhoto(ctxFor(A), messageId);
-            before.stream.destroy();
+            expect(before.sizeBytes).toBeGreaterThan(0);
 
             await block(B, A);
             const blocked = await refusalOf(() => readDirectPhoto(ctxFor(A), messageId));
@@ -205,7 +205,7 @@ describeFn('P11.9 — direct-message uniformity', () => {
 
             // The blocker still reads their own photograph.
             const own = await readDirectPhoto(ctxFor(B), messageId);
-            own.stream.destroy();
+            expect(own.sizeBytes).toBe(before.sizeBytes);
         });
     });
 

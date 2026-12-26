@@ -47,7 +47,7 @@ export default async function AuditLogPage({
             <ListPageShell.Header>
                 <PageHeader
                     breadcrumbs={[
-                        { label: 'Dashboard', href: tenantHref('/dashboard') },
+                        { label: t('breadcrumbDashboard'), href: tenantHref('/dashboard') },
                         { label: t('title'), href: tenantHref('/admin') },
                         { label: t('auditLog') },
                     ]}

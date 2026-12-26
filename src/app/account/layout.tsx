@@ -3,11 +3,14 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 
+import { isOperatorOnly } from '@/app-layer/context';
 import { auth } from '@/auth';
 import { Heading } from '@/components/ui/typography';
 import { ChevronLeft } from '@/components/ui/icons/nucleo/chevron-left';
 import { AccountNav } from './AccountNav';
 import { redirectIfSuspended } from '@/lib/auth/suspension-page';
+import { isDeletionPending } from '@/lib/auth/deletion-pending';
+import { DeletionPendingBanner } from '@/components/account/DeletionPendingBanner';
 
 /**
  * The personal-settings shell (P2.7).
@@ -52,6 +55,12 @@ export default async function AccountLayout({ children }: { children: ReactNode 
     await redirectIfSuspended(session.user.id);
 
     const t = await getTranslations('account.nav');
+    const tc = await getTranslations('common');
+    // The cached lookup the mutation freeze uses (30s), not a second query
+    // shape: a pending deletion shows the way to cancel on every account page.
+    const deletionPending = await isDeletionPending(session.user.id);
+
+    const operatorOnly = await isOperatorOnly(session.user.id);
 
     return (
         <div className="min-h-screen bg-bg-page">
@@ -75,11 +84,19 @@ export default async function AccountLayout({ children }: { children: ReactNode 
                         )}
                     </div>
 
-                    <AccountNav />
+                    <AccountNav showSafety={!operatorOnly} />
                 </div>
             </header>
 
-            <main className="mx-auto w-full max-w-3xl px-4 py-6">{children}</main>
+            <main className="mx-auto w-full max-w-3xl px-4 py-6">
+                {deletionPending ? (
+                    <DeletionPendingBanner
+                        message={tc('deletionPendingBanner')}
+                        linkLabel={tc('deletionPendingBannerLink')}
+                    />
+                ) : null}
+                {children}
+            </main>
         </div>
     );
 }

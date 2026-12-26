@@ -17,7 +17,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 
-import { eraseAccount } from '@/app-layer/usecases/account-erasure';
+import { eraseDue } from '../helpers/erase-due';
 import { readOwnProfile, setOwnDisplayName } from '@/app-layer/usecases/person-profile';
 import type { UserContext } from '@/app-layer/types';
 import { getStorageProvider } from '@/lib/storage';
@@ -116,7 +116,7 @@ describeFn('P11.9 — erasure of channel / DM media and farm attribution', () =>
             select: { id: true },
         });
 
-        const outcome = await eraseAccount(ERASED);
+        const outcome = await eraseDue(ERASED);
         expect(outcome.applied).toBe(true);
 
         const mine = await prisma.channelPost.findMany({

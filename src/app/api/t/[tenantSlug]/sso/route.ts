@@ -5,7 +5,7 @@ import {
     upsertTenantSsoConfig,
     deleteTenantSsoConfig,
     toggleTenantSso,
-    setTenantSsoEnforced,
+    verifyTenantSsoDomains,
 } from '@/app-layer/usecases/sso';
 import { UpsertSsoConfigInput } from '@/app-layer/schemas/sso-config.schemas';
 import { withApiErrorHandling } from '@/lib/errors/api';
@@ -26,13 +26,7 @@ import { assertTenantSsoEnabled } from '@/lib/auth/tenant-sso-availability';
 export const GET = withApiErrorHandling(
     requirePermission('admin.manage', async (_req: NextRequest, _routeArgs, ctx) => {
     await assertTenantSsoEnabled();
-        const providers = await getTenantSsoConfig(ctx);
-        // Strip secrets from configJson before sending to client
-        const safe = providers.map((p) => ({
-            ...p,
-            configJson: maskSecrets(p.configJson as Record<string, unknown>),
-        }));
-        return jsonResponse(safe);
+        return jsonResponse(await getTenantSsoConfig(ctx));
     }),
 );
 
@@ -50,8 +44,8 @@ export const POST = withApiErrorHandling(
 );
 
 /**
- * PATCH /api/t/[tenantSlug]/sso — toggle enable/enforce
- * Body: { id: string, action: 'enable' | 'disable' | 'enforce' | 'unenforce' }
+ * PATCH /api/t/[tenantSlug]/sso — enable or disable, or check the email domains' DNS records
+ * Body: { id: string, action: 'enable' | 'disable' | 'verify-domains' }
  */
 export const PATCH = withApiErrorHandling(
     requirePermission('admin.manage', async (req: NextRequest, _routeArgs, ctx) => {
@@ -66,11 +60,8 @@ export const PATCH = withApiErrorHandling(
             case 'disable':
                 result = await toggleTenantSso(ctx, id, false);
                 break;
-            case 'enforce':
-                result = await setTenantSsoEnforced(ctx, id, true);
-                break;
-            case 'unenforce':
-                result = await setTenantSsoEnforced(ctx, id, false);
+            case 'verify-domains':
+                result = await verifyTenantSsoDomains(ctx, id);
                 break;
             default:
                 return jsonResponse({ error: 'Invalid action' }, { status: 400 });
@@ -91,16 +82,3 @@ export const DELETE = withApiErrorHandling(
         return jsonResponse({ ok: true });
     }),
 );
-
-// ─── Helpers ─────────────────────────────────────────────────────────
-
-function maskSecrets(config: Record<string, unknown>): Record<string, unknown> {
-    const masked = { ...config };
-    const secretKeys = ['clientSecret', 'certificate', 'privateKey'];
-    for (const key of secretKeys) {
-        if (masked[key] && typeof masked[key] === 'string') {
-            masked[key] = '••••••••';
-        }
-    }
-    return masked;
-}

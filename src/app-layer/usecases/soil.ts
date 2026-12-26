@@ -58,8 +58,8 @@ export interface PlantingSoilSuitability {
  * Soil-aware suitability for a planting — compares the parcel's modelled soil
  * against the crop variety's curated soil preferences. Advisory only: yields
  * `unknown` (never a fabricated verdict) when the variety has no preferences
- * or the parcel has no soil. The `suitability.reasons[]` are exactly the
- * plain-language drivers the agronomy copilot consumes for its "why".
+ * or the parcel has no soil. The `suitability.reasons[]` are the
+ * plain-language drivers behind the flag.
  */
 export async function getPlantingSoilSuitability(
     ctx: RequestContext,

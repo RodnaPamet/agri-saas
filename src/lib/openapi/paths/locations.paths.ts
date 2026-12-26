@@ -56,8 +56,11 @@ import {
     UPLOAD_LENGTH_REQUIRED_411,
     codedErrorResponses,
     op,
+    EXPORT_SWITCH_NOTE,
 } from './helpers';
 import { RawErrorResponseSchema } from '@/lib/dto/common';
+import { EXPLANATION_CONFIDENCE } from '@/app-layer/ai/warning-explainer';
+import { WARNING_KINDS, WarningExplanationRequestSchema } from '@/app-layer/schemas/warning-explanation.schemas';
 
 // ─── Path parameters ────────────────────────────────────────────────
 //
@@ -553,6 +556,17 @@ const LocationSmartDefaults = z
                 }),
             })
             .nullable(),
+        diseaseRisk: z
+            .object({
+                level: z.enum(['LOW', 'MODERATE', 'HIGH']),
+                reasonCodes: z.array(z.object({ code: z.string(), params: z.record(z.string(), z.number()) })),
+            })
+            .nullable()
+            .openapi({
+                description:
+                    'Leaf-disease pressure over the recent days, judged exactly as the notification judges it. ' +
+                    'Only `HIGH` is a warning. Null when the block has no recent weather.',
+            }),
         nextPlanting: z
             .object({
                 id: z.string(),
@@ -564,6 +578,22 @@ const LocationSmartDefaults = z
     })
     .openapi('LocationSmartDefaults', {
         description: 'Pre-fill hints for the spray-job wizard on this location.',
+    });
+
+const WarningExplanation = z
+    .object({
+        kind: z.enum(WARNING_KINDS),
+        explanation: z.string(),
+        factors: z.array(z.string()).openapi({ description: 'Short facts behind the warning. May be empty.' }),
+        confidence: z.enum(EXPLANATION_CONFIDENCE),
+    })
+    .openapi('WarningExplanation', {
+        description:
+            'Written by AI, in the caller\'s language. Always show it as an AI suggestion. A sentence or factor ' +
+            'stating an amount of product beside a volume or mass unit or a rate per area, a percentage other ' +
+            'than the humidity figures sent, a waiting period, a product name with a formulation code or a mix of ' +
+            'products is removed before it is sent; this is a filter on what the ' +
+            'model wrote, not a guarantee about every way an amount can be phrased.',
     });
 
 // ─── БАБХ farm records ──────────────────────────────────────────────
@@ -742,13 +772,21 @@ const ImportJobStatus = z
                     'looked fine. `unpackedBytes` is the declared total when the archive was ' +
                     'honest about it, and the bytes counted when the cap was crossed when it ' +
                     'was not. Before #3309 every one of these arrived with a NULL ' +
-                    'code. Then, for a file it read: ' +
+                    'code. `FILE_SCAN_REJECTED` and `FILE_SCAN_PENDING` (no params) when the ' +
+                    'staged file\'s scan verdict no longer allows it to be opened: the upload is ' +
+                    'scanned before it is queued, and the job asks again before it reads. ' +
+                    'Then, for a file it read: ' +
                     '`SPATIAL_PARSE_TIMEOUT` (`params.seconds`) when the parse outran its ' +
-                    'budget; `SPATIAL_TOO_MANY_PARCELS`, `SPATIAL_PARCEL_TOO_COMPLEX` and ' +
+                    'budget; `SPATIAL_FILE_TOO_COMPLEX` (no params) when a KML or KMZ holds ' +
+                    'more elements than one import may read, whatever they are, so export ' +
+                    'only the parcel layer; `SPATIAL_TOO_MANY_PARCELS`, `SPATIAL_PARCEL_TOO_COMPLEX` and ' +
                     '`SPATIAL_IMPORT_TOO_COMPLEX` (each `params.limit`, plus `params.count` ' +
                     'or `params.vertices`) for the complexity caps; ' +
                     '`SPATIAL_GEOMETRY_UNPARSEABLE` and `SPATIAL_GEOMETRY_INVALID` ' +
-                    '(`params.count`) for topology; `SPATIAL_SOURCE_CRS_UNRESOLVED` when a ' +
+                    '(`params.count`) for topology; `SPATIAL_IMPORT_LEAVES_OUT` ' +
+                    '(`params.count` of `params.total`), only when `missing=ask` was sent: the file leaves out ' +
+                    'fields this block has, as a file for another block does, and NOTHING was changed. Ask the ' +
+                    'person and send the file again without `missing`; `SPATIAL_SOURCE_CRS_UNRESOLVED` when a ' +
                     'prj-less projected layer could not be placed in Bulgaria; and ' +
                     '`SPATIAL_IMPORT_INTERNAL` for a broken server invariant — the one case ' +
                     'where the uploader can do nothing but retry, so it carries no params and ' +
@@ -832,6 +870,12 @@ const SpatialImportUpload = z
         cropType: z.string().optional().openapi({
             description: 'Default crop stamped on every imported parcel. Blank means "mixed / set later".',
         }),
+        missing: z.enum(['ask']).optional().openapi({
+            description:
+                'Send `ask` when the client can put a question to the person: an import that would mark fields of this ' +
+                'block as missing then stops with `SPATIAL_IMPORT_LEAVES_OUT` and changes nothing. Without it such ' +
+                'fields are marked at once, as before.',
+        }),
     })
     .openapi('SpatialImportUpload', { description: 'multipart/form-data body for a parcel-boundary import.' });
 
@@ -899,6 +943,7 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/locations',
         operationId: 'createLocation',
+        createsOnce: true,
         summary: 'Create a location',
         description:
             'A plan gate runs first: a FREE tenant at its farm/field cap gets 403 with ' +
@@ -1040,11 +1085,11 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/locations/{id}/parcels',
         operationId: 'createParcel',
+        createsOnce: true,
         summary: 'Draw a parcel',
         description:
             'Enqueues an async SoilGrids fetch after commit, so `soilType` and `soilJson` stay ' +
-            'null on the next read for a while. No `Idempotency-Key` is read here — a replayed ' +
-            'create draws a SECOND parcel.',
+            'null on the next read for a while.',
         tags: ['Parcels'],
         params: LocationParams,
         body: ParcelCreateRequest,
@@ -1151,6 +1196,7 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/locations/{id}/parcels/{parcelId}/leases',
         operationId: 'createParcelLease',
+        createsOnce: true,
         summary: 'Record a lease over a parcel',
         tags: ['Leases'],
         params: ParcelParams,
@@ -1310,6 +1356,32 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
         success: { status: 200, description: 'The hints. Every branch is independently nullable.', schema: LocationSmartDefaults },
     });
 
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/locations/{id}/warning-explanation',
+        operationId: 'explainLocationWarning',
+        summary: 'Explain today\'s warning on a block',
+        description:
+            'An AI explanation of a warning `smart-defaults` shows: `SPRAY_WINDOW` when ' +
+            '`sprayWindow.status` is `UNSUITABLE`, `DISEASE_RISK` when `diseaseRisk.level` is `HIGH`. ' +
+            'Send only the kind; the server works out the warning itself.\n\n' +
+            'The block\'s crop, up to ten days of its weather (with tomorrow\'s forecast where the disease ' +
+            'verdict counted it), the hours still suitable for spraying, and the warning are sent to the AI ' +
+            'provider. The block\'s name and place are not. Nothing is written to the farm\'s records; an ' +
+            'accepted answer is kept for up to an hour and a repeat request within it is answered from there. ' +
+            'Needs `knowledge.view`; ' +
+            '10 requests a minute per caller.',
+        tags: ['Locations'],
+        params: LocationParams,
+        body: WarningExplanationRequestSchema,
+        success: { status: 200, description: 'The explanation.', schema: WarningExplanation },
+        extraResponses: codedErrorResponses({
+            404: '`LOCATION_NOT_FOUND` — no such block for this farm.',
+            409: '`WARNING_NOT_ACTIVE` — the block does not have that warning now. Load `smart-defaults` again.',
+            503: '`WARNING_EXPLANATION_UNAVAILABLE` — no fit explanation could be written. Worth trying again later.',
+        }),
+    });
+
     // ─── БАБХ farm records ──────────────────────────────────────────
 
     op(registry, {
@@ -1323,7 +1395,8 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
             'attachment`. `save: true` → `application/json` `{ fileRecordId, fileName }`, with ' +
             'the PDF filed in the register instead. Negotiate on what you SENT; an `Accept` ' +
             'header has no effect.\n\n' +
-            'Read-only data, authorised by `assertCanRead` inside the generator. Runs on the ' +
+            'Generating asks for no write access; `save: true` writes to the ' +
+            'register, so it needs write access (403 for a READER or AUDITOR). Runs on the ' +
             'Node runtime with a 60s budget.\n\n' +
             '**A block with nothing recorded in the period gets NO document** (#2183, owner ' +
             'ruling 2026-10-23). It answers `404 REGISTER_EMPTY_FOR_PERIOD`, and a client ' +
@@ -1335,7 +1408,8 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
             'Within a document that DOES have content, a data section with no rows is left ' +
             'out entirely. The sampling and ОДБХ inspector sheets are NOT data sections — ' +
             'they are ruled forms that arrive blank for completion by hand — so they are ' +
-            'always present.',
+            'always present.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Farm records'],
         params: LocationParams,
         body: FarmRecordGenerateSchema,
@@ -1376,7 +1450,8 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
             'app created, so a farmer deleting or binning it is invisible until the next export. ' +
             'Both are ordinary states and a new folder is made; `folderCreated` says so.\n\n' +
             'Behind the `integrations.google` flag and the `JOURNAL` module. Node runtime, 60s ' +
-            'budget.',
+            'budget.'
+            + EXPORT_SWITCH_NOTE,
         tags: ['Farm records', 'Integrations'],
         params: LocationParams,
         body: FarmRecordDriveExportSchema,
@@ -1485,7 +1560,10 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
             400:
                 'Missing, non-file, or empty upload. `error.code` is `FILE_REQUIRED` when no ' +
                 'file part was sent and `FILE_EMPTY` when one was sent with no bytes — a ' +
-                'different fix for the person uploading, which is why they are two codes.',
+                'different fix for the person uploading, which is why they are two codes. ' +
+                '`UPLOAD_INFECTED` when the malware scanner identified something, and ' +
+                '`UPLOAD_SCANNER_UNAVAILABLE` when it could not check the file and the deployment ' +
+                'fails closed: nothing is stored or queued in either case.',
             411: UPLOAD_LENGTH_REQUIRED_411,
             413:
                 'Over the per-format byte cap. `error.code` is `SPATIAL_UPLOAD_TOO_LARGE`, with ' +

@@ -10,7 +10,7 @@
 import { NextRequest } from 'next/server';
 
 jest.mock('@/app-layer/context', () => ({
-    getTenantCtx: jest.fn(async () => ({ tenantId: 't1', userId: 'u1' })),
+    getTenantCtx: jest.fn(async () => ({ tenantId: 't1', userId: 'u1', appPermissions: { reports: { export: true } } })),
 }));
 jest.mock('@/app-layer/usecases/rent-roll', () => ({
     getRentRoll: jest.fn(async () => ({
@@ -24,6 +24,7 @@ jest.mock('@/app-layer/usecases/rent-roll', () => ({
                 rentUnit: '+лв',
                 paid: 350,
                 outstanding: -50,
+                paidOther: [{ unit: 'кг/дка', amount: 500 }],
             },
             {
                 lessorName: 'Мария Иванова',
@@ -34,6 +35,7 @@ jest.mock('@/app-layer/usecases/rent-roll', () => ({
                 rentUnit: null,
                 paid: 0,
                 outstanding: 100,
+                paidOther: [],
             },
         ],
     })),
@@ -41,11 +43,19 @@ jest.mock('@/app-layer/usecases/rent-roll', () => ({
 
 import { GET } from '@/app/api/t/[tenantSlug]/reports/rent-roll/route';
 
+jest.mock('@/lib/entitlements-server', () => ({ requireFeature: jest.fn() }));
+jest.mock('@/app-layer/reports/pdf/rent-roll', () => ({ generateRentRollPdf: jest.fn() }));
+jest.mock('@/app-layer/reports/pdf/collect-buffer', () => ({
+    collectPdfBuffer: jest.fn(async () => Buffer.from('%PDF-synthetic')),
+}));
+
+const get = (query: string) =>
+    GET(new NextRequest(`http://localhost/api/t/farm/reports/rent-roll${query}`), {
+        params: Promise.resolve({ tenantSlug: 'farm' }),
+    });
+
 async function csv(): Promise<string[][]> {
-    const res = await GET(
-        new NextRequest('http://localhost/api/t/farm/reports/rent-roll?format=csv'),
-        { params: Promise.resolve({ tenantSlug: 'farm' }) },
-    );
+    const res = await get('?format=csv');
     const text = (await res.text()).replace(/^﻿/, '');
     // Naive split is enough here: no fixture cell contains a newline.
     return text.split('\n').map((line) => line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/));
@@ -64,6 +74,24 @@ describe('rent-roll CSV (#3216)', () => {
         expect(row[2]).toBe('2');
         expect(row[3]).toBe('12.5');
         expect(row[7]).toBe('-50');
+    });
+
+    it('lists a payment in another unit beside the figures, not in them', async () => {
+        const [head, row, plain] = await csv();
+        expect(head[8]).toBe('Платено в друга единица');
+        expect(row[8]).toBe('500 кг');
+        expect(plain[8]).toBe('');
+    });
+
+    it.each([
+        ['', 'application/json'],
+        ['?format=csv', 'text/csv'],
+        ['?format=pdf', 'application/pdf'],
+    ])('is never cached: the names are third parties\' (%s)', async (query, type) => {
+        const res = await get(query);
+        expect(res.status).toBe(200);
+        expect(res.headers.get('content-type')).toContain(type);
+        expect(res.headers.get('cache-control')).toBe('private, no-store');
     });
 
     it('control: ordinary text is unchanged', async () => {

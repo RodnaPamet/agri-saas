@@ -93,22 +93,16 @@ export const REFERENCED_FLAG_KEYS = [
     // capability exists to report.
     'agro.orthophoto',
     /**
-     * «Съветник» — `POST /api/t/{tenantSlug}/knowledge/ask` through the
-     * safety advisor (#3505, owner decision 2026-12-13). OFF, the route calls
-     * `askKnowledgeBase` exactly as before; ON, it calls `askAdvisor`, which
-     * runs the same retrieval and answer and adds the question's intent, the
-     * safe fallback for a high-stakes question with no sources, and the
-     * disclaimer in the question's language.
-     *
-     * Dark by default, and the OWNER flips it after merge — no seed or
-     * migration inserts an enabled row. Until a row exists
-     * `feature-flags-capability` reports it in `missingRows`, the correct
-     * reading for the same reason as its neighbours.
-     *
-     * Turning it OFF is the rollback: the route returns to the knowledge
-     * base's answer within the flag cache's 30 seconds.
+     * The vector branch's runtime rollback (A5, owner decision 2026-12-22).
+     * ON, `retrieve()` answers every question from the keyword branch alone,
+     * as if no embedding backend were configured; OFF, or with no row, the
+     * configured backend is used as before. So, unusually, the ROWLESS state
+     * is the live one (vectors on), and turning the flag ON is the rollback,
+     * effective within the flag cache's 30 seconds instead of an env edit and
+     * a container recreate. Resolved with no user: insert it with NO cohorts.
+     * Listed in `DELIBERATELY_ROWLESS_FLAG_KEYS` below for that reason.
      */
-    'ai.advisor-routing',
+    'ai.keyword-only-retrieval',
     /**
      * «Предположение на ИИ» — the on-demand photo hint (P10.8, OD28). Gates
      * `GET`/`POST /api/t/{tenantSlug}/photo-hint` and the journal's entry
@@ -148,6 +142,16 @@ export const REFERENCED_FLAG_KEYS = [
     // an absent row and a disabled row behave identically to every caller, and
     // the only difference is whether the probe can see that somebody decided.
     'assistant.memory',
+    // Dictation: a person's voice sent to Google for its text (#3901). Its own
+    // key, so it can be stopped without stopping the assistant.
+    //
+    // It must STAY OFF until the processor agreement and EU storage are
+    // confirmed in writing: `docs/implementation-notes/2026-12-24-voice-transcription.md`.
+    // Under it each farm and each person still say yes for themselves.
+    'assistant.voice',
+    // The assistant's panel on the website (#3903). Its own key, so the
+    // website can be tried by a few people while the phone's keeps running.
+    'assistant.web',
     /**
      * The once-only 18+ declaration for EXISTING accounts (OD33, owner ruling
      * 2026-12-21) — see `@/lib/legal/age`. NEW sign-ups declare regardless of
@@ -176,6 +180,14 @@ export const REFERENCED_FLAG_KEYS = [
      */
     'auth.scim',
     'auth.tenant-sso',
+    /**
+     * Erasing deleted farms for good, 30 days on (owner decision 2026-12-23).
+     * Irreversible, so without the row the daily `farm-erasure-sweep` only logs
+     * how many farms are due. Resolved with no user, so with NO cohorts.
+     * Turning it OFF stops the next run, not one in progress. The owner turned
+     * it on 2026-12-24.
+     */
+    'farms.erasure-sweep',
     'integrations.google',
     /**
      * P11.8 — while ON, the launch rollback guard logs and mails a breach and
@@ -230,6 +242,19 @@ export const REFERENCED_FLAG_KEYS = [
     'moderation.notice-score',
     'notifications.sse',
     /**
+     * The personal-data retention sweep (owner ruling 2026-12-22), one key per
+     * kind. ABSENT or OFF is a DRY RUN for that kind: the job counts what it
+     * would change and logs the count. ON makes it delete (or, for AI usage,
+     * clear the person). Read with no user, so turning one on is
+     * `enabled = true` with NO cohorts — and the owner does that only after
+     * reading the production counts. Listed in
+     * `DELIBERATELY_ROWLESS_FLAG_KEYS` until then.
+     */
+    'privacy.retention-ai-usage',
+    'privacy.retention-assistant-tombstones',
+    'privacy.retention-email-copies',
+    'privacy.retention-sessions',
+    /**
      * P11.5 (#1202) — the installed-PWA touches: the Android share target's
      * landing page, the app-icon badge and the «Какво ново» sheet. One key for
      * all three because they ship and roll back together. Gates
@@ -283,6 +308,17 @@ export const REFERENCED_FLAG_KEYS = [
      */
     'social.referrals',
     /**
+     * «Преброй какво имаш» — `/api/t/{tenantSlug}/inventory/count` and its
+     * button on «Склад». A farm that saves a count gets `Tenant.stockUseFrom`,
+     * and from that day its diary deducts from the store.
+     *
+     * Dark by default; the owner's farm first, which is a row with `enabled`
+     * AND cohorts. Turning it off hides the count and refuses a new one. It
+     * does NOT stop the deduction on a farm that has counted: its books would
+     * then hold some uses and miss others.
+     */
+    'stock.opening-count',
+    /**
      * #493 — product-usage telemetry ingest. Default OFF, and the ONLY way to
      * turn telemetry off without shipping an image, which is why it is a
      * runtime flag rather than a build-time constant.
@@ -320,7 +356,7 @@ export const REFERENCED_FLAG_KEYS = [
  *
  * It also keeps the check's teeth for every other key — a genuinely
  * forgotten launch still turns `state` to `incomplete` and still fails the
- * workflow. The list is three entries and should stay tiny; an entry here is a
+ * workflow. The list is short and should stay so; an entry here is a
  * claim that somebody ruled, with the date.
  *
  * ## When a flag here goes live
@@ -332,6 +368,19 @@ export const REFERENCED_FLAG_KEYS = [
  * that outlives the thing it allowed.
  */
 export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
+    // A5 (owner decision 2026-12-22): the keyword-only rollback. No row means
+    // vectors stay on, which is the decided state; the operator inserts the
+    // row only to roll the vector branch back. The one key whose ON state is
+    // the safe one, so FEATURE_FLAGS_FORCE_OFF selects it (`retrieve.ts`).
+    'ai.keyword-only-retrieval',
+    // P11.8 (owner ruling 2026-12-21): the national registration switch. No
+    // row until launch is the decided state — the LAUNCH CONSOLE
+    // (`POST /api/admin/launch`) writes it, through `upsertFeatureFlag`, and
+    // a hand-inserted row would be a launch nobody recorded in the `launch`
+    // chain. Once launch has run the row exists for good (a rollback writes it
+    // back to its snapshot rather than deleting it), so this entry then shows
+    // under `staleDormantEntries` and is deleted in a follow-up.
+    'auth.open-registration',
     'auth.scim',
     'auth.tenant-sso',
     // OD32 (owner ruling 2026-12-21): notice scoring stays off until the

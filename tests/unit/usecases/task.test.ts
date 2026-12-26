@@ -30,6 +30,12 @@
  *   6. Audit emit on every state change.
  */
 
+// What a delete does to the store is proved against a database, in
+// tests/integration/stock-use-sync.test.ts.
+jest.mock('@/app-layer/usecases/stock-use-sync', () => ({
+    lockUsesOfTasks: jest.fn().mockResolvedValue([]),
+    syncInputConsumption: jest.fn().mockResolvedValue({}),
+}));
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: jest.fn(),
 }));
@@ -166,19 +172,27 @@ const mockSummary = createBulkTaskSummaryNotification as jest.MockedFunction<
 /**
  * The transaction double the BULK emit paths need.
  *
- * Both read back what they wrote — the ids that carry the new assignee, or the
- * assignee of every affected row — because `updateMany` returns a count and
- * can match fewer rows than the caller asked for (#2103). And the summary
- * resolves the recipient's language, so `user.findUnique` is on the path too.
+ * Both read the rows the farm actually has before writing, because `updateMany`
+ * returns a count and can match fewer rows than the caller asked for (#2103). And the summary
+ * resolves the recipient's language, so the membership read is on the path too.
  */
 function bulkTx(opts: {
     tasks?: Array<{ id: string; assigneeUserId?: string | null }>;
     uiLanguage?: string | null;
 }) {
+    mockListByIds.mockResolvedValue(
+        (opts.tasks ?? []).map((t) => ({
+            id: t.id, status: 'OPEN', createdByUserId: 'actor', assigneeUserId: t.assigneeUserId ?? null,
+        })) as never,
+    );
     return {
         ...TX,
-        task: { findMany: jest.fn().mockResolvedValue(opts.tasks ?? []) },
-        user: { findUnique: jest.fn().mockResolvedValue({ uiLanguage: opts.uiLanguage ?? 'bg' }) },
+        tenantMembership: {
+            ...TX.tenantMembership,
+            findFirst: jest.fn(async (a: { where: { userId: string } }) => ({
+                user: { id: a.where.userId, uiLanguage: opts.uiLanguage ?? 'bg' },
+            })),
+        },
     };
 }
 
@@ -652,10 +666,10 @@ describe('deleteTask', () => {
         expect(mockRunInTx).not.toHaveBeenCalled();
     });
 
-    it('deletes the row (children cascade) and emits TASK_DELETED audit', async () => {
+    it('flags the row deleted and emits TASK_DELETED audit', async () => {
         const del = jest.fn().mockResolvedValue({});
         mockRunInTx.mockImplementationOnce(async (_ctx, fn) =>
-            fn({ ...TX, task: { delete: del } } as never),
+            fn({ ...TX, task: { updateMany: del } } as never),
         );
         // `createdByUserId` added by #2187: the delete is creator-or-admin now,
         // and this fixture predates the rule. An EDITOR is write-but-not-admin,
@@ -673,7 +687,10 @@ describe('deleteTask', () => {
 
         await deleteTask(makeRequestContext('EDITOR'), 't1');
 
-        expect(del).toHaveBeenCalledWith({ where: { id: 't1' } });
+        expect(del).toHaveBeenCalledWith({
+            where: { id: { in: ['t1'] }, tenantId: 'tenant-1', deletedAt: null },
+            data: { deletedAt: expect.any(Date), deletedByUserId: 'user-1' },
+        });
         expect(mockLog).toHaveBeenCalledWith(
             expect.anything(),
             expect.anything(),
@@ -684,7 +701,7 @@ describe('deleteTask', () => {
     it('throws notFound and never deletes when the task is missing', async () => {
         const del = jest.fn();
         mockRunInTx.mockImplementationOnce(async (_ctx, fn) =>
-            fn({ ...TX, task: { delete: del } } as never),
+            fn({ ...TX, task: { updateMany: del } } as never),
         );
         mockGetById.mockResolvedValueOnce(null as never);
 
@@ -700,8 +717,7 @@ describe('deleteTask — creator-or-admin (#2187)', () => {
      * The asymmetry this closes: #2169 gated EDIT on creator-or-admin and left
      * DELETE on any-writer, so the rule read "you may not change my task, but
      * you may delete it" — the weaker permission guarding the more destructive
-     * verb. And the delete is HARD: the sibling test above is named "deletes
-     * the row (children cascade)".
+     * verb.
      *
      * EDITOR is the persona that makes these cases mean anything — `canWrite`
      * true, `canAdmin` false — because every OWNER/ADMIN case passes through
@@ -709,7 +725,7 @@ describe('deleteTask — creator-or-admin (#2187)', () => {
      */
     const txWith = (del: jest.Mock) =>
         mockRunInTx.mockImplementationOnce(async (_ctx, fn) =>
-            fn({ ...TX, task: { delete: del } } as never),
+            fn({ ...TX, task: { updateMany: del } } as never),
         );
 
     it('the CREATOR may delete without being an admin', async () => {
@@ -726,7 +742,10 @@ describe('deleteTask — creator-or-admin (#2187)', () => {
         } as never);
 
         await deleteTask(makeRequestContext('EDITOR'), 't1');
-        expect(del).toHaveBeenCalledWith({ where: { id: 't1' } });
+        expect(del).toHaveBeenCalledWith({
+            where: { id: { in: ['t1'] }, tenantId: 'tenant-1', deletedAt: null },
+            data: { deletedAt: expect.any(Date), deletedByUserId: 'user-1' },
+        });
     });
 
     it('a WRITER who did not create it is REFUSED, and nothing is deleted', async () => {
@@ -765,15 +784,11 @@ describe('deleteTask — creator-or-admin (#2187)', () => {
         // farmer "you lack permission" when the truth is "this is not yours"
         // points them at the wrong remedy.
         //
-        // Note the role refusal is an UNCODED `forbidden()` — plain
-        // `FORBIDDEN` — unlike the treatment path's `WRITE_FORBIDDEN_FOR_ROLE`.
-        // I expected the coded one here and was wrong. So the pair is
-        // distinguishable, but only because the NEW code is specific; the old
-        // one still says nothing a client can switch on. Out of scope to
-        // change, and asserted as it IS rather than as it should be.
+        // Coded since the offline queue began reading codes: a bare FORBIDDEN
+        // is also what somebody with no membership gets.
         await expect(
             deleteTask(makeRequestContext('READER'), 't1'),
-        ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        ).rejects.toMatchObject({ code: 'WRITE_FORBIDDEN_FOR_ROLE' });
     });
 });
 
@@ -785,7 +800,7 @@ describe('bulkDeleteTask — all-or-nothing (#2187)', () => {
      */
     const txWith = (findMany: jest.Mock, deleteMany: jest.Mock) =>
         mockRunInTx.mockImplementationOnce(async (_ctx, fn) =>
-            fn({ ...TX, task: { findMany, deleteMany } } as never),
+            fn({ ...TX, task: { findMany, updateMany: deleteMany } } as never),
         );
 
     const row = (id: string, by: string) => ({
@@ -878,7 +893,7 @@ describe('bulkDeleteTask — all-or-nothing (#2187)', () => {
 describe('deleteTask — a treatment share is refused (#2220)', () => {
     const txWith = (del: jest.Mock) =>
         mockRunInTx.mockImplementationOnce(async (_ctx, fn) =>
-            fn({ ...TX, task: { delete: del } } as never),
+            fn({ ...TX, task: { updateMany: del } } as never),
         );
 
     const row = (over: Record<string, unknown> = {}) => ({
@@ -921,7 +936,10 @@ describe('deleteTask — a treatment share is refused (#2220)', () => {
         mockGetById.mockResolvedValueOnce(row() as never);
 
         await deleteTask(makeRequestContext('OWNER'), 't1');
-        expect(del).toHaveBeenCalledWith({ where: { id: 't1' } });
+        expect(del).toHaveBeenCalledWith({
+            where: { id: { in: ['t1'] }, tenantId: 'tenant-1', deletedAt: null },
+            data: { deletedAt: expect.any(Date), deletedByUserId: 'user-1' },
+        });
     });
 
     it('the PERMISSION refusal wins when both apply', async () => {
@@ -966,7 +984,7 @@ describe('deleteTask — a treatment share is refused (#2220)', () => {
 describe('bulkDeleteTask — treatment shares refuse the WHOLE call (#2220)', () => {
     const txWith = (findMany: jest.Mock, deleteMany: jest.Mock) =>
         mockRunInTx.mockImplementationOnce(async (_ctx, fn) =>
-            fn({ ...TX, task: { findMany, deleteMany } } as never),
+            fn({ ...TX, task: { findMany, updateMany: deleteMany } } as never),
         );
 
     const row = (id: string, grp: string | null) => ({

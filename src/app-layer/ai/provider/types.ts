@@ -150,9 +150,8 @@ export interface AiCompleteOptions<T = unknown> {
      * replacement field to forward this to. `ClaudeProvider` therefore drops
      * it rather than sending a parameter the API would reject.
      *
-     * It is still honoured by `OpenAiCompatibleProvider` and by the
-     * OpenRouter call in `llm-client.ts`, which is why the option stays on
-     * this shared type instead of being deleted.
+     * It is still honoured by `OpenAiCompatibleProvider`, which is why the
+     * option stays on this shared type instead of being deleted.
      *
      * So a caller setting this gets different behaviour per provider. That is
      * stated here because the alternative — a field that looks universal and
@@ -171,6 +170,29 @@ export interface AiCompleteOptions<T = unknown> {
      * timeout). Provider-agnostic — honoured by both backends.
      */
     signal?: AbortSignal;
+    /**
+     * Is this answer fit to keep in the response cache? Read by
+     * `completeWithRouting` and ignored by the providers.
+     *
+     * A caller that checks an answer AFTER the call and refuses some must say
+     * so here, or a refused answer is cached and every press for the next hour
+     * is answered with it without reaching the model (#3787: two refusals
+     * blocked «Обясни» for an hour while the screen said «опитайте след
+     * малко»). A cached answer this refuses is ignored on the way out too.
+     */
+    // Method syntax on purpose: a property typed `(c: AiCompletion<T>) => …`
+    // makes the options invariant in T, and every `AiCompleteOptions<T>` →
+    // `AiCompleteOptions<unknown>` hand-off (cache, providers) stops compiling.
+    cacheIf?(completion: AiCompletion<T>): boolean;
+    /**
+     * MEASUREMENT ONLY: told once, on success, which model answered (a failover
+     * answers with another one than the route's first) and whether the answer
+     * came from the response cache. For a cached answer the model is the key it
+     * is filed under, the route's first. `usage` is that call's tokens, so a run
+     * can add up what it spent. Read by `completeWithRouting`, ignored
+     * by the providers; only the answer-grading eval passes it.
+     */
+    onAnswered?(by: { model: string; cacheHit: boolean; usage: AiUsage | undefined }): void;
 
     // ── Guardrail hints (feat/ai-guardrails) ─────────────────────────
     // Consumed by `completeWithRouting`, ignored by the providers. All
@@ -218,7 +240,13 @@ export interface AiUsage {
      */
     promptTokens: number;
     completionTokens: number;
-    /** `promptTokens + completionTokens`, and so also full-rate only. */
+    /**
+     * `promptTokens + completionTokens`, and so also full-rate only. This is
+     * the figure the monthly budget sums, and cached prompt tokens are left out
+     * of it on purpose: they are the assistant's own fixed prefix, the same for
+     * every farm, and the budget's size was derived without them. What they
+     * cost is in `costMicros`.
+     */
     totalTokens: number;
     /**
      * Prompt tokens served FROM the cache, billed at ~0.1× (#2669).
@@ -276,8 +304,8 @@ export interface AiEmbedOptions {
      * timeout and NO retries. Retrieval sets it, because an advisor question
      * waits on the query embedding and falls back to keyword search when it
      * fails; without a deadline the SDK default (10 minutes, 2 retries) would
-     * hold the question behind a hung embedding server. Ingestion leaves it
-     * unset: a batch job may wait.
+     * hold the question behind a hung embedding server. The `embed-chunks` job
+     * sets a long one; the operator-run corpus ingest leaves it unset.
      */
     timeoutMs?: number;
 }
@@ -307,13 +335,15 @@ export interface AiProvider {
 /**
  * What decides the vector a query embeds to — the embedding cache's key
  * (`embeddingCacheIdentity()` in ./index.ts says why each part is there).
- * `dimensions` is the width REQUESTED of the backend, `null` when none is.
+ * `dimensions` is the width REQUESTED of the backend, `null` when none is;
+ * `revision` is `AI_EMBED_REVISION`, `null` when it is not set.
  */
 export interface EmbeddingCacheIdentity {
     backend: AiBackend;
     model: string;
     dimensions: number | null;
     queryPrefix: string;
+    revision: string | null;
 }
 
 /** Construction config for the OpenAI-compatible provider. */

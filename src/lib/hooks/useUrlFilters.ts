@@ -1,12 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useState, useRef } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { useCallback, useEffect, useLayoutEffect, useState, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
+
+import { useReplaceSearch } from './use-replace-search';
 
 /**
  * URL-driven filter state hook.
  *
- * Reads initial values from the browser URL, syncs changes back via router.replace().
+ * Reads its values from the browser URL, follows it when a link or Back changes it,
+ * and syncs changes back via router.replace().
  * Resets `cursor` when any filter changes.
  *
  * @param keys – URL param keys this hook manages
@@ -15,15 +18,15 @@ import { usePathname, useRouter } from 'next/navigation';
  *   is unavailable), ensuring correct hydration and eliminating the empty-state
  *   flash that occurs when client components hydrate inside RSC pages.
  *
- * NOTE: Uses window.location instead of useSearchParams() to avoid requiring
- * a Suspense boundary (which breaks Next.js client-side navigation in layouts).
+ * NOTE: useSearchParams() needs a Suspense boundary on a page that is rendered at
+ * build time. The pages that use this hook are rendered per request.
  */
 export function useUrlFilters(
     keys: string[],
     serverFilters?: Record<string, string>,
 ) {
-    const router = useRouter();
-    const pathname = usePathname();
+    const replaceSearch = useReplaceSearch();
+    const searchParams = useSearchParams();
 
     // Read from browser URL (safe for client components)
     const readFromUrl = useCallback((): Record<string, string> => {
@@ -50,40 +53,38 @@ export function useUrlFilters(
         filtersRef.current = filters;
     }, [filters]);
 
-    // Hydration sync: during SSR readFromUrl() returns serverFilters or {}.
-    // React reuses that state during hydration. This effect re-reads from the
-    // actual URL on mount so filters are correct after server-component rendering.
-    useEffect(() => {
-        const fromUrl = readFromUrl();
-        const serialized = JSON.stringify(fromUrl);
-        const currentSerialized = JSON.stringify(filtersRef.current);
-        if (serialized !== currentSerialized) {
-            filtersRef.current = fromUrl;
-            setFilters(fromUrl);
-        }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    const seenAddress = useRef<string | null>(null);
+    const followUrl = useCallback(() => {
+        seenAddress.current = window.location.search;
+        const next = readFromUrl();
+        // Our own write landing, or another part of the address changing,
+        // leaves the values as they are.
+        if (keys.every((key) => next[key] === filtersRef.current[key])) return;
+        filtersRef.current = next;
+        setFilters(next);
+    }, [keys, readFromUrl]);
+
+    // On mount, because the server's values can differ from the address, and
+    // then whenever the address changes, such as a link to this page while it
+    // is open (#3903). Only when it CHANGES: while a write of ours is on its
+    // way, the address is behind the values.
+    useLayoutEffect(() => {
+        if (window.location.search !== seenAddress.current) followUrl();
+    }, [searchParams, followUrl]);
 
     // Push filters to URL
     const pushToUrl = useCallback(
-        (newFilters: Record<string, string>) => {
-            if (typeof window === 'undefined') return;
-            const params = new URLSearchParams(window.location.search);
-            // Remove cursor when filters change
-            params.delete('cursor');
-
-            for (const key of keys) {
-                if (newFilters[key]) {
-                    params.set(key, newFilters[key]);
-                } else {
-                    params.delete(key);
+        (newFilters: Record<string, string>) =>
+            replaceSearch((params) => {
+                for (const key of keys) {
+                    if (newFilters[key]) {
+                        params.set(key, newFilters[key]);
+                    } else {
+                        params.delete(key);
+                    }
                 }
-            }
-
-            const qs = params.toString();
-            router.replace(`${pathname}${qs ? `?${qs}` : ''}`, { scroll: false });
-        },
-        [router, pathname, keys],
+            }),
+        [replaceSearch, keys],
     );
 
     // Set a single filter value
@@ -107,22 +108,14 @@ export function useUrlFilters(
     const clearFilters = useCallback(() => {
         filtersRef.current = {};
         setFilters({});
-        if (typeof window === 'undefined') return;
-        const params = new URLSearchParams(window.location.search);
-        for (const key of keys) params.delete(key);
-        params.delete('cursor');
-        const qs = params.toString();
-        router.replace(`${pathname}${qs ? `?${qs}` : ''}`, { scroll: false });
-    }, [router, pathname, keys]);
+        pushToUrl({});
+    }, [pushToUrl]);
 
     // Sync from URL on popstate (browser back/forward)
     useEffect(() => {
-        const handlePopState = () => {
-            setFilters(readFromUrl());
-        };
-        window.addEventListener('popstate', handlePopState);
-        return () => window.removeEventListener('popstate', handlePopState);
-    }, [readFromUrl]);
+        window.addEventListener('popstate', followUrl);
+        return () => window.removeEventListener('popstate', followUrl);
+    }, [followUrl]);
 
     const hasActiveFilters = Object.keys(filters).length > 0;
 

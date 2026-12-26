@@ -1,7 +1,7 @@
 import { getTranslations } from 'next-intl/server';
-import { formatDate } from '@/lib/format-date';
+import { getDateFormat } from '@/lib/i18n/get-date-format';
 import { notFound } from 'next/navigation';
-import { auth } from '@/auth';
+import { getTenantCtx } from '@/app-layer/context';
 import { resolveTenantContext } from '@/lib/tenant-context';
 import prisma from '@/lib/prisma';
 import { BillingActions } from './BillingActions';
@@ -29,18 +29,19 @@ export default async function BillingPage({
     const { tenantSlug } = await params;
     const t = await getTranslations('admin.billing');
     const tPastDue = await getTranslations('billing.pastDue');
+    const { formatDate } = await getDateFormat();
 
-    const session = await auth();
-    if (!session?.user?.id) notFound();
-
+    // The admin layout decides only what is DISPLAYED (it is a client
+    // component), and this page reads its rows on the server, so they would be
+    // in the response for any member. Same permission as `/billing/*`.
     let tenantCtx;
     try {
-        tenantCtx = await resolveTenantContext({ tenantSlug }, session.user.id);
+        const ctx = await getTenantCtx({ tenantSlug });
+        if (!ctx.appPermissions.admin.manage) notFound();
+        tenantCtx = await resolveTenantContext({ tenantSlug }, ctx.userId);
     } catch {
         notFound();
     }
-
-
 
     // Fetch billing account
     const billingAccount = await prisma.billingAccount.findUnique({

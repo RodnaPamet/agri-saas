@@ -51,12 +51,18 @@ export const TRACE_MAX_DEPTH = 12;
 /** Links the walk USES from one level read; it reads one more to see a cut. */
 export const TRACE_LEVEL_LINK_CAP = 500;
 
-export type TraceTruncationReason = 'DEPTH' | 'WIDTH';
+/**
+ * `DEPTH` and `WIDTH` are the walk's own bounds. `DERIVATION` is added by
+ * `traceLot`: a harvest reached upstream had more input lots than one harvest
+ * links, so the links this walk follows were already short. So is `MISSING_LOT`:
+ * a lot was reached whose own record was not found.
+ */
+export type TraceTruncationReason = 'DEPTH' | 'WIDTH' | 'DERIVATION' | 'MISSING_LOT';
 
 export interface TraceDirectionCompleteness {
     /** `COMPLETE`: every reachable lot in this direction was read. `TRUNCATED`: at least one bound cut the walk. */
     status: 'COMPLETE' | 'TRUNCATED';
-    /** Empty when `COMPLETE`; each bound that cut the walk, once, in the order `DEPTH`, `WIDTH`. */
+    /** Empty when `COMPLETE`; each cut, once, in the order `DEPTH`, `WIDTH`, `DERIVATION`, `MISSING_LOT`. */
     reasons: TraceTruncationReason[];
 }
 

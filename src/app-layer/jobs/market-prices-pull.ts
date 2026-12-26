@@ -13,7 +13,7 @@
  *                  is unset. Respects the 25 req/day free budget (2 requests)
  *                  with linear backoff on a rate-limit signal.
  *   • 'listings' — k-anonymised WEEKLY median over ALL tenants' ACTIVE
- *                  ExchangeListings (≥3 distinct tenants per group). See
+ *                  ExchangeListings (≥3 distinct sellers per group). See
  *                  src/lib/market/listings-index.ts.
  *
  * These GLOBAL cache tables carry no tenantId and no RLS (like SoilSample), so
@@ -90,7 +90,7 @@ export interface MarketPricesPullResult {
 /** The Prisma delegates this job touches (global cache tables + listings). */
 type MarketDbClient = Pick<
     PrismaClient,
-    'marketPriceSeries' | 'marketPricePoint' | 'exchangeListing'
+    'marketPriceSeries' | 'marketPricePoint' | 'exchangeListing' | 'tenantMembership'
 >;
 
 /** Injectable seams so tests can drive the pull without real network / prod DB. */
@@ -647,12 +647,18 @@ async function pullListings(
     //            past-expiry rows, so the index was computed from a SUPERSET of
     //            what the marketplace shows — a farmer could not reconcile the
     //            published median against any listing visible on the board.
+    //   - hidden: the other two conditions of that same browse read. A listing
+    //            a moderator removed, or whose seller asked to be deleted, is
+    //            off the board, so it sets no price.
     const listings = await db.exchangeListing.findMany({
         where: {
             status: 'ACTIVE',
             pricePerTonne: { not: null },
             side: 'SELL',
             kind: 'CULTURE',
+            suppressedForDeletionAt: null,
+            hiddenForSuspensionAt: null,
+            removedByModerationAt: null,
             OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
         },
         select: { commodity: true, pricePerTonne: true, priceCurrency: true, sellerTenantId: true },
@@ -665,11 +671,25 @@ async function pullListings(
         take: MAX_LISTINGS,
     });
 
+    const ownersByFarm = new Map<string, string[]>();
+    if (listings.length > 0) {
+        const owners = await db.tenantMembership.findMany({
+            where: {
+                tenantId: { in: [...new Set(listings.map((l) => l.sellerTenantId))] },
+                role: 'OWNER',
+                status: 'ACTIVE',
+            },
+            select: { tenantId: true, userId: true },
+        });
+        for (const o of owners) ownersByFarm.set(o.tenantId, [...(ownersByFarm.get(o.tenantId) ?? []), o.userId]);
+    }
+
     const rows: ListingPriceRow[] = listings.map((l) => ({
         commodity: l.commodity,
         pricePerTonne: Number(l.pricePerTonne),
         priceCurrency: l.priceCurrency,
         sellerTenantId: l.sellerTenantId,
+        sellerOwnerIds: ownersByFarm.get(l.sellerTenantId) ?? [],
     }));
 
     const groups = computeListingsMedianIndex(rows);
@@ -709,7 +729,7 @@ async function pullListings(
         label: 'Own-listings median',
         date: week,
         price: g.median,
-        // Only the distinct-tenant count — never a listing id or tenant id.
+        // Only the distinct-seller count — never a listing id or tenant id.
         meta: { count: g.count } as Prisma.InputJsonValue,
     }));
 

@@ -31,6 +31,8 @@
 export interface ChannelAuthor {
     displayName: string | null;
     farmName: string | null;
+    /** The farm's PUBLISHED page (#3043) — what «Пиши» is addressed to. */
+    farmHandle?: string | null;
 }
 
 /**

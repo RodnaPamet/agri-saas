@@ -8,14 +8,21 @@ import {
     resetRateLimitDistributed,
 } from '@/lib/security/rate-limit-middleware';
 import { resolveChallengeTenantId, verifyMfaChallenge } from '@/app-layer/usecases/mfa-challenge';
+import { recordSecondFactor } from '@/lib/security/session-tracker';
 import { env } from '@/env';
 import { jsonResponse } from '@/lib/api-response';
+
+/** This session cannot hold the answer; a fresh sign-in can. */
+function signInAgain() {
+    return jsonResponse({ success: false, error: 'session_not_tracked' }, { status: 401 });
+}
 
 /**
  * POST /api/t/[tenantSlug]/security/mfa/challenge/verify
  *
  * Verifies a TOTP code during the MFA challenge (login flow).
- * On success, clears the mfaPending flag by updating lastChallengeAt.
+ * On success, records the factor on the CALLER'S session (web cookie or phone
+ * bearer), which is what the next claim read clears `mfaPending` from.
  *
  * Rate limited: 5 attempts per 15 min, 5 min lockout.
  *
@@ -56,6 +63,13 @@ export const POST = withApiErrorHandling(async (
     if (!tenantId) {
         return jsonResponse({ error: 'No tenant context' }, { status: 400 });
     }
+
+    // The factor is recorded on the session's row. A session with none (its row
+    // could not be written at sign-in, or it predates session tracking) has
+    // nowhere to keep the answer, so a correct code would leave it held: ask
+    // for a new sign-in before spending the person's code.
+    const sessionId = session.user.userSessionId;
+    if (!sessionId) return signInAgain();
 
     // ── Rate Limit Check ────────────────────────────────────────────
     const rateLimitKey = `mfa-challenge:${userId}`;
@@ -98,6 +112,13 @@ export const POST = withApiErrorHandling(async (
             error: result.message,
             remaining: result.remaining,
         });
+    }
+
+    if (
+        !result.enrollmentId
+        || !(await recordSecondFactor({ sessionId, userId, enrollmentId: result.enrollmentId }))
+    ) {
+        return signInAgain();
     }
 
     // Reset rate limit on success

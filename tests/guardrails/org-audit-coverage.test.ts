@@ -5,7 +5,8 @@
  * evidence path:
  *
  *   1. Every usecase file that MUTATES `OrgMembership`
- *      (`{prisma|tx|db}.orgMembership.{create|update|delete}`) MUST
+ *      (`{prisma|tx|db}.orgMembership.{create|update|delete}`, or raw
+ *      SQL that INSERTs, UPDATEs or DELETEs "OrgMembership") MUST
  *      also emit org audit via `appendOrgAuditEntry(...)` (or its
  *      file-local wrapper that fans into it). Without this, an org
  *      privilege change can land without a durable, immutable
@@ -29,6 +30,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+import { REGISTRY_BY_MODEL } from '@/lib/privacy/personal-data-registry';
+
 import { collectSourceFiles } from '../helpers/collect-files';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -37,23 +40,42 @@ const ENUMS_FILE = path.join(REPO_ROOT, 'prisma/schema/enums.prisma');
 
 // ─── 1) Discovery — usecases that mutate OrgMembership ─────────────
 
-const ORG_MEMBERSHIP_MUTATION_RE =
-    /\b(?:prisma|tx|db)\.orgMembership\.(?:create|update|delete|upsert|createMany|updateMany|deleteMany)\b/;
+/**
+ * A write to one model, through the ORM or in raw SQL (#3822). The table is
+ * quoted, as Postgres requires for a mixed-case name; the quote may be escaped
+ * and the schema named. Case-insensitive for the SQL keywords, which also lets
+ * `OrgInvite` match the `orgInvite` delegate.
+ */
+const mutationOf = (model: string): RegExp =>
+    new RegExp(
+        String.raw`\b(?:prisma|tx|db)\.${model}\.(?:create|update|delete|upsert|createMany|updateMany|deleteMany)\b` +
+        String.raw`|\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:ONLY\s+)?(?:\\?"?public\\?"?\.)?\\?"${model}\\?"`,
+        'i',
+    );
+
+const ORG_MEMBERSHIP_MUTATION_RE = mutationOf('OrgMembership');
 
 // Epic D — invitation lifecycle mutations also need audit coverage.
-const ORG_INVITE_MUTATION_RE =
-    /\b(?:prisma|tx|db)\.orgInvite\.(?:create|update|delete|upsert|createMany|updateMany|deleteMany)\b/;
+const ORG_INVITE_MUTATION_RE = mutationOf('OrgInvite');
 
 const APPEND_ORG_AUDIT_RE = /\bappendOrgAuditEntry\s*\(/;
 
 /**
  * Files that mutate OrgMembership but legitimately don't need to
  * emit org audit (e.g. read-only helpers, schema-management
- * scripts). Must include a `reason`. Empty today — every mutation
- * path is privilege-affecting and must audit.
+ * scripts). Must include a `reason`.
  */
 const EXEMPT_FILES: ReadonlyArray<{ file: string; reason: string }> = [
-    // No exemptions today.
+    {
+        file: 'src/app-layer/usecases/account-erasure.ts',
+        reason:
+            'Deletes the invitations addressed to a person whose account is being erased. ' +
+            'No privilege is granted or removed (an unredeemed invite gives none), and an ' +
+            'org audit row about it would record the very address the erasure removes. ' +
+            'NOT covered by that reason: the same file also ends the person\'s OrgMembership ' +
+            'rows, through its registry loop, with no org audit entry. This scan cannot see ' +
+            'that write (the delegate is looked up by name), so passing here says nothing about it.',
+    },
 ];
 
 /**
@@ -111,7 +133,7 @@ function findOrgInviteMutators(): { file: string; relPath: string; src: string }
  * Is this file exempt from the org-audit requirement?
  *
  * The list is a parameter with a default rather than a closed-over const, so
- * the behaviour can be exercised while EXEMPT_FILES is empty. Without that,
+ * the behaviour can be exercised whatever EXEMPT_FILES holds. With an empty list,
  * `isExempt` returns false for every input, `return false` reproduces it
  * exactly, and there is no assertion that can tell the real implementation
  * from a gutted one — which is what `selector-teeth` reported (#971).
@@ -154,31 +176,63 @@ function readAllUsecaseSources(): string {
 // ─── Tests ────────────────────────────────────────────────────────
 
 describe('Epic B — org audit coverage guardrail', () => {
-    it('control: the exemption mechanism selects, and is empty today', () => {
-        // `selector-teeth` (#971) reported `isExempt` surviving every FALSY
-        // gut. That is not a hole, and it is barely a mutation: EXEMPT_FILES
-        // is empty ("No exemptions today"), so the real function already
-        // returns false for every input. Gutting it to `false` reproduces
-        // the original behaviour exactly.
-        //
-        // The truthy direction — the dangerous one, where every hit is waved
-        // through — is already caught by the ratchets below.
-        //
-        // So this pins the MECHANISM rather than today's emptiness: the
-        // moment an exemption is added, it must match that file and only
-        // that file. A collapsed `isExempt` would otherwise exempt the whole
-        // scan the first time the list gains an entry.
-        // An honest record of today: nothing is exempt.
-        expect(EXEMPT_FILES).toEqual([]);
+    it('control: the exemption mechanism selects, and the list is the known one', () => {
+        // Pinned exactly: an exemption is a decision about compliance
+        // evidence, so adding one has to change this line too.
+        expect(EXEMPT_FILES.map((e) => e.file)).toEqual([
+            'src/app-layer/usecases/account-erasure.ts',
+        ]);
+        // It covers invitations only: an exempt file that wrote memberships
+        // where the scan can see it would be hiding a privilege change.
+        for (const { file } of EXEMPT_FILES) {
+            const src = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
+            expect(ORG_INVITE_MUTATION_RE.test(src)).toBe(true);
+            expect(ORG_MEMBERSHIP_MUTATION_RE.test(src)).toBe(false);
+        }
+        // Where it can't: account erasure ends memberships through a delegate
+        // looked up by name. While the registry says so, the exemption does too.
+        expect(REGISTRY_BY_MODEL.get('OrgMembership')?.action).toBe('DELETE_ROW');
+        expect(EXEMPT_FILES[0]!.reason).toContain('OrgMembership');
         expect(isExempt('src/anything/at/all.ts')).toBe(false);
 
         // And the MECHANISM, exercised through `isExempt` itself against a
         // probe list. This is the assertion that has teeth: a collapsed
         // `isExempt` fails the first line, where asserting only against the
-        // empty real list could not tell it from the original.
+        // real list alone could not tell it from the original.
         const probe = [{ file: 'src/probe/only.ts', reason: 'control' }];
         expect(isExempt('src/probe/only.ts', probe)).toBe(true);
         expect(isExempt('src/probe/other.ts', probe)).toBe(false);
+    });
+
+    it('control: a raw-SQL write is selected, a raw-SQL read is not (#3822)', () => {
+        const writes = (table: string) => [
+            `await tx.$executeRaw\`DELETE FROM "${table}" WHERE "id" = \${id}\`;`,
+            `tx.$executeRaw\`\n    delete from\n        "${table}"\``,
+            `tx.$executeRaw\`UPDATE "${table}" SET "role" = 'ORG_ADMIN'\``,
+            `tx.$executeRaw\`INSERT INTO "public"."${table}" ("id") VALUES (1)\``,
+            `prisma.$executeRawUnsafe("DELETE FROM \\"${table}\\"")`,
+        ];
+        for (const src of writes('OrgInvite')) {
+            expect([src, ORG_INVITE_MUTATION_RE.test(src)]).toEqual([src, true]);
+            expect([src, ORG_MEMBERSHIP_MUTATION_RE.test(src)]).toEqual([src, false]);
+        }
+        for (const src of writes('OrgMembership')) {
+            expect([src, ORG_MEMBERSHIP_MUTATION_RE.test(src)]).toEqual([src, true]);
+        }
+
+        const reads = [
+            `SELECT count(*) FROM "OrgMembership" m WHERE m."userId" = $1`,
+            `SELECT 1 FROM "OrgInvite" FOR UPDATE`,
+            `DELETE FROM "TenantInvite" WHERE lower("email") = lower($1)`,
+        ];
+        for (const src of reads) {
+            expect([src, ORG_MEMBERSHIP_MUTATION_RE.test(src) || ORG_INVITE_MUTATION_RE.test(src)]).toEqual([src, false]);
+        }
+
+        // And the real one: account erasure deletes invitations in raw SQL.
+        expect(findOrgInviteMutators().map((h) => h.relPath)).toContain(
+            'src/app-layer/usecases/account-erasure.ts',
+        );
     });
 
     it('discovers at least one OrgMembership-mutating usecase (sanity)', () => {
@@ -197,11 +251,9 @@ describe('Epic B — org audit coverage guardrail', () => {
         '%s emits appendOrgAuditEntry alongside its OrgMembership mutation',
         (relPath, hit) => {
             if (!APPEND_ORG_AUDIT_RE.test(hit.src)) {
-                const exemptHint = EXEMPT_FILES.length === 0
-                    ? '\n\n  (No exemptions exist today. Every OrgMembership ' +
-                      'mutation is a privilege-affecting change that must leave ' +
-                      'durable audit evidence under SOC 2 CC6.1.)'
-                    : '';
+                const exemptHint =
+                    '\n\n  (Every OrgMembership mutation is a privilege-affecting ' +
+                    'change that must leave durable audit evidence under SOC 2 CC6.1.)';
                 throw new Error(
                     [
                         `Org audit coverage gap.`,

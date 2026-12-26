@@ -56,18 +56,12 @@ export interface MzhFetchOptions {
 
 async function get(url: string, opts: MzhFetchOptions, accept: string): Promise<Response> {
     const doFetch = opts.fetchImpl ?? fetch;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? FETCH_TIMEOUT_MS);
-    let response: Response;
-    try {
-        response = await doFetch(url, {
-            method: 'GET',
-            headers: { Accept: accept },
-            signal: controller.signal,
-        });
-    } finally {
-        clearTimeout(timer);
-    }
+    // Not a timer cleared once headers arrive: the deadline covers the body too.
+    const response = await doFetch(url, {
+        method: 'GET',
+        headers: { Accept: accept },
+        signal: AbortSignal.timeout(opts.timeoutMs ?? FETCH_TIMEOUT_MS),
+    });
     if (!response.ok) {
         throw new Error(`МЗХ ${response.status} for ${url}`);
     }

@@ -203,14 +203,13 @@ describe('SSO Config Schemas', () => {
             expect(result.emailDomains).toEqual(['acme.com']);
         });
 
-        it('defaults isEnabled and isEnforced to false', () => {
+        it('defaults isEnabled to false', () => {
             const result = UpsertSsoConfigInput.parse({
                 name: 'Okta',
                 type: 'SAML',
                 config: { metadataUrl: 'https://idp.example.com/metadata' },
             });
             expect(result.isEnabled).toBe(false);
-            expect(result.isEnforced).toBe(false);
         });
 
         it('accepts an id for update operations', () => {

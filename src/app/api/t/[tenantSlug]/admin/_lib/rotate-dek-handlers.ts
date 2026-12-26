@@ -16,8 +16,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { rotateTenantDek } from '@/lib/security/tenant-key-manager';
 import { getQueue } from '@/app-layer/jobs/queue';
-import { logEvent } from '@/app-layer/events/audit';
-import { prisma } from '@/lib/prisma';
+import { logEventStandalone } from '@/app-layer/events/audit';
 import type { RequestContext } from '@/app-layer/types';
 
 /**
@@ -40,7 +39,7 @@ export async function rotateDekPostHandler(
     // User-facing audit row — captures attribution for the moment
     // the DEK was swapped (the security-relevant event, distinct
     // from the sweep job's STARTED/COMPLETED entries).
-    await logEvent(prisma, ctx, {
+    await logEventStandalone(ctx, {
         action: 'TENANT_DEK_ROTATED',
         entityType: 'TenantKey',
         entityId: tenantId,
@@ -88,20 +87,12 @@ export async function rotateDekGetHandler(
 
     const queue = getQueue();
     const job = await queue.getJob(jobId);
-    if (!job) {
-        return NextResponse.json(
-            {
-                error: {
-                    code: 'NOT_FOUND',
-                    message: `No job with id ${jobId}`,
-                },
-            },
-            { status: 404 },
-        );
-    }
-
-    const payload = job.data as { tenantId?: string } | undefined;
-    if (payload?.tenantId && payload.tenantId !== ctx.tenantId) {
+    // Job ids are SEQUENTIAL and shared by every farm and every kind of job
+    // on the queue, so an id says nothing about whose it is. Only this
+    // route's own job, enqueued for this farm, is answerable; everything
+    // else, a payload naming no farm included, reads as not found.
+    const payload = job?.data as { tenantId?: string } | undefined;
+    if (!job || job.name !== 'tenant-dek-rotation' || payload?.tenantId !== ctx.tenantId) {
         return NextResponse.json(
             {
                 error: {

@@ -1,9 +1,11 @@
 import { Prisma, type PlantingStatus, type CropPlanStatus } from '@prisma/client';
 import { RequestContext } from '../types';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
 import { logEvent } from '../events/audit';
-import { createTask, addTaskLink } from './task';
+import { createTasksLinkedOnTx, type LinkedTaskInput } from './task';
+import { assertCanWriteTasks } from '../policies/task.policies';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { cachedListRead, bumpEntityCacheVersion } from '@/lib/cache/list-cache';
@@ -92,7 +94,7 @@ export async function listSeasons(ctx: RequestContext, opts: { take?: number } =
     );
 }
 
-export async function createSeason(ctx: RequestContext, input: CreateSeasonInput) {
+export async function createSeason(ctx: RequestContext, input: CreateSeasonInput, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
     const name = sanitizePlainText(input.name);
     if (!name) throw codedBadRequest('SEASON_NAME_REQUIRED', 'A season name is required.');
@@ -123,7 +125,13 @@ export async function createSeason(ctx: RequestContext, input: CreateSeasonInput
         );
     }
 
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'season',
+        body: { ...input },
+        read: (db, id) => db.season.findFirst({ where: { id, tenantId: ctx.tenantId, deletedAt: null } }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         const season = await db.season.create({
             data: {
                 tenantId: ctx.tenantId,
@@ -293,12 +301,18 @@ export interface CreateCropTypeInput {
     notes?: string | null;
 }
 
-export async function createCropType(ctx: RequestContext, input: CreateCropTypeInput) {
+export async function createCropType(ctx: RequestContext, input: CreateCropTypeInput, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
     const name = sanitizePlainText(input.name);
     if (!name) throw codedBadRequest('CROP_TYPE_NAME_REQUIRED', 'A crop name is required.');
 
-    const created = await runInTenantContext(ctx, async (db) => {
+    const created = await createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'crop-type',
+        body: { ...input },
+        read: (db, id) => db.cropType.findFirst({ where: { id, tenantId: ctx.tenantId, deletedAt: null } }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         const cropType = await db.cropType.create({
             data: {
                 tenantId: ctx.tenantId,
@@ -382,12 +396,18 @@ export interface CreateCropVarietyInput {
     notes?: string | null;
 }
 
-export async function createCropVariety(ctx: RequestContext, input: CreateCropVarietyInput) {
+export async function createCropVariety(ctx: RequestContext, input: CreateCropVarietyInput, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
     const name = sanitizePlainText(input.name);
     if (!name) throw codedBadRequest('VARIETY_NAME_REQUIRED', 'A variety name is required.');
 
-    const created = await runInTenantContext(ctx, async (db) => {
+    const created = await createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'crop-variety',
+        body: { ...input },
+        read: (db, id) => db.cropVariety.findFirst({ where: { id, tenantId: ctx.tenantId, deletedAt: null } }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         // Tenant-scope the parent crop type via the RLS-bound session.
         const cropType = await db.cropType.findFirst({
             where: { id: input.cropTypeId, tenantId: ctx.tenantId, deletedAt: null },
@@ -540,7 +560,7 @@ export async function getCropPlan(ctx: RequestContext, id: string) {
     });
 }
 
-export async function createCropPlan(ctx: RequestContext, input: CreateCropPlanInput) {
+export async function createCropPlan(ctx: RequestContext, input: CreateCropPlanInput, idempotencyKey?: string | null) {
     assertCanWrite(ctx);
     const name = sanitizePlainText(input.name);
     if (!name) throw codedBadRequest('CROP_PLAN_NAME_REQUIRED', 'A crop plan name is required.');
@@ -552,7 +572,13 @@ export async function createCropPlan(ctx: RequestContext, input: CreateCropPlanI
     }
     const notes = input.notes != null ? sanitizePlainText(input.notes) : null;
 
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'crop-plan',
+        body: { ...input },
+        read: (db, id) => db.cropPlan.findFirst({ where: { id, tenantId: ctx.tenantId, deletedAt: null }, include: CROP_PLAN_INCLUDE }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         // Validate the season + crop type (+ optional variety/location)
         // belong to the tenant before writing the plan.
         const season = await db.season.findFirst({
@@ -900,15 +926,15 @@ export async function advancePlantingStatusForLinks(
  *           it — its id, its actuals, its status). Only `PLANNED` rows
  *           whose succession is no longer part of the plan (it shrank)
  *           are deleted.
- *   4.      AFTER the tx commits, loop ALL the plan's plantings and
- *           create SOW / TRANSPLANT / HARVEST tasks via createTask +
- *           addTaskLink('PLANTING', …). createTask + addTaskLink each
- *           open their OWN tenant context (and createTask enqueues
- *           notifications), so they MUST run at the usecase level, not
- *           inside a raw db tx. The idempotency check is BATCHED (one
- *           taskLink query resolves whether a stage task already
- *           exists) — no read-in-loop, so a re-run creates zero
- *           duplicate tasks for rows that kept their id.
+ *   4.      AFTER the tx commits, create the missing SOW / TRANSPLANT /
+ *           HARVEST tasks, `TASK_BATCH_PLANTINGS` plantings at a time. Each
+ *           batch is ONE transaction that takes the plan's lock, reads which
+ *           stage tasks exist and creates the rest, so a re-run — or two
+ *           runs at once — creates no task twice.
+ *
+ * Both steps hold `pg_advisory_xact_lock` on the plan. Plantings have a unique
+ * index to fall back on; tasks have nothing of the kind, so for them the lock
+ * is the whole guarantee.
  */
 export async function generatePlantings(ctx: RequestContext, cropPlanId: string) {
     return traceAgUsecase('crop-planning.generatePlantings', ctx, () =>
@@ -916,11 +942,31 @@ export async function generatePlantings(ctx: RequestContext, cropPlanId: string)
     );
 }
 
+/**
+ * How many plantings' tasks go into one transaction: at most 75 tasks, each
+ * with its own audit row, which is well inside {@link GENERATE_TX_TIMEOUT_MS}.
+ * One transaction for a 365-succession plan would hold the farm's audit chain
+ * lock, and a pool connection, for over a thousand rows.
+ */
+const TASK_BATCH_PLANTINGS = 25;
+
+/** Above Prisma's 5 s: a year of daily successions refreshes 365 rows. */
+const GENERATE_TX_TIMEOUT_MS = 30_000;
+
+async function lockCropPlan(db: PrismaTx, ctx: RequestContext, cropPlanId: string): Promise<void> {
+    await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${ctx.tenantId}:crop-plan-generate:${cropPlanId}`}))`;
+}
+
 async function generatePlantingsImpl(ctx: RequestContext, cropPlanId: string) {
     assertCanWrite(ctx);
+    // Asked before anything is saved: the plantings commit on their own, ahead
+    // of the tasks, so a refusal at the task step would leave a sown plan with
+    // no work planned for it and an error on the screen.
+    assertCanWriteTasks(ctx, 'create');
 
     // ── Step 1 + 2 + 3: load, compute, persist plantings (one tx) ──
     const { plan, created } = await runInTenantContext(ctx, async (db) => {
+        await lockCropPlan(db, ctx, cropPlanId);
         const plan = await db.cropPlan.findFirst({
             where: { id: cropPlanId, tenantId: ctx.tenantId, deletedAt: null },
             include: {
@@ -1067,52 +1113,40 @@ async function generatePlantingsImpl(ctx: RequestContext, cropPlanId: string) {
         });
 
         return { plan, created };
-    });
+    }, { timeout: GENERATE_TX_TIMEOUT_MS });
 
-    // ── Step 4: auto-generate field tasks (outside the db tx) ──
-    //
-    // createTask + addTaskLink manage their own tenant context and
-    // createTask enqueues an assignment notification — neither can run
-    // inside the raw db tx above. Idempotency is BATCHED: pull every
-    // existing PLANTING task link for this plan's plantings in one read,
-    // build a Set of `${plantingId}:${stage}`, and skip any already
-    // present. This survives a re-run (regenerate) without duplicating
-    // tasks for plantings that kept their ids (SOWN rows) or for a prior
-    // partial fan-out.
+    // ── Step 4: auto-generate field tasks ──
     const cropLabel = plan.variety?.name ?? plan.cropType?.name ?? plan.name;
-    const existingStageKeys = await collectExistingStageTaskKeys(
-        ctx,
-        created.map((p) => p.id),
-    );
-
     let tasksCreated = 0;
-    for (const planting of created) {
-        // The stages a planting needs: always SOW + HARVEST; TRANSPLANT
-        // only for a transplanted planting.
-        const stages: Array<{ stage: 'SOW' | 'TRANSPLANT' | 'HARVEST'; due: Date | null }> = [
-            { stage: 'SOW', due: planting.sowDate },
-        ];
-        if (planting.method === 'TRANSPLANT') {
-            stages.push({ stage: 'TRANSPLANT', due: planting.transplantDate });
-        }
-        stages.push({ stage: 'HARVEST', due: planting.harvestStartDate });
-
-        for (const { stage, due } of stages) {
-            if (existingStageKeys.has(`${planting.id}:${stage}`)) continue;
-            const title = `${STAGE_VERB[stage]} ${cropLabel} (succession ${planting.successionNumber})`;
-            const task = await createTask(ctx, {
-                type: 'FARM_TASK',
-                title,
-                dueAt: due ? due.toISOString() : null,
-                // Tag the stage so the idempotency batch + any future
-                // reconciliation can identify the task by planting+stage
-                // without re-deriving it from the title.
-                metadataJson: { plantingStage: stage, cropPlanId },
-            });
-            await addTaskLink(ctx, task.id, 'PLANTING', planting.id);
-            tasksCreated++;
-        }
+    for (let i = 0; i < created.length; i += TASK_BATCH_PLANTINGS) {
+        const batch = created.slice(i, i + TASK_BATCH_PLANTINGS);
+        tasksCreated += await runInTenantContext(
+            ctx,
+            async (db) => {
+                await lockCropPlan(db, ctx, plan.id);
+                // Read UNDER the lock: a run that waited here sees the tasks
+                // the run before it committed.
+                const present = await existingStageTaskKeys(db, ctx, batch.map((p) => p.id));
+                const missing: LinkedTaskInput[] = [];
+                for (const planting of batch) {
+                    for (const { stage, due } of stagesOf(planting)) {
+                        if (present.has(`${planting.id}:${stage}`)) continue;
+                        missing.push({
+                            title: `${STAGE_VERB[stage]} ${cropLabel} (succession ${planting.successionNumber})`,
+                            dueAt: due,
+                            // The stage tag is what the check above matches on.
+                            metadataJson: { plantingStage: stage, cropPlanId },
+                            entityType: 'PLANTING',
+                            entityId: planting.id,
+                        });
+                    }
+                }
+                return createTasksLinkedOnTx(db, ctx, missing);
+            },
+            { timeout: GENERATE_TX_TIMEOUT_MS },
+        );
     }
+    if (tasksCreated > 0) await bumpEntityCacheVersion(ctx, 'task');
 
     trace.getActiveSpan()?.setAttributes({
         'ag.cropPlanId': plan.id,
@@ -1128,40 +1162,58 @@ async function generatePlantingsImpl(ctx: RequestContext, cropPlanId: string) {
     };
 }
 
+type PlantingStage = 'SOW' | 'TRANSPLANT' | 'HARVEST';
+const PLANTING_STAGES: readonly PlantingStage[] = ['SOW', 'TRANSPLANT', 'HARVEST'];
+
+/** Always SOW + HARVEST; TRANSPLANT only for a transplanted planting. */
+function stagesOf(planting: {
+    method: string;
+    sowDate: Date | null;
+    transplantDate: Date | null;
+    harvestStartDate: Date | null;
+}): Array<{ stage: PlantingStage; due: Date | null }> {
+    return [
+        { stage: 'SOW', due: planting.sowDate },
+        ...(planting.method === 'TRANSPLANT'
+            ? [{ stage: 'TRANSPLANT' as const, due: planting.transplantDate }]
+            : []),
+        { stage: 'HARVEST', due: planting.harvestStartDate },
+    ];
+}
+
 /**
- * Batch the task-idempotency check: for the given plantings, return the
- * set of `${plantingId}:${stage}` keys that ALREADY have a PLANTING-
- * linked task. One TaskLink lookup per planting would be a
- * read-in-loop (D1) — instead we read the TaskLink rows for all the
- * plantings in a single tenant-scoped query and join to the tasks'
- * `metadataJson.plantingStage` in memory.
+ * The `${plantingId}:${stage}` keys that ALREADY have a PLANTING-linked task.
+ *
+ * NO `take:`, deliberately. This carried `take: 500` with no ordering, and
+ * every link past the cut read as "missing", so each run of a large plan
+ * created those tasks again. A bound here is a wrong answer rather than a
+ * shorter one. What bounds it is the caller's batch of plantings and the
+ * stage filter, which leaves out tasks a person linked by hand.
  */
-async function collectExistingStageTaskKeys(
+async function existingStageTaskKeys(
+    db: PrismaTx,
     ctx: RequestContext,
     plantingIds: string[],
 ): Promise<Set<string>> {
-    if (plantingIds.length === 0) return new Set();
-    return runInTenantContext(ctx, async (db) => {
-        const links = await db.taskLink.findMany({
-            where: {
-                tenantId: ctx.tenantId,
-                entityType: 'PLANTING',
-                entityId: { in: plantingIds },
+    const links = await db.taskLink.findMany({
+        where: {
+            tenantId: ctx.tenantId,
+            entityType: 'PLANTING',
+            entityId: { in: plantingIds },
+            task: {
+                OR: PLANTING_STAGES.map((stage) => ({
+                    metadataJson: { path: ['plantingStage'], equals: stage },
+                })),
             },
-            select: {
-                entityId: true,
-                task: { select: { metadataJson: true } },
-            },
-            take: LIST_TAKE,
-        });
-        const keys = new Set<string>();
-        for (const link of links) {
-            const meta = link.task?.metadataJson as { plantingStage?: string } | null;
-            const stage = meta?.plantingStage;
-            if (stage) keys.add(`${link.entityId}:${stage}`);
-        }
-        return keys;
+        },
+        select: { entityId: true, task: { select: { metadataJson: true } } },
     });
+    const keys = new Set<string>();
+    for (const link of links) {
+        const meta = link.task?.metadataJson as { plantingStage?: string } | null;
+        if (meta?.plantingStage) keys.add(`${link.entityId}:${meta.plantingStage}`);
+    }
+    return keys;
 }
 
 // ═════════════════════════════════════════════════════════════════════

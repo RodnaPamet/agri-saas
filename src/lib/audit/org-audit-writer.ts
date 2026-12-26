@@ -37,7 +37,8 @@ import { createHash } from 'crypto';
 import { PrismaClient, OrgAuditAction } from '@prisma/client';
 import * as prismaModule from '../prisma';
 import { computeOrgEntryHash } from './org-canonical-hash';
-import { toCanonicalTimestamp } from './canonical-hash';
+import { toStoredJson } from './canonical-hash';
+import { inChainOrder, readChainTip } from './chain-order';
 
 /**
  * Lazy getter for the default PrismaClient singleton.
@@ -109,8 +110,8 @@ export async function appendOrgAuditEntry(
 
     // detailsJson canonicalisation — null when caller omitted it so
     // the hash is stable across "explicit null" and "undefined" call
-    // shapes.
-    const detailsForHash: unknown = input.detailsJson ?? null;
+    // shapes, and hashed as it is stored (`toStoredJson`).
+    const detailsForHash: unknown = toStoredJson(input.detailsJson) ?? null;
     const targetUserId = input.targetUserId ?? null;
 
     const db = client || getDefaultPrisma();
@@ -123,19 +124,9 @@ export async function appendOrgAuditEntry(
             'org:' + input.organizationId,
         );
 
-        // 2. Timestamp AFTER lock so concurrent appends serialize
-        //    with strictly-monotonic occurredAt within an org.
-        const occurredAt = toCanonicalTimestamp(new Date());
-
-        // 3. Latest entryHash for this org chain
-        const lastRows: Array<{ entryHash: string }> = await tx.$queryRawUnsafe(
-            `SELECT "entryHash" FROM "OrgAuditLog"
-             WHERE "organizationId" = $1
-             ORDER BY "occurredAt" DESC, "id" DESC
-             LIMIT 1`,
-            input.organizationId,
-        );
-        const previousHash: string | null = lastRows.length > 0 ? lastRows[0].entryHash : null;
+        // 2-3. The entry to link to, and a timestamp strictly later than it.
+        //      After the lock, so concurrent appends serialize.
+        const { previousHash, occurredAt } = await readChainTip(tx, 'org', input.organizationId);
 
         // 4. Compute entry hash
         const entryHash = computeOrgEntryHash({
@@ -205,7 +196,7 @@ export async function verifyOrgAuditChain(
 ): Promise<OrgChainVerificationResult> {
     const db = client || getDefaultPrisma();
 
-    const rows: Array<{
+    const stored: Array<{
         id: string;
         organizationId: string;
         actorUserId: string | null;
@@ -226,6 +217,7 @@ export async function verifyOrgAuditChain(
          ORDER BY "occurredAt" ASC, "id" ASC`,
         organizationId,
     );
+    const rows = inChainOrder(stored, (r) => r.occurredAtIso);
 
     let valid = true;
     let firstBreakAt: number | undefined;

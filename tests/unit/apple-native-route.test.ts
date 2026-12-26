@@ -46,6 +46,7 @@ import { NextRequest } from 'next/server';
 import { POST } from '@/app/api/auth/native/apple/route';
 import { hashForLookup } from '@/lib/security/encryption';
 import prisma from '@/lib/prisma';
+import { TERMS_VERSION } from '@/lib/legal/terms';
 
 const madeUsers: string[] = [];
 
@@ -186,7 +187,7 @@ describe('§4 an existing user is LINKED, never duplicated', () => {
     it('links the Apple account to a user who signed up another way', async () => {
         const email = `existing-${randomUUID()}@example.test`;
         const existing = await prisma.user.create({
-            data: { email, emailHash: hashForLookup(email), acceptedTermsAt: new Date() },
+            data: { email, emailHash: hashForLookup(email), acceptedTermsAt: new Date(), acceptedTermsVersion: TERMS_VERSION },
             select: { id: true },
         });
         madeUsers.push(existing.id);
@@ -318,7 +319,7 @@ describe('§7 Apple\'s private-relay claim is KEPT, not discarded (#1675)', () =
         // this pins the boundary rather than relying on that.)
         const email = `linkme-${randomUUID()}@example.test`;
         const existing = await prisma.user.create({
-            data: { email, emailHash: hashForLookup(email), acceptedTermsAt: new Date() },
+            data: { email, emailHash: hashForLookup(email), acceptedTermsAt: new Date(), acceptedTermsVersion: TERMS_VERSION },
             select: { id: true, isPrivateRelay: true },
         });
         madeUsers.push(existing.id);
@@ -380,5 +381,47 @@ describe('§6 the token pair', () => {
         expect(redeemPendingInvites).toHaveBeenCalledWith(
             expect.objectContaining({ emailVerifiedByIdp: false }),
         );
+    });
+});
+
+describe('§6 an Apple identity connected to an existing account (#3741)', () => {
+    it('looks for invitations to the ACCOUNT’s address, which Apple may not know', async () => {
+        const email = `first-${randomUUID()}@example.test`;
+        const existing = await prisma.user.create({
+            data: { email, emailHash: hashForLookup(email), emailVerified: new Date(), acceptedTermsAt: new Date(), acceptedTermsVersion: TERMS_VERSION },
+            select: { id: true },
+        });
+        madeUsers.push(existing.id);
+        const id = identity();
+        await prisma.account.create({
+            data: { userId: existing.id, type: 'oauth', provider: 'apple', providerAccountId: id.appleUserId },
+        });
+        verifyAppleIdentityToken.mockResolvedValue({ ok: true, identity: id });
+        const res = await post(VALID_BODY);
+        expect(res.status).toBe(200);
+        expect(encode.mock.calls[0][0].token.userId).toBe(existing.id);
+        expect(redeemPendingInvites).toHaveBeenCalledWith(
+            expect.objectContaining({ userEmail: email, emailVerifiedByIdp: true }),
+        );
+        expect((await res.json()).newRelayAccount).toBe(false);
+
+        // Apple vouched for ITS address, not for one nobody has proved.
+        redeemPendingInvites.mockClear();
+        await prisma.user.update({ where: { id: existing.id }, data: { emailVerified: null } });
+        await post(VALID_BODY);
+        expect(redeemPendingInvites).toHaveBeenCalledWith(expect.objectContaining({ emailVerifiedByIdp: false }));
+    });
+
+    it('says so once, when it has just created an account on a relay address', async () => {
+        const id = identity();
+        verifyAppleIdentityToken.mockResolvedValue({ ok: true, identity: id });
+        expect((await (await post(VALID_BODY)).json()).newRelayAccount).toBe(true);
+        await trackBySub(id.appleUserId);
+        expect((await (await post(VALID_BODY)).json()).newRelayAccount).toBe(false);
+
+        const open = identity({ isPrivateRelay: false });
+        verifyAppleIdentityToken.mockResolvedValue({ ok: true, identity: open });
+        expect((await (await post(VALID_BODY)).json()).newRelayAccount).toBe(false);
+        await trackBySub(open.appleUserId);
     });
 });

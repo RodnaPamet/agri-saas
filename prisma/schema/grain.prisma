@@ -108,6 +108,10 @@ model Contract {
   terms              String?
   /// ENCRYPTED (Epic B manifest) — pricing basis / premium rationale.
   pricingNotes       String?
+  /// The caller's `Idempotency-Key`: a re-send returns THIS row instead of
+  /// recording a second one. Null for a write without one. See
+  /// `CostEntry.clientMutationId`.
+  clientMutationId String?
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
   deletedAt          DateTime?
@@ -119,6 +123,7 @@ model Contract {
   deliveries GrainDelivery[]
 
   @@unique([id, tenantId])
+  @@unique([tenantId, clientMutationId])
   @@unique([tenantId, key])
   @@index([tenantId, status])
   @@index([tenantId, type])
@@ -162,6 +167,10 @@ model GrainDelivery {
   tonnes          Decimal   @db.Decimal(14, 3)
   /// Weighbridge ticket / delivery-note reference — plaintext.
   reference       String?
+  /// The caller's `Idempotency-Key`: a re-send returns THIS row instead of
+  /// recording a second one. Null for a write without one. See
+  /// `CostEntry.clientMutationId`.
+  clientMutationId String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
   deletedAt       DateTime?
@@ -172,6 +181,7 @@ model GrainDelivery {
   contract Contract @relation(fields: [contractId, tenantId], references: [id, tenantId])
 
   @@unique([id, tenantId])
+  @@unique([tenantId, clientMutationId])
   @@index([tenantId, contractId])
   @@index([tenantId, deliveredAt])
 }
@@ -257,7 +267,13 @@ model YieldRecord {
   planting Planting? @relation(fields: [plantingId, tenantId], references: [id, tenantId])
   location Location? @relation(fields: [locationId, tenantId], references: [id, tenantId])
   season   Season?   @relation(fields: [seasonId, tenantId], references: [id, tenantId])
-  logEntry LogEntry? @relation(fields: [logEntryId, tenantId], references: [id, tenantId])
+  /// In the database this is `ON DELETE SET NULL ("logEntryId")`, a column
+  /// list Prisma cannot write (20261224120000_log_entry_delete_keeps_the_ledger).
+  /// `onDelete` is stated because the default here is RESTRICT, which the next
+  /// generated migration would then write over it. `prisma generate` warns that
+  /// SetNull would null the required `tenantId`; the column list is the answer
+  /// to that, so a migration that re-creates this key must repeat it.
+  logEntry LogEntry? @relation(fields: [logEntryId, tenantId], references: [id, tenantId], onDelete: SetNull)
 
   @@unique([id, tenantId])
   // One yield record per harvest entry — the idempotency guarantee behind

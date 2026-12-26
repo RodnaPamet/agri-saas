@@ -33,7 +33,7 @@
  * update is signalled, nothing else in this repo would notice, and the
  * production symptom is silent.
  */
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const mockPush = jest.fn();
 jest.mock('next/navigation', () => ({
@@ -49,7 +49,7 @@ jest.mock('next-intl', () => ({
     },
 }));
 
-const mockGetCsrfToken = jest.fn(async () => 'csrf-test-token');
+const mockGetCsrfToken = jest.fn(async (): Promise<string | undefined> => 'csrf-test-token');
 jest.mock('next-auth/react', () => ({
     signIn: jest.fn(async () => ({ error: undefined })),
     getCsrfToken: () => mockGetCsrfToken(),
@@ -59,6 +59,7 @@ jest.mock('@/components/auth/TurnstileWidget', () => ({
     TurnstileWidget: () => null,
 }));
 
+import { OpenAccepted } from '@/app/invite/accepted/OpenAccepted';
 import { FarmWizard } from '@/app/start/FarmWizard';
 import { TERMS_VERSION } from '@/lib/legal/terms';
 
@@ -168,5 +169,167 @@ describe('the session is re-minted after the farm is created', () => {
 
         fireEvent.click(screen.getByText('doneOpen'));
         expect(mockPush).toHaveBeenCalledWith('/t/agrent-platform-83605c04');
+    });
+});
+
+/** The hold is a claim in the cookie, and it can be older than being let in (#3847). */
+describe('a farm refused for an access key', () => {
+    const refusedKey = { ok: false, status: 403, json: async () => ({ error: { code: 'ACCESS_KEY_REQUIRED' } }) };
+
+    function farmsAnswer(...answers: object[]) {
+        const next = [...answers];
+        const base = global.fetch as unknown as (u: unknown, i?: unknown) => Promise<object>;
+        global.fetch = jest.fn(async (url: unknown, init?: unknown) => {
+            const normal = await base(url, init);
+            return String(url).includes('/api/me/farms') ? (next.shift() ?? normal) : normal;
+        }) as unknown as typeof fetch;
+    }
+    const farmPosts = () => calls.filter((c) => c.url.includes('/api/me/farms'));
+
+    it('is asked again after a refresh, so the filled-in form is not lost', async () => {
+        farmsAnswer(refusedKey);
+        await createFarm();
+        await waitFor(() => expect(screen.getByText('doneTitle')).toBeInTheDocument());
+
+        expect(farmPosts()).toHaveLength(2);
+        expect(farmPosts()[1].init?.body).toBe(farmPosts()[0].init?.body);
+        const order = calls.map((c) => c.url).filter((u) => /me\/farms|auth\/session/.test(u));
+        expect(order.slice(0, 3)).toEqual(['/api/me/farms', '/api/auth/session', '/api/me/farms']);
+    });
+
+    it('is asked again once only: somebody still held gets no farm', async () => {
+        farmsAnswer(refusedKey, refusedKey);
+        await createFarm();
+        await waitFor(() => expect(farmPosts()).toHaveLength(2));
+        expect(screen.queryByText('doneTitle')).not.toBeInTheDocument();
+    });
+
+    const keyOf = (post: (typeof calls)[number]) =>
+        (post.init as unknown as { headers: Record<string, string> }).headers['Idempotency-Key'];
+
+    it('sends one key for every attempt, so a lost answer cannot make a second farm', async () => {
+        const base = global.fetch as unknown as (u: unknown, i?: unknown) => Promise<object>;
+        let lost = false;
+        global.fetch = jest.fn(async (url: unknown, init?: unknown) => {
+            const answer = await base(url, init);
+            if (String(url).includes('/api/me/farms') && !lost) {
+                lost = true;
+                throw new Error('connection lost');
+            }
+            return answer;
+        }) as unknown as typeof fetch;
+        await createFarm();
+        expect(await screen.findByText('failed')).toBeInTheDocument();
+        fireEvent.click(screen.getByText('finish'));
+        expect(await screen.findByText('doneTitle')).toBeInTheDocument();
+        expect(farmPosts()).toHaveLength(2);
+        expect(keyOf(farmPosts()[0])).toBeTruthy();
+        expect(keyOf(farmPosts()[1])).toBe(keyOf(farmPosts()[0]));
+    });
+
+    const refusal = (error: object) => ({ ok: false, status: 403, json: async () => ({ error }) });
+
+    it('says what to do when a farm still owes its code', async () => {
+        farmsAnswer(refusal({ code: 'MFA_REQUIRED', params: { tenantSlug: 'my-farm' } }));
+        await createFarm();
+        const link = await screen.findByRole('link', { name: 'link' });
+        expect(link.getAttribute('href')).toMatch(/^\/t\/my-farm\/auth\/mfa\?next=/);
+        expect(screen.queryByText('failed')).not.toBeInTheDocument();
+    });
+
+    it("shows the server's sentence while the account is waiting to be deleted", async () => {
+        farmsAnswer(refusal({ code: 'ACCOUNT_DELETION_PENDING', message: 'asked to be deleted' }));
+        await createFarm();
+        expect(await screen.findByText('asked to be deleted')).toBeInTheDocument();
+        expect(screen.queryByText('failed')).not.toBeInTheDocument();
+    });
+
+    it('control: any other refusal keeps the general message', async () => {
+        farmsAnswer(refusal({ code: 'SOMETHING_ELSE', message: 'internal words' }));
+        await createFarm();
+        expect(await screen.findByText('failed')).toBeInTheDocument();
+        expect(screen.queryByText('internal words')).not.toBeInTheDocument();
+    });
+});
+
+/** The accepted-invitation step: the session is refreshed first, then the farm opens. */
+describe('an accepted invitation (`/invite/accepted`)', () => {
+    const labels = { opening: 'opening', failed: 'failed', retry: 'retry' };
+    const navigate = jest.fn();
+    const fetchMock = jest.fn();
+    const show = () => render(<OpenAccepted destination="/t/farm/dashboard" labels={labels} navigate={navigate} />);
+
+    beforeEach(() => {
+        navigate.mockReset();
+        fetchMock.mockReset();
+        mockGetCsrfToken.mockReset().mockResolvedValue('csrf');
+        global.fetch = fetchMock as unknown as typeof fetch;
+    });
+
+    it('opens the farm only once the refresh has finished', async () => {
+        let finish!: (r: { ok: boolean }) => void;
+        fetchMock.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+        show();
+
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+        const [url, init] = fetchMock.mock.calls[0];
+        expect(url).toBe('/api/auth/session');
+        expect(init).toMatchObject({ method: 'POST', headers: { 'Content-Type': 'application/json' } });
+        expect(JSON.parse(init.body)).toEqual({ csrfToken: 'csrf', data: {} });
+        expect(navigate).not.toHaveBeenCalled();
+
+        finish({ ok: true });
+        await waitFor(() => expect(navigate).toHaveBeenCalledWith('/t/farm/dashboard'));
+        expect(navigate).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ['a refused refresh', () => fetchMock.mockResolvedValueOnce({ ok: false })],
+        ['no connection', () => fetchMock.mockRejectedValueOnce(new Error('offline'))],
+        ['no CSRF token', () => mockGetCsrfToken.mockResolvedValueOnce(undefined)],
+    ])('%s says so and offers another try', async (_name, fail) => {
+        fail();
+        show();
+        expect(await screen.findByText('failed')).toBeInTheDocument();
+        expect(navigate).not.toHaveBeenCalled();
+
+        fetchMock.mockResolvedValue({ ok: true });
+        fireEvent.click(screen.getByRole('button', { name: 'retry' }));
+        await waitFor(() => expect(navigate).toHaveBeenCalledWith('/t/farm/dashboard'));
+    });
+
+    it.each([
+        ['the first request', () => mockGetCsrfToken.mockReturnValue(new Promise(() => {})), 0],
+        ['the refresh itself', () => fetchMock.mockReturnValue(new Promise(() => {})), 1],
+    ])('%s never answering ends in another try', async (_name, stall, posts) => {
+        jest.useFakeTimers();
+        try {
+            stall();
+            show();
+            await act(async () => { await jest.advanceTimersByTimeAsync(19_000); });
+            expect(screen.getByText('opening')).toBeInTheDocument();
+
+            await act(async () => { await jest.advanceTimersByTimeAsync(2_000); });
+            expect(screen.getByRole('button', { name: 'retry' })).toBeInTheDocument();
+            expect(navigate).not.toHaveBeenCalled();
+            expect(fetchMock).toHaveBeenCalledTimes(posts);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it('a first request that answers after the limit starts nothing', async () => {
+        jest.useFakeTimers();
+        try {
+            let answer!: (token: string) => void;
+            mockGetCsrfToken.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+            show();
+            await act(async () => { await jest.advanceTimersByTimeAsync(21_000); });
+            await act(async () => { answer('csrf'); });
+            expect(fetchMock).not.toHaveBeenCalled();
+            expect(navigate).not.toHaveBeenCalled();
+        } finally {
+            jest.useRealTimers();
+        }
     });
 });

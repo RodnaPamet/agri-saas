@@ -13,9 +13,12 @@ import {
     HeadObjectCommand,
     DeleteObjectCommand,
     CopyObjectCommand,
+    ListObjectsV2Command,
+    DeleteObjectsCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { env } from '@/env';
+import { assertFarmPrefix } from './types';
 import type {
     StorageProvider,
     WriteResult,
@@ -24,6 +27,7 @@ import type {
     DownloadUrlOptions,
     UploadUrlOptions,
     SignedUploadTarget,
+    ByteRange,
 } from './types';
 import { contentDisposition } from '@/lib/http/content-disposition';
 
@@ -110,7 +114,7 @@ export class S3StorageProvider implements StorageProvider {
         };
     }
 
-    readStream(pathKey: string): Readable {
+    readStream(pathKey: string, range?: ByteRange): Readable {
         // Return a lazy readable that fetches from S3 on first read
         const client = this.client;
         const bucket = this.bucket;
@@ -125,6 +129,8 @@ export class S3StorageProvider implements StorageProvider {
                 const response = await client.send(new GetObjectCommand({
                     Bucket: bucket,
                     Key: pathKey,
+                    // Inclusive, the HTTP form S3 takes verbatim.
+                    ...(range ? { Range: `bytes=${range.start}-${range.end}` } : {}),
                 }));
                 const s3Stream = response.Body as Readable;
                 s3Stream.on('data', (chunk: Buffer) => passthrough.push(chunk));
@@ -195,6 +201,28 @@ export class S3StorageProvider implements StorageProvider {
             Bucket: this.bucket,
             Key: pathKey,
         }));
+    }
+
+    async deletePrefix(prefix: string): Promise<number> {
+        assertFarmPrefix(prefix);
+        let deleted = 0;
+        // Always the FIRST page: each pass removes what it listed, so a
+        // continuation token would skip past keys that moved up.
+        for (;;) {
+            const page = await this.client.send(new ListObjectsV2Command({
+                Bucket: this.bucket, Prefix: prefix, MaxKeys: 1000,
+            }));
+            const keys = (page.Contents ?? []).flatMap((o) => (o.Key ? [{ Key: o.Key }] : []));
+            if (keys.length === 0) return deleted;
+            const res = await this.client.send(new DeleteObjectsCommand({
+                Bucket: this.bucket, Delete: { Objects: keys, Quiet: true },
+            }));
+            // A 200 can still carry per-key failures.
+            if (res.Errors && res.Errors.length > 0) {
+                throw new Error(`deletePrefix: ${res.Errors.length} object(s) could not be deleted`);
+            }
+            deleted += keys.length;
+        }
     }
 
     async copy(srcKey: string, destKey: string): Promise<void> {

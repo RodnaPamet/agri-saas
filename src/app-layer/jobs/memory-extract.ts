@@ -29,6 +29,13 @@
  * violated through a side door, and invisible: the point looks like any other,
  * and the exchange it came from is gone from every screen.
  *
+ * Since «Изтрий» is a real delete (owner ruling 2026-12-22), a deleted
+ * conversation is simply absent from the queue — the clause stays for rows
+ * written before the ruling. The remaining race is one already IN this run:
+ * read, sent to the model, deleted by the person meanwhile. The stamp at the
+ * end is therefore conditional, and a conversation that is gone rolls back
+ * every point learned from it.
+ *
  * ## Stamping
  *
  * `extractedAt` is set in the SAME transaction as the facts, and AFTER them.
@@ -58,13 +65,34 @@ import { logger } from '@/lib/observability/logger';
 import { isAppError } from '@/lib/errors/types';
 import type { RequestContext } from '@/app-layer/types';
 import type { JobRunResult, MemoryExtractPayload } from './types';
-import { AI_CONSENT_VERSION } from '@/lib/legal/ai-consent';
+import {
+    AI_CONSENT_VERSION,
+    hasCurrentAiConsent,
+    hasCurrentExtraDataConsent,
+    AI_CONSENT_SELECT,
+} from '@/lib/legal/ai-consent';
 
 const COMPONENT = 'memory-extract';
+
+/** The conversation was deleted while it was being extracted. */
+class ConversationGoneError extends Error {
+    constructor() {
+        super('conversation deleted during extraction');
+    }
+}
+
+/** Refusals that mean "no AI budget at the moment", not a fault in the job. */
+const NO_BUDGET_NOW: ReadonlySet<string> = new Set([
+    'AI_BUDGET_EXCEEDED',
+    'AI_BUDGET_IN_USE',
+    'AI_DEPLOYMENT_LIMIT_REACHED',
+]);
 const MEMORY_FLAG = 'assistant.memory';
 
 /** Conversations per run. */
 const DEFAULT_BATCH = 20;
+/** Rows read per conversation extracted, so skipped rows do not use the batch. */
+const QUEUE_LOOKAHEAD = 10;
 /** Quiet minutes after which a conversation counts as ENDED. */
 export const DEFAULT_IDLE_MINUTES = 30;
 /**
@@ -98,6 +126,8 @@ export async function runMemoryExtract(
     const cutoff = new Date(Date.now() - idleMinutes * 60_000);
 
     let scanned = 0;
+    /** Conversations this run tried to extract, against the batch size. */
+    let attempted = 0;
     let actioned = 0;
     let skipped = 0;
     let pointsWritten = 0;
@@ -110,9 +140,15 @@ export async function runMemoryExtract(
      * is extracted if they agree later rather than silently skipped for ever.
      * In the WHERE, never a post-filter: `LIMIT` would otherwise fill the batch
      * with rows the loop then throws away.
+     *
+     * One conversation per farm in turn, oldest first within a farm: "the N
+     * oldest anywhere" would give every run to whichever farm has the longest
+     * backlog.
      */
     const queue = await prisma.$queryRaw<Array<{ id: string; tenantId: string; userId: string }>>`
-        SELECT c."id", c."tenantId", c."userId"
+        SELECT q."id", q."tenantId", q."userId" FROM (
+        SELECT c."id", c."tenantId", c."userId", c."lastTurnAt",
+               ROW_NUMBER() OVER (PARTITION BY c."tenantId" ORDER BY c."lastTurnAt" ASC) AS turn
         FROM "AssistantConversation" c
         JOIN "User" u ON u."id" = c."userId"
         WHERE c."extractedAt" IS NULL
@@ -120,10 +156,20 @@ export async function runMemoryExtract(
           AND c."lastTurnAt" < ${cutoff}
           AND u."aiConsentAt" IS NOT NULL
           AND u."aiConsentVersion" = ${AI_CONSENT_VERSION}
-        ORDER BY c."lastTurnAt" ASC
-        LIMIT ${take}
+          -- The second switch too (owner ruling 2026-12-22): remembered notes
+          -- are «extra data», sent to the provider only with it on.
+          AND u."aiExtraDataConsentAt" IS NOT NULL
+          AND u."aiExtraDataConsentVersion" = ${AI_CONSENT_VERSION}
+          -- Nobody suspended or leaving: a suspended account is locked out of
+          -- the assistant itself, and a person who asked to be deleted must
+          -- not have new notes learned about them during the 30 days. Left
+          -- unstamped, so a lifted suspension or a cancelled deletion resumes.
+          AND u."suspendedAt" IS NULL
+          AND u."deletionRequestedAt" IS NULL
+        ) q
+        ORDER BY q.turn ASC, q."lastTurnAt" ASC
+        LIMIT ${take * QUEUE_LOOKAHEAD}
     `;
-    scanned = queue.length;
 
     /*
      * Tenants whose ceiling is already known to be reached, for THIS run.
@@ -150,10 +196,16 @@ export async function runMemoryExtract(
      * and 6 are evaluated against that person's own points, and batching them
      * would mean passing one person's profile while extracting another's.
      *
-     * Bounded at `DEFAULT_BATCH` (20) conversations, so this is at most 40
-     * indexed reads per run, each backed by a purpose-built composite.
+     * Bounded at `DEFAULT_BATCH` (20) conversations tried and ten times that
+     * looked at, so this is at most a few hundred indexed reads per run, each
+     * backed by a purpose-built composite.
      */
     for (const conv of queue) { // guardrail-allow: n+1
+        // The batch bounds EXTRACTIONS. A row skipped for its flag or its
+        // farm's budget stays queued by design, so counting it here would let
+        // such rows hold the head of the queue for ever.
+        if (attempted >= take) break;
+        scanned += 1;
         try {
             // Per PERSON, because the flag resolves cohorts per user. An OFF
             // flag leaves the row UNSTAMPED on purpose — see the module note.
@@ -167,6 +219,7 @@ export async function runMemoryExtract(
             }
 
             const ctx = jobContext(conv.tenantId);
+            attempted += 1;
 
             // Only `user` turns. An `assistant` turn may quote tool output —
             // a parcel's area, a block's reading — and rule 1 forbids a farm's
@@ -201,10 +254,14 @@ export async function runMemoryExtract(
                 continue;
             }
 
-            // Every point the person has, including tombstoned and superseded
-            // ones: rules 4, 5 and 6 and the idempotence check all need them.
+            // The person's CURRENT points only (2026-12-22). A superseded
+            // version, or a row deleted before «Изтрий» became a real delete,
+            // still holds the person's own sentence, and sending it to the
+            // provider again would contradict the deletion; the retention
+            // sweep removes both kinds. So nothing here is `refused` any more
+            // in practice: a deleted point no longer exists to be passed.
             const facts = await prisma.assistantMemoryFact.findMany({
-                where: { userId: conv.userId },
+                where: { userId: conv.userId, deletedAt: null, supersededAt: null },
                 select: {
                     id: true,
                     text: true,
@@ -228,16 +285,70 @@ export async function runMemoryExtract(
             // The gate lives INSIDE `extractMemoryPoints`, beside the spend it
             // guards — see its docblock. The refusal still arrives here, which
             // is what drives the skip-without-stamping and the exhausted memo.
+            // Both switches RE-READ just before the words leave. The queue
+            // SQL checked them when the batch was read, and a person may have
+            // turned either off since — a batch takes minutes. Skipped WITHOUT
+            // a stamp, like the flag: turning the switches back on resumes.
+            // The account's state is re-read with them, for the same reason:
+            // a suspension or a deletion request can land mid-batch.
+            const consent = await prisma.user.findUnique({
+                where: { id: conv.userId },
+                select: { ...AI_CONSENT_SELECT, suspendedAt: true, deletionRequestedAt: true },
+            });
+            if (
+                !consent
+                || consent.suspendedAt !== null
+                || consent.deletionRequestedAt !== null
+                || !hasCurrentAiConsent(consent)
+                || !hasCurrentExtraDataConsent(consent)
+            ) {
+                skipped += 1;
+                // Nothing was sent, so the slot goes back: like a flag or
+                // budget skip, a row that stays queued must not use the batch.
+                attempted -= 1;
+                continue;
+            }
+            // The conversation too, for the same reason: «Изтрий всичко» may
+            // have marked it read, or the person deleted it, since the batch
+            // was read. Then its words are not sent at all.
+            const stillQueued = await prisma.assistantConversation.count({
+                where: { id: conv.id, extractedAt: null, deletedAt: null },
+            });
+            if (stillQueued === 0) {
+                skipped += 1;
+                logger.info('memory-extract.conversation_deleted', {
+                    component: COMPONENT,
+                    conversationId: conv.id,
+                });
+                continue;
+            }
+
             const outcome = await extractMemoryPoints(ctx, turns, existing);
 
             const now = new Date();
-            await prisma.$transaction(async (tx) => {
+            const written = await prisma.$transaction(async (tx) => {
+                let n = 0;
+                // Rows THIS transaction replaced: a second point naming the
+                // same older one finds nothing left to delete, and that zero
+                // is our own doing rather than the person's.
+                const replacedHere = new Set<string>();
                 for (const point of outcome.points) {
                     if (point.supersedesId) {
-                        await tx.assistantMemoryFact.update({
-                            where: { id: point.supersedesId },
-                            data: { supersededAt: now },
+                        // The older version is DELETED, not kept beside the new
+                        // one (2026-12-22): it holds the person's sentence, and
+                        // «Изтрий» on the new point would otherwise leave it.
+                        // `userId` in the WHERE keeps the delete to this person.
+                        //
+                        // Rule 6, at the write: the person may have edited the
+                        // point, or deleted it, while the model was answering.
+                        // Then nothing matches, and the replacement is NOT
+                        // written: an edit is never overwritten, and with the
+                        // delete now real there is no older row to fall back on.
+                        const replaced = await tx.assistantMemoryFact.deleteMany({
+                            where: { id: point.supersedesId, userId: conv.userId, editedByPerson: false },
                         });
+                        if (replaced.count > 0) replacedHere.add(point.supersedesId);
+                        else if (!replacedHere.has(point.supersedesId)) continue;
                     }
                     await tx.assistantMemoryFact.create({
                         data: {
@@ -248,15 +359,23 @@ export async function runMemoryExtract(
                             editedByPerson: false,
                         },
                     });
+                    n += 1;
                 }
                 // LAST, and in the same transaction. See the module note.
-                await tx.assistantConversation.update({
-                    where: { id: conv.id },
+                // Conditional on the conversation still being there AND still
+                // unread: the person may have deleted it, or pressed «Изтрий
+                // всичко» (which marks it read), while the model was
+                // answering. Points learned from it must not be written then.
+                // A zero count rolls the points back.
+                const stamped = await tx.assistantConversation.updateMany({
+                    where: { id: conv.id, deletedAt: null, extractedAt: null },
                     data: { extractedAt: now },
                 });
+                if (stamped.count === 0) throw new ConversationGoneError();
+                return n;
             });
 
-            pointsWritten += outcome.points.length;
+            pointsWritten += written;
             actioned += 1;
 
             if (outcome.discarded.length) {
@@ -271,11 +390,19 @@ export async function runMemoryExtract(
             }
         } catch (err) {
             skipped += 1;
-            if (isAppError(err) && err.code === 'AI_BUDGET_EXCEEDED') {
+            if (err instanceof ConversationGoneError) {
+                logger.info('memory-extract.conversation_deleted', {
+                    component: COMPONENT,
+                    conversationId: conv.id,
+                });
+                continue;
+            }
+            if (isAppError(err) && NO_BUDGET_NOW.has(err.code)) {
                 // Not an error in this job: the farm is over its ceiling. The
                 // row stays unstamped so it is picked up when budget frees, and
                 // the tenant is not re-asked for the rest of this run.
                 exhausted.add(conv.tenantId);
+                attempted -= 1;
                 logger.info('memory-extract.budget_exhausted', {
                     component: COMPONENT,
                     tenantId: conv.tenantId,

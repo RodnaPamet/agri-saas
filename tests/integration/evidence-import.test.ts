@@ -34,6 +34,20 @@ dotenv.config({
 import { Readable } from 'node:stream';
 import JSZip from 'jszip';
 
+// Only the storage ceiling is overridden. `env` is a Proxy with no own keys,
+// so it is wrapped rather than spread.
+const mockStorageLimit: { bytes: number | undefined } = { bytes: undefined };
+jest.mock('@/env', () => {
+    const actual = jest.requireActual('@/env');
+    return {
+        ...actual,
+        env: new Proxy(actual.env, {
+            get: (target, key) =>
+                key === 'TENANT_STORAGE_LIMIT_BYTES' ? mockStorageLimit.bytes : Reflect.get(target, key),
+        }),
+    };
+});
+
 jest.mock('@/lib/images/strip-metadata', () => ({
     // #1812. This suite's fixture bytes are placeholders, not real images, so
     // the real stripper refuses them with `IMAGE_UNREADABLE` — correctly: a
@@ -116,11 +130,45 @@ function ctxFor(
     };
 }
 
+/** CSV-like text of at least `size` bytes that does not compress past 100:1. */
+function lines(size: number): Buffer {
+    const out: string[] = [];
+    for (let n = 0, i = 0; n < size; i++) {
+        const line = `${i},${(i * 7919) % 100003},поле\n`;
+        out.push(line);
+        n += line.length;
+    }
+    return Buffer.from(out.join(''));
+}
+
+/**
+ * Make every entry whose name matches state a size about 80 times its
+ * compressed one, in both headers. That is under the ratio bound, so only a
+ * COUNTED inflate can tell what the entry really holds.
+ */
+function understateSizes(matching: RegExp): (zip: Buffer) => void {
+    return (zip) => {
+        for (const [sig, sizeAt, nameLenAt, nameAt] of [
+            [0x04034b50, 18, 26, 30],
+            [0x02014b50, 20, 28, 46],
+        ]) {
+            for (let i = 0; i + nameAt < zip.length; i++) {
+                if (zip.readUInt32LE(i) !== sig) continue;
+                const name = zip.toString('utf8', i + nameAt, i + nameAt + zip.readUInt16LE(i + nameLenAt));
+                if (matching.test(name)) {
+                    zip.writeUInt32LE(zip.readUInt32LE(i + sizeAt) * 80, i + sizeAt + 4);
+                }
+            }
+        }
+    };
+}
+
 async function stageZip(
     tenantId: string,
     userId: string,
     entries: ZipEntry[],
     fileNamePrefix = 'evidence-import-test',
+    tamper: (zip: Buffer) => void = () => undefined,
 ): Promise<BuiltZip> {
     const zip = new JSZip();
     for (const e of entries) {
@@ -130,6 +178,7 @@ async function stageZip(
         type: 'nodebuffer',
         compression: 'DEFLATE',
     });
+    tamper(buffer);
 
     const storage = getStorageProvider();
     const pathKey = buildTenantObjectKey(
@@ -358,6 +407,126 @@ describeFn('evidence-import — integration', () => {
                 (s) => s.reason === 'extension-not-allowed',
             ),
         ).toBe(true);
+    });
+
+    test.each([
+        ['states its real size', undefined],
+        ['states a size far below its real one', understateSizes(/^big/)],
+    ])('an entry over the single-file limit that %s is skipped, and its siblings import', async (_n, tamper) => {
+        const staged = await stageZip(tenantA, adminUserId, [
+            // Compressible, but not past the 100:1 ratio when honestly stated.
+            { name: 'big.csv', body: tamper ? Buffer.alloc(12 * 1024 * 1024, 0x20) : lines(12 * 1024 * 1024) },
+            { name: 'after.csv', body: `sibling,${Date.now()},${Math.random()}` },
+        ], 'evidence-import-big', tamper);
+
+        const result = await runEvidenceImport({
+            tenantId: tenantA,
+            initiatedByUserId: adminUserId,
+            stagingPathKey: staged.pathKey,
+            stagingFileRecordId: staged.fileRecordId,
+        });
+
+        expect(result.skipReasons).toEqual([{ path: 'big.csv', reason: 'too-large' }]);
+        expect(result.errored).toBe(0);
+        expect(result.extracted).toBe(1);
+    });
+
+    test('bytes read from abandoned entries count toward the archive total, which stops the archive', async () => {
+        const bytes = Buffer.alloc(11 * 1024 * 1024, 0x20);
+        const staged = await stageZip(tenantA, adminUserId, [
+            ...Array.from({ length: 60 }, (_, i) => ({ name: `big-${i}.csv`, body: bytes })),
+            { name: 'after.csv', body: 'never,reached' },
+        ], 'evidence-import-many', understateSizes(/^big/));
+
+        const result = await runEvidenceImport({
+            tenantId: tenantA,
+            initiatedByUserId: adminUserId,
+            stagingPathKey: staged.pathKey,
+            stagingFileRecordId: staged.fileRecordId,
+        });
+
+        expect(result.extracted).toBe(0);
+        // 500 MB of total over 10 MB each: about fifty are read, then it stops.
+        const read = result.skipReasons.filter((s) => s.reason === 'too-large').length;
+        expect(read).toBeGreaterThanOrEqual(45);
+        expect(read).toBeLessThanOrEqual(50);
+        expect(result.errored).toBe(1);
+        expect(result.skipped).toBe(60);
+    }, 90_000);
+
+    test('a refused archive leaves neither its staged bytes nor its row behind', async () => {
+        const staged = await stageZip(tenantA, readerUserId, [{ name: 'a.pdf', body: REAL_PDF }]);
+        // The control: both are really there before the job runs.
+        await expect(getStorageProvider().head(staged.pathKey)).resolves.toBeDefined();
+        await expect(runEvidenceImport({
+            tenantId: tenantA,
+            initiatedByUserId: readerUserId,
+            stagingPathKey: staged.pathKey,
+            stagingFileRecordId: staged.fileRecordId,
+        })).rejects.toThrow();
+        await expect(getStorageProvider().head(staged.pathKey)).rejects.toThrow();
+        expect(await testPrisma.fileRecord.count({ where: { id: staged.fileRecordId, deletedAt: null } })).toBe(0);
+        // And it stops counting against the farm's storage.
+        expect(await testPrisma.fileRecord.count({
+            where: { id: staged.fileRecordId, status: { notIn: ['DELETED', 'FAILED'] } },
+        })).toBe(0);
+    });
+
+    test('honours a custom role that switched evidence uploads off', async () => {
+        const off = getPermissionsForRole('EDITOR');
+        const role = await testPrisma.tenantCustomRole.create({
+            data: {
+                tenantId: tenantA,
+                name: `No evidence ${Date.now()}`,
+                baseRole: 'EDITOR',
+                permissionsJson: { ...off, evidence: { ...off.evidence, upload: false } },
+            },
+        });
+        const user = await testPrisma.user.create({
+            data: { email: `eimport-custom-${Date.now()}@example.com`, name: 'Custom' },
+        });
+        emails.push(user.email);
+        await testPrisma.tenantMembership.create({
+            data: { userId: user.id, tenantId: tenantA, role: 'EDITOR', status: 'ACTIVE', customRoleId: role.id },
+        });
+        const staged = await stageZip(tenantA, user.id, [{ name: 'a.pdf', body: REAL_PDF }]);
+        const run = () =>
+            runEvidenceImport({
+                tenantId: tenantA,
+                initiatedByUserId: user.id,
+                stagingPathKey: staged.pathKey,
+                stagingFileRecordId: staged.fileRecordId,
+            });
+        await expect(run()).rejects.toThrow(/lacks evidence\.upload permission/);
+    });
+
+    test('stops when the farm is full, and names every file it did not import', async () => {
+        const staged = await stageZip(tenantB, foreignUserId, [
+            { name: '1.txt', body: lines(2_000) },
+            { name: '2.txt', body: lines(60_000) },
+            { name: '3.txt', body: lines(2_100) },
+        ]);
+        const zipBytes = staged.buffer.length;
+        const { _sum } = await testPrisma.fileRecord.aggregate({
+            where: { tenantId: tenantB }, _sum: { sizeBytes: true },
+        });
+        // Room for the first file and not for the second.
+        mockStorageLimit.bytes = (_sum.sizeBytes ?? zipBytes) + 10_000;
+        try {
+            const result = await runEvidenceImport({
+                tenantId: tenantB,
+                initiatedByUserId: foreignUserId,
+                stagingPathKey: staged.pathKey,
+                stagingFileRecordId: staged.fileRecordId,
+            });
+            expect(result).toMatchObject({ extracted: 1, skipped: 2, errored: 0 });
+            expect(result.skipReasons).toEqual([
+                { path: '2.txt', reason: 'storage-full' },
+                { path: '3.txt', reason: 'storage-full' },
+            ]);
+        } finally {
+            mockStorageLimit.bytes = undefined;
+        }
     });
 
     test('throws on permission denied (READER user)', async () => {

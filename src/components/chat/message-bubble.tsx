@@ -84,11 +84,15 @@ import { useTranslations } from 'next-intl';
 import * as React from 'react';
 
 import { composeHandlers, useLongPress, useSwipeAction } from '@/components/ui/hooks';
+import Image from 'next/image';
+import Link from 'next/link';
+
 import { IconAction } from '@/components/ui/icon-action';
 // nucleo, not the legacy icon package — see the note in
 // `message-composer.tsx`. `MessageSmile` rather than `FaceSmile`: the
 // control reacts to THIS message.
-import { ArrowTurnLeft, Flag, MessageSmile } from '@/components/ui/icons/nucleo';
+import { ArrowTurnLeft, Flag, MessageSmile, Trash, UserXmark } from '@/components/ui/icons/nucleo';
+import { StatusBadge } from '@/components/ui/status-badge';
 import { cn } from '@/lib/cn';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 
@@ -105,6 +109,48 @@ export interface MessageBubbleProps {
      * would still be reachable.
      */
     readonly action?: { label: string; href: string } | null;
+    /** «Въпрос» / «Решено» on a channel question (#3857). Not on a deleted one. */
+    readonly badge?: { label: string; variant: 'info' | 'success' } | null;
+    /**
+     * The way to this message's answers (#3857). Apart from `action` because
+     * it stays in the app, and because it is KEPT on a deleted message: the
+     * answers are other people's words and are still there to read.
+     */
+    readonly thread?: { label: string; href: string } | null;
+    /**
+     * A photograph or a voice note carried by this message (channel posts,
+     * P9.6; pre-launch ruling 2026-12-21).
+     *
+     * `src` is an EGRESS ROUTE the caller has already chosen — for a channel
+     * post `GET /api/social/channel-posts/{id}/attachment`, which authorises
+     * by MEMBERSHIP and refuses a banned member (#3719). This component never
+     * builds a URL: which route serves the bytes is an authorisation decision,
+     * and a primitive that guessed it would be a second spelling of it.
+     *
+     * `withheld` is the honest state for a reader the route WOULD refuse — a
+     * non-member reading a public channel. The API contract forbids a broken
+     * player or an image placeholder for them, and an empty bubble would read
+     * as a post with nothing in it, so the caller passes one sentence saying
+     * why there is nothing to show.
+     *
+     * NOT rendered on a deleted message: the view already strips the
+     * attachment of a hidden post, and this is the second layer.
+     */
+    readonly attachment?:
+        | { readonly kind: 'image' | 'audio'; readonly src: string; readonly label: string }
+        | { readonly kind: 'withheld'; readonly label: string }
+        | null;
+    /**
+     * The preview of a link sent with a direct message (#3857): the page's own
+     * title and description as stored when it was sent. No picture, because the
+     * API stores none, and loading one from the other site would tell it who
+     * is reading. NOT rendered on a deleted message, like `action`.
+     */
+    readonly linkCard?: {
+        readonly url: string;
+        readonly title: string | null;
+        readonly description: string | null;
+    } | null;
     readonly createdAt: Date;
     readonly editedAt?: Date | null;
     readonly deletedAt?: Date | null;
@@ -144,6 +190,27 @@ export interface MessageBubbleProps {
     /** Accessible name for the report control. Required when it renders. */
     readonly reportLabel?: string;
     /**
+     * «Блокирай потребителя» for THIS message's sender. The dialog belongs to
+     * the page, as the report dialog does. Omitted ⇒ no control.
+     *
+     * Gated here exactly as `onRequestReport` is — never on your own message
+     * (the API refuses a self-block) and never on a deleted one, whose author
+     * line is withheld so the reader does not know who they would be blocking.
+     * A caller that must not offer it on some messages (a platform-written
+     * channel CARD) omits it for those.
+     */
+    readonly onRequestBlock?: () => void;
+    /** Accessible name for the block control. Required when it renders. */
+    readonly blockLabel?: string;
+    /**
+     * Delete THIS message (#3853) — the mirror of the two above: only ever on
+     * your OWN message, and never on one already deleted. The undo window
+     * belongs to the caller. Omitted ⇒ no control.
+     */
+    readonly onRequestDelete?: () => void;
+    /** Accessible name for the delete control. Required when it renders. */
+    readonly deleteLabel?: string;
+    /**
      * Quote THIS message in the composer (#2829). The composer's quoted state
      * belongs to the page, as the reaction picker and the report dialog do.
      * Omitted ⇒ neither the gesture nor the button renders.
@@ -179,6 +246,10 @@ export interface MessageBubbleProps {
 export function MessageBubble({
     body,
     action,
+    badge,
+    thread,
+    attachment,
+    linkCard,
     createdAt,
     editedAt,
     deletedAt,
@@ -191,6 +262,10 @@ export function MessageBubble({
     reactionsLabel,
     onRequestReport,
     reportLabel,
+    onRequestBlock,
+    blockLabel,
+    onRequestDelete,
+    deleteLabel,
     onRequestReply,
     replyLabel,
     replyTo,
@@ -207,6 +282,9 @@ export function MessageBubble({
     // NOT on your own message and NOT on a deleted one — see the prop's
     // docblock. `mine` is the half a caller would forget.
     const canReport = Boolean(onRequestReport) && !isDeleted && !mine;
+    // The same two exclusions, for the same reasons — see the prop.
+    const canBlock = Boolean(onRequestBlock) && !isDeleted && !mine;
+    const canDelete = Boolean(onRequestDelete) && !isDeleted && mine;
     // Own messages INCLUDED — see the prop's docblock for why this one
     // differs from `canReport`.
     const canReply = Boolean(onRequestReply) && !isDeleted;
@@ -268,6 +346,8 @@ export function MessageBubble({
                   */}
                 {replyTo ? (
                     <div
+                        role="group"
+                        aria-label={t('replyingTo')}
                         className={cn(
                             // `border-l` rather than a full box: a quote is a
                             // fragment of the conversation, not a second
@@ -284,7 +364,8 @@ export function MessageBubble({
                         {replyTo.deleted ? (
                             <span className="italic">{t('messageDeleted')}</span>
                         ) : (
-                            replyTo.body
+                            // No words and not deleted: it was a photograph.
+                            replyTo.body || t('photoAttachment')
                         )}
                     </div>
                 ) : null}
@@ -324,7 +405,23 @@ export function MessageBubble({
                         (pressing || armed) && 'border-border-emphasis',
                     )}
                 >
+                    {!isDeleted && badge ? (
+                        <StatusBadge
+                            variant={badge.variant}
+                            // The tick is for «Решено» alone; an open question has no answer yet.
+                            icon={badge.variant === 'success' ? undefined : null}
+                            className="mb-tight flex"
+                        >
+                            {badge.label}
+                        </StatusBadge>
+                    ) : null}
+                    {!isDeleted && attachment ? (
+                        <BubbleAttachment attachment={attachment} hasBody={Boolean(body)} />
+                    ) : null}
                     {isDeleted ? t('messageDeleted') : body}
+                    {!isDeleted && linkCard ? (
+                        <BubbleLinkCard card={linkCard} spaced={Boolean(body || attachment)} />
+                    ) : null}
                     {/*
                       * The action, INSIDE the bubble and under the body.
                       *
@@ -365,7 +462,9 @@ export function MessageBubble({
 
                 <div
                     className={cn(
-                        'flex items-center gap-tight px-1 text-xs text-content-muted',
+                        // Wraps: on a phone the controls are 44px each, and the
+                        // time must not be squeezed into two lines beside them.
+                        'flex flex-wrap items-center gap-tight px-1 text-xs text-content-muted',
                         mine && 'justify-end',
                     )}
                 >
@@ -377,8 +476,16 @@ export function MessageBubble({
                       * string anyway. `dateTime` is the machine-readable
                       * copy, which is what a `<time>` is for.
                       */}
-                    <time dateTime={createdAt.toISOString()}>{formatDateTime(createdAt)}</time>
+                    <time dateTime={createdAt.toISOString()} className="whitespace-nowrap">{formatDateTime(createdAt)}</time>
                     {editedAt && !isDeleted ? <span>{t('edited')}</span> : null}
+                    {thread ? (
+                        <Link
+                            href={thread.href}
+                            className="inline-flex items-center whitespace-nowrap font-[560] text-content-link underline pointer-coarse:min-h-11 pointer-coarse:px-tight"
+                        >
+                            {thread.label}
+                        </Link>
+                    ) : null}
                     {canReact ? (
                         // `IconAction`, not a hand-rolled icon button: it sets
                         // the `aria-label` from the same string the tooltip
@@ -423,12 +530,42 @@ export function MessageBubble({
                         // not focusable. No gesture for this one — a long press
                         // already means reactions, and two gestures on one
                         // bubble is a guess about which the operator made.
+                        //
+                        // VISIBLE on a coarse pointer, unlike the reaction and
+                        // reply controls. Those two have a gesture on a phone
+                        // (long press, swipe); this one deliberately has none,
+                        // so `group-hover` — which a touch screen never
+                        // satisfies — left it an invisible tap target. On
+                        // Android the web is the only client (pre-launch
+                        // ruling 2026-12-21), and a safety control a person
+                        // cannot see is one they cannot use.
                         <IconAction
                             icon={<Flag />}
                             label={reportLabel ?? t('reportMessage')}
                             variant="ghost"
                             onClick={onRequestReport}
-                            className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+                            className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
+                        />
+                    ) : null}
+                    {canBlock ? (
+                        // Beside «Сигнализирай» and treated the same way,
+                        // touch visibility included, for the same reason.
+                        <IconAction
+                            icon={<UserXmark />}
+                            label={blockLabel ?? t('blockSender')}
+                            variant="ghost"
+                            onClick={onRequestBlock}
+                            className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
+                        />
+                    ) : null}
+                    {canDelete ? (
+                        // No gesture, so visible on touch like its neighbours.
+                        <IconAction
+                            icon={<Trash />}
+                            label={deleteLabel ?? t('deleteMessage')}
+                            variant="ghost"
+                            onClick={onRequestDelete}
+                            className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
                         />
                     ) : null}
                 </div>
@@ -449,4 +586,119 @@ export function MessageBubble({
             </div>
         </div>
     );
+}
+
+/**
+ * The attachment inside a bubble.
+ *
+ * `next/image` with `unoptimized`, not a bare `<img>`: the egress route
+ * answers `no-store` and authorises per request, so the optimizer must not
+ * fetch and cache it server-side — `unoptimized` makes the browser request the
+ * route itself, with the reader's own session. The box is one fixed size,
+ * whatever the photograph's shape: the API sends no dimensions, and a box that
+ * grew as each photo landed would move the conversation under the reader. It
+ * is square so that an upright photograph, a phone's usual one, stays readable.
+ *
+ * `preload="none"` on the recording: a busy channel would otherwise download
+ * every voice note on paint, on rural LTE, for recordings nobody pressed.
+ */
+function BubbleAttachment({
+    attachment,
+    hasBody,
+}: {
+    attachment: NonNullable<MessageBubbleProps['attachment']>;
+    hasBody: boolean;
+}) {
+    const t = useTranslations('chat');
+    const [failed, setFailed] = React.useState(false);
+    const spacing = hasBody ? 'mb-tight' : undefined;
+    if (attachment.kind === 'withheld') {
+        return (
+            <p className={cn('text-xs italic text-content-muted', spacing)}>
+                {attachment.label}
+            </p>
+        );
+    }
+    if (attachment.kind === 'audio') {
+        return (
+            <audio
+                controls
+                preload="none"
+                src={attachment.src}
+                aria-label={attachment.label}
+                className={cn('block w-full max-w-xs', spacing)}
+            />
+        );
+    }
+    if (failed) {
+        return (
+            <p className={cn('text-xs italic text-content-muted', spacing)}>
+                {t('photoLoadFailed')}
+            </p>
+        );
+    }
+    return (
+        <Image
+            src={attachment.src}
+            alt={attachment.label}
+            width={320}
+            height={320}
+            unoptimized
+            // `Capture`: given a plain `onError`, next/image sets the `src` a
+            // second time, which can ask an uncached route for the photo twice.
+            onErrorCapture={() => setFailed(true)}
+            className={cn('block h-80 w-80 max-w-full rounded-md object-contain', spacing)}
+        />
+    );
+}
+
+/**
+ * The link card inside a bubble. One link over the whole card, so it has one
+ * name and one tap target. Only an `https:` address becomes a link: the server
+ * stores no other, and this is the last place that could be wrong about it.
+ *
+ * `nofollow` as well as `noopener noreferrer`: the address is one person's
+ * words to another, not a page this product recommends.
+ */
+function BubbleLinkCard({
+    card,
+    spaced,
+}: {
+    card: NonNullable<MessageBubbleProps['linkCard']>;
+    spaced: boolean;
+}) {
+    const url = httpsUrlOf(card.url);
+    if (!url) return null;
+    return (
+        <a
+            href={card.url}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            className={cn(
+                'block min-w-0 rounded-md border border-border-subtle px-2 py-tight',
+                'pointer-coarse:min-h-11',
+                'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
+                spaced && 'mt-tight',
+            )}
+        >
+            {card.title ? (
+                <span className="line-clamp-2 break-words font-[560]">{card.title}</span>
+            ) : null}
+            {card.description ? (
+                <span className="line-clamp-2 break-words text-xs text-content-muted">
+                    {card.description}
+                </span>
+            ) : null}
+            <span className="block truncate text-xs text-content-link underline">{url.host}</span>
+        </a>
+    );
+}
+
+function httpsUrlOf(raw: string): URL | null {
+    try {
+        const url = new URL(raw);
+        return url.protocol === 'https:' ? url : null;
+    } catch {
+        return null;
+    }
 }

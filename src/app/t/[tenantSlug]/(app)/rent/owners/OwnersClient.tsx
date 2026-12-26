@@ -8,8 +8,7 @@
  * is flagged for the farmer to look at, never refused.
  */
 import { useMemo, useState } from 'react';
-import { useLocale, useTranslations } from 'next-intl';
-import { bg as bgDays, enUS } from 'date-fns/locale';
+import { useTranslations } from 'next-intl';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { cardVariants } from '@/components/ui/card-variants';
@@ -23,12 +22,18 @@ import { Heading } from '@/components/ui/typography';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { Plus } from '@/components/ui/icons/nucleo';
-import { apiDelete, apiPatch, apiPost, apiPut } from '@/lib/api-client';
+import { apiDelete, apiPatch, apiPut } from '@/lib/api-client';
+import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
+import { startDay, startText, type FormStartValues } from '@/lib/assistant/form-start';
+import { useFormStart } from '@/lib/hooks/use-form-start';
+import { useStartRecord } from '@/lib/hooks/use-start-record';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { cn } from '@/lib/cn';
+import { refusalMessage } from '@/lib/errors/refusal-message';
 import { PropertiesSection, propertyLabel, type LandPropertyRow } from './PropertiesSection';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 export interface LandOwnerRow {
     id: string;
@@ -83,6 +88,16 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
         [propertiesQ.data],
     );
     const [editing, setEditing] = useState<LandOwnerRow | 'new' | null>(null);
+    // What the assistant left for this page: a new person, or a correction (#3891).
+    const { start: ownerStart, done: forgetStart } = useFormStart('land_owner', canWrite);
+    const startOwner = useStartRecord<LandOwnerRow>({
+        id: ownerStart?.record?.id,
+        rows: owners,
+        url: () => apiUrl('/arenda/owners'),
+        inside: 'owners',
+        onMissing: forgetStart,
+    });
+    const ownerFilled = ownerStart !== null && (ownerStart.record === undefined || startOwner !== null);
     const [sharesFor, setSharesFor] = useState<LandOwnerRow | null>(null);
     const [heirsFor, setHeirsFor] = useState<LandOwnerRow | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -90,6 +105,7 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
     const triggerUndoToast = useToastWithUndo();
 
     const remove = (owner: LandOwnerRow) => {
+        setError(null);
         setHidden((s) => new Set(s).add(owner.id));
         triggerUndoToast({
             message: t('removed', { name: owner.fullName }),
@@ -99,9 +115,9 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
                 await ownersQ.mutate();
             },
             onUndo: () => setHidden((s) => { const n = new Set(s); n.delete(owner.id); return n; }),
-            onError: () => {
+            onError: (e) => {
                 setHidden((s) => { const n = new Set(s); n.delete(owner.id); return n; });
-                setError(t('saveFailed'));
+                setError(refusalMessage(e) ?? t('saveFailed'));
             },
         });
     };
@@ -124,7 +140,7 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
                     </Button>
                 ) : null}
             />
-            {error ? <p className="text-content-error">{error}</p> : null}
+            {error ? <p role="alert" className="text-content-error">{error}</p> : null}
             <PropertiesSection
                 properties={propertiesQ.data?.properties ?? []}
                 canWrite={canWrite}
@@ -177,7 +193,14 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
                     ))}
                 </div>
             )}
-            {editing ? (
+            {ownerFilled ? (
+                <PersonModal
+                    owner={startOwner}
+                    starting={ownerStart.values}
+                    onClose={forgetStart}
+                    onSaved={() => { forgetStart(); void ownersQ.mutate(); }}
+                />
+            ) : editing ? (
                 <PersonModal
                     owner={editing === 'new' ? null : editing}
                     onClose={() => setEditing(null)}
@@ -271,15 +294,25 @@ function PropertyHolders({ propertyOptions }: { propertyOptions: ComboboxOption[
     );
 }
 
-function PersonModal({ owner, onClose, onSaved }: { owner: LandOwnerRow | null; onClose: () => void; onSaved: () => void }) {
+function PersonModal({
+    owner, starting, onClose, onSaved,
+}: {
+    owner: LandOwnerRow | null;
+    /** What the assistant filled in. Read once, when the modal is mounted. */
+    starting?: FormStartValues;
+    onClose: () => void;
+    onSaved: () => void;
+}) {
     const t = useTranslations('ag.landOwners');
-    const locale = useLocale();
     const apiUrl = useTenantApiUrl();
-    const [fullName, setFullName] = useState(owner?.fullName ?? '');
-    const [address, setAddress] = useState(owner?.address ?? '');
-    const [phone, setPhone] = useState(owner?.phone ?? '');
-    const [notes, setNotes] = useState(owner?.notes ?? '');
-    const [deceased, setDeceased] = useState<Date | null>(owner?.deceasedAt ? new Date(owner.deceasedAt) : null);
+    const [fullName, setFullName] = useState(startText(starting, 'fullName') ?? owner?.fullName ?? '');
+    const [address, setAddress] = useState(startText(starting, 'address') ?? owner?.address ?? '');
+    const [phone, setPhone] = useState(startText(starting, 'phone') ?? owner?.phone ?? '');
+    const [notes, setNotes] = useState(startText(starting, 'notes') ?? owner?.notes ?? '');
+    const [deceased, setDeceased] = useState<Date | null>(
+        startDay(starting, 'deceasedAt') ?? (owner?.deceasedAt ? new Date(owner.deceasedAt) : null),
+    );
+    const writeKey = useWriteKey();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -295,10 +328,10 @@ function PersonModal({ owner, onClose, onSaved }: { owner: LandOwnerRow | null; 
         };
         try {
             if (owner) await apiPatch(apiUrl(`/arenda/owners/${owner.id}`), body);
-            else await apiPost(apiUrl('/arenda/owners'), body);
+            else await writeKey.post(apiUrl('/arenda/owners'), body);
             onSaved();
         } catch (e) {
-            setError(e instanceof Error ? e.message : t('saveFailed'));
+            setError(refusalMessage(e) ?? t('saveFailed'));
         } finally {
             setBusy(false);
         }
@@ -309,6 +342,7 @@ function PersonModal({ owner, onClose, onSaved }: { owner: LandOwnerRow | null; 
         <Modal showModal setShowModal={(next) => { const open = typeof next === 'function' ? next(true) : next; if (!open && !busy) onClose(); }} title={title}>
             <Modal.Header title={title} description={t('idWithoutEgn')} />
             <Modal.Form id="land-owner-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+                <FilledByAssistant shown={starting !== undefined} />
                 <div className="space-y-default">
                     <FormField label={t('fullName')} required>
                         <Input id="land-owner-name" value={fullName} onChange={(e) => setFullName(e.target.value)} />
@@ -327,12 +361,11 @@ function PersonModal({ owner, onClose, onSaved }: { owner: LandOwnerRow | null; 
                             id="land-owner-deceased"
                             value={deceased ? new Date(`${deceased.toISOString().slice(0, 10)}T00:00:00Z`) : null}
                             onChange={(v) => setDeceased(v)}
-                            locale={locale === 'bg' ? bgDays : enUS}
                             clearable
                         />
                     </FormField>
                 </div>
-                {error ? <p className="text-content-error">{error}</p> : null}
+                {error ? <p role="alert" className="text-content-error">{error}</p> : null}
                 <Modal.Footer>
                     <Button variant="secondary" type="button" onClick={onClose}>{t('cancel')}</Button>
                     <Button variant="primary" type="submit" disabled={busy || !fullName.trim()} id="land-owner-save">{t('save')}</Button>
@@ -371,7 +404,7 @@ function FractionsModal({
         try {
             await save(rows.filter((r) => r.target));
         } catch (e) {
-            setError(e instanceof Error ? e.message : t('saveFailed'));
+            setError(refusalMessage(e) ?? t('saveFailed'));
         } finally {
             setBusy(false);
         }
@@ -408,7 +441,7 @@ function FractionsModal({
                         {t('row')}
                     </Button>
                 </div>
-                {error ? <p className="text-content-error">{error}</p> : null}
+                {error ? <p role="alert" className="text-content-error">{error}</p> : null}
                 <Modal.Footer>
                     <Button variant="secondary" type="button" onClick={onClose}>{t('cancel')}</Button>
                     <Button variant="primary" type="submit" disabled={busy || !valid} id="land-fractions-save">{t('save')}</Button>

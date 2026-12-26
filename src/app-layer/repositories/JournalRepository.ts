@@ -177,6 +177,12 @@ export interface LogEntryFilters {
      * plan — scopes the plan-detail Journal tab to just this plan's actuals.
      */
     cropPlanId?: string;
+    /**
+     * One record, read as the list shows it: the row that `entryId` is folded
+     * into, with its treatment summary. `getById` answers an entry without
+     * one, so a screen opened by id could not say what was sprayed.
+     */
+    entryId?: string;
 }
 
 /**
@@ -517,6 +523,17 @@ export class JournalRepository {
         const cursor = decodeDiaryCursor(params.cursor);
         if (cursor) andClause(where, diaryCursorWhere(cursor));
 
+        // The rows of one treatment fold under its handle, so any of its
+        // entries has to find the same row. An entry that is gone finds none.
+        if (params.filters?.entryId) {
+            const entry = await db.logEntry.findFirst({
+                where: { id: params.filters.entryId, tenantId: ctx.tenantId, deletedAt: null },
+                select: { treatmentGroupId: true },
+            });
+            if (!entry) return { items: [], pageInfo: { nextCursor: undefined, hasNextPage: false } };
+            andClause(where, { treatmentGroupId: entry.treatmentGroupId });
+        }
+
         const items = await db.logEntry.findMany({
             where,
             distinct: ['treatmentGroupId'],
@@ -704,7 +721,7 @@ export class JournalRepository {
                        ARRAY[]::text[]
                    )                                            AS "blockNames"
               FROM "LogEntry" le
-              LEFT JOIN "OperationParcel" op ON op."id" = le."operationParcelId"
+              LEFT JOIN "OperationParcel" op ON op."id" = le."operationParcelId" AND op."tenantId" = le."tenantId"
               LEFT JOIN "Parcel"          p  ON p."id"  = op."parcelId"
               LEFT JOIN "Location"        loc ON loc."id" = p."locationId"
              WHERE le."tenantId" = ${ctx.tenantId}
@@ -834,7 +851,7 @@ export class JournalRepository {
                    SUM(lq."value")::float8     AS "kg"
               FROM "LogQuantity" lq
               JOIN "LogEntry" le  ON le."id" = lq."logEntryId" AND le."tenantId" = lq."tenantId"
-              JOIN "OperationParcel" op ON op."id" = le."operationParcelId"
+              JOIN "OperationParcel" op ON op."id" = le."operationParcelId" AND op."tenantId" = le."tenantId"
               JOIN "Task" t ON t."id" = op."taskId"
              WHERE lq."tenantId" = ${ctx.tenantId}
                AND lq."measure" = 'WEIGHT'
@@ -1152,8 +1169,10 @@ export class JournalRepository {
                 ...(input.locationIds && input.locationIds.length
                     ? {
                           locations: {
+                              // No tenantId, here and on the machines below: as with
+                              // `quantities`, Prisma takes it from the entry and
+                              // rejects it when passed.
                               create: input.locationIds.map((locationId) => ({
-                                  tenantId: ctx.tenantId,
                                   locationId,
                               })),
                           },
@@ -1163,7 +1182,6 @@ export class JournalRepository {
                     ? {
                           equipment: {
                               create: input.equipmentIds.map((assetId) => ({
-                                  tenantId: ctx.tenantId,
                                   assetId,
                               })),
                           },
@@ -1242,7 +1260,6 @@ export class JournalRepository {
             data.locations = {
                 deleteMany: {},
                 create: input.locationIds.map((locationId) => ({
-                    tenantId: ctx.tenantId,
                     locationId,
                 })),
             };
@@ -1251,7 +1268,6 @@ export class JournalRepository {
             data.equipment = {
                 deleteMany: {},
                 create: input.equipmentIds.map((assetId) => ({
-                    tenantId: ctx.tenantId,
                     assetId,
                 })),
             };

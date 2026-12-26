@@ -27,12 +27,15 @@ import {
 } from '@/components/locations/parcel-overview-model';
 import type { ParcelOverview } from '@/app-layer/usecases/parcel-overview';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { DatePicker, type DateValue } from '@/components/ui/date-picker';
 import { toYMD } from '@/components/ui/date-picker/date-utils';
-import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
+import { usePermissions, useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { apiPost, apiPatch, apiDelete, ApiClientError, apiPut } from '@/lib/api-client';
 import { Popover } from '@/components/ui/popover';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { takeFile, WAITING_FILE_EVENT } from '@/lib/assistant/waiting-file';
 import { SpatialImportModal } from '@/components/ui/map/SpatialImportModal';
 import { PrescriptionPanel } from '@/components/ui/map/PrescriptionPanel';
 import { DownloadBasemapButton } from '@/components/ui/map/DownloadBasemapButton';
@@ -50,7 +53,7 @@ import { NucleoPhoto as Photo } from '@/components/ui/icons/nucleo/photo';
 import type { FbBlock } from '@/components/ui/map/OrthoLayers';
 import { FbSelectPanel, FB_SELECTION_MAX } from '@/components/agro/FbSelectPanel';
 import { haToDca, trimNumber } from '@/lib/agro/rate-calc';
-import { useMediaQuery, useToast } from '@/components/ui/hooks';
+import { useMediaQuery, useToast, useUnsavedChanges } from '@/components/ui/hooks';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useOfflineSync } from '@/lib/offline/use-offline-sync';
 import { cn } from '@/lib/cn';
@@ -207,6 +210,7 @@ function LocationDetailBody() {
     // `agroEnums.indexLegend.*`. See `vegetation-indices.ts`.
     const tLegend = useTranslations('agroEnums.indexLegend');
     const { tenantSlug, locationId } = useParams<{ tenantSlug: string; locationId: string }>();
+    const { formatDateCompact } = useDateFormat();
     const buildUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
     // The farm's map markers (#3664): pins, and where a writer adds one.
@@ -217,10 +221,15 @@ function LocationDetailBody() {
     // Default to the Map tab — the field view operators reach for first. An
     // explicit `?tab=` deep-link still wins, resolved synchronously here so
     // there's no overview→map flash on load.
-    const [tab, setTab] = useState<Tab>(() => {
-        const t = searchParams.get('tab');
-        return t === 'overview' || t === 'map' || t === 'operations' ? t : 'map';
-    });
+    const linked = searchParams.get('tab');
+    const linkedTab = linked === 'overview' || linked === 'map' || linked === 'operations' ? linked : null;
+    const [tab, setTab] = useState<Tab>(linkedTab ?? 'map');
+    // And a link to this page while it is open (#3903).
+    const [lastLinkedTab, setLastLinkedTab] = useState(linkedTab);
+    if (linkedTab !== lastLinkedTab) {
+        setLastLinkedTab(linkedTab);
+        if (linkedTab) setTab(linkedTab);
+    }
     // Overview crop filter (#2): null = all crops. Chips are shown only when
     // more than one crop is present on the location.
     //
@@ -267,8 +276,22 @@ function LocationDetailBody() {
         () => searchParams.get('parcelId'),
     );
     const [showImport, setShowImport] = useState(false);
+    // Boundaries attached in the assistant's conversation (#3898).
+    const [attachedBoundaries, setAttachedBoundaries] = useState<File | null>(null);
+    useEffect(() => {
+        const take = () => {
+            const file = takeFile('boundaries');
+            if (!file) return;
+            setAttachedBoundaries(file);
+            setShowImport(true);
+        };
+        take();
+        window.addEventListener(WAITING_FILE_EVENT, take);
+        return () => window.removeEventListener(WAITING_FILE_EVENT, take);
+    }, []);
     // «Файл за СЕУ» (#3540): the upload pack, with what would be refused first.
     const [showSeuExport, setShowSeuExport] = useState(false);
+    const canExport = usePermissions().reports.export;
     const tSeu = useTranslations('ag.seuExport');
     const [manageOpen, setManageOpen] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
@@ -334,12 +357,10 @@ function LocationDetailBody() {
     // five indices is active; the route slug comes from the index config.
     const activeSpec = vegetationIndexById(activeIndex);
     const imageryYmd = toYMD(imageryDate);
-    // Compact trigger label ("30 Jun", no year) so the index buttons + date
-    // practice stay narrow enough to sit on one row. UTC parts mirror the
-    // date-utils UTC-midnight contract (no tz drift).
-    const imageryShort = imageryDate
-        ? `${imageryDate.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][imageryDate.getUTCMonth()]}`
-        : t('dateFallback');
+    // Compact trigger label ("30 Jun" / «30.06», no year) so the index buttons
+    // + date practice stay narrow enough to sit on one row. UTC midnight is
+    // the same calendar day in the formatter's Sofia zone.
+    const imageryShort = formatDateCompact(imageryDate, t('dateFallback'));
     const indexQ = useTenantSWR<{ configured: boolean; tileUrl: string; date?: string; error?: string }>(
         tab === 'map' && activeSpec
             // Location id in the PATH, not the query. iOS writes the full
@@ -399,11 +420,12 @@ function LocationDetailBody() {
     const orthoAvailable = Boolean(orthoQ.data?.year);
     const tFb = useTranslations('ag.fbSelect');
     const startFb = useCallback((block: FbBlock) => {
+        if (!canExport) return;
         setFbSelection((prev) => {
             const list = prev ?? [];
             return list.some((b) => b.id === block.id) || list.length >= FB_SELECTION_MAX ? list : [...list, block];
         });
-    }, []);
+    }, [canExport]);
     const toggleFb = useCallback((block: FbBlock) => {
         setFbSelection((prev) => {
             const list = prev ?? [];
@@ -585,11 +607,12 @@ function LocationDetailBody() {
         failed: 'off-parcel' | 'other' | null;
     } | null>(null);
     const addingHere = adding && adding.parcelId === sheetParcelId ? adding : null;
+    const addKey = useWriteKey();
     const saveAdd = async () => {
         if (!addingHere?.geometry) return;
         setAdding({ ...addingHere, saving: true, failed: null });
         try {
-            await apiPost(buildUrl(landscapeFeaturesPath(addingHere.parcelId)), { kind: addingHere.kind, geometry: addingHere.geometry });
+            await addKey.post(buildUrl(landscapeFeaturesPath(addingHere.parcelId)), { kind: addingHere.kind, geometry: addingHere.geometry });
             await landscapeQ.mutate();
             setAdding(null);
         } catch (e) {
@@ -597,6 +620,8 @@ function LocationDetailBody() {
             setAdding({ ...addingHere, saving: false, failed: offParcel ? 'off-parcel' : 'other' });
         }
     };
+    // The shapes are drawn on the map and live here, not in the sheet.
+    useUnsavedChanges(Boolean(redrawGeometry ?? addingHere?.geometry));
     const slopeLabel = slopeAt
         ? {
               lon: slopeAt.lon,
@@ -782,9 +807,11 @@ function LocationDetailBody() {
                                 <Popover.Item onClick={() => { setManageOpen(false); setShowImport(true); }}>
                                     {t('importParcels')}
                                 </Popover.Item>
-                                <Popover.Item onClick={() => { setManageOpen(false); setShowSeuExport(true); }}>
-                                    {tSeu('menuItem')}
-                                </Popover.Item>
+                                {canExport ? (
+                                    <Popover.Item onClick={() => { setManageOpen(false); setShowSeuExport(true); }}>
+                                        {tSeu('menuItem')}
+                                    </Popover.Item>
+                                ) : null}
                                 <Popover.Item destructive onClick={() => { setManageOpen(false); setShowDelete(true); }}>
                                     {t('deleteParcels')}
                                 </Popover.Item>
@@ -872,7 +899,7 @@ function LocationDetailBody() {
             <SeuExportDialog open={showSeuExport} setOpen={setShowSeuExport} locationId={locationId} />
             {tab === 'overview' && (
                 <div className="space-y-default">
-                    <SmartDefaultsBanner data={smartQ.data} />
+                    <SmartDefaultsBanner data={smartQ.data} locationId={locationId} />
                     {/* Compact info row below the tabs — just the two headline
                         figures (parcel count + total area). */}
                     <dl className="grid grid-cols-2 gap-default text-sm">
@@ -979,7 +1006,7 @@ function LocationDetailBody() {
 
             {tab === 'map' && (
                 <div className="space-y-default">
-                    <SmartDefaultsBanner data={smartQ.data} />
+                    <SmartDefaultsBanner data={smartQ.data} locationId={locationId} />
                     <div className="flex flex-wrap items-center gap-compact">
                         {/* Satellite index overlays (GEE) — the toggle row +
                             the shared inspection date sit together as one
@@ -1044,7 +1071,7 @@ function LocationDetailBody() {
                                     // The indices need a past satellite pass —
                                     // future dates have no imagery.
                                     disabledDays={{ after: new Date() }}
-                                    // Compact trigger (icon + "30 Jun") keeps the
+                                    // Compact trigger (icon + short date) keeps the
                                     // practice narrow so it fits beside the toggles.
                                     trigger={({ open }) => (
                                         <Button
@@ -1281,9 +1308,12 @@ function LocationDetailBody() {
                                     <p className="text-xs text-content-subtle">{tFb('orthoFooter', { date: orthoQ.data.flightDate })}</p>
                                 )}
                                 {fbSelection === null ? (
-                                    <Button variant="secondary" size="sm" onClick={() => setFbSelection([])} id="fb-select-start">
-                                        {tFb('start')}
-                                    </Button>
+                                    // Choosing ФБ exists only to build a СЕУ pack.
+                                    canExport ? (
+                                        <Button variant="secondary" size="sm" onClick={() => setFbSelection([])} id="fb-select-start">
+                                            {tFb('start')}
+                                        </Button>
+                                    ) : null
                                 ) : (
                                     <FbSelectPanel
                                         selection={fbSelection}
@@ -1359,6 +1389,8 @@ function LocationDetailBody() {
             )}
 
             <SpatialImportModal
+                key={attachedBoundaries ? `${attachedBoundaries.name} ${attachedBoundaries.lastModified}` : 'import'}
+                starting={attachedBoundaries}
                 locationId={locationId}
                 open={showImport}
                 setOpen={setShowImport}

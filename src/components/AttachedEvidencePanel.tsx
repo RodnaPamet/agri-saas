@@ -27,6 +27,7 @@ import {
     EvidenceSubTable,
     type EvidenceTabData,
 } from '@/components/EvidenceSubTable';
+import { refusalSentence } from '@/lib/errors/refusal-sentence';
 
 interface AttachedEvidencePanelProps {
     /** Risk or asset id. */
@@ -116,7 +117,7 @@ export function AttachedEvidencePanel({
                 });
                 if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
-                    throw new Error(err.error || err.message || 'Upload failed');
+                    throw new Error(refusalSentence(err) ?? 'Upload failed');
                 }
                 resetForm();
                 await refetch();
@@ -140,7 +141,7 @@ export function AttachedEvidencePanel({
             });
             if (!res.ok) {
                 const err = await res.json().catch(() => ({}));
-                throw new Error(err.error || err.message || 'Failed to link evidence');
+                throw new Error(refusalSentence(err) ?? 'Failed to link evidence');
             }
             resetForm();
             await refetch();

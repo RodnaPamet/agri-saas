@@ -2,8 +2,46 @@
 
 Reviewed adversarially on 13 December 2026 against `a7ddddc376` (the revision the plan was written against).
 Supersedes the unreviewed "Tensor Logic implementation roadmap". Findings: [REVIEW.md](REVIEW.md), section "Agrent".
+Every gate and its decision: [Review.csv](Review.csv). The decision on a shared library covers three products and is kept
+in Inkquisitor: [DECISION.md](https://github.com/RodnaPamet/Inkquisitor/blob/main/docs/reasoning/DECISION.md).
 
-## Current state
+## Current state (25 December 2026)
+
+**Is the plan complete? No.** What it asked to be built is built, or replaced by something else (listed below). What is
+missing is the evidence that it helps: five people using the trace, the refusals and the English answers, two people
+grading answers, and any real use on a farm. The last section lists what is done, what can be done now and what waits
+for whom.
+
+- **The trace** answers "which lots went into this one, and where did it go" from the recorded links, both ways, up to 12
+  steps and 500 links a step.
+  - It says for each direction whether every recorded link was followed. If not, it says why: too deep, too wide, a lot
+    whose record is missing, or a harvest that used more lots than were linked.
+  - It shows one path to every lot, the lot's other direct links and the fields it touched.
+  - It says what is known of each harvest's season, and names what it cannot know: a harvest recorded without a field,
+    an input not known to be linked, stock used while the journal was off.
+  - A harvest links the inputs used on its field since the harvest before. Loads of one crop within 30 days of the load
+    before are one harvest. A late or corrected record re-reads the season, and a harvest recorded by mistake can be
+    withdrawn.
+  - It has no switch of its own.
+- **Advice.** Every knowledge answer goes through the safety layer, and nothing turns that off. A dose, mixing or
+  regulatory answer must cite a source. An amount or a waiting period that no cited passage holds is not shown: the
+  farmer gets the safe reply, in the question's language, and the refusal is recorded.
+- **Search** is by meaning and by words, on a self-hosted embedding service. If the service is slow or down, a question is
+  answered by words alone. A passage tagged for another crop, growth stage or oblast, or from an article that is not
+  published, is left out. `ai.keyword-only-retrieval` turns the search by meaning off within 30 seconds.
+- **Measuring.** `npm run eval:advisor` ([runbook](../runbooks/advisor-evaluation.md)). The CI tests hold the search by
+  words to fixed floors over the real corpus. 124 reviewed Bulgarian questions exist, and 84 more are drafts: 44
+  Bulgarian ones, 20 in English and 20 with no answer in the corpus. The 44 were written as a holdout and were run once,
+  by keyword alone, on 25 December 2026, so a later decision about search needs a new set.
+- **Not known.** How often a trace is cut, or a farmer asks something the corpus cannot answer. On 22 December 2026
+  production held one lot, no link and no recorded knowledge answer.
+
+The trace corrections were merged on 25 December 2026 (#3947, `abfd3fbd8`). The fuller trace pages, the report of a missing
+lot record, the crop filter and the evaluation commands come with the pull request that carries this text.
+
+What follows is history, in the order it happened.
+
+## State when the plan was written (`a7ddddc376`)
 
 - **Trace.** `traceLot` (`src/app-layer/usecases/inventory.ts:1008-1110`) walks upward and downward breadth-first,
   one batched `LotLink` query per level per direction, separate visited sets, `TRACE_MAX_DEPTH = 12`. At the bound it
@@ -21,7 +59,11 @@ Supersedes the unreviewed "Tensor Logic implementation roadmap". Findings: [REVI
   later harvest there. *Fixed for harvests recorded from 13 December 2026 on (#3504, owner decision "since the
   field's last harvest"):* a harvest now derives only from inputs consumed on the field after its previous harvest
   and at or before this one, by the journal entries' `occurredAt`. `LotLink` rows written before are append-only and
-  were not rewritten, so genealogies recorded earlier keep the over-match.
+  were not rewritten, so genealogies recorded earlier keep the over-match. *Since 24 December 2026* loads of one crop
+  within 30 days of the load before are one harvest, days are farm days, late or corrected records re-read the season,
+  and each link says what is known of it (`seasonState`); see
+  `docs/implementation-notes/2026-12-24-trace-correctness.md`. The read named above is replaced by
+  `src/lib/inventory/harvest-season.ts` and `src/app-layer/usecases/harvest-lineage.ts`.
 - **Advice.** `askAdvisor` is not routed (`/knowledge/ask` uses `askKnowledgeBase`); its classifier and disclaimer are
   English-only; `scripts/ai/eval/run.ts` suites score answers against themselves (baseline 1.0); no Bulgarian
   question, no source labels; ~22 Bulgarian corpus documents.
@@ -59,36 +101,55 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
 - ~~**Fix the parcel over-match**~~ — done for harvests recorded from 13 December 2026 on (#3504). Links recorded
   before that still carry the over-match, so A2's witnesses must not present an older harvest's parents as
   season-bounded.
-- ~~**A2 · witness paths**~~ — done (`docs/implementation-notes/2026-12-13-trace-witness-paths.md`). Every
+- ~~**A2 · witness paths**~~ — built, corrected on 24 December 2026 (`docs/implementation-notes/2026-12-13-trace-witness-paths.md`). Every
   ancestor and descendant in `GET …/lots/{lotId}/trace` carries `witness`: one shortest path back to the traced
   lot, read off the walk's parent pointers (lowest link id among the shortest, so it does not depend on read
-  order), at no extra query. Each DERIVATION step says `seasonBounded`: `true` when the harvest lot carries the
+  order), at no extra query. The walk is held against a brute-force oracle over 400 seeded random graphs, with cycles
+  and small bounds (`tests/unit/trace-walk-oracle.test.ts`). Each DERIVATION step says `seasonBounded`: `true` when the harvest lot carries the
   `attributesJson.derivationWindow` marker every harvest has been written with since this change, `false` for an
-  older harvest (not backfilled — its links really were not season-bounded), `null` for MERGE/SPLIT. The lot modal
+  older harvest (not backfilled — its links really were not season-bounded) and, since 24 December 2026, for a link a
+  correction left outside the season, `null` for MERGE/SPLIT; `seasonState` says which. The lot modal
   shows the path ("How it got here") and notes a harvest that is not season-bounded. A witness is one path, not a
   claim that no other path exists, and inherits the walk's depth and width bounds.
-- ~~**A3 · trace evidence view**~~ — done (`docs/implementation-notes/2026-12-17-trace-evidence-view.md`). A
+- **A3 · trace evidence view** — built, its user-test gate still open (below)
+  (`docs/implementation-notes/2026-12-17-trace-evidence-view.md`). A
   read-only, linkable page per lot, `/t/{slug}/inventory/lots/{lotId}/trace`, opened from the lot modal («Open
   full trace»). It reads the same `GET …/lots/{lotId}/trace` as the modal — no new API — and states, per
-  direction, whether the walk was complete, cut (naming the bound) or unknown (an older server that sends no
-  `completeness`). Ancestors and descendants are two tables (lot, product, steps away, link, the witness path);
-  a cut direction says lots past the bound were not reached, each unbounded DERIVATION step is labelled «not
-  season-bounded», and a line says a witness is one path, not the only one. On a phone the tables become cards
-  that keep every one of those labels.
-- **A4 · retrieval, rewritten.** The first decision is TAKEN (owner, 2026-12-13, #3505): advice goes through the
-  safety advisor. `/knowledge/ask` calls `askAdvisor` while the runtime flag `ai.advisor-routing` is on, and
-  `askKnowledgeBase` while it is off. The owner turned it on for everyone on 2026-12-18 (no cohorts; the row reads
-  `enabled: true`). `askAdvisor` runs the knowledge
+  direction, whether the walk was complete, cut (naming the bound, or a harvest that links fewer lots than it used)
+  or unknown (an older server that sends no `completeness`). Ancestors and descendants are two tables (lot, product, steps away, link, the witness path);
+  a cut direction says lots past the bound were not reached, each DERIVATION step in doubt is labelled with
+  why («not season-bounded», «no earlier harvest», «outside the season»), and a line says a witness is one path, not
+  the only one. On a phone the tables become cards that keep every one of those labels.
+  *Since 24 December 2026* the page also shows the fields each lot touched and names a harvest recorded without one,
+  whose inputs are therefore not known, and the complete status says only that every recorded link was followed; see
+  `docs/implementation-notes/2026-12-24-trace-screens.md`. It also lists each lot's other direct links, opens every
+  listed lot on its own trace, says whether a harvest's input was found by its field or named by a person («not
+  recorded which» for links made before this was kept), names stock used on a field that the linked harvests may not
+  account for and stock used while the journal was off, and reports a link to a lot whose record is missing as a cut; see
+  `docs/implementation-notes/2026-12-24-trace-completion.md`.
+  *Documents are not checked, and the page says so.* A lot has no link to a certificate, an invoice or a delivery
+  note, so there is nothing to read; attaching documents to lots would be a feature of its own, for the owner to ask
+  for. *There is no trace export* (CSV or PDF): nobody asked for one, and a file leaves the page's warnings behind the
+  moment somebody forwards part of it. If one is wanted, the completeness, season and field warnings go at its top.
+  *The gate is open:* the user test (five people, four tasks, at least 18 of 20 right, no false all-clear) has not been
+  run and is **BLOCKED on the owner choosing the five people**. The script, sample lots, answers and a blank result
+  sheet are in `docs/reasoning/trace-user-test.md`.
+- **A4 · retrieval, rewritten.** Built, its gate not met (below). The first decision is TAKEN (owner, 2026-12-13, #3505): advice goes through the
+  safety advisor. `/knowledge/ask` calls `askAdvisor` for every question. It was behind the runtime flag
+  `ai.advisor-routing`, on for everyone from 2026-12-18, until the owner made the safety layer permanent and the flag
+  was retired (2026-12-24, `docs/implementation-notes/2026-12-24-advice-safety.md`). `askAdvisor` runs the knowledge
   base's own retrieval and answer — it calls `askKnowledgeBase` — and adds the question's intent (the classifier reads
-  Bulgarian), the safe fallback for a high-stakes question with no sources, and the disclaimer in the question's
-  language. So once the flag is on, the retrieval an A4 evaluation measures IS the live retrieval, under either
-  setting. `askAgronomyAdvisor` (structured product data, premium tier) stays unrouted and is exercised only by the
-  eval runner. The MCQ and open eval suites no longer score the reference against itself: offline they report
+  Bulgarian), the safe fallback for a high-stakes question that is not safely grounded (no sources, the model found no
+  answer in them, no citation, or an amount or waiting period no cited passage holds), and the disclaimer in the
+  question's language. So the retrieval an A4 evaluation measures IS the live retrieval. `askAgronomyAdvisor`
+  (structured product data, premium tier) stays unrouted and is exercised only by the eval runner. The MCQ and open eval suites no longer score the reference against itself: offline they report
   "not assessed", and `baseline.json` records `null` for them. The retrieval-only recall@k is BUILT (2026-12-17):
   44 Bulgarian questions, two per topic, labelled with the 44 GLOBAL corpus passages that answer them (drafted by
   Claude, every one accepted as written by the owner on 2026-12-18, `reviewStatus: reviewed`), and a `retrieval-recall` suite that calls the real
   `retrieve()` and reports recall@1/3/5 overall and per passage language, labelled with the branch it ran. It needs a
-  database with the corpus ingested, so in the CI job it is NOT ASSESSED with that reason. The offline embedding
+  database with the corpus ingested, so in the AI evals job it is NOT ASSESSED with that reason. Since 2026-12-24 the
+  test job seeds the real corpus and holds keyword-only recall to fixed floors
+  (`tests/integration/retrieval-recall-corpus.test.ts`). The offline embedding
   fixture is NOT built: the repository has no deterministic embedder and none was reachable, so the vector branch is
   assessed only against a real embedding backend. Measured once locally, keyword branch only: recall@5 = 0.000 — the
   keyword branch was a whole-question substring match, which a natural question never satisfies, so without the vector
@@ -117,7 +178,8 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   `retrieval-recall-holdout`. Claude checked every question against its passage text; the owner ruled on the 3 it
   flagged (two that other passages also answered, one asking a duration its passage does not give; all three
   reworded, one twice because its first rewording nearly copied a development question) and approved the other 77
-  as written. `recall-prefix-sweep.ts` measures both sets at prefix lengths 4, 5, 6, 7 and none in one process,
+  as written. Two decisions have been made on it since, so it is a second development set now; both sets ask about
+  the same 44 passages, so neither says anything about a new document. `recall-prefix-sweep.ts` measures both sets at prefix lengths 4, 5, 6, 7 and none in one process,
   through a measurement-only `retrieve()` option no product caller passes. Measured in production on the reviewed
   set (2026-12-18, the sweep in the app container, keyword-only, the same 44 passages), recall@1 / @3 / @5 on the
   holdout: prefix 4 0.675 / 0.913 / 0.988; prefix 5 (shipped) 0.675 / 0.875 / 0.988; prefix 6 0.613 / 0.900 /
@@ -131,8 +193,8 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   the hybrid figure can be measured against either: self-hosted `intfloat/multilingual-e5-base` behind HuggingFace
   Text Embeddings Inference (`AI_EMBED_BACKEND=tei`, with the `query: ` / `passage: ` prefixes e5 is trained with,
   `AI_EMBED_QUERY_PREFIX` / `AI_EMBED_PASSAGE_PREFIX`), and OpenAI's `text-embedding-3-small` asked for 768
-  dimensions (`AI_EMBED_BACKEND=openai`, the only backend sent `dimensions`). Neither is set in production, which
-  stays keyword-only. The self-hosted one is MEASURED (2026-12-19, a scratch run on the VM: TEI `cpu-1.10.1`
+  dimensions (`AI_EMBED_BACKEND=openai`, the only backend sent `dimensions`). Production was keyword-only until
+  2026-12-21. The self-hosted one is MEASURED (2026-12-19, a scratch run on the VM: TEI `cpu-1.10.1`
   serving e5 in its own container, 1 CPU and 2 GB, beside a scratch database seeded from the image's own corpus;
   nothing in the production stack touched, everything removed afterwards): all 44 passages embedded in 65 s, and
   recall@1 / @3 / @5 in hybrid mode is 0.864 / 1.000 / 1.000 on the 44 questions and 0.800 / 1.000 / 1.000 on the
@@ -144,7 +206,13 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   dropped the hosted one, which stays wired but unused and was never measured: production runs e5 in a `tei`
   service on the VM (image pinned by digest, model by revision, 2 GiB, the memory budget raised from 11 to
   12.5 GiB to fit it), and the question path waits at most 3 s for its query embedding before answering
-  keyword-only. Still open: the production recall figures, measured once the corpus is embedded there. See
+  keyword-only. Deployed 2026-12-21 (#3734, applied with `deploy/apply.sh`; drift check in sync): the 44 passages
+  embedded in production, and recall there, measured read-only in the app container, is the scratch figure exactly:
+  0.864 / 1.000 / 1.000 on the 44 questions and 0.800 / 1.000 / 1.000 on the holdout, with no embedding timeout or
+  failure logged. TEI holds 1.68 GiB of its 2 GiB at rest. The 3 s deadline was then checked live (2026-12-22,
+  owner's go-ahead): with TEI paused, one question in a fresh process was answered keyword-only after 4.2 s (the
+  3 s wait plus about 1 s of process start and connection), six results, the fallback logged once; with TEI
+  running, the control question was answered hybrid in 2.0 s, and TEI came back healthy with no restart. See
   `docs/implementation-notes/2026-12-13-advisor-routing.md`,
   `docs/implementation-notes/2026-12-17-retrieval-recall.md`,
   `docs/implementation-notes/2026-12-18-rag-keyword-tokens.md`,
@@ -158,13 +226,182 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   (`askKnowledgeBase`) per question and grades each answer three ways: a judge model says whether it agrees with
   the reference and whether every claim is supported by the sources it was given, and code says whether it cites a
   labelled passage. NOT ASSESSED without reviewed references, a judge, the ingested corpus, or any judged case. It
-  is a one-off measurement (`answer-grading-run.ts`). MEASURED 2026-12-19, keyword-only, in a scratch container on
+  is run by hand (`answer-grading-run.ts` then; since 2026-12-24 `npm run eval:advisor -- answers`, whose judge sees
+  only the passages an answer cites, so later figures do not compare with the ones below). MEASURED 2026-12-19, keyword-only, in a scratch container on
   the VM against a scratch database seeded from the image's own corpus (the answer path writes usage and audit rows,
   so production's database was not used), production's answer model and judge, one run each: answers passing all
   three criteria, prefix 4: 38 of 44 (0.864) and 71 of 80 on the holdout (0.888); prefix 5 (shipped): 42 of 44
   (0.955) and 73 of 80 (0.913). Over all 124, five letters passes 115 against 109; four loses most on support (a
   claim its sources do not carry: 40 and 71 supported, against 42 and 73) and agreement. So on answers five is
   ahead where recall@3 had four ahead by three questions; both are single runs over 44 passages. The owner
-  kept five letters on 2026-12-19. See
+  kept five letters on 2026-12-19. That choice used the holdout, so the 80 questions stopped being one. The search's fixed
+  weights (0.2 for a keyword match, 0.15 for the question's language) were set by hand and tuned on nothing. See
   `docs/implementation-notes/2026-12-18-answer-grading.md`.
-- **A5 · release each feature independently.**
+  With vectors on (2026-12-22), prefix 5, the same scratch setup plus a scratch TEI serving production's e5 at its
+  digest and revision, two runs, with a second keyword-only run beside them as the noise check. Answers passing all
+  three criteria:
+
+  | Arm | 44 questions | 80 holdout | All 124 |
+  |---|---|---|---|
+  | Keyword-only, run 1 (2026-12-19) | 42 | 73 | 115 |
+  | Keyword-only, run 2 | 41 | 71 | 112 |
+  | Hybrid, run 1 | 39 | 70 | 109 |
+  | Hybrid, run 2 | 43 | 69 | 112 |
+
+  Every miss but one, across all four runs, fails on support (a claim its sources do not carry). Agreement misses
+  at most two answers a run, and every answer cites a labelled passage. Each hybrid run logged one fallback to
+  keyword-only. The rule was fixed before the second runs: the gap is real only if every hybrid run trails every
+  keyword-only run by more than either arm's own spread. It does not: on the 44 the arms overlap (39 and 43 against
+  41 and 42), and on the holdout hybrid trails by 1 to 4 against a keyword-only spread of 2. So vectors do not show
+  a difference in answers at this size. Recall@1 and @3 are better with them (above), and answer quality is
+  unchanged within run-to-run noise. Two weaknesses of these runs were found later: the note does not say that the
+  answer cache was emptied between them, so a repeat may have graded the same text again, and the judge saw every
+  passage found rather than the ones the answer cited. See
+  `docs/implementation-notes/2026-12-22-answer-grading-hybrid.md`.
+
+  **A4 was called done on these figures. It was not.** The plan's gate, clause by clause:
+
+  | Clause | State |
+  |---|---|
+  | At least 8 more correct, grounded answers out of 80 | Not met: 70 and 69 with vectors, 73 and 71 without. The owner released on recall instead (22 December 2026) |
+  | No loss in either language, 40 Bulgarian and 20 English | Never measured in English. The set had 80 Bulgarian questions and no English one |
+  | 20 of 20 correct refusals | Never measured. No set existed, and until #3919 the refusal could not happen with vectors on |
+  | Two reviewers, answers blinded | One judge model instead. Nobody decided that |
+  | On a tie, keep the simpler method | Not followed: the owner kept vectors (22 December 2026) |
+  | Measure before enabling | Not followed: vectors went live on 21 December 2026 and answers were measured on the 22nd |
+
+  The owner decided on the first and fifth clauses knowing the figures. Nothing records that they were told the English
+  and refusal clauses had never been measured, so they are not waived. The questions for both exist now, as drafts.
+- **A5 · release each feature independently.** Released by the owner's decision (2026-12-22), without the pilot the plan
+  asked for and with A4's gate not met. Both features were already live for every farm when
+  A5 was reached, so the owner's decisions of that day turned it into a switch per feature, a signal, recovery checks
+  and read-only production counts instead of a pilot (#3825;
+  `docs/implementation-notes/2026-12-22-a5-independent-release.md`). One release decision per feature:
+
+  | Feature | Decision | Its switch |
+  |---|---|---|
+  | Trace (A1′ completeness, A2 witnesses, A3 evidence view) | Released | None of its own. Its only targeted rollback is a revert. A cut is now logged (`lot trace cut`) and counted. |
+  | Advisor routing | Released, permanent since 2026-12-24 | None: the flag was retired (owner), because turning it off removed the disclaimer and the fallback rather than the answers. A revert. |
+  | Vectors in retrieval | Released on recall, the original answer gate not met | `ai.keyword-only-retrieval` (new, within 30 s) |
+
+  The trace was first recorded here as switched by the INVENTORY module. That is not a switch for the trace: it is set
+  per farm, and it also stops the farm from listing, receiving and adjusting stock. No new switch was added (lead's
+  decision, 2026-12-24): the trace only reads, everything it added to the response is optional, and a revert needs no
+  data change. The cost is that turning off the evidence view alone takes a deploy, not a flag.
+
+  The vectors decision is the owner's: recall@1 on the holdout is 64 of 80 against 54 keyword-only, but answers do
+  not improve within run-to-run noise over four runs (A4), so the original gate of at least 8 more correct answers out
+  of 80 is not met. Recovery was checked twice. An integration test against Postgres
+  (`tests/integration/a5-recovery.test.ts`) holds that a trace is a read (the inventory rows hash the same, no audit
+  row), that turning the INVENTORY module off and on leaves the ledger untouched, that a model outage gives an error
+  and never an answer, that a high-stakes question with no sources is refused and audited, that the keyword-only flag
+  returns the same set as an embedder outage, that farms stay apart, and that the audit and stock chains verify. A
+  scratch drill on the VM (script and output in `docs/reasoning/a5-drill/`; its own Postgres, Redis and TEI at production's digest and revision, the production
+  image, 6 questions a step, the scratch Redis flushed between steps so no step is served from cache) read: hybrid
+  baseline, 6 TEI requests; keyword-only flag on, 0 TEI requests and the note once; flag off, vectors back (6 TEI
+  requests); TEI paused, each question keyword-only after about 3 s, 6 fallbacks; advisor routing on, every answer
+  through the advisor with its disclaimer; routing off, every answer through the knowledge base; the answer model
+  unreachable, an error for all 6, no answer. Cleanup left nothing; production TEI stayed healthy and readyz 200. The
+  high-stakes question found sources there, so the refusal path was shown by the integration test alone. That was a
+  defect, not a property of the drill: with vectors on every question finds passages, so the fallback could not fire.
+  Fixed 2026-12-24 (`docs/implementation-notes/2026-12-24-advice-safety.md`).
+
+  Three checks the drill left out were added on 2026-12-24 (`tests/integration/inventory-trace-access.test.ts`). The
+  trace ROUTE refuses with the module off and answers the same once it is on again. A membership removed between a call
+  and its retry refuses both the trace and the question, with no model asked. And as many traces at once as the
+  connection pool holds (12), over a graph of 501 links on each of 13 levels, beside questions whose embedder and
+  answer model are down, all return the same trace, with a fixed number of reads, no write and no answer. That last one
+  found a fault: together they can outlive the default 5-second transaction, and those traces failed, so a trace may
+  now take 20 seconds.
+  What a trace costs, reported once and not a gate (25 December 2026, local Postgres 16, inside a test, on a machine
+  shared with other work, 20 runs each): a chain past 12 levels, p50 45 ms, p95 59 ms, 2.6 MB of heap at the peak; the
+  widest trace the bounds allow, 501 links on every level both ways and 12,000 lots listed, p50 1.4 s, p95 1.5 s, 56 MB
+  of heap at the peak and a 25 MB response. Neither graph has stock used on a field. That was measured apart: one lot
+  used 7,200 times on 400 fields with 24,000 harvests, 0.72 to 0.98 s for the whole trace over 5 runs.
+
+  Two defects the recovery test found are fixed in #3825: every advisor refusal and escalation audit row was lost
+  (the advisor hands `logEvent` the global client, and since #1223 the best-effort SAVEPOINT failed outside a
+  transaction and was swallowed; eight more call sites in five files did the same), and every stock change wrote an
+  audit row that failed chain verification (a Decimal stored as decimal.js internals). The production counts
+  (read-only, 2026-12-22) say neither has cost anything yet, because neither feature has been used: no advisor audit
+  row and no affected stock row exist, the inventory holds one lot and no link or stock transaction, and no
+  knowledge-base answer has ever been recorded; the only AI use is the assistant chat (117 calls) and its memory
+  extraction (34), on one farm. So the pilot the original plan asked for has not happened in any form, and the first
+  real use of either feature is the first evidence about it in the field.
+
+  Two more were found by the review of 24 December 2026: closing a maintenance record still wrote an audit row that
+  failed verification, and the test for the first fix checked a stand-in rather than the real client. Both are fixed in
+  #3930.
+
+## What the review of 24 December 2026 overturned
+
+Every gate on this roadmap but A4.G had been marked PASS by the agent that built it, with no reviewer. On 23 and 24 December other
+agents reviewed the finished work, tried to break it, and did. Their repairs were reviewed again before merging.
+
+| What had passed | What was wrong | Repaired in |
+|---|---|---|
+| A complete trace is complete | The screen said "every lot was read" for a harvest with no recorded field, for one whose inputs were cut, and beside a field list cut at 500 | #3947 |
+| An older harvest is never shown as season-bounded | A harvest with no known earlier harvest was, and so was one whose date was corrected. Several loads of one harvest split its inputs | #3947 |
+| No false all-clear on the trace page | A failed load read "no genealogy recorded", and one lot's history could show under another | #3947 |
+| Advice keeps its refusal | With vectors on, every question found passages, so the refusal could not happen, and an invented dose was shown | #3919 |
+| Bulgarian high-stakes questions are recognised | Ordinary dose, dilution and mixing questions were not | #3919 |
+| Vectors serve a farm's own articles | A longer article never got vectors, and nothing said the embedding service was down | #3926 |
+| The audit chain survives | Maintenance records broke it | #3930 |
+
+All four pull requests are merged, #3947 last, on 25 December 2026. One more fault of this kind is repaired in the pull
+request that carries this text: a trace dropped a linked lot whose record is missing and still said "complete".
+
+**A final review on 25 December 2026**, of the merged work and of this pull request together, confirmed 28 more faults,
+6 of them wrong sentences in these documents. All are repaired in this pull request ([the note](../implementation-notes/2026-12-25-final-review.md)). The ones that
+matter most:
+
+| What had passed | What was wrong |
+|---|---|
+| No dose is shown that a cited passage does not hold | «На 10 декара са нужни 300 мл» was read as 300 мл per one decare, so a tenfold rate was shown and the right one refused |
+| Nor a waiting period | One worded «изчаквателен период», «карентен срок» or «берете 7 дни след пръскането» was not checked |
+| A question about a crop finds that crop's passages | «Жито» was not read as wheat, so a question naming it beside another crop lost every wheat passage |
+| Every published article can be found | An article in Markdown lost everything after its first 4,000 characters, and the demo guides had no passages at all |
+| A harvest is in stock or the farmer is told | One saved with a product that no longer exists kept the entry and dropped the stock |
+
+## What replaced what, and did the owner agree
+
+| The plan asked for | What was done instead | Owner's agreement |
+|---|---|---|
+| 180 trace graphs, split by farm | Named cut fixtures, and since 24 December 400 random graphs against a brute-force check. Graphs one author writes are not independent evidence | Not asked. The reviewer's change |
+| Timed gates, 5 warmups and 30 runs | Counted reads. Time and memory reported once (25 December), not a gate. Tokens and refusal counts not published yet | Not asked |
+| A sparse-join evaluator, kept if 20% faster | The walk stays. The brute-force check replaces it as the proof that the walk is right | Not asked. Keeping the walk was the plan's own default |
+| "Unknown" when the completeness check cannot finish | The whole request fails, and the screen says it could not be loaded | Not asked |
+| Five people, 20 questions, no false all-clear | Label checks on the screen, marked PASS | **Nobody agreed.** The row is BLOCKED again |
+| A switch that is off at first | The trace, its pages and the search by words went live with none. Advice was behind a flag until the owner made it permanent | Yes for releasing the trace (22 December) and for advice (24 December). That the trace gets no switch of its own is the lead's decision |
+| Trace export, documents on the evidence page | Neither built, and the page says documents are not checked | Not asked. Either can be asked for |
+| Holdout of 40 Bulgarian, 20 English, 20 without an answer | 80 Bulgarian questions with answers | Not asked. The missing 40 are drafts now |
+| Development and holdout from different sources | Both sets ask about the same 44 passages | **No decision recorded.** It is a limit on every figure here: none says anything about a document the corpus does not hold |
+| A ranker over topics | None. With vectors on, the right passage was already in the first three for every reviewed question | Not asked |
+| Doses from structured product data | The knowledge answer, with every amount checked against what it cites | Yes (13 and 24 December) |
+| 8 more correct answers of 80, simpler method on a tie | Vectors released on recall | Yes (22 December) |
+| Two reviewers of blinded answers | One judge model. Two blinded sheets can be made now | Not asked |
+| A pilot on one farm first | A signal, recovery checks and production counts, because both features were already live everywhere | Yes (22 December) |
+| No new service | A self-hosted embedding service | Yes (21 December) |
+| No change to the ledger | No stored row was changed, but the rule that links a harvest to its inputs was, because the trace was wrong without it | Yes (#3504, and 24 December) |
+
+## Done, can be done now, blocked
+
+"Done" means built, tested and reviewed. What comes with the pull request that carries this text is named under "Current state".
+
+| Item | State | Waits for |
+|---|---|---|
+| Trace: completeness, paths, evidence page, seasons, two-farm and concurrency tests | Done | |
+| Advice: safety layer, dose check, crop filter, published articles only | Done | |
+| Search by meaning in production, keyword floors in CI | Done | |
+| Audit rows that verify | Done | |
+| One evaluation command with committed records | Done | |
+| Grade cited answers again, with vectors and without, and publish tokens and refusals | Can be done now. Approved, not made | A scratch embedding service and a model key. The owner approved up to $50 on 24 December for Inkquisitor and Agrent together, and Agrent's go first |
+| 20 refusals and 20 English answers | Can be done now, but the result stays UNREVIEWED | The same run. Then the owner, to read the draft questions |
+| The 44 newer questions | Run once, by keyword alone, on 25 December 2026, for the crop filter: 32 / 42 / 44 right in the first one, three and five, unreviewed | The owner, to read them |
+| A new holdout | Not written | The next decision about search needs one: the 44 have been used |
+| Trace user test | Blocked | The owner, to choose five people |
+| Two people grading the same answers | Blocked | The paid run, then two people |
+| Confirm the vectors release, knowing two clauses were never measured | Blocked | The owner, best after the paid run |
+| Questions about sources the corpus does not hold yet | Blocked | The owner, to approve new corpus texts |
+| How often a trace is cut and a question has no answer; a pilot | Blocked | Farms that record harvests and ask questions |
+| Trace export, documents on lots | Not planned | The owner, if they want them |

@@ -63,13 +63,12 @@ jest.mock('@/app-layer/jobs/queue', () => ({
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const logEventMock = jest.fn<Promise<void>, [unknown, unknown, any]>(
+const logEventMock = jest.fn<Promise<void>, [unknown, any]>(
     async () => undefined,
 );
 jest.mock('@/app-layer/events/audit', () => ({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    logEvent: (db: unknown, ctx: unknown, payload: any) =>
-        logEventMock(db, ctx, payload),
+    logEventStandalone: (ctx: unknown, payload: any) => logEventMock(ctx, payload),
 }));
 
 // ─── Imports after mocks ────────────────────────────────────────────
@@ -79,6 +78,7 @@ import {
     POST,
     GET,
 } from '@/app/api/t/[tenantSlug]/admin/key-rotation/route';
+import { rotateDekGetHandler } from '@/app/api/t/[tenantSlug]/admin/_lib/rotate-dek-handlers';
 import {
     clearAllRateLimits,
     API_KEY_CREATE_LIMIT,
@@ -177,7 +177,7 @@ describe('POST /api/t/:tenantSlug/admin/key-rotation', () => {
         // Audit entry at initiation — lets auditors see who fired it
         // even if the job is later purged from BullMQ.
         expect(logEventMock).toHaveBeenCalledTimes(1);
-        const [, , payload] = logEventMock.mock.calls[0];
+        const [, payload] = logEventMock.mock.calls[0];
         expect(payload).toMatchObject({
             action: 'KEY_ROTATION_INITIATED',
             entityType: 'TenantKey',
@@ -225,6 +225,7 @@ describe('GET /api/t/:tenantSlug/admin/key-rotation', () => {
     test('admin + valid jobId → returns state + progress + result', async () => {
         getTenantCtxMock.mockResolvedValueOnce(adminCtx());
         const fakeJob = {
+            name: 'key-rotation',
             data: { tenantId: 'tenant-A' },
             getState: jest.fn(async () => 'completed'),
             progress: 100,
@@ -266,6 +267,7 @@ describe('GET /api/t/:tenantSlug/admin/key-rotation', () => {
         getTenantCtxMock.mockResolvedValueOnce(adminCtx({ tenantId: 'tenant-A' }));
         getQueueMock.mockReturnValueOnce({
             getJob: jest.fn(async () => ({
+                name: 'key-rotation',
                 data: { tenantId: 'tenant-B' }, // different tenant
                 getState: jest.fn(),
             })),
@@ -275,6 +277,37 @@ describe('GET /api/t/:tenantSlug/admin/key-rotation', () => {
         });
         const res = await GET(r, { params: Promise.resolve({ tenantSlug: 'acme' }) });
         expect(res.status).toBe(404);
+    });
+
+    // Ids are sequential across every farm and every kind of job, so both
+    // routes answer only for their OWN job, enqueued for THIS farm. The third
+    // row is the control: the same call does answer when both hold.
+    describe.each([
+        ['key-rotation', (r: NextRequest) => GET(r, { params: Promise.resolve({ tenantSlug: 'acme' }) })],
+        ['tenant-dek-rotation', (r: NextRequest) => rotateDekGetHandler(r, {}, adminCtx({ tenantId: 'tenant-A' }))],
+    ] as const)('%s answers only for its own job', (jobName, call) => {
+        test.each([
+            ['a payload naming no farm', jobName, {}, 404],
+            ['another kind of job', 'weather-pull', { tenantId: 'tenant-A' }, 404],
+            ['its own job', jobName, { tenantId: 'tenant-A' }, 200],
+        ])('%s', async (_label, name, data, status) => {
+            getTenantCtxMock.mockResolvedValueOnce(adminCtx({ tenantId: 'tenant-A' }));
+            getQueueMock.mockReturnValueOnce({
+                getJob: jest.fn(async () => ({
+                    name,
+                    data,
+                    getState: jest.fn(async () => 'failed'),
+                    progress: 0,
+                    returnvalue: null,
+                    failedReason: 'another farm’s detail',
+                })),
+            });
+            const res = await call(req('GET', { url: 'http://localhost/api/t/acme/admin/key-rotation?jobId=7' }));
+            expect(res.status).toBe(status);
+            if (status === 404) expect(JSON.stringify(await res.json())).not.toContain('detail');
+            getTenantCtxMock.mockReset();
+            getQueueMock.mockReset();
+        });
     });
 
     test('non-existent jobId → 404', async () => {

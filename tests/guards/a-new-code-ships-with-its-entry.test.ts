@@ -153,6 +153,11 @@ const CLIENT_COMPOSED_CODES: ReadonlyArray<[code: string, why: string]> = [
             + 'and is composed client-side beside the file picker that caused it.',
     ],
     [
+        'SPATIAL_FILE_TOO_COMPLEX',
+        'A job-failure stamp read off a poll, like its sibling below. The import modal has its '
+            + 'own sentence for it.',
+    ],
+    [
         'SPATIAL_PARSE_TIMEOUT',
         'A job-failure stamp carrying params.seconds, read off a poll rather than returned by a '
             + 'route, so localizeErrorPayload is never in the path.',
@@ -161,6 +166,11 @@ const CLIENT_COMPOSED_CODES: ReadonlyArray<[code: string, why: string]> = [
         'SPATIAL_GEOMETRY_UNPARSEABLE',
         'A job-failure stamp from the PostGIS write stage, read off a poll. Not an envelope '
             + 'code, so an entry could never be reached.',
+    ],
+    [
+        'SPATIAL_IMPORT_LEAVES_OUT',
+        'A question and not a failure, stamped on the job and read off a poll. Its sentence is composed by '
+            + 'the import form, which puts the button to go on beside it.',
     ],
     [
         'SPATIAL_GEOMETRY_INVALID',

@@ -1,7 +1,10 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 
+import { listOwnNotificationPreferences } from '@/app-layer/usecases/notification-preference';
 import { auth } from '@/auth';
+import { env } from '@/env';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { prisma } from '@/lib/prisma';
 import { Heading } from '@/components/ui/typography';
@@ -12,8 +15,10 @@ import { FeedbackPrefsCard } from './FeedbackPrefsCard';
 import { AssistantMemoryCard } from './AssistantMemoryCard';
 import { AssistantConversationsCard } from './AssistantConversationsCard';
 import { ChannelDigestCard } from './ChannelDigestCard';
+import { NotificationPreferencesCard } from './NotificationPreferencesCard';
+import { PushAlertsCard } from './PushAlertsCard';
 import { AiConsentCard } from './AiConsentCard';
-import { AI_PROVIDER_NAME, hasCurrentAiConsent } from '@/lib/legal/ai-consent';
+import { AI_CONSENT_SELECT, aiConsentState } from '@/lib/legal/ai-consent';
 
 /**
  * Account → Profile. Avatar roadmap P3 — the first home for the
@@ -48,6 +53,9 @@ export default async function AccountProfilePage() {
           }))?.channelDigestOptIn ?? false)
         : false;
 
+    // One row per farm, so it doubles as the list the push card needs.
+    const preferences = await listOwnNotificationPreferences(session.user.id);
+
     /*
      * The AI consent control (owner ruling 2026-12-21). Always rendered: the
      * consent gates every AI feature for this person, so the way to withdraw
@@ -56,12 +64,9 @@ export default async function AccountProfilePage() {
      */
     const aiConsentRow = await prisma.user.findUnique({
         where: { id: session.user.id },
-        select: { aiConsentAt: true, aiConsentVersion: true },
+        select: AI_CONSENT_SELECT,
     });
-    const aiConsentedAt =
-        aiConsentRow && hasCurrentAiConsent(aiConsentRow) && aiConsentRow.aiConsentAt
-            ? aiConsentRow.aiConsentAt.toISOString()
-            : null;
+    const aiState = aiConsentState(aiConsentRow);
 
     return (
         <div className="w-full max-w-md">
@@ -90,12 +95,34 @@ export default async function AccountProfilePage() {
                     and forgetting a point are different acts. */}
                 <AssistantConversationsCard enabled={memoryEnabled} />
 
+                <PushAlertsCard
+                    farms={preferences.map((f) => ({ id: f.farmId, name: f.farmName }))}
+                    vapidPublicKey={env.VAPID_PUBLIC_KEY ?? null}
+                />
+                <NotificationPreferencesCard initial={preferences} />
+
                 {/* Renders NOTHING when channels are off, rather than a
                     disabled switch — P5.3's rule: a disabled control
                     advertises a feature that does not exist. */}
                 {channelsEnabled && <ChannelDigestCard initialOptIn={digestOptIn} />}
 
-                <AiConsentCard initialConsentedAt={aiConsentedAt} provider={AI_PROVIDER_NAME} />
+                <AiConsentCard
+                    initialConsentedAt={aiState.consentedAt}
+                    initialExtraConsentedAt={aiState.extraData.consentedAt}
+                    provider={aiState.provider}
+                    currentVersion={aiState.currentVersion}
+                />
+
+                {/* The way to the deletion screen, so a person looking for it
+                    where their name and photo live can find it (owner decision
+                    2026-12-22). It lives on «Сигурност» beside the devices it
+                    signs out. */}
+                <Link
+                    href="/account/security#delete-account"
+                    className="block text-xs text-content-muted underline underline-offset-2 hover:text-content-emphasis"
+                >
+                    {t('deleteAccountLink')}
+                </Link>
 
         </div>
     );

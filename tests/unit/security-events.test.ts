@@ -47,6 +47,8 @@ import {
     recordLoginSuccess,
     hashEmailForLog,
 } from '@/lib/auth/security-events';
+import { createHash } from 'crypto';
+import { hashForLookup } from '@/lib/security/encryption';
 
 beforeEach(() => {
     mockFindFirst.mockReset();
@@ -75,16 +77,29 @@ describe('recordLoginSuccess', () => {
             userId: string;
             action: string;
             entity: string;
-            detailsJson: { auth: { method: string; identifierHash: string } };
+            detailsJson: { auth: Record<string, unknown> };
         };
         expect(payload.tenantId).toBe('tnt_1');
         expect(payload.userId).toBe('usr_1');
         expect(payload.action).toBe(AUTH_ACTIONS.LOGIN_SUCCESS);
         expect(payload.entity).toBe('Auth');
         expect(payload.detailsJson.auth.method).toBe('credentials');
-        expect(payload.detailsJson.auth.identifierHash).toBe(
-            hashEmailForLog('alice@example.com'),
-        );
+        // The row carries the user id and no address, nor a hash of one: it
+        // outlives an erasure, and a hash of an address can be recomputed.
+        expect(payload.detailsJson.auth).not.toHaveProperty('identifierHash');
+        const row = JSON.stringify(payload);
+        expect(row).not.toContain('alice@example.com');
+        expect(row).not.toContain(hashEmailForLog('alice@example.com'));
+    });
+
+    it('the log hash is KEYED: not a plain SHA-256 of the address, and not its lookup hash', () => {
+        const h = hashEmailForLog('Alice@Example.com ');
+        expect(h).toMatch(/^[0-9a-f]{16}$/);
+        // Normalised, so the same person correlates across spellings.
+        expect(h).toBe(hashEmailForLog('alice@example.com'));
+        const plain = createHash('sha256').update('alice@example.com').digest('hex');
+        expect(plain.startsWith(h)).toBe(false);
+        expect(hashForLookup('alice@example.com').startsWith(h)).toBe(false);
     });
 
     it('does NOT write audit when the user has no membership', async () => {

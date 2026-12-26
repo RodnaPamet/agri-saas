@@ -8,8 +8,9 @@
  *   - Permissions are computed from the tenant membership role
  */
 import prisma from './prisma';
-import { notFound, forbidden, codedNotFound } from '@/lib/errors/types';
+import { forbidden, codedForbidden, codedNotFound } from '@/lib/errors/types';
 import type { Role, Tenant, TenantMembership, TenantCustomRole } from '@prisma/client';
+import { farmsHeldByEntraGate } from '@/lib/auth/entra-gate';
 import { getPermissionsForRole, parsePermissionsJson, type PermissionSet } from '@/lib/permissions';
 
 // ─── Permission shape ───
@@ -33,7 +34,7 @@ export interface TenantContext {
 
 // ─── Permission calculator ───
 
-const ROLE_ORDER: Record<Role, number> = {
+export const ROLE_ORDER: Record<Role, number> = {
     OWNER: 5,
     ADMIN: 4,
     EDITOR: 3,
@@ -79,6 +80,22 @@ export function appPermissionsFor(membership: {
     return membership.customRole
         ? parsePermissionsJson(membership.customRole.permissionsJson, membership.customRole.baseRole)
         : getPermissionsForRole(membership.role);
+}
+
+/**
+ * The coarse tier a CLIENT is sent for one membership (`/api/auth/me`, the
+ * farm list): `computePermissions`, except `canExport`.
+ *
+ * Every export is decided by `reports.export` of the resolved set
+ * (`assertCanExport`), and a custom role can turn that switch on or off. Read
+ * from the role alone, `canExport` offered an export that is then refused, or
+ * hid one that is allowed.
+ */
+export function wirePermissionsFor(membership: Parameters<typeof appPermissionsFor>[0]): Permissions {
+    return {
+        ...computePermissions(membership.role),
+        canExport: appPermissionsFor(membership).reports.export,
+    };
 }
 
 export async function resolveTenantContext(
@@ -147,6 +164,14 @@ export async function resolveTenantContext(
     }
     if (memberStatus === 'REMOVED') {
         throw forbidden('You are no longer a member of this tenant.');
+    }
+
+    // The farm's Entra group gate, whichever way this person signed in.
+    if ((await farmsHeldByEntraGate([membership])).size > 0) {
+        throw codedForbidden(
+            'ENTRA_GROUP_REQUIRED',
+            'This farm admits only members of its Microsoft Entra groups',
+        );
     }
 
     // Resolve permissions: custom role overrides enum-based defaults when present

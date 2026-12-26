@@ -63,7 +63,7 @@ export const OidcConfigSchema = z.object({
     issuer: httpsUrl(),
     /** Client ID */
     clientId: z.string().min(1),
-    /** Client Secret (encrypted at rest in production) */
+    /** Client secret. Stored encrypted in `secretEncrypted`, never in `configJson`. */
     clientSecret: z.string().min(1),
     /** Scopes to request (default: openid email profile) */
     scopes: z.array(z.string()).default(['openid', 'email', 'profile']),
@@ -100,6 +100,8 @@ const EmailDomainSchema = z.string()
 
 // ─── Upsert Input ────────────────────────────────────────────────────
 
+// `isEnforced` was a field here. It is not declared any more, and a client that
+// still sends it is not refused: zod drops a key it does not know.
 export const UpsertSsoConfigInput = z.object({
     /** Optional ID for updates — omit for create */
     id: z.string().cuid().optional(),
@@ -109,8 +111,6 @@ export const UpsertSsoConfigInput = z.object({
     type: IdentityProviderTypeSchema,
     /** Whether this provider is active */
     isEnabled: z.boolean().default(false),
-    /** Whether local login is disabled when this provider is active */
-    isEnforced: z.boolean().default(false),
     /** Domains associated with this IdP */
     emailDomains: z.array(EmailDomainSchema).default([]),
     /** IdP-specific configuration — will be validated by type */
@@ -120,6 +120,9 @@ export const UpsertSsoConfigInput = z.object({
     /** Default role for JIT-provisioned users (restricted to safe roles) */
     jitDefaultRole: z.enum(['READER', 'EDITOR']).default('READER'),
 }).superRefine((data, ctx) => {
+    // On an update a masked or missing value means "keep the stored one", which
+    // only the usecase can look up; it validates the joined configuration.
+    if (data.id) return;
     // Validate config shape based on provider type
     if (data.type === 'SAML') {
         const result = SamlConfigSchema.safeParse(data.config);
@@ -156,7 +159,8 @@ export const SsoConfigOutput = z.object({
     type: IdentityProviderTypeSchema,
     name: z.string(),
     isEnabled: z.boolean(),
-    isEnforced: z.boolean(),
+    /** @deprecated Always false. Kept so an older client still decodes the answer. */
+    isEnforced: z.literal(false),
     emailDomains: z.array(z.string()),
     configJson: z.record(z.string(), z.unknown()),
     createdAt: z.date(),

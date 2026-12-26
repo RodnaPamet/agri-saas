@@ -36,13 +36,36 @@
  * state is published to subscribers as it changes, so a consumer reacts to a
  * transition rather than sampling a value that cannot be true yet.
  *
- * ## Nothing is closed on error, deliberately
+ * ## Nothing is closed on error, and a CLOSED source is reopened
  *
- * `readyState` tells the two cases apart for free: CLOSED after a non-200
- * means the browser has given up permanently — which is what a 204 from a
- * disabled channel, an absent session lineage or a stream cap produces — and
- * CONNECTING means it is retrying a real blip. Closing by hand would throw
- * away the automatic reconnect that is most of the reason this is SSE.
+ * `readyState` tells the two cases apart for free. CONNECTING means the
+ * browser is retrying a real blip; closing by hand would throw away the
+ * automatic reconnect that is most of the reason this is SSE. CLOSED means it
+ * got a non-200 and has given up for good, which is what one 502 during a
+ * deploy produces. So a CLOSED source is replaced after a random pause whose
+ * limit grows from three seconds to fifteen. Random, because a deploy closes
+ * every open tab in the same second.
+ *
+ * A deliberate 204 (channel off, no session lineage, the stream cap) also ends
+ * CLOSED, and `EventSource` does not say which it was. So after sixteen tries with
+ * no open the pace drops to about once a minute, and from there the status is
+ * read first with a plain request: after a 401 or 403 the next question waits
+ * minutes, because asking soon does not cure an ended session. It is not the
+ * last one: the bell keeps this object alive for the life of the tab, and a 403
+ * can also mean a database that was unreadable for a moment.
+ *
+ * No try is started while the page is hidden. Becoming visible, or the network
+ * coming back, tries at once. The cost: the app icon's badge counts messages
+ * from this stream, so if the stream ends while an installed app is minimised,
+ * its number stays old until the app is opened.
+ *
+ * ## What was missed is refetched, not replayed
+ *
+ * The server replays from `Last-Event-ID`, which the browser sends only when
+ * the SAME source reconnects, and only for notifications. A replaced source
+ * starts with no cursor. So a consumer is told when the connection comes back
+ * (`onReopen`) and refetches over REST, which can neither repeat nor lose a
+ * row. The bell needs no callback: it refetches on every state change.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -57,6 +80,19 @@ type Listener = (frame: StreamFrame) => void;
 
 interface Shared {
     source: EventSource;
+    /** Failures in a row since the connection last opened. */
+    failures: number;
+    /** The last answer was a 401 or 403. */
+    refused: boolean;
+    retry: ReturnType<typeof setTimeout> | null;
+    /** A status request is out, so nothing else may start one. */
+    asking: boolean;
+    /** The network came back while down, and no try has started since. */
+    networkBack: boolean;
+    triedAt: number;
+    /** Told when the connection opens after a failure. */
+    reopenListeners: Set<() => void>;
+    unwatch: () => void;
     /** Listeners by kind. A kind with none is simply not routed. */
     byKind: Map<StreamEventKind, Set<Listener>>;
     /** Notified on every state transition. */
@@ -65,6 +101,16 @@ interface Shared {
     /** Subscribers across every kind — the refcount. */
     refs: number;
 }
+
+/** Tries at the quick pace: two minutes on average and rarely under 80 seconds, so a minute-long restart fits. */
+const QUICK_TRIES = 16;
+const QUICK_MIN_MS = 1_000;
+const QUICK_BASE_MS = 3_000;
+const QUICK_MAX_MS = 15_000;
+/** The pace once the quick tries are spent. */
+const SLOW_RETRY_MS = 60_000;
+/** The pause after a 401 or 403. */
+const REFUSED_RETRY_MS = 5 * 60_000;
 
 let shared: Shared | null = null;
 
@@ -84,17 +130,139 @@ function open(): Shared {
     // `EventSource`, and the server decides whether the channel is live — the
     // client always ASKS (#1982). A build-time gate is what made this channel
     // unreachable rather than off.
-    const source = new EventSource(STREAM_PATH, { withCredentials: true });
     const s: Shared = {
-        source,
+        source: new EventSource(STREAM_PATH, { withCredentials: true }),
+        failures: 0,
+        refused: false,
+        retry: null,
+        asking: false,
+        networkBack: false,
+        triedAt: 0,
+        reopenListeners: new Set(),
+        unwatch: () => {},
         byKind: new Map(),
         stateListeners: new Set(),
         state: 'idle',
         refs: 0,
     };
 
-    source.onopen = () => setState(s, 'open');
-    source.onerror = () => setState(s, 'error');
+    listen(s);
+    s.unwatch = watchPage(s);
+    shared = s;
+    return s;
+}
+
+const isDown = (s: Shared): boolean => s.source.readyState === EventSource.CLOSED;
+const isSlow = (s: Shared): boolean => s.failures > QUICK_TRIES;
+
+/** Random over the whole window, so tabs closed together do not return together. */
+function pauseMs(s: Shared): number {
+    let [min, max] = [QUICK_MIN_MS, Math.min(QUICK_MAX_MS, QUICK_BASE_MS * 2 ** (s.failures - 1))];
+    if (isSlow(s)) {
+        max = s.refused ? REFUSED_RETRY_MS : SLOW_RETRY_MS;
+        min = max / 2;
+    }
+    return min + Math.random() * (max - min);
+}
+
+/** Try again after a pause. A hidden page waits for `wake` instead. */
+function scheduleRetry(s: Shared): void {
+    if (s.retry || shared !== s || document.hidden) return;
+    s.retry = setTimeout(() => {
+        s.retry = null;
+        retryNow(s);
+    }, pauseMs(s));
+}
+
+function cancelRetry(s: Shared): void {
+    if (s.retry) clearTimeout(s.retry);
+    s.retry = null;
+}
+
+function retryNow(s: Shared): void {
+    s.triedAt = Date.now();
+    // At the quick pace the stream itself is the question: asking first would
+    // make every tab open two after a deploy.
+    if (!isSlow(s)) return reopen(s);
+    s.asking = true;
+    s.networkBack = false;
+    void askStatus().then((status) => {
+        s.asking = false;
+        if (shared !== s) return;
+        s.refused = status === 401 || status === 403;
+        // Used even if the page was hidden meanwhile: the server is known to be up.
+        if (status === 200) return reopen(s);
+        s.failures += 1;
+        if (s.networkBack) wake(s);
+        else scheduleRetry(s);
+    });
+}
+
+/** Something changed that makes it worth trying now rather than at the timer. */
+function wake(s: Shared): void {
+    if (document.hidden || !isDown(s) || s.asking) return;
+    // Switching tabs says nothing new about a server that keeps refusing.
+    if (!s.networkBack && isSlow(s) && Date.now() - s.triedAt < QUICK_MAX_MS) return scheduleRetry(s);
+    cancelRetry(s);
+    retryNow(s);
+}
+
+function watchPage(s: Shared): () => void {
+    const onOnline = () => {
+        // Kept, because `wake` can do nothing while hidden or asking.
+        s.networkBack = isDown(s);
+        wake(s);
+    };
+    const onVisibility = () => (document.hidden ? cancelRetry(s) : wake(s));
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+        window.removeEventListener('online', onOnline);
+        document.removeEventListener('visibilitychange', onVisibility);
+    };
+}
+
+function reopen(s: Shared): void {
+    s.networkBack = false;
+    s.source = new EventSource(STREAM_PATH, { withCredentials: true });
+    listen(s);
+}
+
+/** What the stream answers right now, or null when nothing did. */
+async function askStatus(): Promise<number | null> {
+    const abort = new AbortController();
+    const deadline = setTimeout(() => abort.abort(), QUICK_MAX_MS);
+    try {
+        const res = await fetch(STREAM_PATH, {
+            headers: { Accept: 'text/event-stream' },
+            cache: 'no-store',
+            signal: abort.signal,
+        });
+        return res.status;
+    } catch {
+        return null;
+    } finally {
+        clearTimeout(deadline);
+        // Only the status was wanted; an open answer must not hold a slot.
+        abort.abort();
+    }
+}
+
+function listen(s: Shared): void {
+    const source = s.source;
+    source.onopen = () => {
+        const wasDown = s.state === 'error';
+        s.failures = 0;
+        s.refused = false;
+        setState(s, 'open');
+        if (wasDown) for (const l of s.reopenListeners) l();
+    };
+    source.onerror = () => {
+        setState(s, 'error');
+        if (!isDown(s)) return;
+        s.failures += 1;
+        scheduleRetry(s);
+    };
     source.onmessage = (ev: MessageEvent<string>) => {
         let frame: StreamFrame;
         try {
@@ -116,9 +284,12 @@ function open(): Shared {
         }
         for (const l of listeners) l(frame);
     };
+}
 
-    shared = s;
-    return s;
+function close(s: Shared): void {
+    cancelRetry(s);
+    s.unwatch();
+    s.source.close();
 }
 
 function release(s: Shared): void {
@@ -127,7 +298,7 @@ function release(s: Shared): void {
     // Last subscriber out closes the connection. Without this a page that
     // unmounts every consumer keeps a stream — and a stream slot — for as long
     // as the tab lives.
-    s.source.close();
+    close(s);
     if (shared === s) shared = null;
 }
 
@@ -137,13 +308,22 @@ function release(s: Shared): void {
  * Returns the connection state, which transitions `idle` → `open` on the
  * server's first byte and `idle`/`open` → `error` when the browser gives up or
  * retries. A consumer that only wants frames can ignore it.
+ *
+ * `onReopen` runs when the connection opens after a failure, which includes a
+ * first open that took more than one try, and not on an open with no failure
+ * before it. A consumer with no poll of its own refetches there, because frames
+ * sent meanwhile are gone.
  */
-export function useRealtime(kind: StreamEventKind, onFrame: Listener): RealtimeState {
+export function useRealtime(
+    kind: StreamEventKind,
+    onFrame: Listener,
+    onReopen?: () => void,
+): RealtimeState {
     const [state, setLocalState] = useState<RealtimeState>('idle');
 
     /**
-     * The caller's callback, held in a ref so the subscription does not depend
-     * on its identity.
+     * The caller's callbacks, held in a ref so the subscription does not depend
+     * on their identity.
      *
      * This is not a micro-optimisation, and the first version of this hook got
      * it wrong in a way a test caught. With `onFrame` in the effect's
@@ -159,10 +339,10 @@ export function useRealtime(kind: StreamEventKind, onFrame: Listener): RealtimeS
      * latest callback, so neither a stale closure nor a reopened connection is
      * possible.
      */
-    const latest = useRef(onFrame);
-    latest.current = onFrame;
+    const latest = useRef({ onFrame, onReopen });
+    latest.current = { onFrame, onReopen };
 
-    const stable = useCallback<Listener>((frame) => latest.current(frame), []);
+    const stable = useCallback<Listener>((frame) => latest.current.onFrame(frame), []);
 
     useEffect(() => {
         if (typeof EventSource === 'undefined') return;
@@ -174,6 +354,8 @@ export function useRealtime(kind: StreamEventKind, onFrame: Listener): RealtimeS
         listeners.add(stable);
         s.byKind.set(kind, listeners);
 
+        const reopened = () => latest.current.onReopen?.();
+        s.reopenListeners.add(reopened);
         s.stateListeners.add(setLocalState);
         // Adopt the CURRENT state rather than waiting for the next transition:
         // a consumer mounting onto an already-open connection would otherwise
@@ -184,6 +366,7 @@ export function useRealtime(kind: StreamEventKind, onFrame: Listener): RealtimeS
         return () => {
             listeners.delete(stable);
             if (listeners.size === 0) s.byKind.delete(kind);
+            s.reopenListeners.delete(reopened);
             s.stateListeners.delete(setLocalState);
             release(s);
         };
@@ -203,7 +386,7 @@ export function _unroutedFrameCountForTesting(): number {
 export function _resetRealtimeForTesting(): void {
     if (shared) {
         try {
-            shared.source.close();
+            close(shared);
         } catch {
             // Already closed — nothing to do.
         }

@@ -102,6 +102,7 @@ export function registerLandscapeFeaturePaths(registry: OpenAPIRegistry): void {
         tags: ['Landscape features'],
         params: ParcelParams,
         body: CreateLandscapeFeatureSchema,
+        createsOnce: true,
         extraResponses: codedErrorResponses({
             400: 'INVALID_JSON, INVALID_BODY, LANDSCAPE_FEATURE_GEOMETRY_INVALID (not a Polygon or MultiPolygon), LANDSCAPE_FEATURE_OFF_PARCEL (does not touch the parcel or the 5 m around it).',
             404: 'PARCEL_NOT_FOUND.',

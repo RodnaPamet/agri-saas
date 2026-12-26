@@ -19,7 +19,7 @@
  */
 
 const mockPrisma = {
-    contract: { findMany: jest.fn() },
+    contract: { groupBy: jest.fn(async () => [{ tenantId: 'tenant-1' }]), findMany: jest.fn() },
     grainDelivery: { groupBy: jest.fn() },
     tenantMembership: { findMany: jest.fn() },
     notification: { findMany: jest.fn(), createMany: jest.fn() },
@@ -82,6 +82,7 @@ jest.mock('@/lib/notifications/notification-bus', () => ({
 }));
 
 import { Prisma } from '@prisma/client';
+import { logger } from '@/lib/observability/logger';
 import { runContractDeliveryWindowSweep } from '@/app-layer/jobs/contract-delivery-window-sweep';
 
 const D = (v: string) => new Prisma.Decimal(v);
@@ -119,7 +120,8 @@ describe('runContractDeliveryWindowSweep', () => {
         expect(where.deletedAt).toBeNull();
         expect(where.deliveryEnd.lte).toBeInstanceOf(Date);
         expect(where.deliveryEnd.gte).toBeInstanceOf(Date);
-        expect(mockPrisma.contract.findMany.mock.calls[0][0].take).toBe(10000);
+        // Per farm, plus the one row that says the farm had more.
+        expect(mockPrisma.contract.findMany.mock.calls[0][0].take).toBe(501);
     });
 
     it('notifies OWNER/ADMIN about an approaching window, naming the outstanding tonnage', async () => {
@@ -294,5 +296,23 @@ describe('runContractDeliveryWindowSweep', () => {
         expect(res.notified).toBe(0);
         expect(mockPrisma.tenantMembership.findMany).not.toHaveBeenCalled();
         expect(mockPrisma.grainDelivery.groupBy).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { rows: 5000, warned: true },
+        { rows: 4999, warned: false },
+    ])('says so when the read of recipients is full: $rows rows', async ({ rows, warned }) => {
+        mockPrisma.contract.findMany.mockResolvedValue([contract()]);
+        mockPrisma.tenantMembership.findMany.mockResolvedValue(
+            Array.from({ length: rows }, (_, i) => ({ tenantId: 'other', userId: `u${i}`, tenant: { slug: 'x' } })),
+        );
+        await runContractDeliveryWindowSweep({ now: NOW });
+        expect(jest.mocked(logger.warn).mock.calls).toEqual(
+            warned
+                ? [['job.related_read_capped', expect.objectContaining({
+                    jobName: 'contract-delivery-window-sweep', read: 'recipients', cap: 5000,
+                })]]
+                : [],
+        );
     });
 });

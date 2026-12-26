@@ -216,6 +216,68 @@ async function sweepV2Field(
         errors: 0,
     };
 
+    /**
+     * Moves one row to the new DEK and says how it ended.
+     *
+     * The write goes only over the value that was read. A row saved in between
+     * is read again and tried once more, because the save may have come from a
+     * process still holding the old DEK: counting it as done would let the old
+     * DEK be cleared with that row still needing it. A row that keeps changing
+     * is an error, which keeps the old DEK for the next run.
+     */
+    const settleRow = async (
+        row: { id: string; value: string },
+    ): Promise<'rewritten' | 'skipped' | 'errors'> => {
+        let value: string | null = row.value;
+        try {
+            for (let attempt = 0; attempt < 2; attempt++) {
+                // Decrypt strictly under the PREVIOUS DEK. A row that
+                // FAILS the previous decrypt has already been rewritten
+                // (by us in a prior run, or by a read-modify-write
+                // through the middleware) and doesn't need a second pass
+                // — count it as skipped, not an error.
+                let plaintext: string;
+                try {
+                    plaintext = decryptWithKey(previousDek, value);
+                } catch {
+                    return 'skipped';
+                }
+                const written: number = await prisma.$executeRawUnsafe(
+                    `UPDATE "${model}" SET "${field}" = $1 WHERE id = $2 AND "${field}" = $3`,
+                    encryptWithKey(newDek, plaintext),
+                    row.id,
+                    value,
+                );
+                if (written > 0) return 'rewritten';
+
+                const [now]: Array<{ value: string | null }> = await prisma.$queryRawUnsafe(
+                    `SELECT "${field}" AS value FROM "${model}" WHERE id = $1`,
+                    row.id,
+                );
+                value = now?.value ?? null;
+                // Deleted, emptied, or no longer under any tenant DEK.
+                if (value === null || !value.startsWith('v2:')) return 'skipped';
+            }
+            logger.error('tenant-dek-rotation.row_kept_changing', {
+                component: 'tenant-dek-rotation',
+                tenantId,
+                model,
+                field,
+                id: row.id,
+            });
+        } catch (err) {
+            logger.error('tenant-dek-rotation.update_failed', {
+                component: 'tenant-dek-rotation',
+                tenantId,
+                model,
+                field,
+                id: row.id,
+                error: err instanceof Error ? err.message : 'unknown',
+            });
+        }
+        return 'errors';
+    };
+
     // Read raw SQL — bypass the encryption middleware so we see actual
     // v2 ciphertexts (not decrypted plaintext from the middleware's
     // read path).
@@ -274,53 +336,7 @@ async function sweepV2Field(
         out.scanned += rows.length;
 
         for (const row of rows) {
-            // Decrypt strictly under the PREVIOUS DEK. A row that
-            // FAILS the previous decrypt has already been rewritten
-            // (by us in a prior run, or by a read-modify-write
-            // through the middleware) and doesn't need a second pass
-            // — count it as skipped, not an error.
-            let plaintext: string;
-            try {
-                plaintext = decryptWithKey(previousDek, row.value);
-            } catch {
-                out.skipped++;
-                continue;
-            }
-
-            let fresh: string;
-            try {
-                fresh = encryptWithKey(newDek, plaintext);
-            } catch (err) {
-                out.errors++;
-                logger.error('tenant-dek-rotation.encrypt_failed', {
-                    component: 'tenant-dek-rotation',
-                    tenantId,
-                    model,
-                    field,
-                    id: row.id,
-                    error: err instanceof Error ? err.message : 'unknown',
-                });
-                continue;
-            }
-
-            try {
-                await prisma.$executeRawUnsafe(
-                    `UPDATE "${model}" SET "${field}" = $1 WHERE id = $2`,
-                    fresh,
-                    row.id,
-                );
-                out.rewritten++;
-            } catch (err) {
-                out.errors++;
-                logger.error('tenant-dek-rotation.update_failed', {
-                    component: 'tenant-dek-rotation',
-                    tenantId,
-                    model,
-                    field,
-                    id: row.id,
-                    error: err instanceof Error ? err.message : 'unknown',
-                });
-            }
+            out[await settleRow(row)]++;
         }
 
         // Advance cursor unconditionally so we don't re-fetch

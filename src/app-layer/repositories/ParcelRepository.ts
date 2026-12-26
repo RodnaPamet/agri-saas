@@ -363,6 +363,15 @@ export class ParcelRepository {
         return { matchedIds, createdIds, flaggedCount: flagged.count };
     }
 
+    /** The fields of a block that no import has left out. */
+    static async idsNotMissing(db: PrismaTx, ctx: RequestContext, locationId: string): Promise<string[]> {
+        const rows = await db.parcel.findMany({
+            where: { tenantId: ctx.tenantId, locationId, deletedAt: null, absentFromImportAt: null },
+            select: { id: true },
+        });
+        return rows.map((row) => row.id);
+    }
+
     static async addParcelsForLocation(
         db: PrismaTx,
         ctx: RequestContext,
@@ -898,6 +907,19 @@ export class ParcelRepository {
                 WHERE "id" = ${row.id} AND "tenantId" = ${ctx.tenantId}`,
         );
         return { id: row.id, areaHa: await ParcelRepository.areaHaFor(db, ctx, row.id) };
+    }
+
+    /** The answer `createOne` gave, read again. Null once the parcel is deleted. */
+    static async createdOne(
+        db: PrismaTx,
+        ctx: RequestContext,
+        id: string,
+    ): Promise<{ id: string; areaHa: number | null } | null> {
+        const row = await db.parcel.findFirst({
+            where: { id, tenantId: ctx.tenantId, deletedAt: null },
+            select: { id: true },
+        });
+        return row && { id: row.id, areaHa: await ParcelRepository.areaHaFor(db, ctx, row.id) };
     }
 
     /**

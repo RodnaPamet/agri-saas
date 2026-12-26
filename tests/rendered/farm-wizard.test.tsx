@@ -12,11 +12,13 @@
  *     a colliding claim is invisible at creation;
  *   * the slug comes from the RESPONSE, since it carries a uniqueness suffix.
  */
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 const mockPush = jest.fn();
+let mockQuery = '';
 jest.mock('next/navigation', () => ({
     useRouter: () => ({ push: mockPush }),
+    useSearchParams: () => new URLSearchParams(mockQuery),
 }));
 
 /**
@@ -44,6 +46,7 @@ jest.mock('next-intl', () => ({
     },
 }));
 
+let mockProviders: Record<string, object> = {};
 const mockSignIn = jest.fn(async () => ({ error: undefined }));
 /**
  * `getCsrfToken` is mocked alongside `signIn` because #1738 made the wizard
@@ -55,6 +58,7 @@ const mockSignIn = jest.fn(async () => ({ error: undefined }));
 jest.mock('next-auth/react', () => ({
     signIn: (...a: unknown[]) => mockSignIn(...(a as [])),
     getCsrfToken: jest.fn(async () => 'csrf-test-token'),
+    getProviders: async () => mockProviders,
 }));
 
 /** The widget is covered by its own suite; here it must simply not render. */
@@ -62,6 +66,7 @@ jest.mock('@/components/auth/TurnstileWidget', () => ({
     TurnstileWidget: () => null,
 }));
 
+import LoginPage from '@/app/login/page';
 import { FarmWizard } from '@/app/start/FarmWizard';
 import { TERMS_VERSION } from '@/lib/legal/terms';
 
@@ -87,6 +92,7 @@ function chooseCompany() {
 
 beforeEach(() => {
     jest.clearAllMocks();
+    mockProviders = { google: {}, credentials: {} };
     calls = [];
     routes = {
         '/api/auth/ui-config': { ok: true, body: { turnstileSitekey: null } },
@@ -181,8 +187,10 @@ describe('an ЕГН stops the step dead', () => {
     });
 });
 
-describe('step 6 never implies the ЕИК was accepted', () => {
-    async function finishAs(identityVerification: string) {
+describe('step 6 never implies the number was accepted', () => {
+    const farmBody = () => JSON.parse(calls.find((c) => c.url.includes('/api/me/farms'))!.init!.body as string);
+
+    async function finishAs(identityVerification: string, number: { eik?: string; urn?: string } = {}) {
         routes['/api/me/farms'] = {
             ok: true,
             body: {
@@ -191,30 +199,85 @@ describe('step 6 never implies the ЕИК was accepted', () => {
             },
         };
         render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
-        fireEvent.click(screen.getByText('typeIndividual'));
+        if (number.eik === undefined) {
+            fireEvent.click(screen.getByText('typeIndividual'));
+        } else {
+            chooseCompany();
+            fireEvent.change(screen.getByLabelText('eikLabel'), { target: { value: number.eik } });
+            const next = await screen.findByRole('button', { name: number.eik ? 'eikYesMine' : 'eikSkip' });
+            await waitFor(() => expect(next).toBeEnabled());
+            fireEvent.click(next);
+        }
+        if (number.urn) fireEvent.change(screen.getByLabelText('urnLabel'), { target: { value: number.urn } });
         fireEvent.change(screen.getByLabelText('farmNameLabel'), { target: { value: 'Ферма' } });
         fireEvent.click(screen.getByText('finish'));
         await waitFor(() => expect(screen.getByText('doneTitle')).toBeInTheDocument());
     }
 
     it.each([
-        ['pending_review', 'doneIdentityPending'],
-        ['deferred', 'doneIdentityDeferred'],
-        ['not_requested', 'doneIdentityNone'],
-    ])('%s renders %s', async (given, expected) => {
-        await finishAs(given);
+        ['pending_review', { eik: '831641791' }, 'doneIdentityPending', { eik: '831641791' }],
+        ['deferred', { eik: '831641791' }, 'doneIdentityDeferred', { eik: '831641791' }],
+        ['pending_review', { urn: '012 3456' }, 'doneUrnPending', { urn: '012 3456' }],
+        ['deferred', { urn: '0123456' }, 'doneUrnDeferred', { urn: '0123456' }],
+        ['not_requested', {}, 'doneNumberNone', {}],
+        ['not_requested', { eik: '' }, 'doneIdentityNone', {}],
+        // A firm that has not its ЕИК at hand may give the УРН instead.
+        ['pending_review', { eik: '', urn: '0123456' }, 'doneUrnPending', { urn: '0123456' }],
+    ])('%s after %j renders %s', async (given, number, expected, sent) => {
+        await finishAs(given, number);
         expect(screen.getByText(expected)).toBeInTheDocument();
+        expect(farmBody()).toEqual({ name: 'Ферма', ...sent });
+    });
+
+    it('asks for a УРН only where there is no ЕИК', async () => {
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        fireEvent.click(screen.getByText('typeIndividual'));
+        fireEvent.change(screen.getByLabelText('urnLabel'), { target: { value: '0123456' } });
+        // They change their mind: a number typed for the other kind is not sent.
+        fireEvent.click(screen.getByText('back'));
+        chooseCompany();
+        fireEvent.change(screen.getByLabelText('eikLabel'), { target: { value: '831641791' } });
+        await waitFor(() => expect(screen.getByRole('button', { name: 'eikYesMine' })).toBeEnabled());
+        fireEvent.click(screen.getByRole('button', { name: 'eikYesMine' }));
+        expect(screen.queryByLabelText('urnLabel')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByText('finish'));
+        await waitFor(() => expect(screen.getByText('doneTitle')).toBeInTheDocument());
+        expect(farmBody()).toEqual({ name: 'ЗК ПОБЕДА', eik: '831641791' });
+    });
+
+    it('an ЕИК typed first does not hide the УРН of somebody who turns out to have none', async () => {
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        chooseCompany();
+        fireEvent.change(screen.getByLabelText('eikLabel'), { target: { value: '83164' } });
+        fireEvent.click(screen.getByText('back'));
+        fireEvent.click(screen.getByText('typeIndividual'));
+        fireEvent.change(screen.getByLabelText('farmNameLabel'), { target: { value: 'Ферма' } });
+        fireEvent.change(screen.getByLabelText('urnLabel'), { target: { value: '0123456' } });
+        fireEvent.click(screen.getByText('finish'));
+        await waitFor(() => expect(screen.getByText('doneTitle')).toBeInTheDocument());
+        expect(farmBody()).toEqual({ name: 'Ферма', urn: '0123456' });
+    });
+
+    it.each(['URN_LOOKS_LIKE_EGN', 'URN_INVALID'])('%s is said in the server\'s words, on the same step', async (code) => {
+        routes['/api/me/farms'] = { ok: false, body: { error: { code, message: 'Какво да се поправи' } } };
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        fireEvent.click(screen.getByText('typeIndividual'));
+        fireEvent.change(screen.getByLabelText('farmNameLabel'), { target: { value: 'Ферма' } });
+        fireEvent.change(screen.getByLabelText('urnLabel'), { target: { value: '1' } });
+        fireEvent.click(screen.getByText('finish'));
+        expect(await screen.findByText('Какво да се поправи')).toBeInTheDocument();
+        expect(screen.getByLabelText('urnLabel')).toHaveValue('1');
     });
 
     it('the headline and the identity line are SEPARATE elements', async () => {
         // «Стопанството Ви е онлайн» is true of the farm. Merged into one
-        // sentence with a just-submitted ЕИК it would read as "your number
+        // sentence with a just-submitted number it would read as "your number
         // was accepted", which is not known and may be false.
-        await finishAs('pending_review');
+        await finishAs('pending_review', { urn: '0123456' });
         const headline = screen.getByText('doneTitle');
-        const identity = screen.getByText('doneIdentityPending');
+        const identity = screen.getByText('doneUrnPending');
         expect(headline).not.toBe(identity);
-        expect(headline.textContent).not.toContain('doneIdentityPending');
+        expect(headline.textContent).not.toContain('doneUrnPending');
     });
 });
 
@@ -364,3 +427,91 @@ describe('a signed-in visitor is adding a farm, not registering', () => {
         expect(mockSignIn).not.toHaveBeenCalled();
     });
 });
+
+/** The way to the wizard from the sign-in page (#3843). */
+describe('the links on the sign-in page', () => {
+    const shown = async (config: { credentialsFormHidden: boolean; registrationOpen: boolean }) => {
+        routes = { '/api/auth/ui-config': { ok: true, body: config } };
+        mockFetch();
+        mockProviders = { google: {}, apple: {}, credentials: {} };
+        const { container } = render(<LoginPage />);
+        // Rendered once the providers and the configuration have both arrived.
+        await screen.findByRole('button', { name: 'continueWithApple' });
+        const hrefs = (name: string) => screen.queryAllByRole('link', { name }).map((a) => a.getAttribute('href'));
+        return {
+            form: container.querySelector('#credentials-form') !== null,
+            register: hrefs('registerLink'),
+            forgot: hrefs('forgotPassword'),
+        };
+    };
+
+    it.each([true, false])('offer registration whether or not the password form is hidden (%s)', async (credentialsFormHidden) => {
+        expect(await shown({ credentialsFormHidden, registrationOpen: true })).toEqual({
+            form: !credentialsFormHidden,
+            register: ['/start?signin=1'],
+            // A forgotten password is only offered beside a password.
+            forgot: credentialsFormHidden ? [] : ['/forgot-password'],
+        });
+    });
+
+    it('leave registration out while the phone waits for its sign-in, and carry any other destination', async () => {
+        const config = { credentialsFormHidden: true, registrationOpen: true };
+        try {
+            mockQuery = 'callbackUrl=%2Fapi%2Fauth%2Fnative%2Fcomplete';
+            expect((await shown(config)).register).toEqual([]);
+            cleanup();
+            mockQuery = 'next=%2Fshare';
+            expect((await shown(config)).register).toEqual(['/start?signin=1&next=%2Fshare']);
+        } finally {
+            mockQuery = '';
+        }
+    });
+
+    it.each([true, false])('do not offer a registration that is closed (form hidden: %s)', async (credentialsFormHidden) => {
+        expect((await shown({ credentialsFormHidden, registrationOpen: false })).register).toEqual([]);
+    });
+});
+
+/** Google and Apple only (OD71). */
+describe('step 1 where passwords are closed', () => {
+    const open = (startAtFarmType = false) =>
+        render(<FarmWizard providersOnly startAtFarmType={startAtFarmType} termsVersion={TERMS_VERSION} />);
+
+    it.each(['google', 'apple'])('registers with %s and comes back to the wizard', async (provider) => {
+        mockProviders = { google: {}, apple: {} };
+        const { container } = open();
+        await userClick(provider === 'google' ? 'continueWithGoogle' : 'continueWithApple');
+        expect(mockSignIn).toHaveBeenCalledWith(provider, { callbackUrl: '/start?signin=1' });
+        // Where a second account gets made: told how to keep the first (#3741).
+        expect(screen.getByText('appleExistingAccount')).toBeInTheDocument();
+        // No password, e-mail or code anywhere, and nothing was sent to register.
+        expect(container.querySelectorAll('input')).toHaveLength(0);
+        expect(calls.filter((c) => c.url.includes('/register/'))).toEqual([]);
+    });
+
+    it('offers Apple only where the server has it', async () => {
+        open();
+        await screen.findByRole('button', { name: 'continueWithGoogle' });
+        await act(async () => undefined);
+        expect(screen.queryByRole('button', { name: 'continueWithApple' })).not.toBeInTheDocument();
+        expect(screen.queryByText('appleExistingAccount')).not.toBeInTheDocument();
+    });
+
+    it('carries on at the farm step once signed in, counting from there', () => {
+        open(true);
+        expect(screen.getByText('typeTitle')).toBeInTheDocument();
+        expect(screen.getByText('stepOf:{"current":1,"total":4}')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'continueWithGoogle' })).not.toBeInTheDocument();
+    });
+
+    it('control: the password form is step 1 everywhere else', () => {
+        render(<FarmWizard startAtFarmType={false} termsVersion={TERMS_VERSION} />);
+        expect(screen.getByLabelText('password')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'continueWithGoogle' })).not.toBeInTheDocument();
+    });
+});
+
+async function userClick(name: string) {
+    fireEvent.click(await screen.findByRole('button', { name }));
+    await act(async () => undefined);
+}

@@ -116,3 +116,9 @@ if (typeof globalThis.TextEncoder === 'undefined') {
   globalThis.TextEncoder = TextEncoder;
   globalThis.TextDecoder = TextDecoder;
 }
+
+// Tests that start a CI script start it with the system bash. On macOS that is
+// bash 3.2 with BSD tools; this file fills the gap (#3780).
+if (process.platform === 'darwin' && !process.env.BASH_ENV) {
+  process.env.BASH_ENV = require('path').resolve(__dirname, 'tests/setup/macos-bash.sh');
+}

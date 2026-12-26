@@ -1,0 +1,506 @@
+{
+    "version": 1,
+    "description": "Second holdout for retrieval, written 2026-12-24 before any run over it: 44 Bulgarian questions, two per topic, none a copy of a question in retrieval-recall.json or retrieval-recall-holdout.json. The 80-question set is no longer a holdout (it was used to choose the prefix and the vector branch); this one is, until it informs a decision, after which the next decision needs a new one. It tests NEW QUESTIONS over the SAME 44 passages, not new documents. Every question is a draft until the owner reviews it, so its figures are printed UNREVIEWED.",
+    "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+    "reviewStatus": "draft",
+    "cases": [
+        {
+            "id": "wheat-bbch-f01",
+            "question": "Напипах първото възелче в основата на стъблото на пшеницата – коя фаза е това?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-wheat-bbch",
+                "en-wheat-bbch"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "wheat-bbch-f02",
+            "question": "Първите прашници по класа на пшеницата вече се виждат – кое число от скалата отговаря на това?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-wheat-bbch",
+                "en-wheat-bbch"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "wheat-scouting-f01",
+            "question": "Кога се оглеждат младите пшенични растения за житна пиявица и миниращи мухи?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-wheat-scouting",
+                "en-wheat-scouting"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "wheat-scouting-f02",
+            "question": "Появи се брашнест налеп, а пшеницата вретени – кои две листа да следя оттук нататък?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-wheat-scouting",
+                "en-wheat-scouting"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "wheat-cultural-f01",
+            "question": "Помага ли бобова култура преди житото срещу кореновото гниене по пшеницата?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-wheat-cultural",
+                "en-wheat-cultural"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "wheat-cultural-f02",
+            "question": "Кое подхранване с азот вдига белтъка в зърното на пшеницата?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-wheat-cultural",
+                "en-wheat-cultural"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "wheat-harvest-f01",
+            "question": "Стъблата на пшеницата още зеленеят тук-там – рано ли е за прибиране?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-wheat-harvest",
+                "en-wheat-harvest"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "wheat-harvest-f02",
+            "question": "Натискам зърно пшеница с нокът и почти не остава следа – готова ли е нивата?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-wheat-harvest",
+                "en-wheat-harvest",
+                "bg-wheat-bbch",
+                "en-wheat-bbch"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "barley-bbch-f01",
+            "question": "Самоопрашва ли се ечемикът?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-barley-bbch",
+                "en-barley-bbch"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "barley-bbch-f02",
+            "question": "Кога от развитието си ечемикът минава от мляко към тесто в зърното?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-barley-bbch",
+                "en-barley-bbch"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "barley-scouting-f01",
+            "question": "Наложи ли се да мина през ечемика след пороен дъжд или буря?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-barley-scouting",
+                "en-barley-scouting"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "barley-scouting-f02",
+            "question": "Как мрежестите петна по ечемика се хващат в самото начало?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-barley-scouting",
+                "en-barley-scouting"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "barley-cultural-f01",
+            "question": "Продавам ечемик на пивоварна – това променя ли избора на сорт?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-barley-cultural",
+                "en-barley-cultural"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "barley-cultural-f02",
+            "question": "Нормата азот за ечемика не я намирам тук – от какво зависи и кой я определя?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-barley-cultural",
+                "en-barley-cultural"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "barley-harvest-f01",
+            "question": "Узрелият клас на ечемика чупи ли се лесно?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-barley-harvest",
+                "en-barley-harvest"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "barley-harvest-f02",
+            "question": "Следя температурата в силоза с ечемик – трябва ли и да го проветрявам?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-barley-harvest",
+                "en-barley-harvest"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "maize-bbch-f01",
+            "question": "Царевицата е пуснала коренче, но още не е над почвата – коя фаза е?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-maize-bbch",
+                "en-maize-bbch"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "maize-bbch-f02",
+            "question": "Кога царевичното зърно спира да трупа сухо вещество?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-maize-bbch",
+                "en-maize-bbch",
+                "bg-maize-harvest",
+                "en-maize-harvest"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "maize-scouting-f01",
+            "question": "Къде по растението да гледам, за да открия рано есенния армейски червей в царевицата?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-maize-scouting",
+                "en-maize-scouting"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "maize-scouting-f02",
+            "question": "От коя фаза нататък да следя царевицата за хелминтоспориум?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-maize-scouting",
+                "en-maize-scouting"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "maize-cultural-f01",
+            "question": "След бобови или след житни – кой предшественик намалява болестите и вредителите по царевицата?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-maize-cultural",
+                "en-maize-cultural"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "maize-cultural-f02",
+            "question": "Защо царевицата се бави да поникне при студена пролет?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-maize-cultural",
+                "en-maize-cultural"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "maize-harvest-f01",
+            "question": "По какво се преценява сухото вещество, когато режем царевица за силаж?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-maize-harvest",
+                "en-maize-harvest"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "maize-harvest-f02",
+            "question": "Откъде идват плесените и микотоксините в склада с царевица?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-maize-harvest",
+                "en-maize-harvest"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "sunflower-bbch-f01",
+            "question": "Крайните жълти листенца на слънчогледа окапаха – приключил ли е цъфтежът?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-sunflower-bbch",
+                "en-sunflower-bbch"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "sunflower-bbch-f02",
+            "question": "Първите листа на слънчогледа се подадоха над почвата – как се отбелязва това по BBCH?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-sunflower-bbch",
+                "en-sunflower-bbch"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "sunflower-scouting-f01",
+            "question": "Колко скоро след поникването маната личи по слънчогледа?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-sunflower-scouting",
+                "en-sunflower-scouting"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "sunflower-scouting-f02",
+            "question": "Устойчивият хибрид помага ли срещу синята китка?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-sunflower-scouting",
+                "en-sunflower-scouting",
+                "bg-sunflower-cultural",
+                "en-sunflower-cultural"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "sunflower-cultural-f01",
+            "question": "Борът и калият имат ли значение за питата на слънчогледа?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-sunflower-cultural",
+                "en-sunflower-cultural"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "sunflower-cultural-f02",
+            "question": "Какво се натрупва в почвата, ако върна слънчогледа твърде скоро на същото място?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-sunflower-cultural",
+                "en-sunflower-cultural"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "sunflower-harvest-f01",
+            "question": "Питите покафеняха навсякъде – губя ли добив, ако отложа жътвата на слънчогледа?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-sunflower-harvest",
+                "en-sunflower-harvest"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "sunflower-harvest-f02",
+            "question": "Слънчогледът влезе в силоза вчера – кога да пусна вентилацията?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-sunflower-harvest",
+                "en-sunflower-harvest"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "register-check-f01",
+            "question": "Какво пише за един препарат в регистъра на БАБХ?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-babh-register-check",
+                "en-babh-register-check"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "register-check-f02",
+            "question": "Съседът пръска с друг препарат – важи ли неговият карантинен срок и за моя?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-babh-register-check",
+                "en-babh-register-check"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "satellite-ndvi-f01",
+            "question": "В какви граници се движат стойностите на NDVI?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-satellite-ndvi",
+                "en-satellite-ndvi"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "satellite-ndvi-f02",
+            "question": "Кога NDVI престава да различава силните места от най-силните?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-satellite-ndvi",
+                "en-satellite-ndvi",
+                "bg-satellite-evi",
+                "en-satellite-evi",
+                "bg-satellite-ndre",
+                "en-satellite-ndre"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "satellite-ndmi-f01",
+            "question": "Част от блока е червена на картата за влага – суша ли е хванала посева?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-satellite-ndmi",
+                "en-satellite-ndmi"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "satellite-ndmi-f02",
+            "question": "С каква светлина сателитът мери водата в листата?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-satellite-ndmi",
+                "en-satellite-ndmi"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "satellite-ndre-f01",
+            "question": "Кога през сезона да мина от NDVI на NDRE?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-satellite-ndre",
+                "en-satellite-ndre",
+                "bg-satellite-ndvi",
+                "en-satellite-ndvi"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "satellite-ndre-f02",
+            "question": "NDVI е еднакво зелен навсякъде, а добивът по места се различава – накъде да погледна?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-satellite-ndre",
+                "en-satellite-ndre"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "satellite-gndvi-f01",
+            "question": "Коя част от светлината ползва GNDVI вместо червената?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-satellite-gndvi",
+                "en-satellite-gndvi"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "satellite-gndvi-f02",
+            "question": "Наситено зелено на картата с GNDVI – какво говори за хлорофила?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-satellite-gndvi",
+                "en-satellite-gndvi"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "satellite-evi-f01",
+            "question": "Посевът вече е напълно затворен – NDVI или EVI да следя?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-satellite-evi",
+                "en-satellite-evi",
+                "bg-satellite-ndvi",
+                "en-satellite-ndvi"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        },
+        {
+            "id": "satellite-evi-f02",
+            "question": "Зелените и жълтите места на картата с EVI по-гъсти ли са от лилавите?",
+            "language": "bg",
+            "relevantRefs": [
+                "bg-satellite-evi",
+                "en-satellite-evi"
+            ],
+            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
+            "reviewStatus": "draft"
+        }
+    ]
+}

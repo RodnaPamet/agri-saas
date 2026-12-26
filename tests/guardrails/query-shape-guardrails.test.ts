@@ -152,18 +152,6 @@ const KNOWN_N_PLUS_ONE: Record<string, KnownNPlusOne> = {
         reason:
             'maintenance scan over file-backed evidence verifying each row\'s FileRecord still exists; an admin/background integrity check, not a hot request path. Loop is over the tenant\'s file evidence — acceptable for a maintenance task.',
     },
-    // The `:findFirst:asset` entry went with #3332: `executeAssetCreation` was
-    // the loop, and the step that triggered it (`ASSET_SETUP`) left the
-    // wizard's vocabulary. Nothing could reach that step — `StepContent` never
-    // had an arm for it — so the N+1 was unreachable as well as baselined.
-    'src/app-layer/usecases/onboarding-automation.ts:findFirst:task': {
-        reason:
-            'onboarding-automation seed loop — per-task idempotency check so re-running onboarding does not duplicate starter tasks. Over a fixed starter-task template list.',
-    },
-    'src/app-layer/usecases/sso.ts:findFirst:tenantIdentityProvider': {
-        reason:
-            'sign-in SSO-enforcement check — per-membership lookup of an enforced identity provider. Loop is over the user\'s tenant memberships (typically 1-3); the per-membership query is acceptable at sign-in.',
-    },
 };
 
 interface NPlusOneFinding {
@@ -364,8 +352,9 @@ describe('query-shape-guardrails — Layer D1: no Prisma read inside a loop (N+1
 
     it('the loop scanner finds the known N+1 sites (scanner sanity)', () => {
         // If the loop/body parser broke, this collapses to ~0 and the
-        // ratchet below passes vacuously.
-        expect(findings.length).toBeGreaterThan(5);
+        // ratchet below passes vacuously. Five sites today; each one paid off
+        // lowers the count, and the stale-entry test holds the exact set.
+        expect(findings.length).toBeGreaterThan(3);
     });
 
     it('no NEW Prisma read inside a loop outside the documented baseline', () => {

@@ -19,6 +19,7 @@ import { renderTable, autoColumnWidths } from '@/lib/pdf/table';
 import { addSectionTitle, addSummaryMetrics, addSpacer, addParagraph } from '@/lib/pdf/sections';
 import type { ReportMeta, TableColumn } from '@/lib/pdf/types';
 import prisma from '@/lib/prisma';
+import { assertCanExport } from '@/app-layer/policies/common';
 
 function fmtNum(n: number | null, suffix = ''): string {
     if (n == null) return '—';
@@ -32,6 +33,7 @@ export async function generateYearOnFarmPdf(
     opts?: { seasonId?: string },
 ): Promise<PDFKit.PDFDocument> {
     // ─── Pull data (inside the usecase) ──────────────────────────────
+    assertCanExport(ctx);
     const recap = await getSeasonRecap(ctx, opts?.seasonId);
 
     const tenant = await prisma.tenant.findUnique({
@@ -74,7 +76,10 @@ export async function generateYearOnFarmPdf(
         // this is the same grain expressed at the 14% trade basis.
         { label: 'Yield at 14% (t)', value: fmtNum(recap.totalNetTonnesStd) },
         { label: 'Avg yield (t/ha, harvested)', value: fmtNum(recap.avgYieldTPerHa) },
-        { label: 'Cost per ha', value: fmtNum(recap.costPerHa) },
+        // Named for what it is: money typed on journal entries. Without the
+        // qualifier it reads as the calculator's cost, which also has the
+        // stock used, the rent and the wages.
+        { label: 'Journal cost per ha (no stock used)', value: fmtNum(recap.costPerHa) },
     ]);
     // Say so when part of the total could not be put on the standard basis,
     // rather than printing a precise-looking number that mixes bases.

@@ -34,7 +34,7 @@
 import type { OrgDashboardWidgetType, Prisma } from '@prisma/client';
 
 import prisma from '@/lib/prisma';
-import { forbidden, notFound } from '@/lib/errors/types';
+import { codedForbidden, forbidden, notFound } from '@/lib/errors/types';
 import type { OrgContext } from '@/app-layer/types';
 import {
     assertWidgetTypedShape,
@@ -119,6 +119,13 @@ export async function listOrgDashboardWidgets(
     return rows.map(rowToDto);
 }
 
+/**
+ * Widgets one organization may keep. The default dashboard has five and the list
+ * is read whole on every visit. Two adds at the same moment may both pass the
+ * last place; the bound is on growth, not an exact quota.
+ */
+export const MAX_ORG_DASHBOARD_WIDGETS = 50;
+
 // ─── Create ────────────────────────────────────────────────────────────
 
 export async function createOrgDashboardWidget(
@@ -126,6 +133,15 @@ export async function createOrgDashboardWidget(
     input: CreateOrgDashboardWidgetInput,
 ): Promise<OrgDashboardWidgetDto> {
     assertCanWrite(ctx);
+
+    const existing = await prisma.orgDashboardWidget.count({ where: { organizationId: ctx.organizationId } });
+    if (existing >= MAX_ORG_DASHBOARD_WIDGETS) {
+        throw codedForbidden(
+            'ORG_WIDGET_LIMIT_REACHED',
+            'This dashboard already has the maximum number of widgets.',
+            { max: MAX_ORG_DASHBOARD_WIDGETS },
+        );
+    }
 
     const row = await prisma.orgDashboardWidget.create({
         data: {

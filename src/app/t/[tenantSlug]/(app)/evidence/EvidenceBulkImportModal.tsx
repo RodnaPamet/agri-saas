@@ -46,10 +46,7 @@ import {
     type FileDropzoneHandle,
 } from '@/components/ui/FileDropzone';
 import { queryKeys } from '@/lib/queryKeys';
-import {
-    uploadWithProgress,
-    UploadHttpError,
-} from '@/lib/upload/upload-with-progress';
+import { uploadWithProgress } from '@/lib/upload/upload-with-progress';
 
 const POLL_INTERVAL_MS = 2000;
 
@@ -189,18 +186,8 @@ export function EvidenceBulkImportModal({
             if (data?.jobId) setJobId(data.jobId);
         },
         onError: (err) => {
-            const msg =
-                err instanceof UploadHttpError
-                    ? (() => {
-                          const body = err.parsedBody as
-                              | { error?: string; message?: string }
-                              | null;
-                          return body?.error || body?.message || err.message;
-                      })()
-                    : err instanceof Error
-                      ? err.message
-                      : t('bulkImport.bulkImportFailed');
-            setError(msg);
+            // A refusal's message is the server's sentence (`UploadHttpError`).
+            setError(err instanceof Error ? err.message : t('bulkImport.bulkImportFailed'));
             setBusy(false);
         },
     });

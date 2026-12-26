@@ -426,6 +426,10 @@ const LIST_QUERY_INDEXES: readonly CompositeIndex[] = [
 // curated composite index is needed."
 
 const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
+    UserMfaEnrollment:
+        "Read for ONE person's verified factors across the farms they owe (#3792) — "
+        + "`WHERE userId = ? AND tenantId IN (…) AND type = 'TOTP'`, the leading prefix of "
+        + "@@unique([userId, tenantId, type]), bounded by the person's own farms.",
     // ─── Landscape features (#3575, #3583) ───
     LandscapeFeature:
         "Read one parcel's features at a time — `WHERE tenantId = ? AND parcelId = ? AND status <> 'DELETED'` — "
@@ -494,6 +498,9 @@ const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
     // A lease contract's имоти and their own rates (#3636, rent by owner).
     LeaseProperty:
         'setLeaseProperties reads the overrides of ONE lease — findMany by (tenantId, leaseId, rentAmount not null), take:5000 — covered by @@unique([leaseId, propertyId]), whose leading column is leaseId; a contract lists tens of имоти.',
+    // Rent paid out per person (#3636).
+    OwnerRentPayout:
+        'listRentPayouts / loadRentSeason findMany by (tenantId, seasonYear, deletedAt), one person\'s when asked, ordered by paidAt desc, take:1000 / take:10000 — covered by @@index([tenantId, seasonYear]) and @@index([tenantId, ownerId]); a season is a few payouts per person over hundreds of people.',
     // A farm's map markers (#3661).
     FarmMarker:
         'listFarmMarkers findMany by tenantId, ordered by createdAt desc, take:1000 — covered by @@index([tenantId, createdAt]); a farm keeps tens of pins.',
@@ -527,9 +534,9 @@ const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
         'loadAgroSignalEvents findMany filters by (tenantId, signalDate range), orders by signalDate asc — covered by @@index([tenantId, signalDate]); take-bounded (perSourceLimit + 1, see the calendar\'s truncated-response contract).',
     // ─── Inventory ledger (Phase 1) ───
     InventoryLot:
-        'listLots filters by tenantId (+ optional itemId), orders by createdAt DESC — covered by @@index([tenantId, itemId]); listLotsPaginated cursor-walks tenantId ordered by (createdAt, id) — covered by the perf-scale @@index([tenantId, createdAt]); getFefoLot filters tenantId+itemId+quantityOnHand>0 ordered by expiresAt — covered by @@index([tenantId, expiresAt]); bounded take.',
+        'listLots filters by tenantId (+ optional itemId), orders by createdAt DESC — covered by @@index([tenantId, itemId]); listLotsPaginated cursor-walks tenantId ordered by (createdAt, id) — covered by the perf-scale @@index([tenantId, createdAt]); the lots of a product being used (stock-use-sync.ts) filter tenantId+itemId — covered by @@index([tenantId, itemId]).',
     StockTransaction:
-        'lotLedger filters by tenantId + lotId ordered by occurredAt DESC — covered by @@index([tenantId, lotId, occurredAt]); lotLedgerPage cursor-walks tenantId+lotId ordered by (createdAt, id) — covered by the perf-scale @@index([tenantId, lotId, createdAt]); the verifyStockChain integrity sweep is an explicit unbounded full-tenant scan (guardrail-allow). findConsumptionParcels / findInputLotsConsumedOnParcel filter tenantId + type (+ lotId set / nested operationParcel and the entry occurredAt window, #3504) — covered by @@index([tenantId, type, occurredAt]); bounded take:500 (findInputLotsConsumedOnParcel reads one past it; its previous-harvest lookup is a findFirst on the same tenantId + type HARVEST_IN prefix).',
+        'lotLedger filters by tenantId + lotId ordered by occurredAt DESC — covered by @@index([tenantId, lotId, occurredAt]); lotLedgerPage cursor-walks tenantId+lotId ordered by (createdAt, id) — covered by the perf-scale @@index([tenantId, lotId, createdAt]); the verifyStockChain integrity sweep is an explicit unbounded full-tenant scan (guardrail-allow). findConsumptionFields and the season rule’s field reads are raw SQL led by tenantId + lotId, tenantId + type or the entry, each with a LIMIT read one past its cap; getHarvestOfLot is a findFirst on tenantId + lotId.',
     LotLink:
         'The traceability walk reads genealogy edges by tenantId + childLotId (listParentLinks, BFS up) and tenantId + parentLotId (listChildLinks, BFS down) — both leading-indexed by @@index([tenantId, parentLotId]) / @@index([tenantId, childLotId]); each level is take:500-bounded.',
     // ─── Field Journal (LogEntry) ───
@@ -538,6 +545,8 @@ const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
     // ─── Knowledge Base ───
     KnowledgeArticle:
         'list filters by tenantId (+ optional status / category), searches title/summary, orders updatedAt DESC — covered by @@index([tenantId, status]) / @@index([tenantId, category]) / @@index([tenantId, updatedAt]); listCategories is a distinct tenantId scan; the unified search matches title/summary (take:dbLimit, mirrors policy search). All take-bounded.',
+    KnowledgeChunk:
+        'the reindex job reads one article\'s chunks — tenantId + articleId, covered by @@index([tenantId, articleId]); take-bounded by the article\'s paragraph count. Retrieval reads chunks in raw SQL.',
     KnowledgeArticleVersion:
         'listByArticle filters by tenantId + articleId ordered by versionNumber DESC — covered by @@index([tenantId, articleId]); take:100-bounded.',
     KnowledgeAcknowledgement:

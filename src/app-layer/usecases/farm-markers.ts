@@ -11,10 +11,12 @@
  * the row; the photo's own GPS tag would be a second, more precise copy.
  */
 import type { RequestContext } from '../types';
+import { recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { FileRepository } from '../repositories/FileRepository';
 import { logEvent } from '../events/audit';
 import { runInTenantContext } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { ingestUploadedFile } from '@/lib/upload/ingest';
 import { isDownloadAllowed } from '@/lib/storage/av-scan';
 import { assertTenantKey, getStorageProvider } from '@/lib/storage';
@@ -75,11 +77,21 @@ export async function listFarmMarkers(ctx: RequestContext): Promise<FarmMarkerVi
 export async function createFarmMarker(
     ctx: RequestContext,
     input: { lat: number; lon: number; note?: string | null },
+    idempotencyKey?: string | null,
 ): Promise<FarmMarkerView> {
     assertCanWrite(ctx);
     assertPoint(input.lat, input.lon);
     const note = sanitizePlainText(input.note ?? '').slice(0, MARKER_NOTE_MAX);
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'farm-marker',
+        body: { ...input },
+        read: async (db, id) => {
+            const row = await db.farmMarker.findFirst({ where: { id, tenantId: ctx.tenantId } });
+            return row && toView(row);
+        },
+        recordId: (row) => row.id,
+    }, async (db) => {
         const row = await db.farmMarker.create({
             data: { tenantId: ctx.tenantId, lat: input.lat, lon: input.lon, note, createdByUserId: ctx.userId },
         });
@@ -154,6 +166,8 @@ export async function attachFarmMarkerPhoto(ctx: RequestContext, markerId: strin
         domain: 'general',
         fallbackName: 'marker-photo',
         component: 'farm-markers',
+        // Kept and served through the download gate, never opened here.
+        storeUnverified: true,
         maxImageDimension: MARKER_PHOTO_MAX_DIMENSION,
         extraCheck: ({ mimeType }) =>
             ['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)
@@ -161,7 +175,7 @@ export async function attachFarmMarkerPhoto(ctx: RequestContext, markerId: strin
                 : { reason: 'marker_photo', message: 'A marker photo must be a JPEG, PNG or WebP image.' },
     });
 
-    return runInTenantContext(ctx, async (db) => {
+    return recordingStoredObjects(ctx.tenantId, [ingested.pathKey], () => runInTenantContext(ctx, async (db) => {
         const fileRecord = await FileRepository.createPending(db, ctx, {
             pathKey: ingested.pathKey,
             originalName: ingested.originalName,
@@ -185,7 +199,7 @@ export async function attachFarmMarkerPhoto(ctx: RequestContext, markerId: strin
             detailsJson: { category: 'entity_lifecycle', entityName: 'FarmMarker', operation: 'updated', summary: 'Attached a photo to a map marker' },
         });
         return toView(row);
-    });
+    }));
 }
 
 /**

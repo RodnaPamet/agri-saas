@@ -57,7 +57,8 @@ Navigate to **SSO & Identity** (`/admin/sso`).
 ### Enforcement
 - **Disabled**: SSO available but not required
 - **Enabled**: SSO available for configured email domains
-- **Enforced**: All non-admin users must use SSO (break-glass: admins with local password can bypass)
+
+SSO is always an additional way in. There is no setting that makes it the only one.
 
 ## SCIM 2.0 Provisioning
 

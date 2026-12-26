@@ -4,10 +4,12 @@ import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { badRequest, codedNotFound } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import type { PrismaTx } from '@/lib/db-context';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { ParcelRepository } from '../repositories/ParcelRepository';
 import { enqueueParcelSoilFetch } from './soil';
+import { assertParcelComplexity } from '@/lib/spatial/limits';
 import {
     normalizeCadastreIdentifier,
     isValidCadastreIdentifier,
@@ -54,6 +56,20 @@ export interface UpdateParcelInput {
     geometry?: Polygon | MultiPolygon;
 }
 
+/**
+ * The importer's per-parcel ceiling, for a shape that arrives in a request.
+ * Asked BEFORE PostGIS reads the shape, because validating it is the cost.
+ */
+function assertShapeWithinLimits(...shapes: Array<Polygon | MultiPolygon>): void {
+    assertParcelComplexity(shapes.map((shape) => ({
+        name: 'this parcel',
+        properties: {},
+        geometry: shape.type === 'MultiPolygon'
+            ? shape
+            : { type: 'MultiPolygon', coordinates: [shape.coordinates] },
+    })));
+}
+
 /** Re-derive + persist the location's bounding box from its parcels. */
 async function refreshLocationBounds(db: PrismaTx, ctx: RequestContext, locationId: string): Promise<void> {
     const bounds = await ParcelRepository.boundsForLocation(db, ctx, locationId);
@@ -65,12 +81,24 @@ async function refreshLocationBounds(db: PrismaTx, ctx: RequestContext, location
     });
 }
 
-export async function createParcel(ctx: RequestContext, locationId: string, input: CreateParcelInput) {
+export async function createParcel(
+    ctx: RequestContext,
+    locationId: string,
+    input: CreateParcelInput,
+    idempotencyKey?: string | null,
+) {
     assertCanWrite(ctx);
     const name = sanitizePlainText((input.name ?? '').trim());
     if (!name) throw badRequest('Parcel name is required.');
+    assertShapeWithinLimits(input.geometry);
 
-    const created = await runInTenantContext(ctx, async (db) => {
+    const created = await createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'parcel',
+        body: { locationId, ...input },
+        read: (db, id) => ParcelRepository.createdOne(db, ctx, id),
+        recordId: (row) => row.id,
+    }, async (db) => {
         const location = await db.location.findFirst({
             where: { id: locationId, tenantId: ctx.tenantId, deletedAt: null },
             select: { id: true },
@@ -112,6 +140,7 @@ export async function createParcel(ctx: RequestContext, locationId: string, inpu
 
 export async function updateParcel(ctx: RequestContext, parcelId: string, input: UpdateParcelInput) {
     assertCanWrite(ctx);
+    if (input.geometry) assertShapeWithinLimits(input.geometry);
     const result = await runInTenantContext(ctx, async (db) => {
         const parcel = await ParcelRepository.getOne(db, ctx, parcelId);
         if (!parcel) throw codedNotFound('PARCEL_NOT_FOUND', 'Parcel not found');
@@ -190,13 +219,13 @@ export async function updateParcel(ctx: RequestContext, parcelId: string, input:
     // A boundary change moves the centroid → re-fetch soil (best-effort).
     if (result.reshaped) await enqueueParcelSoilFetch(ctx, [parcelId]);
 
-    // A newly-linked cadastral identifier → populate the settlement's
+    // A newly-linked cadastral identifier → queue the settlement's
     // legal-entity owners so the parcel's owner surfaces (best-effort, global
     // cache, TTL-guarded — a no-op when the feature is off or already fresh).
     if (result.linkedEkatte) {
         try {
-            const { fetchAndStoreCadastreOwners } = await import('./cadastre-owners');
-            await fetchAndStoreCadastreOwners(result.linkedEkatte).catch(() => undefined);
+            const { requestCadastreOwners } = await import('./cadastre-owners');
+            await requestCadastreOwners(result.linkedEkatte);
         } catch {
             /* ownership population is best-effort */
         }
@@ -310,6 +339,7 @@ export async function splitParcel(ctx: RequestContext, parcelId: string, line: L
         if (pieces.length < 2) {
             throw badRequest('The cut line must fully cross the parcel into two or more pieces.');
         }
+        assertShapeWithinLimits(...pieces);
 
         const created: Array<{ id: string; areaHa: number | null }> = [];
         let n = 0;

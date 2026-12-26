@@ -7,6 +7,8 @@ import Link from 'next/link';
 import { textLinkVariants } from '@/components/ui/typography';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { apiPost, isOfflineError } from '@/lib/api-client';
+import { refusalMessage } from '@/lib/errors/refusal-message';
+import { refusalSentence } from '@/lib/errors/refusal-sentence';
 import { useTenantApiUrl, useTenantHref, useTenantContext } from '@/lib/tenant-context-provider';
 import { Button } from '@/components/ui/button';
 import { DataTable, createColumns } from '@/components/ui/table';
@@ -14,8 +16,9 @@ import {
     EntityPicker,
     type EntityPickerKind,
 } from '@/components/ui/entity-picker';
-import { useToastWithUndo } from '@/components/ui/hooks';
+import { useToastWithUndo, useUnsavedChanges } from '@/components/ui/hooks';
 import { useToast } from '@/components/ui/hooks/use-toast';
+import { InlineNotice } from '@/components/ui/inline-notice';
 import { SkeletonLine } from '@/components/ui/skeleton';
 import { InlineEmptyState } from '@/components/ui/inline-empty-state';
 import { UserCombobox } from '@/components/ui/user-combobox';
@@ -44,12 +47,14 @@ import { EvidenceSubTable } from '@/components/EvidenceSubTable';
 import { EvidenceAddForm } from '@/components/EvidenceAddForm';
 import { Pen2, CircleCheck, Trash } from '@/components/ui/icons/nucleo';
 import { cn } from '@/lib/cn';
+import { isSwitchedOff, type PermissionGridKey } from '@/lib/permissions';
 import { useTranslations } from 'next-intl';
 import {
     FARM_TASK_TYPES,
     FARM_TASK_CATEGORIES,
     getFarmTaskType,
 } from '@/lib/agriculture/farm-task-types';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 
 // Farm task detail — the SINGLE task-detail destination in the app (the
 // compliance /tasks/[taskId] page was retired). It reuses the whole shared
@@ -72,11 +77,9 @@ const DONE_FROM_STATUSES = ['OPEN', 'TRIAGED', 'IN_PROGRESS', 'PENDING_REVIEW'];
 
 // Farm-task type picker options, grouped by category (catalog order).
 const TYPE_BY_VALUE = new Map(FARM_TASK_TYPES.map((ty) => [ty.key, ty]));
-const FARM_TYPE_OPTIONS: ComboboxOption[] = FARM_TASK_CATEGORIES.flatMap((cat) =>
-    FARM_TASK_TYPES.filter((ty) => ty.category === cat).map((ty) => ({
-        value: ty.key,
-        label: ty.name,
-    })),
+// Keys in catalogue order; the visible names are `taskEnums.farmTaskType.*`.
+const FARM_TYPE_KEYS = FARM_TASK_CATEGORIES.flatMap((cat) =>
+    FARM_TASK_TYPES.filter((ty) => ty.category === cat).map((ty) => ty.key),
 );
 
 type Tab = 'overview' | 'evidence' | 'links' | 'comments' | 'activity';
@@ -100,8 +103,9 @@ export function FarmTaskDetailClient({
 }) {
     const { formatDate, formatDateTime } = useDateFormat();
     const apiUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
     const tenantHref = useTenantHref();
-    const { permissions, role } = useTenantContext();
+    const { permissions, appPermissions, role } = useTenantContext();
     const triggerUndoToast = useToastWithUndo();
     const t = useTranslations('tasks.detail');
     const tf = useTranslations('farmTasks');
@@ -115,6 +119,7 @@ export function FarmTaskDetailClient({
     const actionLabel = (a: string) => (te.has(`action.${a}`) ? te(`action.${a}`) : a.replace(/_/g, ' '));
     const relationLabel = (r: string) => (te.has(`relation.${r}`) ? te(`relation.${r}`) : r.replace(/_/g, ' '));
     const entityTypeLabel = (et: string) => (te.has(`entityType.${et}`) ? te(`entityType.${et}`) : et.replace(/_/g, ' '));
+    const FARM_TYPE_OPTIONS: ComboboxOption[] = FARM_TYPE_KEYS.map((key) => ({ value: key, label: te(`farmTaskType.${key}`) }));
     const ENTITY_TYPE_CB_OPTIONS: ComboboxOption[] = ENTITY_TYPE_OPTIONS.map((et) => ({ value: et, label: entityTypeLabel(et) }));
     const RELATION_CB_OPTIONS: ComboboxOption[] = RELATION_OPTIONS.map((r) => ({ value: r, label: relationLabel(r) }));
     const TASK_STATUS_CB_OPTIONS: ComboboxOption[] = SELECTABLE_STATUSES.map((val) => ({ value: val, label: statusLabel(val) }));
@@ -136,6 +141,7 @@ export function FarmTaskDetailClient({
     const [linkEntityId, setLinkEntityId] = useState('');
     const [linkRelation, setLinkRelation] = useState('RELATES_TO');
     const [savingLink, setSavingLink] = useState(false);
+    const [linkError, setLinkError] = useState('');
 
     // Evidence form state.
     const [showEvidenceForm, setShowEvidenceForm] = useState(false);
@@ -150,6 +156,7 @@ export function FarmTaskDetailClient({
     // Comment form state.
     const [commentBody, setCommentBody] = useState('');
     const [savingComment, setSavingComment] = useState(false);
+    const [commentError, setCommentError] = useState('');
 
     // Edit-task modal state (farm-flavoured: title / notes / priority / due /
     // field-work type). Severity + compliance type are not edited here.
@@ -206,7 +213,13 @@ export function FarmTaskDetailClient({
     // even without general write (mirrors setTaskStatus:320). Managers
     // (OWNER/ADMIN/EDITOR → canWrite) can complete any task.
     const isAssignee = !!currentUserId && task?.assigneeUserId === currentUserId;
-    const canComplete = !!permissions.canWrite || isAssignee;
+    // Each verb is `canWrite` AND the role screen's own switch for it, the pair
+    // the server checks. The assignee keeps their own status change either way.
+    const on = (key: PermissionGridKey) =>
+        !!permissions.canWrite && !isSwitchedOff(role, appPermissions, key);
+    const mayEditTasks = on('tasks.edit');
+    const canComplete = mayEditTasks || isAssignee;
+    const canViewEvidence = !isSwitchedOff(role, appPermissions, 'evidence.view');
 
     // Whether to OFFER «Редактирай» — the same rule the server now enforces in
     // `assertCanEditTask` (#2169): `canWrite` first, then creator-or-admin.
@@ -227,7 +240,7 @@ export function FarmTaskDetailClient({
     // client takes for `mayDelete`.
     const isTaskCreator =
         task?.createdByUserId == null || task.createdByUserId === currentUserId;
-    const canEdit = !!permissions.canWrite && (!!permissions.canAdmin || isTaskCreator);
+    const canEdit = mayEditTasks && (!!permissions.canAdmin || isTaskCreator);
 
     const requestStatusChange = (status: string) => {
         setStatusError('');
@@ -242,6 +255,12 @@ export function FarmTaskDetailClient({
     // Review gate (#6) — approve / request-changes a PENDING_REVIEW field op.
     const [reviewComment, setReviewComment] = useState('');
     const [reviewing, setReviewing] = useState(false);
+    // The review box goes away once somebody else has reviewed the task, and
+    // nobody can send or clear what was left in it.
+    useUnsavedChanges(
+        commentBody.trim() !== '' ||
+            (reviewComment.trim() !== '' && task?.status === 'PENDING_REVIEW'),
+    );
     const submitReview = async (action: 'APPROVE' | 'REQUEST_CHANGES') => {
         setReviewing(true);
         setStatusError('');
@@ -336,21 +355,27 @@ export function FarmTaskDetailClient({
         }
     };
 
+    const notSaved = (err: unknown) =>
+        isOfflineError(err) ? t('offlineGeneric') : (refusalMessage(err) ?? t('notSaved'));
+
     const addLink = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!linkEntityId.trim()) return;
         setSavingLink(true);
+        setLinkError('');
         try {
-            await fetch(apiUrl(`/tasks/${taskId}/links`), {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ entityType: linkEntityType, entityId: linkEntityId, relation: linkRelation }),
+            await apiPost(apiUrl(`/tasks/${taskId}/links`), {
+                entityType: linkEntityType, entityId: linkEntityId, relation: linkRelation,
             });
-            setLinkEntityId('');
-            setShowLinkForm(false);
+        } catch (err) {
+            setLinkError(notSaved(err));
+            return;
         } finally {
             setSavingLink(false);
-            await Promise.all([linksQuery.mutate(), taskQuery.mutate()]);
         }
+        setLinkEntityId('');
+        setShowLinkForm(false);
+        await Promise.all([linksQuery.mutate(), taskQuery.mutate()]);
     };
 
     // Epic 67 — delayed-commit link removal.
@@ -391,8 +416,8 @@ export function FarmTaskDetailClient({
                 formData.append('taskId', taskId);
                 const res = await fetch(apiUrl('/evidence/uploads'), { method: 'POST', body: formData });
                 if (!res.ok) {
-                    const err = await res.json().catch(() => ({ error: 'Upload failed' }));
-                    throw new Error(err.error || err.message || 'Upload failed');
+                    const err = await res.json().catch(() => null);
+                    throw new Error(refusalSentence(err) ?? 'Upload failed');
                 }
                 resetEvidenceForm();
                 await Promise.all([evidenceQuery.mutate(), taskQuery.mutate()]);
@@ -415,7 +440,7 @@ export function FarmTaskDetailClient({
             });
             if (!res.ok) {
                 const err = await res.json().catch(() => ({}));
-                throw new Error(err.error || err.message || 'Failed to link evidence');
+                throw new Error(refusalSentence(err) ?? 'Failed to link evidence');
             }
             resetEvidenceForm();
             await Promise.all([evidenceQuery.mutate(), taskQuery.mutate()]);
@@ -512,16 +537,18 @@ export function FarmTaskDetailClient({
         e.preventDefault();
         if (!commentBody.trim()) return;
         setSavingComment(true);
+        setCommentError('');
         try {
-            await fetch(apiUrl(`/tasks/${taskId}/comments`), {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ body: commentBody }),
-            });
-            setCommentBody('');
+            await apiPost(apiUrl(`/tasks/${taskId}/comments`), { body: commentBody });
+        } catch (err) {
+            // The text stays in the box: a refused comment is not a posted one.
+            setCommentError(notSaved(err));
+            return;
         } finally {
             setSavingComment(false);
-            await Promise.all([commentsQuery.mutate(), taskQuery.mutate()]);
         }
+        setCommentBody('');
+        await Promise.all([commentsQuery.mutate(), taskQuery.mutate()]);
     };
 
     const breadcrumbs = [
@@ -541,7 +568,9 @@ export function FarmTaskDetailClient({
 
     const tabs: { key: Tab; label: string; count?: number }[] = [
         { key: 'overview', label: t('tabOverview') },
-        { key: 'evidence', label: t('tabEvidence'), count: evidenceQuery.data?.evidence?.length ?? task._count?.evidence },
+        ...(canViewEvidence
+            ? [{ key: 'evidence' as const, label: t('tabEvidence'), count: evidenceQuery.data?.evidence?.length ?? task._count?.evidence }]
+            : []),
         { key: 'links', label: t('tabLinks'), count: task._count?.links ?? links.length },
         { key: 'comments', label: t('tabComments'), count: task._count?.comments ?? comments.length },
         { key: 'activity', label: t('tabActivity') },
@@ -559,7 +588,7 @@ export function FarmTaskDetailClient({
         if (!farmTypeDef) return;
         setSavingTemplate(true);
         try {
-            await apiPost(apiUrl('/task-templates'), {
+            await writeKey.post(apiUrl('/task-templates'), {
                 title: task.title,
                 farmTaskType: farmTypeDef.key,
                 operationType: task.operationType ?? null,
@@ -572,7 +601,7 @@ export function FarmTaskDetailClient({
             setSavingTemplate(false);
         }
     };
-    const farmTypeName = farmTypeDef?.name ?? (metadata.farmTaskType as string | undefined);
+    const farmTypeName = farmTypeDef ? te(`farmTaskType.${farmTypeDef.key}`) : (metadata.farmTaskType as string | undefined);
     const canMarkDone = canComplete && DONE_FROM_STATUSES.includes(task.status);
 
     return (
@@ -646,7 +675,7 @@ export function FarmTaskDetailClient({
                             {tf('detail.saveTemplate')}
                         </Button>
                     )}
-                    {permissions.canWrite && (
+                    {permissions.canWrite && canComplete && (
                         <Combobox
                             hideSearch
                             id="task-status-select"
@@ -665,7 +694,7 @@ export function FarmTaskDetailClient({
             onTabChange={(next) => setTab(next as Tab)}
         >
             {/* Assignment practices */}
-            {permissions.canWrite && (
+            {on('tasks.assign') && (
                 <div className={cardVariants({ density: 'compact' })}>
                     {assignError && (
                         <p role="alert" className="mb-compact text-sm text-content-error">
@@ -813,7 +842,7 @@ export function FarmTaskDetailClient({
                             error: 'task-evidence-error',
                             submit: 'submit-evidence-btn',
                         }}
-                        canWrite={!!permissions.canWrite}
+                        canWrite={mayEditTasks && on('evidence.upload')}
                         show={showEvidenceForm}
                         onToggleShow={() => setShowEvidenceForm(!showEvidenceForm)}
                         file={fileToUpload}
@@ -839,7 +868,7 @@ export function FarmTaskDetailClient({
                         <EvidenceSubTable
                             data={evidenceQuery.data}
                             loading={evidenceQuery.isLoading && !evidenceQuery.data}
-                            canWrite={!!permissions.canWrite}
+                            canWrite={mayEditTasks && on('evidence.edit')}
                             onUnlink={() => {}}
                             onUnlinkEvidence={removeEvidence}
                             tenantHref={tenantHref}
@@ -851,14 +880,14 @@ export function FarmTaskDetailClient({
             {/* Links Tab */}
             {tab === 'links' && (
                 <div className="space-y-default">
-                    {permissions.canWrite && (
+                    {mayEditTasks && (
                         <div className="flex justify-end">
                             <Button variant="primary" onClick={() => setShowLinkForm(!showLinkForm)} id="add-link-btn">
                                 + {te('ui.link')}
                             </Button>
                         </div>
                     )}
-                    {showLinkForm && permissions.canWrite && (
+                    {showLinkForm && mayEditTasks && (
                         <form onSubmit={addLink} className={cn(cardVariants({ density: 'compact' }), 'space-y-compact')}>
                             <div className="grid grid-cols-3 gap-compact">
                                 <Combobox hideSearch id="link-entity-type" selected={ENTITY_TYPE_CB_OPTIONS.find(o => o.value === linkEntityType) ?? null} setSelected={(opt) => setLinkEntityType(opt?.value ?? linkEntityType)} options={ENTITY_TYPE_CB_OPTIONS} matchTriggerWidth />
@@ -873,12 +902,13 @@ export function FarmTaskDetailClient({
                                 />
                                 <Combobox hideSearch id="link-relation" selected={RELATION_CB_OPTIONS.find(o => o.value === linkRelation) ?? null} setSelected={(opt) => setLinkRelation(opt?.value ?? linkRelation)} options={RELATION_CB_OPTIONS} matchTriggerWidth />
                             </div>
+                            {linkError && <InlineNotice variant="error">{linkError}</InlineNotice>}
                             <Button type="submit" variant="primary" disabled={savingLink} id="submit-link-btn">
                                 {savingLink ? t('linking') : t('linkAction')}
                             </Button>
                         </form>
                     )}
-                    <TaskLinksTable links={links} loading={linksLoading} canWrite={!!permissions.canWrite} onRemove={removeLink} />
+                    <TaskLinksTable links={links} loading={linksLoading} canWrite={mayEditTasks} onRemove={removeLink} />
                 </div>
             )}
 
@@ -896,6 +926,7 @@ export function FarmTaskDetailClient({
                                 required
                                 id="comment-body"
                             />
+                            {commentError && <InlineNotice variant="error">{commentError}</InlineNotice>}
                             <Button type="submit" variant="primary" disabled={savingComment} id="submit-comment-btn">
                                 {savingComment ? t('posting') : t('commentAction')}
                             </Button>

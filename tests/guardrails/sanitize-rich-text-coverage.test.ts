@@ -182,6 +182,8 @@ const RICH_TEXT_COVERAGE: Readonly<
     // «Аренда» owners and heirs (#3636): name, address, phone and notes,
     // each through `sanitizePlainText` in the usecase's `clean`.
     LandOwner: { usecases: ['src/app-layer/usecases/land-owners.ts'], sanitizer: 'sanitizePlainText' },
+    // Who took a rent payout, and its note (#3636).
+    OwnerRentPayout: { usecases: ['src/app-layer/usecases/rent-payouts.ts'], sanitizer: 'sanitizePlainText' },
     FarmMarker: { usecases: ['src/app-layer/usecases/farm-markers.ts'], sanitizer: 'sanitizePlainText' },
     TaskTemplate: { usecases: ['src/app-layer/usecases/task-templates.ts'], sanitizer: 'sanitizePlainText' },
     // Supplier contact PII + support notes (#12) — sanitised at the single
@@ -312,6 +314,10 @@ const RICH_TEXT_COVERAGE: Readonly<
  * text — sanitisation does not apply. Each carries a written reason.
  */
 const NON_RICH_TEXT_MODELS: Readonly<Record<string, string>> = {
+    FarmDiaryArchive:
+        'The diary kept from an erased farm: a PDF this product printed, in ' +
+        'base64, and a copy of the farm name already stored on `Tenant`. No ' +
+        'request writes either; the only writer is the erasure job.',
     FarmDocument:
         'FarmDocument.name is a document TITLE — a single-line label a person ' +
         'types or that arrives as a filename, never markup. It is encrypted ' +

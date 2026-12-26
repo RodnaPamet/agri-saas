@@ -261,6 +261,10 @@ export function registerCredentialAdminPaths(registry: OpenAPIRegistry): void {
             + 'here cannot authenticate, while listing and revoking stay open. It is '
             + 'ON today. The switch exists because these keys silently authenticated '
             + 'nothing for months while the UI instructed operators to copy them.\n\n'
+            + '**Two coded 403s.** `GRANT_EXCEEDS_OWN_PERMISSIONS` — the scopes come to '
+            + 'more than the caller holds (`params.permissions` names what). '
+            + '`API_KEY_CANNOT_MINT` — the request was itself made with an API key; '
+            + 'keys are minted by people.\n\n'
             + 'Note the usecase additionally asserts `assertCanManageMembers`, so the '
             + 'effective requirement is the intersection of that and the route\'s '
             + '`admin.manage`.',

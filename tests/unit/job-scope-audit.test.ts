@@ -130,6 +130,10 @@ describe('Executor Registry — tenantId propagation audit', () => {
             // farms or none. A tenantId would be contradictory rather than
             // merely unused: the erasure spans every tenant the person ever
             // dealt with, which is why it runs on the privileged client.
+            // farm-erasure-sweep selects the deleted farms itself; a tenantId
+            // in its payload would be a way to ask for one farm's erasure.
+            // embed-chunks-sweep picks the farms that have chunks without a
+            // vector, then runs embed-chunks inside each one's own context.
             // notice-score (P5.5b) shadow-scores DSA notices, which are
             // person-scoped: the signed-in report path runs `runInUserContext`
             // and sets NO tenant, and the anonymous Art 16 path has no user at
@@ -193,6 +197,8 @@ describe('Executor Registry — tenantId propagation audit', () => {
             // has no tenant at all — the five P9.1 models carry none, because
             // a channel is shared across every farm — so there is no tenantId
             // to propagate and a resolved one would be invented.
+            // channel-push-trailing (owner ruling 2026-12-21) is the end of a
+            // channel push window: one person, one channel, no farm.
             // person-push-summary (#3020) is the 06:00 drain for the pushes
             // quiet hours held back from a PERSON. Person-scoped for its
             // producer's reason exactly: the rows it reads carry no tenant,
@@ -229,6 +235,8 @@ describe('Executor Registry — tenantId propagation audit', () => {
             // that queued it may be any farm's, and the index it writes serves
             // them all, so a payload tenantId would name a party the job has
             // nothing to do with.
+            // cadastre-owners-fetch fills the GLOBAL `CadastreOwner` register
+            // of one settlement, on the same terms.
             // cadastre-folder-map (#3333) records where each settlement's
             // folder sits in the same public portal — `CadastreSettlementFolder`
             // and `CadastreFolderMap` are global for the same reason, and the
@@ -237,7 +245,9 @@ describe('Executor Registry — tenantId propagation audit', () => {
             // (`DemTile` / `DemRaster`, no tenantId) for every farm's fields at
             // once — `cadastre-lookup-index`'s position: one published dataset,
             // no farm to have forgotten.
-            if (['dem-tile-sync', 'cadastre-lookup-index', 'cadastre-folder-map', 'person-push-send', 'person-push-summary', 'channel-cards', 'channel-digest', 'zarnoborsa-pull', 'mzh-prices-pull', 'source-document-watch', 'source-document-discovery', 'channel-auto-hide', 'usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction', 'promotion-lead-retention', 'insurance-lead-retention', 'referral-lead-retention', 'dsa-recipient-count', 'process-outbox', 'zero-success-route-check', 'unverified-account-sweep', 'mail-canary', 'statement-dispatch', 'notice-score', 'account-erasure-sweep', 'notice-triage-alert', 'referral-lead-alert', 'launch-rollback-guard', 'document-retention-sweep', 'document-drive-copy-sweep', 'memory-extract'].includes(jobName)) continue;
+            // notice-outcome-dispatch (#3848) tells the PERSON who filed a DSA
+            // notice what was decided — `ContentReport` has no tenantId.
+            if (['notice-outcome-dispatch', 'dem-tile-sync', 'cadastre-lookup-index', 'cadastre-owners-fetch', 'cadastre-folder-map', 'person-push-send', 'person-push-summary', 'channel-push-trailing', 'personal-data-retention', 'channel-cards', 'channel-digest', 'zarnoborsa-pull', 'mzh-prices-pull', 'source-document-watch', 'source-document-discovery', 'channel-auto-hide', 'usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction', 'promotion-lead-retention', 'insurance-lead-retention', 'referral-lead-retention', 'dsa-recipient-count', 'dsa-record-retention', 'process-outbox', 'zero-success-route-check', 'unverified-account-sweep', 'mail-canary', 'statement-dispatch', 'notice-score', 'account-erasure-sweep', 'farm-erasure-sweep', 'embed-chunks-sweep', 'notice-triage-alert', 'referral-lead-alert', 'launch-rollback-guard', 'document-retention-sweep', 'document-drive-copy-sweep', 'memory-extract'].includes(jobName)) continue;
 
             // If the parameter is named _payload, it means tenantId is being ignored
             if (paramName.startsWith('_')) {

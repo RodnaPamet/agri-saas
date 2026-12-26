@@ -266,6 +266,18 @@ export const env = createEnv({
          * boot disk, shared with two other products.
          */
         DOCUMENT_STORAGE_LIMIT_BYTES: z.coerce.number().int().positive().optional(),
+        /**
+         * How many farms one person may actively own (`farm-limit.ts`). The
+         * default, 10, lives in code for the same reason as the ceiling above.
+         * Unset is a bound, never unlimited.
+         */
+        MAX_FARMS_PER_PERSON: z.coerce.number().int().positive().optional(),
+        /**
+         * Per-tenant byte ceiling over ALL stored files, documents included.
+         * Optional with no default for the reason above; the default (5 GiB)
+         * lives in `src/lib/upload/storage-quota.ts`.
+         */
+        TENANT_STORAGE_LIMIT_BYTES: z.coerce.number().int().positive().optional(),
         FILE_ALLOWED_MIME: z.string().optional(),
 
         // Cloud Storage (S3/R2/MinIO)
@@ -404,8 +416,6 @@ export const env = createEnv({
         APP_URL: z.string().url().optional(),
 
         // AI Risk Assessment
-        OPENROUTER_API_KEY: z.string().optional(),
-        OPENROUTER_MODEL: z.string().optional(),
 
         // ── Soil integration (#37) ──
         // Per-parcel soil comes from ISRIC SoilGrids (open, CC-BY 4.0).
@@ -585,7 +595,8 @@ export const env = createEnv({
         //   'tei'    — HuggingFace Text Embeddings Inference
         //              (OpenAI-compatible /v1/embeddings), e.g. serving
         //              intfloat/multilingual-e5-base. No `dimensions`.
-        // Neither is set in production; deploy/env.prod.example carries a
+        // Production runs 'tei' (since 2026-12-21, set in
+        // deploy/docker-compose.vm.yml); deploy/env.prod.example carries a
         // working example of each.
         AI_EMBED_BACKEND: z
             .enum(['ollama', 'openrouter', 'groq', 'together', 'openai-compatible', 'openai', 'tei'])
@@ -602,6 +613,11 @@ export const env = createEnv({
         // (withEmbeddingPrefix, src/app-layer/ai/provider/index.ts).
         AI_EMBED_QUERY_PREFIX: z.string().max(64).optional(),
         AI_EMBED_PASSAGE_PREFIX: z.string().max(64).optional(),
+        // The model REVISION the embedder is pinned to, when it is pinned
+        // (compose sets it equal to the `tei` service's --revision). Used only
+        // in the query-vector cache key: a revision change keeps the model
+        // name and changes every vector.
+        AI_EMBED_REVISION: z.string().max(64).optional(),
 
 
         // ── AI eval harness (feat/ai-evals-safety) ──
@@ -615,9 +631,8 @@ export const env = createEnv({
         // ── AI guardrails (feat/ai-guardrails) ──
         //   AI_CACHE_TTL_SECONDS       — Redis TTL for cached deterministic
         //                                completion responses. Default 3600.
-        //   AI_EMBED_CACHE_TTL_SECONDS — Redis TTL for cached query/text
-        //                                embeddings (longer — embeddings are
-        //                                fully deterministic). Default 30 days.
+        //   AI_EMBED_CACHE_TTL_SECONDS — Redis TTL for cached query
+        //                                embeddings. Default 3600.
         //   AI_RATE_LIMIT_PER_MIN      — per-(tenant,user) AI completion rate
         //                                ceiling per minute. Default 30.
         // All optional with sane defaults so AI works with zero config; an
@@ -632,6 +647,26 @@ export const env = createEnv({
         //                               Ignored in SaaS mode, where the plan
         //                               ladder decides.
         AI_MONTHLY_TOKEN_CAP: z.coerce.number().int().positive().optional(),
+        //   AI_UNVERIFIED_MONTHLY_TOKEN_CAP — the monthly allowance of a farm
+        //                               that is not verified, where a platform
+        //                               farm is configured to verify it (and
+        //                               always in SaaS mode). Unset means the
+        //                               default in `ai/budget.ts` (100,000).
+        AI_UNVERIFIED_MONTHLY_TOKEN_CAP: z.coerce.number().int().positive().optional(),
+        //   AI_DEPLOYMENT_TOKENS_MONTHLY — ceiling on what ALL farms use
+        //                               together in a UTC month. Unset means
+        //                               50,000,000. A string, like
+        //                               PLATFORM_AI_TOKENS_MONTHLY: a typo
+        //                               falls back to the default and is
+        //                               logged instead of refusing to boot.
+        AI_DEPLOYMENT_TOKENS_MONTHLY: z.string().optional(),
+        //   EXCHANGE_MAX_ACTIVE_LISTINGS — SELF-HOSTED ceiling on ACTIVE
+        //                               exchange listings per farm. Same rule
+        //                               as the cap above: unset means the
+        //                               default in `entitlements.ts` (100),
+        //                               never unlimited, and it is ignored in
+        //                               SaaS mode.
+        EXCHANGE_MAX_ACTIVE_LISTINGS: z.coerce.number().int().positive().optional(),
         // ── Dhenu2 A/B eval hook (feat/ai-guardrails, OPTIONAL) ──
         // When set to a base URL + model (`<baseURL>|<model>`), the offline
         // eval harness runs the agronomy suites a SECOND time against this
@@ -658,6 +693,13 @@ export const env = createEnv({
         // single string (parsed at runtime, server-only — never NEXT_PUBLIC).
         GEE_PROJECT_ID: z.string().optional(),
         GEE_SERVICE_ACCOUNT_KEY: z.string().optional(),
+
+        // Dictation (#3901): the FULL service-account JSON key for Google
+        // Speech-to-Text, as a single line. OPTIONAL — unset, dictation answers
+        // "not available" and everything else works. The project is read from
+        // the key; the EU host is pinned in `lib/speech/google-speech.ts`.
+        // Separate from the GEE key so each can be revoked on its own.
+        SPEECH_GOOGLE_SERVICE_ACCOUNT_KEY: z.string().optional(),
 
         // Audit stream delivery retry (Epic E.2)
         // '0' disables retry (single POST); anything else (or unset) keeps retry on.
@@ -959,6 +1001,8 @@ export const env = createEnv({
         FILE_STORAGE_ROOT: process.env.FILE_STORAGE_ROOT,
         FILE_MAX_SIZE_BYTES: process.env.FILE_MAX_SIZE_BYTES,
         DOCUMENT_STORAGE_LIMIT_BYTES: process.env.DOCUMENT_STORAGE_LIMIT_BYTES,
+        MAX_FARMS_PER_PERSON: process.env.MAX_FARMS_PER_PERSON,
+        TENANT_STORAGE_LIMIT_BYTES: process.env.TENANT_STORAGE_LIMIT_BYTES,
         FILE_ALLOWED_MIME: process.env.FILE_ALLOWED_MIME,
 
         STORAGE_PROVIDER: process.env.STORAGE_PROVIDER,
@@ -995,8 +1039,6 @@ export const env = createEnv({
         STRIPE_PRICE_ID_ENTERPRISE: process.env.STRIPE_PRICE_ID_ENTERPRISE,
         APP_URL: process.env.APP_URL,
 
-        OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
-        OPENROUTER_MODEL: process.env.OPENROUTER_MODEL,
         SOIL_PROVIDER: process.env.SOIL_PROVIDER,
         SOIL_BASE_URL: process.env.SOIL_BASE_URL,
         EC_AGRIFOOD_BASE_URL: process.env.EC_AGRIFOOD_BASE_URL,
@@ -1024,15 +1066,20 @@ export const env = createEnv({
         AI_EMBED_API_KEY: process.env.AI_EMBED_API_KEY,
         AI_EMBED_QUERY_PREFIX: process.env.AI_EMBED_QUERY_PREFIX,
         AI_EMBED_PASSAGE_PREFIX: process.env.AI_EMBED_PASSAGE_PREFIX,
+        AI_EMBED_REVISION: process.env.AI_EMBED_REVISION,
         AI_EVAL_LLM_JUDGE: process.env.AI_EVAL_LLM_JUDGE,
         AI_CACHE_TTL_SECONDS: process.env.AI_CACHE_TTL_SECONDS,
         AI_EMBED_CACHE_TTL_SECONDS: process.env.AI_EMBED_CACHE_TTL_SECONDS,
         AI_RATE_LIMIT_PER_MIN: process.env.AI_RATE_LIMIT_PER_MIN,
         AI_MONTHLY_TOKEN_CAP: process.env.AI_MONTHLY_TOKEN_CAP,
+        AI_UNVERIFIED_MONTHLY_TOKEN_CAP: process.env.AI_UNVERIFIED_MONTHLY_TOKEN_CAP,
+        AI_DEPLOYMENT_TOKENS_MONTHLY: process.env.AI_DEPLOYMENT_TOKENS_MONTHLY,
+        EXCHANGE_MAX_ACTIVE_LISTINGS: process.env.EXCHANGE_MAX_ACTIVE_LISTINGS,
         AI_EVAL_AB_BACKEND: process.env.AI_EVAL_AB_BACKEND,
         AGRO_DATASTREAMS_ENABLED: process.env.AGRO_DATASTREAMS_ENABLED,
         GEE_PROJECT_ID: process.env.GEE_PROJECT_ID,
         GEE_SERVICE_ACCOUNT_KEY: process.env.GEE_SERVICE_ACCOUNT_KEY,
+        SPEECH_GOOGLE_SERVICE_ACCOUNT_KEY: process.env.SPEECH_GOOGLE_SERVICE_ACCOUNT_KEY,
 
         AUDIT_STREAM_RETRY_ENABLED: process.env.AUDIT_STREAM_RETRY_ENABLED,
         AUDIT_STREAM_LEGACY_HEADERS: process.env.AUDIT_STREAM_LEGACY_HEADERS,

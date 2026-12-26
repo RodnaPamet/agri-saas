@@ -109,6 +109,26 @@ export const ROUTE_PERMISSIONS: readonly RoutePermissionRule[] = [
             'the row — which is what `mayDelete` reports on the list.',
     },
 
+    // ── Evidence files ──────────────────────────────────────────────
+    //
+    // The two byte routes only. A custom role can switch either flag off, and
+    // the usecase's coarse read / write checks cannot see that.
+    {
+        path: new RegExp(`^${T}\\/evidence\\/files\\/[^/]+\\/download$`),
+        methods: ['GET'],
+        permission: 'evidence.download',
+        note:
+            'Downloading a stored file. A file belonging to the documents ' +
+            'library additionally needs `documents.view`, checked in the ' +
+            'usecase because the path does not say who owns the file.',
+    },
+    {
+        path: new RegExp(`^${T}\\/evidence\\/uploads$`),
+        methods: ['POST'],
+        permission: 'evidence.upload',
+        note: 'Uploading a single evidence file.',
+    },
+
     // ── Machine tracking (#2948) ────────────────────────────────────
     //
     // GET only, on purpose: stage 3 is the READ surface. The tracker and
@@ -218,6 +238,13 @@ export const ROUTE_PERMISSIONS: readonly RoutePermissionRule[] = [
         path: new RegExp(`^${T}\\/admin\\/modules(\\/.*)?$`),
         permission: 'admin.manage',
         note: 'Per-tenant module gating (enable/disable modules; "simple mode").',
+    },
+
+    // ── Dictation switch (#3902) ────────────────────────────────────
+    {
+        path: new RegExp(`^${T}\\/admin\\/voice(\\/.*)?$`),
+        permission: 'admin.manage',
+        note: "The farm's switch for dictation, which sends the farm's names to the speech service.",
     },
 
     // ── БАБХ farm-record — farm profile ─────────────────────────────
@@ -529,6 +556,15 @@ export const ROUTE_PERMISSIONS: readonly RoutePermissionRule[] = [
         note:
             'AI photo hint — a vision call per POST against the farm budget, ' +
             'on top of the PHOTO_HINT_LIMIT rate limit.',
+    },
+
+    // ── «Обясни» on a block's warning (#3773) ────────────────────────
+    {
+        path: new RegExp(`^${T}\\/locations\\/[^/]+\\/warning-explanation$`),
+        permission: 'knowledge.view',
+        note:
+            'AI explanation of a weather warning — a model call per POST against ' +
+            'the farm budget, on top of the WARNING_EXPLANATION_LIMIT rate limit.',
     },
 ] as const;
 

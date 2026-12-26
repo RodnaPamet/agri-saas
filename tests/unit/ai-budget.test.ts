@@ -11,9 +11,8 @@ const mockGetLimit = jest.fn();
 const mockGetUsed = jest.fn();
 const mockGetMode = jest.fn(() => 'SAAS');
 
-// P3.5f: default VERIFIED, so the threshold cases below keep testing
-// thresholds rather than the verification gate. The gate has its own describe
-// block at the bottom.
+// Default VERIFIED, so the threshold cases below test thresholds. The smaller
+// allowance of an unverified farm has its own describe block at the bottom.
 const mockIsFarmVerified = jest.fn(async () => true);
 jest.mock('@/lib/farm-identity/verification-status', () => ({
     isFarmVerified: (...a: unknown[]) => mockIsFarmVerified(...(a as [])),
@@ -26,6 +25,20 @@ jest.mock('@/lib/billing/entitlements', () => ({
     getBillingMode: () => mockGetMode(),
 }));
 
+// The deployment-wide ceiling has its own suite; here, only that it is asked.
+const mockAssertDeployment = jest.fn(async () => undefined);
+jest.mock('@/app-layer/ai/deployment-budget', () => ({
+    assertDeploymentAiBudget: () => mockAssertDeployment(),
+}));
+
+const mockEnv: Record<string, unknown> = {};
+jest.mock('@/env', () => ({ env: mockEnv }));
+
+const mockFindTenant = jest.fn();
+jest.mock('@/lib/prisma', () => ({
+    prisma: { tenant: { findUnique: (...a: unknown[]) => mockFindTenant(...a) } },
+}));
+
 import { assertAiBudget } from '@/app-layer/ai/budget';
 import { ForbiddenError } from '@/lib/errors/types';
 
@@ -35,6 +48,20 @@ beforeEach(() => {
     jest.clearAllMocks();
     mockGetMode.mockReturnValue('SAAS');
     mockIsFarmVerified.mockResolvedValue(true);
+    for (const k of Object.keys(mockEnv)) delete mockEnv[k];
+});
+
+describe('the deployment ceiling binds every farm', () => {
+    it.each([['limited', 1000], ['unlimited', null]])('is asked for a %s farm', async (_n, limit) => {
+        mockGetEffectivePlan.mockResolvedValue('PRO');
+        mockGetLimit.mockReturnValue(limit);
+        mockGetUsed.mockResolvedValue(1);
+        await assertAiBudget(ctx);
+        expect(mockAssertDeployment).toHaveBeenCalledTimes(1);
+
+        mockAssertDeployment.mockRejectedValueOnce(new Error('ceiling'));
+        await expect(assertAiBudget(ctx)).rejects.toThrow('ceiling');
+    });
 });
 
 describe('assertAiBudget', () => {
@@ -91,10 +118,6 @@ describe('assertAiBudget', () => {
     });
 
     it('never blocks when the limit is null and the farm is verified', async () => {
-        // Was titled "(self-hosted / ENTERPRISE)", which conflated two cases
-        // that P3.5f separates: self-hosted never blocks at all, while a SaaS
-        // ENTERPRISE tenant with an UNVERIFIED farm now does. Both are covered
-        // in the P3.5f block below.
         mockGetEffectivePlan.mockResolvedValue('ENTERPRISE');
         mockGetLimit.mockReturnValue(null);
         const status = await assertAiBudget(ctx);
@@ -106,92 +129,102 @@ describe('assertAiBudget', () => {
     });
 });
 
-// ─── P3.5f — zero AI budget until the farm is verified ───
+// ─── OD72: a smaller allowance until the farm is verified ───
 
-describe('assertAiBudget: the farm-verification gate (P3.5f)', () => {
-    it('refuses an unverified SaaS farm, with its OWN error code', async () => {
-        mockGetEffectivePlan.mockResolvedValue('PRO');
-        mockGetLimit.mockReturnValue(1000);
-        mockIsFarmVerified.mockResolvedValue(false);
-
-        await expect(assertAiBudget(ctx)).rejects.toThrow(ForbiddenError);
-        // On `code`, not on the message.
-        //
-        // This read `.rejects.toThrow(/AI_BUDGET_REQUIRES_VERIFIED_FARM/)`
-        // until #1645, which matches the MESSAGE — and passed because the call
-        // site used `forbidden`, so the code WAS the message and `code` was the
-        // generic `FORBIDDEN`. A client switching on `code` saw nothing
-        // specific while this test reported the code was being sent.
-        await expect(assertAiBudget(ctx)).rejects.toMatchObject({
-            code: 'AI_BUDGET_REQUIRES_VERIFIED_FARM',
-            message: 'This farm must be verified before it can use AI features.',
-        });
-        // Distinct from the budget refusal deliberately: the remedy is "get
-        // verified", not "upgrade", and a client showing an upgrade prompt here
-        // would send a farmer to buy capacity they already have.
-        //
-        // Asserted on the CODE, not by negating the old prose. `#1677` removed
-        // the `ai_budget_exceeded:` prefix, so `not.toThrow(/ai_budget_exceeded/)`
-        // would now pass for free — the window it negates is empty
-        // (`an-empty-window-passes-a-negated-assertion`). A negative assertion
-        // naming a string nothing produces is worse than none, because it
-        // reads as coverage.
-        await expect(assertAiBudget(ctx)).rejects.not.toMatchObject({
-            code: 'AI_BUDGET_EXCEEDED',
-        });
-    });
-
-    it('refuses BEFORE consulting usage, so an unverified farm costs no query', async () => {
-        mockGetEffectivePlan.mockResolvedValue('PRO');
-        mockGetLimit.mockReturnValue(1000);
-        mockIsFarmVerified.mockResolvedValue(false);
-        await expect(assertAiBudget(ctx)).rejects.toThrow();
-        expect(mockGetUsed).not.toHaveBeenCalled();
-    });
-
-    it('refuses an unverified ENTERPRISE SaaS farm — the gate is before the unlimited return', async () => {
-        // The ordering case. An ENTERPRISE tenant resolves to an unlimited
-        // budget and returns early; gating after that would exempt exactly the
-        // most expensive unverified tenant there is.
-        mockGetEffectivePlan.mockResolvedValue('ENTERPRISE');
-        mockGetLimit.mockReturnValue(null);
-        mockIsFarmVerified.mockResolvedValue(false);
-        await expect(assertAiBudget(ctx)).rejects.toMatchObject({
-            code: 'AI_BUDGET_REQUIRES_VERIFIED_FARM',
-        });
-    });
-
-    it('does NOT gate a SELF-HOSTED install, however unverified', async () => {
-        // The most important case in this file. `getBillingMode()` returns
-        // SELFHOSTED whenever there is no STRIPE_SECRET_KEY, and those installs
-        // have no staff verification console to verify a farm WITH. An
-        // unscoped gate would not tighten anything — it would brick AI
-        // permanently on every self-hosted deployment, with no action the
-        // operator could take.
+describe('assertAiBudget: a farm that is not verified', () => {
+    const selfHosted = (over: Record<string, unknown> = {}) => {
         mockGetMode.mockReturnValue('SELFHOSTED');
         mockGetEffectivePlan.mockResolvedValue('ENTERPRISE');
-        mockGetLimit.mockReturnValue(null);
+        mockGetLimit.mockReturnValue(1_000_000);
         mockIsFarmVerified.mockResolvedValue(false);
+        Object.assign(mockEnv, { PLATFORM_TENANT_SLUG: 'platform' }, over);
+    };
+    const farm = { ...ctx, tenantSlug: 'some-farm' };
 
-        const status = await assertAiBudget(ctx);
-        expect(status.limit).toBeNull();
-        expect(status.mode).toBe('SELFHOSTED');
-        // And it does not even ASK: a self-hosted install should not pay a
-        // query for a question that cannot change its answer.
+    it('gets 100,000 tokens a month where a platform farm is configured', async () => {
+        selfHosted();
+        mockGetUsed.mockResolvedValue(99_999);
+        expect(await assertAiBudget(farm)).toMatchObject({ used: 99_999, limit: 100_000, remaining: 1 });
+
+        mockGetUsed.mockResolvedValue(100_000);
+        await expect(assertAiBudget(farm)).rejects.toMatchObject({
+            code: 'AI_BUDGET_EXCEEDED',
+            params: { limit: '100000', used: '100000', reason: 'unverified_farm' },
+        });
+    });
+
+    it('gets the full allowance once verified, with no such reason when that is spent', async () => {
+        selfHosted();
+        mockIsFarmVerified.mockResolvedValue(true);
+        mockGetUsed.mockResolvedValue(100_000);
+        expect((await assertAiBudget(farm)).limit).toBe(1_000_000);
+
+        mockGetUsed.mockResolvedValue(1_000_000);
+        const refused = await assertAiBudget(farm).catch((e) => e);
+        expect(refused.code).toBe('AI_BUDGET_EXCEEDED');
+        expect(refused.params).not.toHaveProperty('reason');
+    });
+
+    it('takes the allowance from AI_UNVERIFIED_MONTHLY_TOKEN_CAP', async () => {
+        selfHosted({ AI_UNVERIFIED_MONTHLY_TOKEN_CAP: 5_000 });
+        mockGetUsed.mockResolvedValue(0);
+        expect((await assertAiBudget(farm)).limit).toBe(5_000);
+    });
+
+    it.each([undefined, '', '  '])('leaves a self-hosted install with no platform farm (%p) alone', async (slug) => {
+        // Nobody could verify a farm there, so it could never leave the small one.
+        selfHosted({ PLATFORM_TENANT_SLUG: slug });
+        mockGetUsed.mockResolvedValue(200_000);
+        expect((await assertAiBudget(farm)).limit).toBe(1_000_000);
         expect(mockIsFarmVerified).not.toHaveBeenCalled();
     });
 
-    it('lets a verified SaaS farm through to the normal thresholds', async () => {
-        // The control. A gate that refused everything would satisfy the cases
-        // above while breaking every AI call, and `rejects.toThrow` cannot
-        // tell the difference.
-        mockGetEffectivePlan.mockResolvedValue('PRO');
-        mockGetLimit.mockReturnValue(1000);
-        mockGetUsed.mockResolvedValue(100);
-        mockIsFarmVerified.mockResolvedValue(true);
+    it('never holds the platform farm to it', async () => {
+        selfHosted();
+        mockGetUsed.mockResolvedValue(200_000);
+        expect((await assertAiBudget({ ...ctx, tenantSlug: 'platform' })).limit).toBe(1_000_000);
+        expect(mockFindTenant).not.toHaveBeenCalled();
+    });
 
-        const status = await assertAiBudget(ctx);
-        expect(status.remaining).toBe(900);
-        expect(mockIsFarmVerified).toHaveBeenCalled();
+    it('knows the platform farm by its id when a job has no slug', async () => {
+        selfHosted();
+        mockGetUsed.mockResolvedValue(0);
+        const job = { ...ctx, tenantSlug: undefined };
+        mockFindTenant.mockResolvedValueOnce({ slug: 'platform' });
+        expect((await assertAiBudget(job)).limit).toBe(1_000_000);
+        mockFindTenant.mockResolvedValueOnce({ slug: 'some-farm' });
+        expect((await assertAiBudget(job)).limit).toBe(100_000);
+        expect(mockFindTenant).toHaveBeenLastCalledWith(
+            expect.objectContaining({ where: { id: ctx.tenantId } }),
+        );
+    });
+
+    it('binds an unlimited SaaS plan too', async () => {
+        mockGetEffectivePlan.mockResolvedValue('ENTERPRISE');
+        mockGetLimit.mockReturnValue(null);
+        mockIsFarmVerified.mockResolvedValue(false);
+        mockGetUsed.mockResolvedValue(1);
+        expect((await assertAiBudget(farm)).limit).toBe(100_000);
+    });
+
+    it('never raises a plan that allows less, nor promises it more', async () => {
+        mockGetEffectivePlan.mockResolvedValue('FREE');
+        mockGetLimit.mockReturnValue(50_000);
+        mockIsFarmVerified.mockResolvedValue(false);
+        mockGetUsed.mockResolvedValue(50_000);
+        const refused = await assertAiBudget(farm).catch((e) => e);
+        expect(refused.params).toMatchObject({ limit: '50000' });
+        expect(refused.params).not.toHaveProperty('reason');
+    });
+
+    it('is told so in both languages, and a verified farm is not', async () => {
+        const { sentenceForCode } = await import('@/lib/errors/localize');
+        for (const [locale, more] of [['bg', 'Потвърдено стопанство'], ['en', 'verified farm']] as const) {
+            const small = await sentenceForCode('AI_BUDGET_EXCEEDED', { reason: 'unverified_farm' }, locale);
+            const full = await sentenceForCode('AI_BUDGET_EXCEEDED', { plan: 'ENTERPRISE' }, locale);
+            expect(small).toContain(more);
+            expect(full).toBeTruthy();
+            expect(full).not.toContain(more);
+        }
     });
 });

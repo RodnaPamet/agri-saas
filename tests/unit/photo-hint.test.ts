@@ -7,8 +7,8 @@
  *  - no field of the RESPONSE carries a dose, whichever field the model put it
  *    in (the schema has no treatment slot; this is the second layer);
  *  - an absent or empty answer is reported as `cannot_tell`, never filled in;
- *  - the budget (which carries OD11) is asserted BEFORE the scan and the model,
- *    so an unverified farm costs neither;
+ *  - the budget (which carries OD72) is asserted BEFORE the scan and the model,
+ *    so a farm with none left costs neither;
  *  - the ledger is written on EVERY model call, parsed or not;
  *  - the photo the model sees is the STRIPPED one, and nothing is stored.
  */
@@ -35,7 +35,8 @@ import { scanOrRefuse } from '@/lib/upload/ingest';
 import { stripImageMetadata } from '@/lib/images/strip-metadata';
 import { resolveRequestLocale } from '@/lib/i18n/request-locale';
 import { codedForbidden } from '@/lib/errors/types';
-import { requestPhotoHint, toPhotoHint, isPrescriptive } from '@/app-layer/usecases/photo-hint';
+import { requestPhotoHint, toPhotoHint } from '@/app-layer/usecases/photo-hint';
+import { isPrescriptive } from '@/app-layer/ai/safety/prescriptions';
 import { makeRequestContext } from '../helpers/make-context';
 
 const budget = assertAiBudget as jest.Mock;
@@ -129,7 +130,7 @@ describe('requestPhotoHint', () => {
         const hint = await requestPhotoHint(ctx, { bytes: JPEG });
 
         expect(scan).toHaveBeenCalledWith(JPEG, expect.objectContaining({ exposure: 'private' }));
-        expect(strip).toHaveBeenCalledWith(JPEG, 'image/jpeg', expect.objectContaining({ maxDimension: 1568 }));
+        expect(strip).toHaveBeenCalledWith(JPEG, 'image/jpeg', expect.objectContaining({ maxDimension: 1568, refuseMultiPage: true }));
         expect(reader).toHaveBeenCalledWith({ bytes: STRIPPED, mimeType: 'image/jpeg' }, { locale: 'bg' });
         expect(ledger).toHaveBeenCalledWith(
             ctx,
@@ -142,10 +143,10 @@ describe('requestPhotoHint', () => {
         expect(hint.withheld).toBe(2);
     });
 
-    it('asserts the budget BEFORE the scan and the model — an unverified farm costs neither', async () => {
-        budget.mockRejectedValue(codedForbidden('AI_BUDGET_REQUIRES_VERIFIED_FARM', 'x'));
+    it('asserts the budget BEFORE the scan and the model — a farm with none left costs neither', async () => {
+        budget.mockRejectedValue(codedForbidden('AI_BUDGET_EXCEEDED', 'x'));
         await expect(requestPhotoHint(ctx, { bytes: JPEG })).rejects.toMatchObject({
-            code: 'AI_BUDGET_REQUIRES_VERIFIED_FARM',
+            code: 'AI_BUDGET_EXCEEDED',
         });
         expect(scan).not.toHaveBeenCalled();
         expect(reader).not.toHaveBeenCalled();

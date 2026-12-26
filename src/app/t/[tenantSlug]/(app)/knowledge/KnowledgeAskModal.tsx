@@ -12,11 +12,10 @@
  *      validation) → the `error` banner. This is the ONLY state that
  *      means "something went wrong".
  *   2. A successful response with zero sources → the `no-results` empty
- *      state. `askKnowledgeBase` already returns the fixed "not in my
- *      sources" answer WITHOUT calling the model when retrieval finds
- *      nothing (`ai/rag/build-context.ts::NO_SOURCES_ANSWER`) — this is
- *      an HONEST negative result, not a failure, so it must never share
- *      styling or copy with state 1.
+ *      state. The server answers so when retrieval finds nothing, and when
+ *      the model finds no answer in what was retrieved (with vectors on, the
+ *      usual case) — an HONEST negative result, not a failure, so it must
+ *      never share styling or copy with state 1.
  *   3. A successful response with sources → the answer + its citation
  *      list (every source traceable back to its provenance label).
  *
@@ -40,7 +39,8 @@ import { FormField } from '@/components/ui/form-field';
 import { Textarea } from '@/components/ui/textarea';
 import { EmptyState } from '@/components/ui/empty-state';
 import { apiPost, ApiClientError } from '@/lib/api-client';
-import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
+import { isUsageTelemetryEnabled, recordUsageEvent } from '@/lib/telemetry/usage-client';
 import { useAiConsentGate } from '@/components/ai/ai-consent';
 
 interface AskSource {
@@ -54,17 +54,20 @@ interface AskResponse {
     answer: string;
     sources: AskSource[];
     /**
-     * Present only while the safety advisor is on for this caller (#3505,
-     * the `ai.advisor-routing` flag). `disclaimer` is already in the
-     * question's language, so it is rendered as given.
+     * From the safety advisor (#3505), always present since 2026-12-24.
+     * Optional here only for an answer from an older server mid-deploy.
+     * `disclaimer` is already in the question's language, so it is rendered
+     * as given.
      */
     intent?: 'dosage' | 'chemical-mixing' | 'regulatory' | 'general';
     disclaimer?: string;
+    /** `keyword` when only the question's words were searched for. */
+    searchMode?: 'hybrid' | 'keyword';
 }
 
 /**
- * A high-stakes question with no sources gets the advisor's SAFE FALLBACK as
- * its answer — where the authoritative answer is (label, agronomist, БАБХ).
+ * A dose, mixing or regulatory question that could not be safely answered gets
+ * the advisor's SAFE FALLBACK as its answer, with no sources — where the authoritative answer is (label, agronomist, БАБХ).
  * That is guidance, not "nothing found", so it is shown beside the empty
  * state rather than hidden by it.
  */
@@ -89,6 +92,8 @@ export function KnowledgeAskModal({ trigger }: KnowledgeAskModalProps) {
     const [submitting, setSubmitting] = useState(false);
     const [result, setResult] = useState<AskResponse | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [rated, setRated] = useState(false);
+    const { tenantSlug } = useTenantContext();
 
     const canSubmit = query.trim().length > 0 && !submitting;
     // The question goes to the AI provider: the one-time consent screen is
@@ -99,13 +104,23 @@ export function KnowledgeAskModal({ trigger }: KnowledgeAskModalProps) {
         setQuery('');
         setResult(null);
         setError(null);
+        setRated(false);
+    };
+
+    /** Counts the tap and nothing else: no question, answer or source is sent. */
+    const rate = (useful: boolean) => {
+        setRated(true);
+        recordUsageEvent(tenantSlug, useful ? 'knowledge_answer_useful' : 'knowledge_answer_not_useful');
     };
 
     const submit = async () => {
         setSubmitting(true);
         setError(null);
         setResult(null);
+        setRated(false);
         try {
+            // Again here: the server may have refused since the dialog opened.
+            if (!(await ensure())) return;
             const res = await apiPost<AskResponse>(buildUrl('/knowledge/ask'), {
                 query: query.trim(),
             });
@@ -152,6 +167,8 @@ export function KnowledgeAskModal({ trigger }: KnowledgeAskModalProps) {
                 title={t('title')}
                 description={t('description')}
                 preventDefaultClose={submitting}
+                // It saves nothing, so there is nothing to lose by leaving.
+                isDirty={false}
             >
                 <Modal.Header title={t('title')} description={t('description')} />
                 <Modal.Form
@@ -225,6 +242,36 @@ export function KnowledgeAskModal({ trigger }: KnowledgeAskModalProps) {
                                         ))}
                                     </ul>
                                 </div>
+                            </div>
+                        )}
+
+                        {result?.searchMode === 'keyword' && (
+                            <p id="knowledge-ask-search-mode" className="mt-4 text-xs text-content-subtle">
+                                {t('keywordOnly')}
+                            </p>
+                        )}
+
+                        {/* Asked only where there is an answer to judge, and only
+                            while the tap would be recorded. */}
+                        {result && isUsageTelemetryEnabled() && (result.sources.length > 0 || isSafeFallback(result)) && (
+                            <div
+                                id="knowledge-ask-useful"
+                                role="status"
+                                className="mt-4 flex flex-wrap items-center gap-compact text-xs text-content-subtle"
+                            >
+                                {rated ? (
+                                    t('usefulThanks')
+                                ) : (
+                                    <>
+                                        <span>{t('usefulQuestion')}</span>
+                                        <Button variant="secondary" size="sm" type="button" onClick={() => rate(true)}>
+                                            {t('usefulYes')}
+                                        </Button>
+                                        <Button variant="secondary" size="sm" type="button" onClick={() => rate(false)}>
+                                            {t('usefulNo')}
+                                        </Button>
+                                    </>
+                                )}
                             </div>
                         )}
 

@@ -13,7 +13,11 @@
  *                      entries. Attributed to a crop.
  *   portfolio-grain.ts EVERY LogEntry and EVERY StockTransaction in the
  *                      tenant — including entries linked to no planting,
- *                      and receipts.
+ *                      and receipts. (The receipts were a double count of
+ *                      the use and are filtered out now; the unlinked
+ *                      entries are the metric's point and stay. Its stock
+ *                      comes from `stock-use-cost.ts`, the read the
+ *                      calculator uses.)
  *   season-recap.ts    LogEntry only, scoped by an occurredAt window, with
  *                      no stock at all.
  *
@@ -52,16 +56,20 @@
  * FOURTH definition, and deliberately not a fourth spelling of one of the
  * three above: it is the first to fold in OVERHEADS — land rent
  * (`ParcelLease`, via `resolveRentBasis`) and payroll/labour spend
- * (PAYROLL-category `CostEntry` rows) — alongside the attributed
- * field/stock cost it
- * reuses verbatim from `ATTRIBUTED_CROP_COST`.
+ * (PAYROLL-category `CostEntry` rows) — alongside the money typed on
+ * journal entries, which it takes from `getCostRollupByPlanting`, and the
+ * stock used on the crop, which it does NOT take from there. The rollup sees
+ * a use only through a planting and at the price of that day; a farm with
+ * crops on parcels and no plantings had its whole fertiliser missing from the
+ * calculator until 2026-12-24. `stock-use-cost.ts` reads every use, at the
+ * lot's current price.
  *
  * **State this plainly wherever the figure is shown: `GRAIN_NET_WORTH`'s
  * cost side will NOT match `ATTRIBUTED_CROP_COST` for the same season**,
- * even though it starts from the exact same `getCostRollupByPlanting`
- * output — rent and payroll are real farm cost that never had a column in
- * the cost-rollup movement-type policy, so adding them is intentional
- * growth, not drift. A reader who sees the costs page and the net-worth
+ * even though both count only CONSUMPTION — rent and payroll are real farm
+ * cost that never had a column in the cost-rollup movement-type policy, and
+ * stock used on a parcel without a planting has no row there, so adding them
+ * is intentional growth, not drift. A reader who sees the costs page and the net-worth
  * page disagree on "what did this crop cost" is seeing two honestly
  * different questions, not a bug — the whole reason this module exists is
  * to make that difference nameable instead of silently shipping a FOURTH

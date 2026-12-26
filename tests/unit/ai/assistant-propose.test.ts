@@ -16,8 +16,11 @@
  */
 import {
     ACTIVITY_KIND_VALUES,
+    MESSAGE_TARGETS,
+    type MessageTarget,
     PROPOSAL_KINDS,
     PROPOSAL_SCHEMAS,
+    DRAFT_PATH_STAND_INS,
     DRAFT_STAND_INS,
     missingCostItems,
     missingTreatmentItems,
@@ -25,8 +28,26 @@ import {
     proposeDraft,
     TREATMENT_KIND_VALUES,
 } from '@/app-layer/ai/assistant/propose';
-import { RecordDiaryTreatmentSchema, RecordFarmActivitySchema } from '@/lib/schemas';
+import {
+    CreateChannelPostSchema,
+    CreateFarmTaskSchema,
+    RecordDiaryTreatmentSchema,
+    RecordFarmActivitySchema,
+    SendDirectMessageSchema,
+    SetTaskStatusSchema,
+} from '@/lib/schemas';
+import { SendExchangeMessageSchema } from '@/app-layer/schemas/exchange-messaging.schemas';
+import { CreateInquirySchema, CreateListingSchema } from '@/app-layer/schemas/exchange.schemas';
 import { CreateCostEntrySchema } from '@/app-layer/schemas/grain.schemas';
+import { CreateInsuranceLeadSchema } from '@/app-layer/schemas/insurance.schemas';
+import { ReceiveDeliverySchema } from '@/app-layer/schemas/inventory.schemas';
+import {
+    AddParcelCommentSchema,
+    CreateCropSeasonSchema,
+    CreateWeedObservationSchema,
+} from '@/app-layer/schemas/parcel-history.schemas';
+import { CreatePromotionLeadSchema } from '@/app-layer/schemas/promotions.schemas';
+import { PROPOSAL_KIND_ROUTE } from '../../helpers/proposal-kind-routes';
 
 describe('proposeDraft — treatment (#2632)', () => {
     it('prepares a partial draft with no id anywhere in it', () => {
@@ -146,9 +167,15 @@ describe('proposeDraft — activity (#2632)', () => {
     });
 });
 
+/** The fields of an object schema, for comparing a draft with its body. */
+const shapeOf = (schema: unknown) => (schema as { shape: Record<string, unknown> }).shape;
+
 describe('the proposal registry', () => {
     it('the kind set is closed and every kind has a schema', () => {
-        expect([...PROPOSAL_KINDS]).toEqual(['treatment', 'activity', 'cost']);
+        expect([...PROPOSAL_KINDS]).toEqual([
+            'treatment', 'activity', 'cost', 'stock_receipt', 'task', 'field_note', 'weeds', 'crop_season', 'task_close',
+            'change', 'listing', 'insurance', 'offer_request', 'message', 'page_form',
+        ]);
         for (const kind of PROPOSAL_KINDS) {
             expect(PROPOSAL_SCHEMAS[kind]).toBeDefined();
         }
@@ -175,15 +202,57 @@ describe('the proposal registry', () => {
                 (PROPOSAL_SCHEMAS.cost as unknown as { shape: Record<string, unknown> }).shape,
                 CreateCostEntrySchema.shape as unknown as Record<string, unknown>,
             ],
+            [
+                'stock_receipt',
+                (PROPOSAL_SCHEMAS.stock_receipt as unknown as { shape: Record<string, unknown> }).shape,
+                ReceiveDeliverySchema.shape as unknown as Record<string, unknown>,
+            ],
+            ['task', shapeOf(PROPOSAL_SCHEMAS.task), shapeOf(CreateFarmTaskSchema)],
+            ['field_note', shapeOf(PROPOSAL_SCHEMAS.field_note), shapeOf(AddParcelCommentSchema)],
+            ['weeds', shapeOf(PROPOSAL_SCHEMAS.weeds), shapeOf(CreateWeedObservationSchema)],
+            ['crop_season', shapeOf(PROPOSAL_SCHEMAS.crop_season), shapeOf(CreateCropSeasonSchema)],
+            ['task_close', shapeOf(PROPOSAL_SCHEMAS.task_close), shapeOf(SetTaskStatusSchema)],
+            ['listing', shapeOf(PROPOSAL_SCHEMAS.listing), shapeOf(CreateListingSchema)],
+            ['insurance', shapeOf(PROPOSAL_SCHEMAS.insurance), shapeOf(CreateInsuranceLeadSchema)],
+            ['offer_request', shapeOf(PROPOSAL_SCHEMAS.offer_request), shapeOf(CreatePromotionLeadSchema)],
         ];
+        // Every kind is compared: one missing from the list would pass unread.
+        // `change` is no body of its own: `assistant-changes` holds each of
+        // its fields against the body that record is saved with. `message` is
+        // one text for four composers, each with its own body: held below.
+        expect([...pairs.map(([kind]) => kind), 'change', 'message', 'page_form'].sort()).toEqual([...PROPOSAL_KINDS].sort());
         for (const [kind, draftShape, prodShape] of pairs) {
             const draftKeys = Object.keys(draftShape);
             expect(draftKeys.length).toBeGreaterThan(0);
             // A server-resolved stand-in counts when the field it stands in
             // for is on the production body (#3162).
-            const strays = draftKeys.filter((k) => !(k in prodShape) && !(DRAFT_STAND_INS[k] && DRAFT_STAND_INS[k] in prodShape));
+            // One in the route's path is on no body: its segment has to exist.
+            const inPath = (k: string) =>
+                DRAFT_PATH_STAND_INS[k] !== undefined
+                // …or on the body itself: the insurer's request names its parcel there.
+                && (PROPOSAL_KIND_ROUTE[kind]?.includes(`[${DRAFT_PATH_STAND_INS[k]}]`) || DRAFT_PATH_STAND_INS[k]! in prodShape);
+            const strays = draftKeys.filter(
+                (k) => !(k in prodShape) && !(DRAFT_STAND_INS[k] && DRAFT_STAND_INS[k] in prodShape) && !inPath(k),
+            );
             expect({ kind, strays }).toEqual({ kind, strays: [] });
             console.log(`[proposal-kinds] ${kind}: ${draftKeys.length} draft field(s) — ${draftKeys.join(', ')}`);
+        }
+    });
+
+    it('a message fits the composer it opens, whichever of the four', () => {
+        const LIMITS: Record<MessageTarget, (text: string) => boolean> = {
+            listing: (message) => CreateInquirySchema.safeParse({ listingId: 'x', message }).success,
+            thread: (body) => SendExchangeMessageSchema.safeParse({ body }).success,
+            conversation: (body) => SendDirectMessageSchema.safeParse({ body }).success,
+            channel: (body) => CreateChannelPostSchema.safeParse({ body }).success,
+        };
+        const draft = (text: string, target: MessageTarget) =>
+            proposeDraft('message', { target, text, recipient: { id: 'x', said: 'Елена' } });
+        for (const target of MESSAGE_TARGETS) {
+            const longest = 'я'.repeat(2000);
+            expect(draft(longest, target).ok).toBe(true);
+            expect({ target, fits: LIMITS[target](longest) }).toEqual({ target, fits: true });
+            expect(draft(`${longest}я`, target).ok).toBe(false);
         }
     });
 

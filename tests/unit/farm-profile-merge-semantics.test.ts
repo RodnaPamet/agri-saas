@@ -107,7 +107,9 @@ beforeEach(() => {
     // eikVerification, so the usecase reads claims on EVERY call. Empty
     // means NONE, which is what this suite already assumes; the non-empty
     // cases live in farm-profile-put-eik-verification.test.ts.
-    mockDb.farmIdentityClaim = { findMany: jest.fn().mockResolvedValue([]) };
+    mockDb.farmIdentityClaim = { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) };
+    // The per-farm УРН lock a save that names `urn` takes (OD76).
+    mockDb.$executeRaw = jest.fn().mockResolvedValue(1);
     mockDb.farmProfile = {
         upsert: jest.fn().mockResolvedValue({ id: 'fp-1', tenantId: 'tenant-A' }),
         // The optimistic lock's no-op path READS when a body mentions nothing,
@@ -295,7 +297,7 @@ describe('eik is refused only when it would CHANGE (#1352)', () => {
             upsertFarmProfile(makeCtx(), { eik: '175074752' }),
         ).rejects.toMatchObject({
             code: 'FARM_PROFILE_EIK_NOT_EDITABLE',
-            message: 'The EIK of a verified farm cannot be changed.',
+            message: 'The ЕИК is not changed on this form.',
         });
     });
 

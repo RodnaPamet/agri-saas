@@ -37,10 +37,13 @@ import { Prisma } from '@prisma/client';
 
 import type { UserContext } from '@/app-layer/types';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
+import { isAccountSuspended } from '@/lib/auth/suspension';
 import { logger } from '@/lib/observability/logger';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import prisma from '@/lib/prisma';
 import { generateReferralCode, normaliseReferralCode, referralUrl } from '@/lib/referrals/code';
+
+import { resolvePublishedNames } from './person-attribution';
 
 export interface ReferredFarmView {
     /** The farm's PUBLISHED brand name, or null — never the registered name. */
@@ -86,7 +89,7 @@ async function referredFarms(referralCodeId: string): Promise<ReferredFarmView[]
         ? await prisma.farmBrand.findMany({
               // `published: true` IS the disclosure rule: an unpublished
               // brand's name is the farm's private draft.
-              where: { tenantId: { in: tenantIds }, published: true },
+              where: { tenantId: { in: tenantIds }, published: true, removedByModerationAt: null },
               select: { tenantId: true, displayName: true },
               take: REFERRED_FARMS_SHOWN,
           })
@@ -175,15 +178,16 @@ export async function resolveLiveReferral(
  *
  * Never `User.name`. That column is encrypted because it is personal data and
  * is published nowhere; a person becomes nameable on a public page only by
- * choosing a public name. `PersonProfile` has RLS disabled, so the
- * `published: true` clause is the ONLY thing withholding an unpublished name.
+ * choosing a public name.
+ *
+ * The shared attribution rule decides (`resolvePublishedNames`): published
+ * only, and never while the person has asked to be deleted, or after. This page
+ * is anonymous and its link is forwarded in groups, so a SUSPENDED person is
+ * not named here either. The invitation itself keeps working, with no name.
  */
 export async function readInviterPublicName(inviterUserId: string): Promise<string | null> {
-    const profile = await prisma.personProfile.findFirst({
-        where: { userId: inviterUserId, published: true },
-        select: { displayName: true },
-    });
-    return profile?.displayName?.trim() || null;
+    if (await isAccountSuspended(inviterUserId)) return null;
+    return (await resolvePublishedNames(prisma, [inviterUserId])).get(inviterUserId) ?? null;
 }
 
 /**

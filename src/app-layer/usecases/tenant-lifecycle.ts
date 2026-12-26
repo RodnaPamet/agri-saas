@@ -26,6 +26,7 @@ import { appendAuditEntry } from '@/lib/audit/audit-writer';
 import { logger } from '@/lib/observability/logger';
 import { ValidationError, NotFoundError, ConflictError } from '@/lib/errors/types';
 import type { PrismaClient } from '@prisma/client';
+import { assertFarmCapacityOnTx } from './farm-limit';
 
 // ─── createTenantWithOwner ──────────────────────────────────────────
 
@@ -35,6 +36,12 @@ export interface CreateTenantWithOwnerInput {
     ownerEmail: string;
     /** Correlation id for audit entries; platform-admin has no user session. */
     requestId: string;
+    /**
+     * Set when a person creates the farm for THEMSELVES: the creation then
+     * counts against how many farms they may own (`farm-limit.ts`). Left unset
+     * by the platform console, which is the operator's way past that ceiling.
+     */
+    enforceOwnerFarmLimit?: boolean;
 }
 
 export interface CreateTenantWithOwnerResult {
@@ -93,6 +100,8 @@ export async function createTenantWithOwner(
     // binding: a definite-assignment assertion would compile even if the
     // assignment were later removed, and nothing would then prime.
     const primeDekCache = await (prisma as PrismaClient).$transaction(async (tx) => {
+        if (input.enforceOwnerFarmLimit) await assertFarmCapacityOnTx(tx, user.id);
+
         // 2a. Create Tenant + DEK via the one helper (P3.3). This used to
         // replicate createTenantWithDek's body against `tx`, with
         // `void _dek; // here we prime nothing` where the cache prime would
@@ -147,7 +156,6 @@ export async function createTenantWithOwner(
             slug: tenantSlug!,
             name: tenantName!,
             ownerUserId: user.id,
-            ownerEmail: email,
         },
     });
 
@@ -244,7 +252,7 @@ export async function transferTenantOwnership(
             userId: newOwnerUser.id,
             status: 'ACTIVE',
         },
-        select: { id: true, role: true },
+        select: { id: true, role: true, customRoleId: true },
     });
     if (!newMembership) {
         throw new ValidationError(
@@ -276,10 +284,12 @@ export async function transferTenantOwnership(
     }
 
     // 4. Promote new OWNER first (satisfies the trigger), then demote old.
+    // `customRoleId: null` — a custom role replaces the membership's
+    // permissions, so an OWNER holding one has none of an owner's rights.
     await (prisma as PrismaClient).$transaction(async (tx) => {
         await tx.tenantMembership.update({
             where: { id: newMembership.id },
-            data: { role: 'OWNER' },
+            data: { role: 'OWNER', customRoleId: null },
         });
         await tx.tenantMembership.update({
             where: { id: currentMembership.id },
@@ -300,6 +310,7 @@ export async function transferTenantOwnership(
             fromUserId: input.currentOwnerUserId,
             toUserId: newOwnerUser.id,
             newOwnerMembershipId: newMembership.id,
+            newOwnerClearedCustomRoleId: newMembership.customRoleId,
             previousOwnerMembershipId: currentMembership.id,
             previousOwnerNewRole: 'ADMIN',
         },

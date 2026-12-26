@@ -14,7 +14,9 @@
  * @module server/tenant-context.server
  */
 import prisma from '@/lib/prisma';
+import { assertOperatorMayReach } from '@/lib/auth/session-holds';
 import { redirectIfSuspended } from '@/lib/auth/suspension-page';
+import { redirectIfSecondFactorOwed } from '@/lib/auth/second-factor-page';
 import { resolveTenantContext } from '@/lib/tenant-context';
 import { codedNotFound } from '@/lib/errors/types';
 import type { Role } from '@prisma/client';
@@ -138,6 +140,16 @@ export async function getTenantServerContext(params: {
         { tenantSlug: params.tenantSlug },
         params.userId,
     );
+
+    // The operator lockdown from the row just read, as `getTenantCtx` applies
+    // it. The access-key, terms and age holds are NOT repeated here: they are
+    // flags about the person, and the Edge covers every page for them.
+    await assertOperatorMayReach(ctx);
+
+    // The farm's second factor (#3798), from the session `auth()` recomputes
+    // on this request — the same answer `getTenantCtx` gives the API — so a
+    // page never renders a farm's data that its API would refuse.
+    await redirectIfSecondFactorOwed(ctx.tenant);
 
     // Map to a plain serializable shape (strip Prisma model internals)
     return {

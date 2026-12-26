@@ -16,6 +16,10 @@
  */
 const mockDb = {
     logEntry: { updateMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+    // No task under the handle: an ordinary note, not a treatment's row.
+    task: { groupBy: async () => [] },
+    // A new date locks the entry's row before anything is read from it.
+    $queryRaw: async () => [{ id: 'e1' }],
 };
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: (_c: unknown, fn: (db: unknown) => unknown) => fn(mockDb),
@@ -24,7 +28,7 @@ jest.mock('@/lib/db-context', () => ({
 
 const getById = jest.fn();
 const updateLogEntryRepo = jest.fn(async (..._a: unknown[]) => ({
-    id: 'e1', type: 'INPUT_APPLICATION', title: 't', status: 'DONE',
+    ...EXISTING, title: 't',
 }));
 jest.mock('../../../src/app-layer/repositories/JournalRepository', () => ({
     JournalRepository: {
@@ -41,7 +45,10 @@ jest.mock('../../../src/app-layer/policies/common', () => ({
 }));
 jest.mock('../../../src/app-layer/events/audit', () => ({ logEvent: jest.fn() }));
 jest.mock('../../../src/app-layer/usecases/inventory', () => ({ recordHarvestLot: jest.fn() }));
-jest.mock('../../../src/app-layer/usecases/yield-record', () => ({ recordYieldFromHarvest: jest.fn() }));
+jest.mock('../../../src/app-layer/usecases/yield-record', () => ({
+    recordYieldFromHarvest: jest.fn(),
+    moveHarvestYieldDates: jest.fn(),
+}));
 jest.mock('../../../src/app-layer/usecases/crop-planning', () => ({ advancePlantingStatusForLinks: jest.fn() }));
 jest.mock('@/lib/security/sanitize', () => ({
     sanitizePlainText: (v: string) => v, sanitizeRichTextHtml: (v: string) => v,
@@ -59,6 +66,7 @@ const EXISTING = {
     id: 'e1', tenantId: 'tenant-1', title: 'МАП 11-52-0 — 15655-19',
     titleKey: 'journal.autoTitle.inputApplication',
     type: 'INPUT_APPLICATION', status: 'DONE',
+    operationParcelId: null, occurredAt: new Date('2026-05-01T00:00:00Z'),
 };
 
 /**

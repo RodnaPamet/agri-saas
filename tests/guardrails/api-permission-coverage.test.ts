@@ -140,12 +140,30 @@ const PRIVILEGED_ROOTS: ReadonlyArray<{
         why: 'RAG Q&A over the knowledge base — an LLM-cost surface that ' +
             'warrants an audited AUTHZ_DENIED trail on top of its rate limit.',
     },
+    // The two evidence byte routes, narrowly: the rest of `evidence` stays on
+    // the usecase's coarse checks. These carry the flags a custom role can
+    // switch off (`evidence.download`, `evidence.upload`).
+    {
+        relPath: 'src/app/api/t/[tenantSlug]/evidence/files',
+        why: 'Serves the bytes of any stored file by id, so `evidence.download` is enforced and a refusal is audited.',
+    },
+    {
+        relPath: 'src/app/api/t/[tenantSlug]/evidence/uploads',
+        why: 'Stores a file as evidence, so `evidence.upload` is enforced and a refusal is audited.',
+    },
     // «Предположение на ИИ» (P10.8). The same class as `knowledge/ask`: a paid
     // vision call per request, so the same audited gate on top of its limit.
     {
         relPath: 'src/app/api/t/[tenantSlug]/photo-hint',
         why: 'AI photo hint — a paid vision call per POST against the farm ' +
             'budget, so an audited AUTHZ_DENIED trail on top of PHOTO_HINT_LIMIT.',
+    },
+    // «Обясни» (#3773). Scoped to this directory only: the rest of `locations`
+    // stays on the usecase-layer gate.
+    {
+        relPath: 'src/app/api/t/[tenantSlug]/locations/[id]/warning-explanation',
+        why: 'AI explanation of a weather warning — a paid model call per POST, ' +
+            'so an audited AUTHZ_DENIED trail on top of its rate limit.',
     },
 ];
 
@@ -182,6 +200,25 @@ const EXCLUDED_ROUTES: ReadonlyArray<{ relPath: string; reason: string }> = [
             + 'with `assertCanReadTasks(ctx)`, so a role the policy refuses is '
             + 'refused by the same code path an HTTP route would have used. '
             + 'Revisit again only if a tool needs data no usecase exposes.',
+    },
+    // ── Dictation for the assistant (#3901) ─────────────────────────
+    {
+        relPath: 'api/t/[tenantSlug]/assistant/transcribe/route.ts',
+        reason:
+            'Whoever may use the assistant may dictate to it, so this route '
+            + 'copies the gates of `assistant/stream` above, which has no single '
+            + 'permission. It returns no farm data: only the text of the '
+            + 'recording the caller sent. It adds the farm switch and the '
+            + "person's own agreement on top.",
+    },
+    // ── A file attached to the conversation (#3898) ─────────────────
+    {
+        relPath: 'api/t/[tenantSlug]/assistant/file-kind/route.ts',
+        reason:
+            'Whoever may use the assistant may attach to it, so this route '
+            + 'copies the gates of `assistant/stream` above. It reads no farm data '
+            + 'and stores nothing: it answers which form the caller\'s own file '
+            + 'belongs to, and that form asks for its own right.',
     },
     // ── Catalogue READS (#P1) ───────────────────────────────────────
     // The frameworks + schemes roots are in scope because their WRITES reach

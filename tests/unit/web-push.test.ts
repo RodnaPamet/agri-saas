@@ -10,23 +10,35 @@
  * survive the production policy is not testing the production path.
  *
  * Proves:
- *   - configured + subscriptions → one sendNotification per device, with the
- *     JSON payload;
+ *   - configured + subscriptions → one request per device, with the JSON
+ *     payload;
  *   - a 410 Gone response prunes the dead subscription;
  *   - unconfigured (no VAPID keys) → silent no-op (dev/CI/self-hosted).
  *
- * web-push + the tenant-context DB are mocked; the real send/prune wiring in
- * src/lib/notifications/web-push.ts is exercised.
+ * web-push, the HTTP hop and the tenant-context DB are mocked; the real
+ * send/prune wiring in src/lib/notifications/web-push.ts is exercised. The hop
+ * itself is executed against a real socket in `web-push-transport.test.ts`.
  */
 import type { RequestContext } from '@/app-layer/types';
 
 const setVapidDetails = jest.fn();
-const sendNotification = jest.fn();
-// Named exports, as web-push 4 publishes them (ESM-only, no default).
+// The builder is stubbed to pass its inputs through, so a request can be read
+// back; `post` is the network hop and answers with a status.
 jest.mock('web-push', () => ({
     __esModule: true,
     setVapidDetails: (...a: unknown[]) => setVapidDetails(...a),
-    sendNotification: (...a: unknown[]) => sendNotification(...a),
+    generateRequestDetails: (sub: { endpoint: string }, payload: string) => ({
+        method: 'POST',
+        headers: { TTL: 60, 'X-Test-Keys': JSON.stringify(sub) },
+        body: Buffer.from(payload),
+        endpoint: sub.endpoint,
+    }),
+}));
+const post = jest.fn();
+const status = (code: number) => new Response(null, { status: code });
+jest.mock('@/lib/security/safe-fetch', () => ({
+    ...jest.requireActual('@/lib/security/safe-fetch'),
+    fetchPublicUrl: (...a: unknown[]) => post(...a),
 }));
 
 const findMany = jest.fn();
@@ -60,7 +72,7 @@ function loadWithEnv(vapid: Record<string, string | undefined>) {
 
 beforeEach(() => {
     setVapidDetails.mockClear();
-    sendNotification.mockClear();
+    post.mockReset();
     findMany.mockReset();
     deleteMany.mockReset();
     warn.mockReset();
@@ -79,7 +91,7 @@ beforeEach(() => {
 it('the REAL web-push loads under jest and has the two exports we call', () => {
     const real = jest.requireActual<Record<string, unknown>>('web-push');
     expect(typeof real.setVapidDetails).toBe('function');
-    expect(typeof real.sendNotification).toBe('function');
+    expect(typeof real.generateRequestDetails).toBe('function');
     expect(real.default).toBeUndefined();
 });
 
@@ -90,15 +102,19 @@ describe('sendWebPushToUser', () => {
             { id: 's1', endpoint: 'https://fcm.googleapis.com/fcm/send/1', p256dh: 'k1', auth: 'a1' },
             { id: 's2', endpoint: 'https://fcm.googleapis.com/fcm/send/2', p256dh: 'k2', auth: 'a2' },
         ]);
-        sendNotification.mockResolvedValue(undefined);
+        post.mockImplementation(() => Promise.resolve(status(201)));
 
         await wp.sendWebPushToUser(ctx, 'u-recipient', { title: 'Assigned', body: 'T-1 is yours', url: '/t/acme/tasks/1' });
 
         expect(wp.isWebPushConfigured()).toBe(true);
-        expect(sendNotification).toHaveBeenCalledTimes(2);
-        const [sub, payload] = sendNotification.mock.calls[0];
-        expect(sub).toEqual({ endpoint: 'https://fcm.googleapis.com/fcm/send/1', keys: { p256dh: 'k1', auth: 'a1' } });
-        expect(JSON.parse(payload as string)).toMatchObject({ title: 'Assigned', body: 'T-1 is yours', url: '/t/acme/tasks/1' });
+        expect(post).toHaveBeenCalledTimes(2);
+        const [url, opts] = post.mock.calls[0];
+        expect(url).toBe('https://fcm.googleapis.com/fcm/send/1');
+        expect(JSON.parse(opts.headers['X-Test-Keys'])).toEqual({
+            endpoint: 'https://fcm.googleapis.com/fcm/send/1',
+            keys: { p256dh: 'k1', auth: 'a1' },
+        });
+        expect(JSON.parse(opts.body.toString())).toMatchObject({ title: 'Assigned', body: 'T-1 is yours', url: '/t/acme/tasks/1' });
         expect(deleteMany).not.toHaveBeenCalled();
     });
 
@@ -108,10 +124,9 @@ describe('sendWebPushToUser', () => {
             { id: 'dead', endpoint: 'https://fcm.googleapis.com/fcm/send/dead', p256dh: 'k', auth: 'a' },
             { id: 'live', endpoint: 'https://web.push.apple.com/live', p256dh: 'k', auth: 'a' },
         ]);
-        sendNotification.mockImplementation((sub: { endpoint: string }) => {
-            if (sub.endpoint.endsWith('/dead')) return Promise.reject(Object.assign(new Error('gone'), { statusCode: 410 }));
-            return Promise.resolve(undefined);
-        });
+        post.mockImplementation((url: string) =>
+            Promise.resolve(status(url.endsWith('/dead') ? 410 : 201)),
+        );
         deleteMany.mockResolvedValue({ count: 1 });
 
         await wp.sendWebPushToUser(ctx, 'u-recipient', { title: 'x', body: 'y' });
@@ -124,7 +139,7 @@ describe('sendWebPushToUser', () => {
         const wp = loadWithEnv({});
         await wp.sendWebPushToUser(ctx, 'u-recipient', { title: 'x', body: 'y' });
         expect(wp.isWebPushConfigured()).toBe(false);
-        expect(sendNotification).not.toHaveBeenCalled();
+        expect(post).not.toHaveBeenCalled();
         expect(findMany).not.toHaveBeenCalled();
     });
 });
@@ -143,7 +158,7 @@ describe('sendWebPushToUser — the outcome it reports', () => {
     it('counts each accepted subscription as sent', async () => {
         const wp = loadWithEnv(CONFIGURED);
         findMany.mockResolvedValue([SUB, { ...SUB, id: 's2', endpoint: 'https://fcm.googleapis.com/fcm/send/2' }]);
-        sendNotification.mockResolvedValue(undefined);
+        post.mockImplementation(() => Promise.resolve(status(201)));
 
         await expect(wp.sendWebPushToUser(ctx, 'u-recipient', { title: 'x', body: 'y' })).resolves.toEqual({
             sent: 2,
@@ -154,7 +169,7 @@ describe('sendWebPushToUser — the outcome it reports', () => {
     it('reports a non-410 failure as retryable', async () => {
         const wp = loadWithEnv(CONFIGURED);
         findMany.mockResolvedValue([SUB]);
-        sendNotification.mockRejectedValue(Object.assign(new Error('503'), { statusCode: 503 }));
+        post.mockResolvedValue(status(503));
 
         await expect(wp.sendWebPushToUser(ctx, 'u-recipient', { title: 'x', body: 'y' })).resolves.toEqual({
             sent: 0,
@@ -167,7 +182,7 @@ describe('sendWebPushToUser — the outcome it reports', () => {
         // send — the thing the prune exists to stop.
         const wp = loadWithEnv(CONFIGURED);
         findMany.mockResolvedValue([SUB]);
-        sendNotification.mockRejectedValue(Object.assign(new Error('gone'), { statusCode: 410 }));
+        post.mockResolvedValue(status(410));
         deleteMany.mockResolvedValue({ count: 1 });
 
         await expect(wp.sendWebPushToUser(ctx, 'u-recipient', { title: 'x', body: 'y' })).resolves.toEqual({
@@ -217,27 +232,26 @@ describe('sendWebPushToUser — SSRF gate', () => {
             { id: 's1', endpoint: 'https://169.254.169.254/x', p256dh: 'k', auth: 'a' },
         ]);
         await wp.sendWebPushToUser(ctx, 'u', { title: 'T', body: 'B' });
-        expect(sendNotification).not.toHaveBeenCalled();
+        expect(post).not.toHaveBeenCalled();
     });
 
     it('does not send to a host that RESOLVES into private space', async () => {
-        // Layer 2. The host is a perfectly ordinary FQDN; only DNS gives it
+        // Layer 2. The host is an allowed push service; only DNS gives it
         // away, which is exactly the case a structural check cannot see.
         const wp = loadWithEnv(VAPID);
         lookupMock.mockResolvedValueOnce([{ address: '10.0.0.5', family: 4 }]);
         findMany.mockResolvedValue([
-            { id: 's1', endpoint: 'https://evil.example.com/x', p256dh: 'k', auth: 'a' },
+            { id: 's1', endpoint: 'https://web.push.apple.com/x', p256dh: 'k', auth: 'a' },
         ]);
         await wp.sendWebPushToUser(ctx, 'u', { title: 'T', body: 'B' });
-        expect(sendNotification).not.toHaveBeenCalled();
+        expect(post).not.toHaveBeenCalled();
     });
 
     it('NEVER prunes a blocked endpoint', async () => {
-        // The load-bearing one. `PushOptIn.tsx:46-49` renders a static "alerts
-        // on" span with no button once the BROWSER holds a subscription, and
-        // `public/sw.js` has no `pushsubscriptionchange` handler — so deleting
-        // the row is permanent, silent notification loss the operator cannot
-        // undo. A blocked endpoint is skipped, not reaped.
+        // The load-bearing one. The block is our own policy rather than the
+        // push service saying the browser is gone, and `public/sw.js` has no
+        // `pushsubscriptionchange` handler, so a deleted row returns only if
+        // the person switches alerts on again. Skipped, not reaped.
         const wp = loadWithEnv(VAPID);
         findMany.mockResolvedValue([
             { id: 's1', endpoint: 'https://10.0.0.5/x', p256dh: 'k', auth: 'a' },
@@ -279,25 +293,24 @@ describe('sendWebPushToUser — SSRF gate', () => {
             { id: 'bad', endpoint: 'https://10.0.0.5/x', p256dh: 'k', auth: 'a' },
             { id: 'ok', endpoint: 'https://fcm.googleapis.com/fcm/send/ok', p256dh: 'k', auth: 'a' },
         ]);
-        sendNotification.mockResolvedValue(undefined);
+        post.mockImplementation(() => Promise.resolve(status(201)));
         await wp.sendWebPushToUser(ctx, 'u', { title: 'T', body: 'B' });
-        expect(sendNotification).toHaveBeenCalledTimes(1);
-        expect(sendNotification.mock.calls[0][0].endpoint).toBe(
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(post.mock.calls[0][0]).toBe(
             'https://fcm.googleapis.com/fcm/send/ok',
         );
     });
 
-    it('passes a socket timeout — web-push has none of its own', async () => {
-        // `web-push-lib.js:222` only sets `httpsOptions.timeout` when the
-        // caller supplies one. Without it a send to a blackholed address hangs
-        // the calling request indefinitely, which also widens the TOCTOU window
-        // between the DNS check and the connection.
+    it('bounds the send and follows no redirect', async () => {
         const wp = loadWithEnv(VAPID);
         findMany.mockResolvedValue([
             { id: 's1', endpoint: 'https://fcm.googleapis.com/fcm/send/1', p256dh: 'k', auth: 'a' },
         ]);
-        sendNotification.mockResolvedValue(undefined);
+        post.mockResolvedValue(status(201));
         await wp.sendWebPushToUser(ctx, 'u', { title: 'T', body: 'B' });
-        expect(sendNotification.mock.calls[0][2]).toMatchObject({ timeout: expect.any(Number) });
+        expect(post.mock.calls[0][1]).toMatchObject({
+            timeoutMs: expect.any(Number),
+            maxRedirects: 0,
+        });
     });
 });

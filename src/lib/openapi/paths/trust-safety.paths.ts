@@ -15,7 +15,7 @@
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
-import { FileReportSchema, PersonBlockSchema } from '@/lib/schemas';
+import { FileReportSchema, PersonBlockSchema, REPORT_SUBJECT_KINDS } from '@/lib/schemas';
 import { NO_AUTH, op } from './helpers';
 
 const FiledReceiptSchema = z
@@ -39,7 +39,7 @@ const OwnReportSchema = z
     .object({
         id: z.string(),
         createdAt: z.string().datetime({ offset: true }),
-        subjectKind: z.enum(['LISTING', 'MESSAGE', 'PROFILE', 'THREAD']),
+        subjectKind: z.enum(REPORT_SUBJECT_KINDS),
         subjectId: z.string(),
         reasonCode: z.string().openapi({
             description:
@@ -51,12 +51,12 @@ const OwnReportSchema = z
         }),
         status: z.string().openapi({
             description:
-                'Where the notice is in the pipeline: RECEIVED, TRIAGED, ACTIONED or REJECTED. This is the field the whole reporter-read policy arm exists to deliver — Art 16 entitles a notifier to the outcome. It carries no moderator identity, no rationale and no timing beyond its own row; all of that lives on tables no tenant session can read.',
+                'Where the notice is in the pipeline: RECEIVED, TRIAGED, ACTIONED or REJECTED. This is the field the whole reporter-read policy arm exists to deliver — Art 16 entitles a notifier to the outcome. `ACTIONED` means we acted and `REJECTED` that we did not; show either as decided, and never infer WHICH measure was taken, because it is not disclosed. The caller is also mailed once it is decided. It carries no moderator identity, no rationale and no timing beyond its own row; all of that lives on tables no tenant session can read.',
         }),
     })
     .openapi('OwnReport', {
         description:
-            'A notice as its own reporter may read it back. Every column of the stored row is here, because the policy that admits the reporter is ROW-level and cannot return a subset — which is why nothing may be added to that table without deciding it is reporter-safe.',
+            'A notice as its own reporter may read it back. The policy that admits the reporter is ROW-level and cannot withhold a column, so nothing may be added to that table without deciding it is reporter-safe; the delivery record of the outcome mail is stored there too and is not repeated here.',
     });
 
 const BlockResultSchema = z

@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client';
 import type { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
+import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { logEvent } from '../events/audit';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { badRequest, codedBadRequest, codedNotFound } from '@/lib/errors/types';
@@ -20,6 +21,7 @@ import {
     RENT_MONEY_CURRENCY,
     RENT_UNIT_EUR,
 } from '@/lib/agro/rent-units';
+import { leasePaidPerPerson, PAID_PER_PERSON_SELECT } from './land-rent';
 
 export type LeaseKindInput = 'ARENDA' | 'NAEM';
 
@@ -173,14 +175,17 @@ export async function listParcelLeases(ctx: RequestContext, parcelId: string) {
  * Every (non-deleted) lease across the tenant, with its parcel + location for
  * display on the Rent page. Optionally scoped to one location (the deep-link
  * from a location's overview). Newest term first.
+ *
+ * `paidPerPerson` says the rent is paid out in «Рента за година», so the page
+ * offers no payment form for a contract that would refuse one.
  */
 export async function listTenantLeases(
     ctx: RequestContext,
     opts: { locationId?: string } = {},
 ) {
     assertCanRead(ctx);
-    return runInTenantContext(ctx, (db) =>
-        db.parcelLease.findMany({
+    return runInTenantContext(ctx, async (db) => {
+        const rows = await db.parcelLease.findMany({
             where: {
                 tenantId: ctx.tenantId,
                 deletedAt: null,
@@ -188,11 +193,13 @@ export async function listTenantLeases(
             },
             select: {
                 ...LEASE_SELECT,
+                ...PAID_PER_PERSON_SELECT,
                 parcel: {
                     select: {
                         id: true,
                         name: true,
                         areaHa: true,
+                        deletedAt: true,
                         location: { select: { id: true, name: true } },
                     },
                 },
@@ -201,8 +208,13 @@ export async function listTenantLeases(
             // A tenant's whole lease register — realistically hundreds, not
             // thousands; the [tenantId, endDate] index serves the orderBy.
             take: 500,
-        }),
-    );
+        });
+        return rows.map((row) => {
+            const { properties: _properties, parcel, ...lease } = row;
+            const { deletedAt: _deletedAt, ...shown } = parcel;
+            return { ...lease, parcel: shown, paidPerPerson: leasePaidPerPerson(row) };
+        });
+    });
 }
 
 /**
@@ -240,9 +252,20 @@ export async function listTenantParcelOptions(ctx: RequestContext) {
     });
 }
 
-export async function createParcelLease(ctx: RequestContext, parcelId: string, input: ParcelLeaseInput) {
+export async function createParcelLease(
+    ctx: RequestContext,
+    parcelId: string,
+    input: ParcelLeaseInput,
+    idempotencyKey?: string | null,
+) {
     assertCanWrite(ctx);
-    return runInTenantContext(ctx, async (db) => {
+    return createOnceInTenantContext(ctx, {
+        key: idempotencyKey,
+        kind: 'parcel-lease',
+        body: { parcelId, ...input },
+        read: (db, id) => db.parcelLease.findFirst({ where: { id, tenantId: ctx.tenantId, deletedAt: null }, select: LEASE_SELECT }),
+        recordId: (row) => row.id,
+    }, async (db) => {
         const parcel = await db.parcel.findFirst({
             where: { id: parcelId, tenantId: ctx.tenantId, deletedAt: null },
             select: { id: true, name: true },

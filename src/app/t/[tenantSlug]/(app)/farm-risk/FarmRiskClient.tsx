@@ -3,7 +3,8 @@
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
-import { haToDca, trimNumber } from '@/lib/agro/rate-calc';
+import { haToDca } from '@/lib/agro/rate-calc';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { cropLabel } from '@/lib/agriculture/crop-options';
 import { Heading } from '@/components/ui/typography';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
@@ -193,6 +194,7 @@ function ParcelRiskCard({
     onRequested: () => void;
 }) {
     const t = useTranslations('ag.risk');
+    const { formatDecimal } = useNumberFormat();
     const tCrops = useTranslations('crops');
     // Path segment, not a query param. iOS writes the full request URL —
     // query included — to the unified log from Apple's own networking layer,
@@ -209,7 +211,7 @@ function ParcelRiskCard({
                 <div className="min-w-0">
                     <p className="font-medium text-content-emphasis">{risk?.name ?? fallbackName}</p>
                     <p className="text-xs text-content-subtle">
-                        {areaHa != null && <span className="tabular-nums">{t('sizeDca', { dca: trimNumber(haToDca(areaHa)) })}</span>}
+                        {areaHa != null && <span className="tabular-nums">{t('sizeDca', { dca: formatDecimal(haToDca(areaHa)) })}</span>}
                         {areaHa != null && risk?.cropType && ' · '}
                         {risk?.cropType ? cropLabel(tCrops, risk.cropType) : null}
                     </p>

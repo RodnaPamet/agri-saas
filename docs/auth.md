@@ -57,8 +57,8 @@ if a future PR reintroduces them in `src/auth.ts`,
 |--------|--------------|--------------|
 | `getServerSession(authOptions)` | New code, all server contexts | The canonical v4 helper. Returns `Session \| null`. |
 | `auth()` | Existing 15+ server-component sites | Back-compat shim for the v5 export name. Internally calls `getServerSession(authOptions)`. New code should not use it. |
-| `signOut({ redirectTo })` | The 2 pages that log a user out before showing a "no access" UI | Server-side shim for v5's `signOut`. Redirects to `/api/auth/signout?callbackUrl=…`. |
-| `next-auth/react.signIn` / `signOut` | Client components | The standard NextAuth client API. Unchanged from v5. |
+| `<SignOutButton>` (`src/components/auth/`) | A server-rendered page that offers sign-out | Clears this device's caches, then signs out. There is no server-side `signOut`. |
+| `next-auth/react.signIn` | Client components | The standard NextAuth client API. Sign-out goes through `signOutAndPurge` (`src/lib/auth/sign-out.ts`), never the raw `signOut`. `events.signOut` also ends the `UserSession` row, unless the phone app still holds a live refresh token on it. |
 
 ## Middleware enforcement
 
@@ -163,19 +163,21 @@ exclusively through NextAuth. `AuthLoginSchema` is gone from
                         ├─▶ sendEmail with ${APP_URL}/api/auth/verify-email?token=<raw>
                         └─▶ recordEmailVerificationIssued → audit
 
-               GET /api/auth/verify-email?token=<raw>
-                        │
-                        ├─▶ sha256(raw) → lookup VerificationToken
-                        ├─▶ if expired → delete row → 302 ?verifyStatus=expired
-                        ├─▶ if not found → 302 ?verifyStatus=invalid
-                        ├─▶ prisma.$transaction: delete token + set
-                        │   User.emailVerified = now()
-                        ├─▶ recordEmailVerified → audit
-                        └─▶ 302 ?verifyStatus=verified
+               GET /api/auth/verify-email?token=<raw>   (reads, never writes:
+                        │   a mail scanner may open the link first)
+                        ├─▶ expired / not found → 302 /login?verifyStatus=…
+                        ├─▶ account has a password (typed before anybody
+                        │   proved the address) → 302 /reset-password?token=<raw>
+                        │   Submitting a password there deletes this token,
+                        │   sets emailVerified and ends every earlier session
+                        └─▶ no password → 302 /login?verifyStatus=confirm&verifyToken=<raw>
+                            The button there → POST /api/auth/verify-email:
+                            delete token + emailVerified = now()
+                            → recordEmailVerified
 
                POST /api/auth/verify-email/resend  body: { email }
                         │
-                        ├─▶ per-email rate limit (shared with login bucket)
+                        ├─▶ per-email rate limit (3 an hour, its own count)
                         ├─▶ if user exists AND !emailVerified →
                         │   issueEmailVerification (re-issue; prior links
                         │   invalidated by the deleteMany in the transaction)
@@ -185,8 +187,9 @@ exclusively through NextAuth. `AuthLoginSchema` is gone from
 - Token TTL: **24h** (`VERIFICATION_TOKEN_TTL_MS`)
 - Token entropy: **256 bits** (32 bytes / 64 hex chars)
 - Storage: **SHA-256 hash only**; raw lives in the email body, never in the DB
-- Single-use: consume deletes the row inside the same transaction as
-  `User.emailVerified = now()`
+- Single-use: the POST that acts on it deletes the row as it accepts it
+- The lookup and the mail run after the response (`runAfterResponse`), so the
+  answer takes the same time for every address; `forgot-password` does the same.
 - Maintenance: `issueEmailVerification` opportunistically prunes all
   expired rows on every write. `pruneExpiredVerificationTokens()` is
   also exported for cron/job wiring if issuance ever becomes infrequent
@@ -210,8 +213,13 @@ for SRE visibility (`event: "login_failure"`, `reason: "unknown_email"`,
 
 ### Privacy invariants (enforced by tests)
 
-- Raw email never written to audit `detailsJson` or structured logs —
-  only `hashEmailForLog(email)`, a deterministic 16-char SHA-256 prefix
+- Raw email never written to audit `detailsJson` or structured logs.
+  A structured log line carries `hashEmailForLog(email)`, a 16-char prefix
+  of an HMAC under the lookup key with its own domain prefix (keyed since
+  2026-12-22; it was a plain SHA-256, which anyone holding the address could
+  recompute). An audit row carries neither: it names the user by id, because
+  it is hash-chained and outlives an erasure. Rows written before 2026-12-22
+  still hold the older unkeyed hash; the chain cannot be rewritten.
 - Raw verification tokens never logged
 - Passwords never logged, anywhere, ever
 - `userId` suppressed from the `unknown_email` log line specifically,
@@ -224,8 +232,12 @@ for SRE visibility (`event: "login_failure"`, `reason: "unknown_email"`,
 
 | Gate | Key | Limit | Catches |
 |---|---|---|---|
-| Per-IP | SHA-256(ip + UA-hash) | 10 per 60s | Volumetric abuse from one source (any NextAuth endpoint) |
+| Per-IP | ip, and ip + UA-hash | 10 per 60s per client, 100 per address; then 10 per 15 min per address with a lockout (`LOGIN_LIMIT`) | Password guessing from one source |
 | Per-email | SHA-256(lowercased email) | 5 per 15-min sliding window | Credential stuffing across rotated IPs |
+
+Provider sign-in, passkeys, sign-out and session renewal carry no password and
+do not share those counts: an operator's shared address reached them honestly
+(#3869). Their numbers are in [rate-limiting.md](rate-limiting.md).
 
 ### Operator kill switches
 
@@ -263,10 +275,11 @@ than 500ing a successful login on a Redis blip.
 | Dev / test (`NODE_ENV=development` or `AUTH_TEST_MODE=1`) | `authjs.session-token` | no | lax | yes |
 
 `SameSite=lax` is the NextAuth default and the right choice for OAuth
-callback flows — `strict` breaks the redirect-from-Google step. Since
-every mutating action in the app goes through either NextAuth's CSRF
-token or per-endpoint double-submit patterns, `lax` doesn't weaken CSRF
-protection.
+callback flows — `strict` breaks the redirect-from-Google step. `lax`
+alone does not cover a neighbouring host under the same registrable
+domain, so the middleware also refuses a cookie-authenticated API write
+whose `Origin` is another site (`src/lib/security/foreign-origin.ts`);
+NextAuth's own routes carry NextAuth's CSRF token.
 
 Session is **JWT-only** — no server-side session table. The JWT carries
 `userId`, `tenantId`, `role`, and MFA state (`mfaPending`,

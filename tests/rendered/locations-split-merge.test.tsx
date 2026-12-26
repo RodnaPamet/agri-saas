@@ -15,6 +15,12 @@
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as React from 'react';
+import { message, setTestLocale, type TestLocale } from '../helpers/bilingual-intl';
+
+jest.mock('next-intl', () =>
+    (require('../helpers/bilingual-intl') as typeof import('../helpers/bilingual-intl')).bilingualIntl(),
+);
+afterEach(() => setTestLocale('en'));
 
 // ─── next/navigation: stable params + router (Modal calls useRouter) ─
 jest.mock('next/navigation', () => ({
@@ -28,11 +34,15 @@ jest.mock('next/navigation', () => ({
 }));
 
 // ─── tenant API url helper (mirrors the real `/api/t/{slug}` prefix) ─
+let mockCanExport = true;
+afterEach(() => { mockCanExport = true; });
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p.startsWith('/') ? p : `/${p}`}`,
     useTenantHref: () => (p: string) => `/t/acme${p.startsWith('/') ? p : `/${p}`}`,
     // The farm's map markers (#3664) read who may write.
     useTenantContext: () => ({ tenantSlug: 'acme', permissions: { canWrite: true } }),
+    // «Обясни» on a warning (#3773) reads who may ask.
+    usePermissions: () => ({ knowledge: { view: true }, reports: { export: mockCanExport } }),
 }));
 
 // ─── typed API client — capture POST bodies ────────────────────────
@@ -126,7 +136,7 @@ function openMapTab() {
             <LocationDetailPage />
         </TooltipProvider>,
     );
-    fireEvent.click(screen.getByRole('tab', { name: /Map/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Map|Карта/i }));
 }
 
 beforeEach(() => {
@@ -176,5 +186,35 @@ describe('Location detail — merge toolbar', () => {
         expect(url).toBe('/api/t/acme/locations/loc1/parcels/merge');
         expect(body).toEqual({ parcelIds: ['p1', 'p2'], name: 'Combined' });
         await waitFor(() => expect(mutate).toHaveBeenCalled());
+    });
+});
+
+describe('Location detail — the СЕУ files need the export switch', () => {
+    it.each([[true, 1], [false, 0]])('mayExport %s', async (mayExport, items) => {
+        mockCanExport = mayExport;
+        openMapTab();
+        fireEvent.click(screen.getByRole('button', { name: 'Manage parcels' }));
+        expect(await screen.findByText('Import parcels')).toBeInTheDocument();
+        expect(screen.queryAllByText('Files for SEU and GPS (.zip)')).toHaveLength(items);
+    });
+});
+
+describe('Location detail — the satellite image date', () => {
+    // Built from the page's own "today", so the expectation cannot go stale.
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+
+    it.each<[TestLocale, RegExp]>([
+        ['en', new RegExp(`^${now.getDate()} [A-Z][a-z]+$`)],
+        ['bg', new RegExp(`^${dd}\\.${mm}$`)],
+    ])('is written in %s, on the button and in its spoken name', (locale, shape) => {
+        setTestLocale(locale);
+        openMapTab();
+        fireEvent.click(screen.getByRole('button', { name: 'NDVI' }));
+        const [before] = message(locale, 'locations.detail.imageryAriaLabel').split('{date}');
+        const button = screen.getByRole('button', { name: new RegExp(`^${before}`) });
+        expect(button.textContent).toMatch(shape);
+        expect(button).toHaveAccessibleName(before + button.textContent);
     });
 });

@@ -293,13 +293,13 @@ const PlantingSoilSchema = z
                 flag: z.enum(['good', 'caution', 'poor', 'unknown']),
                 /** Plain-language, advisory in tone. */
                 reason: z.string(),
-                /** Structured drivers — what the agronomy copilot consumes. */
+                /** The drivers behind the flag, as English sentences. */
                 reasons: z.array(z.string()),
                 /**
                  * The same drivers as CODES, for a client that renders them in
                  * the reader's language (#2509).
                  *
-                 * `reasons` stays English because its consumer is the copilot
+                 * `reasons` stays English because it is written for an AI
                  * prompt and the audit row; `reasonCodes` is the parallel a
                  * person-facing renderer needs. One entry per `reasons` entry.
                  *
@@ -360,6 +360,7 @@ export function registerPlanningPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/planning/seasons',
         operationId: 'createSeason',
+        createsOnce: true,
         summary: 'Create a season',
         description:
             '`startDate` and `endDate` are calendar days (`yyyy-mm-dd`) on the way in and come back as full instants.\n\n'
@@ -406,6 +407,7 @@ export function registerPlanningPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/planning/crop-types',
         operationId: 'createCropType',
+        createsOnce: true,
         summary: 'Create a crop type',
         description:
             '**Refusal code.** `CROP_TYPE_NAME_REQUIRED` — the name was blank or sanitised to nothing.\n\n'
@@ -434,6 +436,7 @@ export function registerPlanningPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/planning/crop-varieties',
         operationId: 'createCropVariety',
+        createsOnce: true,
         summary: 'Create a crop variety',
         description:
             'Note the direction of the Decimal fields: spacings, `seedsPerGram`, `germinationRate` and `gddBaseC` are sent as NUMBERS and read back as decimal STRINGS.\n\n'
@@ -468,6 +471,7 @@ export function registerPlanningPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/planning/crop-plans',
         operationId: 'createCropPlan',
+        createsOnce: true,
         summary: 'Create a crop plan',
         description:
             'Creates the PLAN only. No plantings exist until `POST /crop-plans/{id}/generate` is called — `_count.plantings` of 0 is the tell.\n\n'
@@ -526,7 +530,7 @@ export function registerPlanningPaths(registry: OpenAPIRegistry): void {
         summary: 'Generate the plan’s plantings',
         description:
             'Materialises the succession pattern into PLANTINGS — `successions` rows spaced `intervalDays` apart from `firstSowDate`. This is the only way plantings come into existence; there is no create-planting route. ' +
-            '\n\nRead `_count.plantings` on the plan before calling if you need to know whether it has already been generated.'
+            '\n\nRead `_count.plantings` on the plan before calling if you need to know whether it has already been generated. Safe to repeat: a second call, or two at once, creates no planting and no field task twice. Limited to 30 calls an hour per person.'
             + '\n\n**Refusal codes.**\n'
             + '- `CROP_PLAN_NOT_FOUND` (404).\n'
             + '- `CROP_PLAN_NOT_READY` — the plan has no variety, or its variety has no `daysToMaturity`, so a harvest date cannot be computed and there is nothing to materialise. Retrying cannot work: the fix is to set `daysToMaturity` on the variety or point the plan at one that has it, which is why this is a 400 and not a conflict.',

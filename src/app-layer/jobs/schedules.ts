@@ -342,6 +342,45 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
     },
     {
         /**
+         * Owner rulings 2026-12-22: sessions 90 days after they end, e-mail
+         * copies 90 days after sent or failed, AI usage unlinked after 12
+         * months, plus the assistant tombstones from before «Изтрий» became a
+         * real delete. Each kind is a DRY RUN until its own `privacy.retention-*` flag is on.
+         * 04:35 UTC, inside the retention chain after `usage-event-retention`
+         * (04:30) and before `dsa-record-retention` (04:40).
+         */
+        name: 'personal-data-retention',
+        pattern: '35 4 * * *',
+        description: 'Delete ended sessions and old e-mail copies, unlink old AI usage (dry run until switched on)',
+        defaultPayload: {},
+    },
+    {
+        /**
+         * Owner decision 2026-12-23: a deleted farm is erased for good 30 days
+         * on. A DRY RUN until `farms.erasure-sweep` is on. 04:50 UTC, last of
+         * the retention chain: one farm can be millions of rows, so nothing
+         * with a deadline waits behind it on the pool. The nightly dump
+         * (01:15) already holds the farm if something goes wrong.
+         */
+        name: 'farm-erasure-sweep',
+        pattern: '50 4 * * *',
+        description: 'Erase farms deleted more than 30 days ago (dry run until switched on)',
+        defaultPayload: {},
+    },
+    {
+        /**
+         * #3676 (owner, 2026-12-21): DSA trust & safety records end six years
+         * on. 04:40 UTC, after the rest of the 03:45-04:30 retention chain, so
+         * it never queues them behind it on the pool. Weekly would do; daily
+         * keeps each run small and makes a missed run cost a day.
+         */
+        name: 'dsa-record-retention',
+        pattern: '40 4 * * *',
+        description: 'Delete DSA notices, actions and statements of reasons older than six years (#3676)',
+        defaultPayload: {},
+    },
+    {
+        /**
          * DSA Art 24(3) (#3703). Daily rather than on the 1st, so a missed run
          * costs nothing: the next one records the same month. 04:05 UTC, before
          * `usage-event-retention` (04:30) — the job only counts months wholly
@@ -508,6 +547,14 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         defaultPayload: {},
     },
     {
+        // #3848 — the reporter's half: Art 16(5) asks for it "without undue
+        // delay", so it keeps `statement-dispatch`'s beat.
+        name: 'notice-outcome-dispatch',
+        pattern: '*/10 * * * *',  // every 10 minutes
+        description: 'Tell signed-in reporters what became of their DSA notice (#3848)',
+        defaultPayload: {},
+    },
+    {
         name: 'promotion-lead-retention',
         pattern: '30 3 * * *',    // daily at 03:30 UTC
         description:
@@ -563,6 +610,19 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         name: 'dem-tile-sync',
         pattern: '35 3 * * *',
         description: 'Fetch the elevation tiles new fields need, for the slope read (#3549)',
+        defaultPayload: {},
+    },
+    {
+        /*
+         * Knowledge chunks still without a vector: a failed or refused
+         * `embed-chunks` run, or every farm chunk after a model switch.
+         * Hourly, so a switch refills within the hour; a run with nothing to
+         * do is two queries over small tables. It first writes again the
+         * passages of articles that lost text (`runKnowledgeResync`).
+         */
+        name: 'embed-chunks-sweep',
+        pattern: '25 * * * *',
+        description: 'Embed farm knowledge chunks that still have no vector',
         defaultPayload: {},
     },
     {

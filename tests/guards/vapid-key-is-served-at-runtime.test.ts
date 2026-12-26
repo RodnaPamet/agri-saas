@@ -36,6 +36,8 @@ import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles, REPO_ROOT as ROOT } from '../helpers/collect-files';
 
 const FIELD_PAGE = 'src/app/t/[tenantSlug]/(app)/field/[taskId]/page.tsx';
+/** #3860 — the same switch for every farm. */
+const PROFILE_PAGE = 'src/app/account/profile/page.tsx';
 const LAYOUT = 'src/app/t/[tenantSlug]/layout.tsx';
 
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -96,18 +98,21 @@ describe('the VAPID public key is served at runtime', () => {
         expect(c).toMatch(/VAPID_PUBLIC_KEY/);
     });
 
-    it('the field page reads the server-side key and passes it down', () => {
-        const c = code(FIELD_PAGE);
+    it.each([FIELD_PAGE, PROFILE_PAGE])('%s reads the server-side key and passes it down', (page) => {
+        const c = code(page);
 
         expect(c).toMatch(/env\.VAPID_PUBLIC_KEY/);
         expect(c).toMatch(/vapidPublicKey=\{/);
     });
 
-    it('PushOptIn takes the key as a REQUIRED prop', () => {
+    it.each([
+        'src/components/pwa/PushOptIn.tsx',
+        'src/app/account/profile/PushAlertsCard.tsx',
+    ])('%s takes the key as a REQUIRED prop', (file) => {
         // Required, not optional. An optional prop would let a caller omit it
         // and silently get the old "unsupported" render back — the defect
         // restored with no diff resembling it.
-        const c = code('src/components/pwa/PushOptIn.tsx');
+        const c = code(file);
 
         expect(c).toMatch(/vapidPublicKey:\s*string\s*\|\s*null/);
         expect(c).not.toMatch(/vapidPublicKey\?:/);
@@ -126,6 +131,15 @@ describe('the VAPID public key is served at runtime', () => {
 
         expect(awaitsParams || layoutOptsOut).toBe(true);
         // And nothing has forced it static.
+        expect(page).not.toMatch(/force-static/);
+        expect(page).not.toMatch(/export\s+const\s+revalidate\s*=/);
+    });
+
+    it('the profile page is rendered per request too', () => {
+        // Resolving the session reads the cookie, which makes a page dynamic.
+        const page = code(PROFILE_PAGE);
+
+        expect(page).toMatch(/await\s+auth\(\)/);
         expect(page).not.toMatch(/force-static/);
         expect(page).not.toMatch(/export\s+const\s+revalidate\s*=/);
     });

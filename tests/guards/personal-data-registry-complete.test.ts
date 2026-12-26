@@ -14,14 +14,16 @@
  * gets made at all, since an unclassified column silently survives erasure and
  * nothing else notices.
  *
- * ## Why TENANTLESS only, and why that is checked rather than assumed
+ * ## Both populations, tenantless AND tenant-scoped
  *
- * 49 of the 67 person-naming columns sit on models that also carry a
- * `tenantId`. Those are farm records: the person's name on a journal entry is
- * authorship, and the record belongs to a farm with its own retention duty
- * (БАБХ ДНЕВНИК). §1 prints both counts, so the split is visible rather than
- * implied — and if a future model drops its `tenantId`, it moves into this
- * guard's population automatically and has to be classified.
+ * This guard covered only the TENANTLESS models until 2026-12-22, on the
+ * stated ground that every tenant-scoped person column is farm authorship.
+ * That was false: a person's assistant conversations, sessions (IP, user
+ * agent) and device tokens sat on tenant-scoped models and survived erasure,
+ * invisible to a guard that never looked there. §7 derives the tenant-scoped
+ * population the same way and requires each model to be classified in
+ * `TENANT_SCOPED_PERSONAL_DATA` — erased, cleared, or kept as a farm record
+ * with a written reason.
  */
 import { Prisma } from '@prisma/client';
 
@@ -31,7 +33,15 @@ import {
     EXPORTED_MODELS,
     ERASED_MODELS,
     RETAINED_MODELS,
+    TENANT_SCOPED_PERSONAL_DATA,
+    TENANT_SCOPED_BY_MODEL,
+    OTHER_PERSON_REFERENCES,
 } from '@/lib/privacy/personal-data-registry';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+import { blankNonCode } from '../helpers/blank-non-code';
+import { collectSourceFiles } from '../helpers/collect-files';
 
 /**
  * A column naming a person.
@@ -67,8 +77,8 @@ describe('§1 the population, printed', () => {
     it('prints both counts so the tenantless split is visible', () => {
         console.log(
             `[personal-data] ${derived.length} models carry a person column: `
-            + `${tenantless.length} tenantless (this guard's population), `
-            + `${tenantScoped.length} tenant-scoped (farm records, out of scope)`,
+            + `${tenantless.length} tenantless (§2), `
+            + `${tenantScoped.length} tenant-scoped (§7)`,
         );
         // A derivation that selected nothing would pass every assertion below.
         expect(derived.length).toBeGreaterThan(40);
@@ -315,6 +325,8 @@ describe('§5 every ERASE entry says HOW, and no RETAIN entry pretends to', () =
             // would leave a live link pointing at nobody.
             'ReferralAttribution',
             'ReferralCode',
+            // #3741 — a ten-minute attempt to add a provider. The person's own.
+            'SignInLinkAttempt',
             'UserBlock',
         ]);
     });
@@ -401,5 +413,260 @@ describe('§6 the detector can tell a classified column from an unclassified one
         // A model classified for one column and silently gaining another is
         // the subtler failure, and the one §2's second test exists for.
         expect(entry.columns).not.toContain('reviewedByUserId');
+    });
+});
+
+describe('§7 every TENANT-SCOPED person column is classified too', () => {
+    const erasure = blankNonCode(
+        readFileSync(join(process.cwd(), 'src/app-layer/usecases/account-erasure.ts'), 'utf8'),
+    );
+    const exporter = blankNonCode(
+        readFileSync(join(process.cwd(), 'src/app-layer/usecases/personal-data-export.ts'), 'utf8'),
+    );
+    const delegateName = (model: string) => model.charAt(0).toLowerCase() + model.slice(1);
+
+    it('prints the split, so a shrinking population is visible', () => {
+        const by = (a: string) => TENANT_SCOPED_PERSONAL_DATA.filter((e) => e.action === a).length;
+        console.log(
+            `[personal-data-tenant] ${tenantScoped.length} tenant-scoped models with a person column: `
+            + `${by('DELETE_ROW')} deleted, ${by('NULL_COLUMN')} cleared, `
+            + `${by('END_MEMBERSHIP')} ended, ${by('REVOKE_SESSION')} revoked, ${by('KEEP')} kept`,
+        );
+        expect(tenantScoped.length).toBeGreaterThan(40);
+        // Positive control: the three the audit found must be in the population.
+        const names = tenantScoped.map((d) => d.model);
+        for (const m of ['AssistantConversation', 'UserSession', 'PushSubscription']) {
+            expect(names).toContain(m);
+        }
+    });
+
+    it('has no unclassified model or column', () => {
+        const missing: string[] = [];
+        for (const d of tenantScoped) {
+            const entry = TENANT_SCOPED_BY_MODEL.get(d.model);
+            if (!entry) { missing.push(d.model); continue; }
+            for (const col of d.columns) {
+                if (!entry.columns.includes(col)) missing.push(`${d.model}.${col}`);
+            }
+        }
+        expect(missing).toEqual([]);
+    });
+
+    it('has no entry the schema no longer supports', () => {
+        const byModel = new Map(tenantScoped.map((d) => [d.model, d.columns]));
+        const stale: string[] = [];
+        for (const e of TENANT_SCOPED_PERSONAL_DATA) {
+            const cols = byModel.get(e.model);
+            if (!cols) { stale.push(`${e.model} (absent or now tenantless)`); continue; }
+            for (const c of e.columns) if (!cols.includes(c)) stale.push(`${e.model}.${c}`);
+        }
+        expect(stale).toEqual([]);
+    });
+
+    it('every entry carries a real reason', () => {
+        for (const e of TENANT_SCOPED_PERSONAL_DATA) {
+            expect(e.reason.length).toBeGreaterThan(80);
+        }
+    });
+
+    it('the three the audit found are removed, and AiUsageEvent is cleared', () => {
+        for (const m of ['AssistantConversation', 'PushSubscription']) {
+            expect(TENANT_SCOPED_BY_MODEL.get(m)?.action).toBe('DELETE_ROW');
+        }
+        expect(TENANT_SCOPED_BY_MODEL.get('AiUsageEvent')?.action).toBe('NULL_COLUMN');
+    });
+
+    it('a NULL_COLUMN entry names only nullable columns', () => {
+        // Prisma 7 no longer emits isRequired (see the registry), so this
+        // reads the schema TEXT.
+        const schema = ['ai', 'auth', 'automation', 'agriculture', 'files', 'work']
+            .map((f) => readFileSync(join(process.cwd(), `prisma/schema/${f}.prisma`), 'utf8'))
+            .join('\n');
+        for (const e of TENANT_SCOPED_PERSONAL_DATA.filter((x) => x.action === 'NULL_COLUMN')) {
+            const block = schema.match(new RegExp(`^model ${e.model} \\{[\\s\\S]*?^\\}`, 'm'))?.[0] ?? '';
+            expect(block).not.toBe('');
+            for (const c of e.columns) {
+                expect(block).toMatch(new RegExp(`^\\s+${c}\\s+String\\?`, 'm'));
+            }
+        }
+    });
+
+    it('erasure iterates this list, so an entry cannot be classified and not run', () => {
+        expect(erasure).toMatch(/for \(const entry of TENANT_SCOPED_PERSONAL_DATA\)/);
+        expect(erasure).toMatch(/entry\.action === 'KEEP' \|\| entry\.action === 'END_MEMBERSHIP'\) continue/);
+        // Sessions are revoked and stripped, never deleted: a missing row reads
+        // as not revoked in the session check.
+        expect(TENANT_SCOPED_BY_MODEL.get('UserSession')?.action).toBe('REVOKE_SESSION');
+        expect(erasure).toMatch(/entry\.action === 'REVOKE_SESSION'/);
+        // The one model handled beside the loop is handled.
+        expect(TENANT_SCOPED_BY_MODEL.get('TenantMembership')?.action).toBe('END_MEMBERSHIP');
+        expect(erasure).toMatch(/await copyCertificatesIntoDiary\(tx, userId\)/);
+        expect(erasure).toMatch(/await clearAndEndMemberships\(tx, userId\)/);
+        expect(TENANT_SCOPED_PERSONAL_DATA.filter((e) => e.action === 'END_MEMBERSHIP').map((e) => e.model))
+            .toEqual(['TenantMembership']);
+    });
+
+    it('an exported entry is read by the export', () => {
+        for (const e of TENANT_SCOPED_PERSONAL_DATA.filter((x) => x.exported)) {
+            expect(exporter).toContain(`prisma.${delegateName(e.model)}.findMany(`);
+        }
+    });
+
+    it('a tenant-scoped credential is erased and never exported', () => {
+        // Ported from #3766's guard, whose own tenant-scoped list this one
+        // replaced: a credential copied into a downloadable file is a risk to
+        // the person, and answers nothing they asked.
+        for (const model of [
+            'NativeAuthCode', 'NativeRefreshToken', 'PushSubscription',
+            'UserMfaEnrollment', 'UserSession', 'UserIdentityLink', 'GoogleOAuthState',
+        ]) {
+            const e = TENANT_SCOPED_BY_MODEL.get(model);
+            expect(e?.exported).toBe(false);
+            expect(['DELETE_ROW', 'REVOKE_SESSION']).toContain(e?.action);
+        }
+    });
+
+    it('the e-mail outbox, which has no person column, is deleted by address', () => {
+        // Outside the derivation by construction (it holds an address, not an
+        // id), so named here instead. EXACT lower-cased equality, never
+        // `mode: 'insensitive'`, which compiles to ILIKE where `_` and `%`
+        // match other addresses.
+        expect(erasure).toMatch(/DELETE FROM "NotificationOutbox"\s+WHERE lower\("toEmail"\) = lower\(\$\{address\}\)/);
+        expect(erasure).not.toMatch(/mode:\s*'insensitive'/);
+    });
+});
+
+/**
+ * §8 — person references not spelled `…UserId`, and ADDRESSES.
+ *
+ * §2 and §7 select by the `…UserId` suffix, which misses an FK to `User`
+ * spelled `invitedById` or `reviewerId`, an id column with no FK at all, and
+ * every column holding an e-mail address, phone, contact, IP or sign-in
+ * identifier. Read from the SCHEMA TEXT: Prisma 7's DMMF carries neither
+ * `relationFromFields` nor `isRequired`, so a DMMF-based derivation of FKs
+ * returns nothing — the same blind spot the nullable check above records.
+ */
+describe('§8 other person references and address-like columns', () => {
+    const schemaFiles = collectSourceFiles({ roots: ['prisma/schema'], extensions: ['.prisma'], floor: 20 });
+    const ADDRESS = /(email|Email|phone|Phone|contact|Contact|ipAddress|IpAddress|Ip$|identifier)/;
+    const NOT_A_VALUE = /(Hash|Encrypted|At|Verified)$/;
+    // A NAME, a postal ADDRESS, a MAILBOX or a member list by column name, and
+    // the e-mail lookup hash, which NOT_A_VALUE would otherwise skip
+    // (screening, 2026-12-22).
+    const PERSON_CONTENT = /^(owner|ownerName|producerName|displayName|displayNameLatin|fullName|lessorName|address|membersJson|emailHash)$|Mailbox$/;
+
+    const fkToUser: string[] = [];
+    const byId: string[] = [];
+    const addresses: string[] = [];
+    const contents: string[] = [];
+    // A model with exactly ONE row per person — a UNIQUE column that is a FK
+    // to User — makes every text column on it about that person (AccessKey's
+    // «Бележка (за кого е)» note, screening 2026-12-22). Its text columns,
+    // other than ids and the FKs themselves, are the fifth population; a
+    // model the registry deletes whole is exempt, its columns go with it.
+    const oneToOne: string[] = [];
+    const allColumns = new Set<string>();
+    for (const file of schemaFiles) {
+        let model: string | null = null;
+        let fks = new Set<string>();
+        let unique = new Set<string>();
+        let texts: string[] = [];
+        for (const line of readFileSync(file, 'utf8').split('\n')) {
+            const open = /^model (\w+) \{/.exec(line);
+            if (open) { model = open[1]!; fks = new Set(); unique = new Set(); texts = []; continue; }
+            if (line.startsWith('}')) {
+                const deletedWhole = PERSONAL_DATA_REGISTRY.some((r) => r.model === model && r.action === 'DELETE_ROW');
+                if (model && !deletedWhole && [...fks].some((c) => unique.has(c))) {
+                    for (const t of texts) if (!fks.has(t)) oneToOne.push(`${model}.${t}`);
+                }
+                model = null;
+                continue;
+            }
+            if (!model) continue;
+            const rel = /^\s+\w+\s+User\??\s+@relation\(.*fields:\s*\[([^\]]+)\]/.exec(line);
+            if (rel) {
+                for (const c of rel[1]!.split(',').map((x) => x.trim())) {
+                    fks.add(c);
+                    if (!PERSON_COLUMN.test(c)) fkToUser.push(`${model}.${c}`);
+                }
+            }
+            const uniqueBlock = /^\s+@@unique\(\[(\w+)\]\)/.exec(line);
+            if (uniqueBlock) unique.add(uniqueBlock[1]!);
+            const col = /^\s+(\w+)\s+(String|Json)\b/.exec(line);
+            if (!col) continue;
+            const name = col[1]!;
+            if (/@unique\b/.test(line)) unique.add(name);
+            if (!/@id\b/.test(line)) texts.push(name);
+            allColumns.add(`${model}.${name}`);
+            if (PERSON_CONTENT.test(name)) contents.push(`${model}.${name}`);
+            if (NOT_A_VALUE.test(name)) continue;
+            if (/ById$/.test(name)) byId.push(`${model}.${name}`);
+            if (ADDRESS.test(name)) addresses.push(`${model}.${name}`);
+        }
+    }
+    const population = [...new Set([...fkToUser, ...byId, ...addresses, ...contents, ...oneToOne])].sort();
+
+    it('prints the three populations, with controls', () => {
+        console.log(
+            `[personal-data-refs] ${fkToUser.length} FKs to User not spelled …UserId, `
+            + `${byId.length} …ById columns, ${addresses.length} address-like columns, `
+            + `${contents.length} name / address / mailbox columns, `
+            + `${oneToOne.length} text columns on one-row-per-person models; `
+            + `${population.length} distinct, ${Object.keys(OTHER_PERSON_REFERENCES).length} classified`,
+        );
+        // Controls: one of each kind the screening named.
+        expect(fkToUser).toContain('EvidenceReview.reviewerId');
+        expect(byId).toContain('EpordNotice.createdById');
+        expect(addresses).toContain('TenantInvite.email');
+        expect(addresses).toContain('UserSession.ipAddress');
+        expect(contents).toContain('FarmProfile.producerName');
+        expect(contents).toContain('TenantNotificationSettings.complianceMailbox');
+        expect(contents).toContain('User.emailHash');
+        expect(oneToOne).toContain('AccessKey.note');
+        // PersonProfile is one row per person too, and the registry deletes it
+        // whole, so its columns are not asked about.
+        expect(oneToOne.some((k) => k.startsWith('PersonProfile.'))).toBe(false);
+    });
+
+    it('classifies every member', () => {
+        expect(population.filter((k) => !OTHER_PERSON_REFERENCES[k])).toEqual([]);
+    });
+
+    it('has no entry naming a column the schema no longer has', () => {
+        expect(Object.keys(OTHER_PERSON_REFERENCES).filter((k) => !allColumns.has(k))).toEqual([]);
+    });
+
+    it('every entry carries a real reason', () => {
+        for (const [k, e] of Object.entries(OTHER_PERSON_REFERENCES)) {
+            expect([k, e.reason.length > 40]).toEqual([k, true]);
+        }
+    });
+
+    const ACTED_ON_VIA_HELPER: Record<string, string[]> = {
+        PublicFarmProfile: ['withdrawFarmPublicationOnTx'],
+    };
+
+    it('every CLEARED / DELETED / REVOKED entry is acted on by the erasure', () => {
+        const erasure = blankNonCode(
+            readFileSync(join(process.cwd(), 'src/app-layer/usecases/account-erasure.ts'), 'utf8'),
+        );
+        const unhandled: string[] = [];
+        for (const [k, e] of Object.entries(OTHER_PERSON_REFERENCES)) {
+            if (e.decision === 'KEEP' || e.decision === 'NOT_A_PERSON') continue;
+            const [model, column] = k.split('.') as [string, string];
+            const delegate = model[0]!.toLowerCase() + model.slice(1);
+            const viaRegistry = TENANT_SCOPED_BY_MODEL.get(model)?.action === 'DELETE_ROW'
+                || TENANT_SCOPED_BY_MODEL.get(model)?.action === 'REVOKE_SESSION'
+                || PERSONAL_DATA_REGISTRY.some((r) => r.model === model && r.action === 'DELETE_ROW');
+            // A model the erasure reaches through a shared helper rather than
+            // by name: the public farm page goes via #3759's takedown helper.
+            const viaHelper = (ACTED_ON_VIA_HELPER[model] ?? []).some((h) => erasure.includes(`${h}(`));
+            const named = viaHelper || erasure.includes(`"${model}"`) || erasure.includes(`tx.${delegate}.`)
+                || (model === 'User' && /tx\.user\.update/.test(erasure));
+            // A DELETED row takes every column with it; a CLEARED column must be named.
+            const columnNamed = e.decision === 'DELETED' || erasure.includes(column) || viaRegistry || model === 'User';
+            if (!(viaRegistry || (named && columnNamed))) unhandled.push(k);
+        }
+        expect(unhandled).toEqual([]);
     });
 });

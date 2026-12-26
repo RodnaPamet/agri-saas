@@ -108,6 +108,20 @@ model FarmBrand {
   published   Boolean   @default(false)
   publishedAt DateTime?
 
+  /// A moderator took this page down (owner ruling 2026-12-21). An OVERRIDE
+  /// on top of `published`, never a write to it: `published` stays the
+  /// owner's switch, so a restore can tell whether the owner still wants the
+  /// page up, and publishing again cannot clear a decision the owner did not
+  /// make. While set, `projectFarmBrand` withdraws rather than projects and
+  /// `setFarmBrandPublication(true)` refuses `FARM_BRAND_REMOVED_BY_MODERATION`.
+  ///
+  /// Written ONLY by `removeSubjectOnTx` and cleared ONLY by
+  /// `clearRemovalOnTx` (moderation.ts) — the PROFILE arms of the same
+  /// `CONTENT_REMOVED` / `CONTENT_RESTORED` pair every other removable kind
+  /// uses. Every reader of `published: true` also filters this to NULL —
+  /// `farm-brand-readers-respect-moderation` holds that.
+  removedByModerationAt DateTime?
+
   /// Whether search engines may index the public page — the SOURCE for
   /// `PublicFarmProfile.indexable`, which has had the column since P6.1 and
   /// no source for it since: every projected row is `false`, and a refresh

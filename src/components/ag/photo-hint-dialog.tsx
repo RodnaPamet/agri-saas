@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { Heading } from '@/components/ui/typography';
 import { NucleoPhoto, ImageIcon } from '@/components/ui/icons/nucleo';
+import { readRefusal, type ApiRefusal } from '@/lib/api-client';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { useAiConsentGate } from '@/components/ai/ai-consent';
 import { recordUsageEvent } from '@/lib/telemetry/usage-client';
@@ -40,7 +41,7 @@ export interface PhotoHintView {
 export type PhotoHintOutcome =
     | { kind: 'shown'; hint: PhotoHintView }
     /** `message` is the server's localised refusal, or null for "try again". */
-    | { kind: 'error'; message: string | null };
+    | { kind: 'error'; message: string | null; refused?: ApiRefusal };
 
 /**
  * One photo → one hint, through `POST …/photo-hint`. Shared by this dialog and
@@ -58,14 +59,14 @@ export async function sendPhotoHint(
     fd.append('photo', file);
     try {
         const res = await fetch(url, { method: 'POST', body: fd });
-        const body = (await res.json().catch(() => null)) as
-            | (PhotoHintView & { error?: { message?: string } })
-            | null;
-        if (!res.ok || !body || !('verdict' in body)) {
+        if (!res.ok) {
             // The server localises a coded refusal (budget, unverified
             // farm, not configured) into the reader's language.
-            return { kind: 'error', message: body?.error?.message ?? null };
+            const refused = await readRefusal(res);
+            return { kind: 'error', message: refused.message, refused };
         }
+        const body = (await res.json().catch(() => null)) as PhotoHintView | null;
+        if (!body || !('verdict' in body)) return { kind: 'error', message: null };
         recordUsageEvent(tenantSlug, 'photo_hint_shown');
         return { kind: 'shown', hint: body };
     } catch {
@@ -96,11 +97,43 @@ export function PhotoHintDialog({
     // asked BEFORE the dialog opens (owner ruling 2026-12-21).
     const { ensure, dialog } = useAiConsentGate();
 
+    // The one photo under way, from the pick to the answer. A ref, not the
+    // state: two picks in one frame both read the old state.
+    const underWay = useRef<{ sent: boolean } | null>(null);
+
     const reset = () => setState({ kind: 'idle' });
 
+    function close() {
+        setOpen(false);
+        // Closed before the photo went out: it does not go. One already sent
+        // stays under way, and its answer is there when the dialog reopens.
+        if (underWay.current && !underWay.current.sent) {
+            underWay.current = null;
+            reset();
+        }
+    }
+
     async function send(file: File) {
+        // Busy BEFORE the consent check, which may wait on the network: a
+        // second pick meanwhile would send, and pay for, a second photo.
+        if (underWay.current) return;
+        const mine = { sent: false };
+        underWay.current = mine;
+        const before = state;
         setState({ kind: 'loading' });
+        // Asked again here: the server may have refused since the dialog
+        // opened. After the photo is chosen, because a browser opens the
+        // camera only straight from a tap.
+        const agreed = await ensure();
+        if (underWay.current !== mine) return; // closed while waiting
+        if (!agreed) {
+            underWay.current = null;
+            setState(before);
+            return;
+        }
+        mine.sent = true;
         const outcome = await sendPhotoHint(tenantSlug, apiUrl('/photo-hint'), file);
+        underWay.current = null;
         setState(
             outcome.kind === 'shown'
                 ? outcome
@@ -122,7 +155,7 @@ export function PhotoHintDialog({
                 icon={<NucleoPhoto className="size-4" />}
                 onClick={async () => {
                     if (available && !(await ensure())) return;
-                    reset();
+                    if (!underWay.current) reset();
                     setOpen(true);
                 }}
                 id="photo-hint-btn"
@@ -132,7 +165,7 @@ export function PhotoHintDialog({
             {dialog}
             <Modal
                 showModal={open}
-                setShowModal={(o) => setOpen(typeof o === 'function' ? o(open) : o)}
+                setShowModal={(o) => ((typeof o === 'function' ? o(open) : o) ? setOpen(true) : close())}
             >
                 <Modal.Header title={t('title')} />
                 <Modal.Body>
@@ -182,7 +215,7 @@ export function PhotoHintDialog({
                 </Modal.Body>
                 <Modal.Footer>
                     <Modal.Actions>
-                        <Button variant="ghost" onClick={() => setOpen(false)}>
+                        <Button variant="ghost" onClick={close}>
                             {t('close')}
                         </Button>
                         {available && state.kind === 'shown' && (

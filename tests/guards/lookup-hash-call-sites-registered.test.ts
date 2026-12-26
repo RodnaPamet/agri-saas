@@ -23,8 +23,8 @@
  * ── why a registry and not a classifier ──
  *
  * The honest reason: a regex cannot reliably tell a read from a write here.
- * `tenant-lifecycle.ts:63` and `org-members.ts:279` assign to a local
- * (`const emailHash = hashForLookup(email)`) and use it later, possibly in
+ * `tenant-lifecycle.ts` assigns to a local
+ * (`const emailHash = hashForLookup(email)`) and uses it later, possibly in
  * either position, so any window-based classification would be guessing — and
  * guessing in the direction of "write, therefore fine" is the failure that
  * reads as green. So the detector demands only that a site be REGISTERED, and
@@ -128,6 +128,10 @@ const REGISTERED: Readonly<Record<string, Registration>> = {
         kind: 'write',
         note: 'Owner bootstrap: the candidate read runs first, and this hash keys the upsert that follows it.',
     },
+    'src/app-layer/usecases/farm-identity-claim.ts': {
+        kind: 'write',
+        note: 'The same `eik`-kind blind index, for a farm that submits its number after creation (#3844). It matches no row by hash.',
+    },
     'src/app-layer/usecases/farm-creation.ts': {
         kind: 'write',
         note:
@@ -139,10 +143,6 @@ const REGISTERED: Readonly<Record<string, Registration>> = {
             'the verification path (P3.9), which must read with the full candidate set before ' +
             'promoting and re-hash the row it promotes.',
     },
-    'src/app-layer/usecases/org-members.ts': {
-        kind: 'write',
-        note: 'Org-member placeholder: same find-on-candidates-then-upsert shape as tenant-lifecycle.',
-    },
     'src/app/api/staging/seed/route.ts': {
         kind: 'write',
         note: 'Non-production seed (403s in prod); the candidate read precedes the upsert this hash keys.',
@@ -150,6 +150,10 @@ const REGISTERED: Readonly<Record<string, Registration>> = {
     'src/app-layer/usecases/farm-identity-review.ts': {
         kind: 'write',
         note: 'P3.9 staff verification: the candidate read matches a claim hashed under EITHER key, then the promotion REHASHES it under the current one. The rehash is the point — without it the partial unique index on (eikHash) WHERE status = VERIFIED is split across two key generations and stops enforcing one-VERIFIED-claim-per-ЕИК, which is the gap P3.4 left to this path.',
+    },
+    'src/app/api/auth/verify-email/resend/route.ts': {
+        kind: 'write',
+        note: 'Names a rate-limit counter for the address, so the counter store holds no address. Nothing is looked up by it: the account READ below it is on candidates. A key rotation starts the hourly count again, once.',
     },
     'src/app-layer/usecases/lookup-rehash.ts': {
         kind: 'compare-to-current',

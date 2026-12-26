@@ -6,7 +6,7 @@
  * askKnowledgeBase: returns the no-sources answer WITHOUT calling the
  * model when retrieve() finds nothing.
  */
-import { buildContext, NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
+import { buildContext, isNoSourcesAnswer, NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
 import type { RetrievedChunk } from '@/app-layer/ai/rag/retrieve';
 
 // ── Mocks for askKnowledgeBase ──
@@ -69,11 +69,18 @@ describe('buildContext', () => {
         const prompt = buildContext([chunk()], 'q');
         expect(prompt).toMatch(/ONLY the numbered sources/i);
         expect(prompt).toMatch(/Cite every claim with its source number/i);
+        // The sources are often in English and the question in Bulgarian.
+        expect(prompt).toMatch(/Write the answer in the language of the question/);
+        expect(prompt).toMatch(/cited source must itself state the claim/);
     });
 
-    it('embeds the exact refusal phrase for the unsupported case', () => {
+    it('embeds the exact refusal phrase, and says it stays English whatever the question is in', () => {
         const prompt = buildContext([chunk()], 'q');
         expect(prompt).toContain(NO_SOURCES_ANSWER);
+        // The rule above it asks for the language of the question. Without the
+        // exception the two contradict each other.
+        const rule = prompt.split('\n').find((line) => line.includes(NO_SOURCES_ANSWER));
+        expect(rule).toMatch(/EXACTLY this English sentence.*whatever language the question is in/);
     });
 
     it('includes the question', () => {
@@ -138,5 +145,40 @@ describe('askKnowledgeBase — no-sources path', () => {
         });
         await expect(askKnowledgeBase(ctx, 'q')).rejects.toThrow();
         expect(mockRetrieve).not.toHaveBeenCalled();
+    });
+});
+
+describe('askKnowledgeBase — the model finds no answer in what was retrieved', () => {
+    // With vectors on, retrieval always returns the nearest passages, so this
+    // is the ordinary "not in my sources". Beside a list of the passages the
+    // model had just rejected it read as a cited answer.
+    it.each([
+        NO_SOURCES_ANSWER,
+        ` "${NO_SOURCES_ANSWER}" `,
+        'I don’t have that in my sources',
+        `«${NO_SOURCES_ANSWER}» [1]`,
+        `**${NO_SOURCES_ANSWER}**`,
+        // Translated all the same, because the answer is to be in Bulgarian.
+        'Нямам това в източниците си.',
+        '«Нямам тази информация в източниците си» [1]',
+    ])('%s comes back with no sources', async (text) => {
+        mockRetrieve.mockResolvedValueOnce([chunk(), chunk({ id: 'c2' })]);
+        mockComplete.mockResolvedValueOnce({ text });
+        expect(await askKnowledgeBase(makeRequestContext('READER'), 'q')).toEqual({
+            answer: NO_SOURCES_ANSWER,
+            sources: [],
+            notInSources: true,
+        });
+    });
+
+    it('an answer that only contains the phrase keeps its text and its sources', async () => {
+        const sources = [chunk()];
+        const text = `Split the nitrogen [1]. For the exact amount: ${NO_SOURCES_ANSWER}`;
+        mockRetrieve.mockResolvedValueOnce(sources);
+        mockComplete.mockResolvedValueOnce({ text });
+        expect(await askKnowledgeBase(makeRequestContext('READER'), 'q')).toEqual({ answer: text, sources });
+        expect(isNoSourcesAnswer(text)).toBe(false);
+        expect(isNoSourcesAnswer('Нямам това в източниците си, но дайте 5 кг азот [1].')).toBe(false);
+        expect(isNoSourcesAnswer('')).toBe(false);
     });
 });

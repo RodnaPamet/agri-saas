@@ -1,7 +1,7 @@
 # API Rate Limiting
 
 Inflect Compliance has **four distinct rate-limit tiers**, each scoped
-to a different traffic class. None of them share a budget — a runaway
+to a different traffic class, plus the per-route budgets listed under them. None of them share a budget — a runaway
 script that exhausts the read tier can still log in, and a credential
 spray attack does not consume the read budget for legitimate users.
 
@@ -9,36 +9,107 @@ spray attack does not consume the read budget for legitimate users.
 
 | Tier | Preset | Budget | Applied at | Key shape |
 |------|--------|--------|------------|-----------|
-| **SCIM** | `SCIM_LIMIT` 300/min + `SCIM_IP_LIMIT` 600/min | 300/min per bearer, 600/min per source IP | Edge middleware (public-path branch) | `(bearer-fingerprint)` and `(IP)` |
-| **Auth** | tiered (10/30/60 per min) | 10/min for sign-in callbacks, `/api/auth/token*` and every `/api/auth/native/` leg; 30/min for session probes; 60/min for `/csrf` and `/providers` | Edge middleware | `(IP, ua-hash)` |
-| **Mutation** | `API_MUTATION_LIMIT` | 60 per minute | Node route handlers via `withApiErrorHandling` | `(IP, userId)` |
-| **Read** | `API_READ_LIMIT` | 120 per minute | Edge middleware | `(IP, userId, tenantSlug)` |
-| **Insurance lead** | `INSURANCE_LEAD_LIMIT` | 20 per **hour** | `POST /t/{slug}/insurance/leads`, scope `insurance-lead` | `(IP, userId)` |
+| **SCIM** | `SCIM_LIMIT` 300/min + `SCIM_IP_LIMIT` 600/min | 300/min per bearer, 600/min per source IP | Edge middleware (public-path branch) | `(bearer-fingerprint)` and `(IP)`; with no bearer (signed webhooks) both are per IP |
+| **Integration webhook** | `INTEGRATION_WEBHOOK_LIMIT` | 120 per minute | `POST /api/integrations/webhooks/{provider}`, before the body is read | `(IP)` |
+| **Auth — password** | `TIER_LIMITS.password` + `LOGIN_LIMIT` | 10/min per client and 100/min per address at the Edge; then 10 per **15 min** per address with a 15 min lockout | `POST /api/auth/callback/credentials` (and any callback not on the passwordless list) | `(IP, ua-hash)`, `(IP)` |
+| **Auth — sign-in** | `SIGN_IN_ADDRESS_LIMIT` | 1,000/min per address, no lockout; 10/min for one credential | Edge, and the handlers behind it: provider sign-in and callbacks, sign-out, `/api/auth/token`, passkeys, every `/api/auth/native/` leg | `(IP)`; `(IP, credential-hash)` |
+| **Auth — renewal** | `TOKEN_REFRESH_LIMIT` + `TOKEN_REFRESH_ADDRESS_LIMIT` | 10 per 15 min for one refresh token, no lockout; 1,200/min per address | `POST /api/auth/token/refresh` (the Edge adds a flood shield at five times that) | `(token-hash)`, then `(IP)` |
+| **Auth — session, other** | `SESSION_ADDRESS_LIMIT`, `AUTH_OTHER_ADDRESS_LIMIT` | 600/min and 3,000/min per address; 30/min and 60/min for one credential | Edge: `/api/auth/session`; `/csrf`, `/providers`, `/me` and the rest | `(IP)`; `(IP, credential-hash)` |
+| **Verification mail, again** | `VERIFICATION_RESEND_LIMIT` + `VERIFICATION_RESEND_ADDRESS_LIMIT` | 3 per **hour** per mailbox; 60 per 15 min per address | `POST /api/auth/verify-email/resend` | `(mailbox-hash)`; `(IP)` |
+| **Joining** | `JOIN_STEP_ADDRESS_LIMIT` | 300/min per address | Edge: `GET /r/…`, `/api/invites/…`, `/api/org/invite/…`. In the handlers, previewing or accepting is also 10/min per invitation (`INVITE_REDEEM_LIMIT`) | `(IP)`; `(token-hash)` |
+| **Public farm pages** | `PUBLIC_READ_LIMIT` | 60/min | Edge: `GET /f/…`, `/api/public/farms` | `(IP)` |
+| **Mutation** | `API_MUTATION_LIMIT` | 60 per minute | Node route handlers via `withApiErrorHandling` | `userId`; IP when signed out |
+| **Read** | `API_READ_LIMIT` | 120 per minute | Edge middleware | `(userId, tenantSlug)`; IP when signed out |
+| **Farm / organization creation** | `FARM_CREATE_LIMIT` | 10 per **hour** | `POST /api/me/farms` and `POST /api/org/{slug}/tenants` (one scope), `POST /api/org` | `userId` |
+| **Invite emails** | `TENANT_INVITE_CREATE_LIMIT` | 20 per **hour** | every route that emails an invite, through `enforceInviteLimit` | `userId` |
+| **Insurance lead** | `INSURANCE_LEAD_LIMIT` | 20 per **hour** | `POST /t/{slug}/insurance/leads`, scope `insurance-lead` | `userId` |
+| **File upload** | `UPLOAD_LIMIT` | 120 per **hour** | every route that stores an uploaded file of the farm's, one scope per route | `userId` |
+| **Evidence archive** | `EVIDENCE_IMPORT_LIMIT` | 5 per **hour** | `POST /t/{slug}/evidence/imports`, scope `evidence-import` | `userId` |
+| **Conversation / channel media** | `SOCIAL_MEDIA_UPLOAD_LIMIT` | 30 per **hour** | the DM photo and channel media routes | `userId` |
+| **Invoice scan** | `INVOICE_SCAN_LIMIT` | 20 per **hour** | `POST /t/{slug}/grain/costs/invoice-scan`, scope `invoice-scan` | `userId` |
+| **МЗХ key points** | `MZH_KEY_POINTS_LIMIT` | 30 per **hour** | `POST /t/{slug}/mzh/documents/{id}/key-points`, scope `mzh-key-points` | `userId` |
 
-### Why the native handoff legs are Edge-only
+### One address is thousands of people
 
-All seven legs of the native sign-in handoff — `start`, `complete`, `adopt`,
-`apple`, `exchange`, `mfa`, `revoke` — are throttled at the EDGE and carry no
-handler preset. They are unauthenticated by definition, so
-`buildRateLimitKey` resolves them to `<scope>:ip:<ip>:anon`: a handler-level
-`LOGIN_LIMIT` there keys on IP ALONE and its 15-minute lockout becomes
-IP-wide, which locks a whole carrier-NAT egress out of signing in after ten
-attempts by one client. The Edge tier keys on `(IP, ua-hash)` at 10/min with
-no lockout, so a shared egress recovers in a minute and distinct devices
-mostly get distinct keys.
+A mobile operator puts its subscribers behind a few public addresses, so a
+limit keyed on an address is a limit on a crowd. Three rules follow (#3869):
 
-Each route still passes a `scope` (`native-auth-apple`, …) with no `config`,
-which leaves the mutation tier's `API_MUTATION_LIMIT` as a Node-side backstop
-for the case where the Edge limiter fails open — it has a global circuit
-breaker — while keeping each counter attributable.
+1. **Never lock out an address**, except for password guessing.
+2. **Tell people apart by something only they hold.** A signed-in request is
+   counted under its user, a renewal or an invitation under a hash of its
+   token. The User-Agent does not qualify: every iPhone on one app version
+   sends the same one, and so does Chrome on every Android phone.
+3. **Size what is left on the address for the crowd**, and write the sum down.
+
+The sum, for one address in the busiest quarter hour of a launch: 2,000 phones
+in use and 300 people arriving, with the busiest minute at five times the
+average.
+
+| Traffic | Requests in 15 min | Average | Busiest minute | Ceiling a minute |
+|---|---|---|---|---|
+| Sign-in | 300 × 6 | 120 | 600 | 1,000 |
+| Renewal | 2,000 × 1 + 300 × 3 | 193 | 967 | 1,200 |
+| Session cookie | 300 × 3 | 60 | 300 | 600 |
+| Other `/api/auth/` | 2,000 × 2 (`/me`) + 300 × 8 | 427 | 2,133 | 3,000 |
+| Invitation, `/r/` | 300 × 2 | 40 | 200 | 300 |
+| Referral link opened | 300 × 1 | 20 | 100 | 120 |
+
+`tests/unit/shared-address-traffic.test.ts` sends that traffic from one address
+through the real middleware and handler limits and requires no refusal, and
+shows that password guessing from the same address is still stopped at ten.
+
+The trade: a caller who fills a ceiling on purpose can hold up its neighbours,
+for the rest of that minute. The lockouts did the same with ten requests, for
+fifteen.
+
+**The web's email and password form is still on the strict limit**, so ten
+email sign-ins in a quarter hour lock that form, and nothing else, for everybody
+on the address. Provider sign-in does not share the count.
+
+### Native handoff legs
+
+Every leg of the native sign-in handoff is unauthenticated by definition, so
+`buildRateLimitKey` resolves it to `<scope>:ip:<ip>:anon`. `LOGIN_LIMIT` there
+locks a whole carrier address out after ten attempts by one client, so none may
+carry it. The POSTs name `SIGN_IN_ADDRESS_LIMIT` with a `scope` of their own
+(`native-auth-apple`, …), the same ceiling the Edge applies.
 
 The classification is an ENUMERATION (`NATIVE_HANDOFF_LEGS` in
 `src/lib/rate-limit/authRateLimit.ts`), not an `/api/auth/native/` prefix
 match, so a new leg is classified by somebody rather than inheriting the
 default 'low' tier silently;
 `tests/guards/native-auth-legs-are-classified.test.ts` fails until it is
-listed, and also refuses a re-added handler preset. Owner rulings 2026-11-26
+listed, and also refuses any other handler preset. Owner rulings 2026-11-26
 (#3155, the three GETs) and 2026-12-07 (#3259, the four POSTs).
+
+### File uploads: a request budget and a byte ceiling
+
+The hourly upload budget bounds how fast one person can add files; it does not
+bound how much a farm keeps. That is `src/lib/upload/storage-quota.ts`: the sum
+of a farm's `FileRecord` bytes may not pass `TENANT_STORAGE_LIMIT_BYTES`
+(default 5 GiB, in both billing modes), and a refusal is `413
+STORAGE_QUOTA_EXCEEDED`. `FileRepository.createPending` enforces it under a
+per-farm lock. A file whose record is refused or rolled back has its bytes
+deleted. Photos and recordings in messages and channels belong to a person and
+have no `FileRecord`; `src/lib/upload/person-media-quota.ts` holds them to 1 GiB
+per person (`413 CHAT_MEDIA_QUOTA_EXCEEDED`).
+`tests/guards/uploads-are-bounded.test.ts` derives the routes and the
+record creators, so a new upload surface fails until it is bounded.
+
+To see how much farms hold: `SELECT "tenantId", SUM("sizeBytes") FROM
+"FileRecord" WHERE "status" NOT IN ('DELETED','FAILED') GROUP BY 1 ORDER BY 2
+DESC`. To raise the ceiling, set the variable and recreate the containers.
+
+### Exchange emails: a budget that refuses nothing
+
+`EXCHANGE_EMAIL_PER_SENDER_LIMIT` is 50 per rolling 24 hours per PERSON,
+inquiries and messages together (owner ruling 2026-12-23). It is taken by
+`takeExchangeEmail` (`src/app-layer/notifications/exchange-email-limit.ts`)
+once per email, after the write has committed, so it never produces a 429: past
+it the message and its in-app notification still land and only the email is
+left out. An email the outbox skips as a duplicate costs nothing. It uses the
+mutation tier's counter and fallback, and `RATE_LIMIT_ENABLED=0` does not switch
+it off.
 
 ### Why the insurance lead tier is per-hour
 
@@ -109,6 +180,17 @@ The read tier matches **only**:
   routes (`/api/auth/*`) have their own Upstash limiter; admin / org
   routes are not currently throttled at this layer.
 
+### Tighter limits inside a GET
+
+`withApiErrorHandling`'s `rateLimit` option covers mutations only. A GET that
+costs far more than an ordinary read calls `enforceRateLimit` itself, after
+authentication:
+
+| Route | Preset | Keyed by |
+|---|---|---|
+| `/api/account/export` | `EMAIL_DISPATCH_LIMIT` | caller |
+| `/api/t/{tenantSlug}/audit-log/verify` | `AUDIT_VERIFY_LIMIT` (6/min) | farm |
+
 ### Exclusions
 
 The following paths are **never** read-throttled, even when they would
@@ -129,7 +211,7 @@ this in `tests/unit/api-read-rate-limit.test.ts`.
 
 ## Bucketing
 
-The read tier keys by **`(IP, userId, tenantSlug)`**. Two consequences:
+The read tier keys by **`(userId, tenantSlug)`**. Two consequences:
 
 - **Per-tenant isolation**: the same user accessing tenant A and
   tenant B has two independent budgets. A runaway tab in tenant A
@@ -138,9 +220,28 @@ The read tier keys by **`(IP, userId, tenantSlug)`**. Two consequences:
   get their own 120/min budget. A single bad actor cannot deny
   service to coworkers.
 
-The auth tier keys by `(IP, ua-hash)` because it runs pre-authentication
-(no `userId` available yet); the mutation tier keys by `(IP, userId)`
-because it runs in-handler after the wrapper has resolved the user.
+The auth tier runs pre-authentication, so there is no `userId`. It counts a
+request under a hash of the session or bearer credential it carries, and under
+its address; one carrying nothing is counted under the address alone. The
+credential is not verified at that point, so a caller can invent one per
+request, and the address ceiling is the part that bounds them. Requests the
+first key refuses are not charged to the ceiling, so one client in a retry loop
+cannot spend its neighbours' share. Password attempts keep `(IP, ua-hash)` and
+the ceiling of ten times it. The mutation tier keys by `userId` because it runs
+in-handler after the wrapper has resolved the user.
+
+**A signed-in key carries no address.** A phone changes address through the
+day, and while the IP was in the key every change was a fresh budget, so a
+limit written "per person" was per person per network. The IP is used only for
+a signed-out caller. There is no additional per-IP ceiling for signed-in
+traffic: a carrier's shared address carries thousands of unrelated
+subscribers, so a ceiling that noticed several accounts on one address would
+also refuse a busy village.
+
+**In-memory counters are bounded.** Every limiter's fallback Map is written
+through `putCounter` (`src/lib/rate-limit/bounded-store.ts`): past 50,000
+counters it drops ended windows, then the longest untouched. The Edge has no
+other store in production, so this is the live path there.
 
 ## 429 response shape
 

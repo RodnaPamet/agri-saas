@@ -41,8 +41,8 @@
  * failure.
  *
  * Five refusal codes (`ASSISTANT_EGRESS_BLOCKED`, `..._HIGH_STAKES_NEEDS_SOURCE`,
- * `..._INPUT_REJECTED`, `..._NO_GROUNDING`, `..._OUT_OF_SCOPE`) and seven halt
- * codes (`..._PARTIAL_DATA`, `..._PROVIDER_UNAVAILABLE`, `..._REQUEST_REJECTED`,
+ * `..._INPUT_REJECTED`, `..._NO_GROUNDING`, `..._OUT_OF_SCOPE`) and nine halt
+ * codes (`..._BUDGET_IN_USE`, `..._PARTIAL_DATA`, `..._PAUSED`, `..._PROVIDER_UNAVAILABLE`, `..._REQUEST_REJECTED`,
  * `..._SPEND_CEILING`, `..._TIME_BUDGET`, `..._TOOL_BUDGET`,
  * `..._TRUNCATED_RESULT`).
  *
@@ -99,6 +99,8 @@
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
+import { KINDS_BEFORE_THE_HEADER, OPENABLE_PROPOSALS_HEADER, SEVERAL_FORMS } from '@/app-layer/ai/assistant/openable-proposals';
+import { OPENABLE_SCREENS_HEADER } from '@/app-layer/ai/assistant/openable-screens';
 import { ManualPriceSeriesSchema } from '@/app-layer/schemas/market-manual.schemas';
 
 import { op } from './helpers';
@@ -155,7 +157,11 @@ export function registerTenantReadPaths(registry: OpenAPIRegistry): void {
             + 'not answered and will not be. A halt means an answer IS above it and is '
             + 'incomplete — both budgets bound the TOOL phase rather than the answer, so '
             + 'when one runs out a final tool-less call still happens. Do not render a '
-            + 'halt as a failure.\n\n'
+            + 'halt as a failure. Four halts can come before any answer text and say so in '
+            + 'their `message`: `ASSISTANT_PROVIDER_UNAVAILABLE`, `ASSISTANT_REQUEST_REJECTED`, '
+            + '`ASSISTANT_BUDGET_IN_USE` (the farm\'s other questions are still running, so the '
+            + 'same question may succeed in a moment) and `ASSISTANT_PAUSED` (AI is paused for '
+            + 'every farm).\n\n'
             + 'It reads the farm\'s own records through a closed set of tools, each going '
             + 'through the usecase that enforces its own policy — which is why there is no '
             + 'route-level permission: one gate for an assistant spanning tasks, Дневник, '
@@ -170,6 +176,39 @@ export function registerTenantReadPaths(registry: OpenAPIRegistry): void {
             + 'itself.',
         tags: TAGS,
         params: TenantParams,
+        headers: z.object({
+            [OPENABLE_PROPOSALS_HEADER]: z
+                .string()
+                .optional()
+                .openapi({
+                    description:
+                        'The `proposal.kind` values this app has a form for, comma-separated in any '
+                        + 'order. The assistant offers to prepare only these, so an `answer` never '
+                        + 'carries a proposal the app cannot open. A name this server does not know is '
+                        + 'ignored. Without the header the server assumes the kinds that shipped before '
+                        + `it: \`${KINDS_BEFORE_THE_HEADER.join(', ')}\`. `
+                        + `An app that shows every prepared form of an answer adds the word \`${SEVERAL_FORMS}\` `
+                        + 'and gets `proposals`, a list of `{ id, kind, draft }` in order. Each is saved on '
+                        + 'its own, with its `id` as the idempotency key. `proposal` still repeats the last one. '
+                        + 'Without the word only `proposal` is sent.',
+                    example: 'treatment, activity, cost',
+                }),
+            [OPENABLE_SCREENS_HEADER]: z
+                .string()
+                .optional()
+                .openapi({
+                    description:
+                        'Which screens the assistant may open in this app: `web` for the web app, which '
+                        + 'has them all, or the screen keys the app can open, comma-separated in any '
+                        + 'order. A key this server does not know is ignored. A screen left out is '
+                        + 'answered with where it is instead of being opened. An `answer` may then carry `open` '
+                        + '(`{ key, label, id?, params, web, outsideFarm?, mode }`), or `choices`, a list of '
+                        + 'the same, when several records match. `mode: "now"` opens as the answer '
+                        + 'arrives, `"tap"` is a button. `web` is relative to the farm\'s own pages '
+                        + 'unless `outsideFarm` is true. Without the header neither is ever sent.',
+                    example: 'diary.open, tasks.open-one, map.open-block',
+                }),
+        }),
         body: z
             .object({
                 question: z.string().min(1).max(2000),

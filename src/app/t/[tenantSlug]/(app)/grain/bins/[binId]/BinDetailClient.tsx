@@ -11,13 +11,14 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { AgStatusBadge } from '@/components/ag/ag-status';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
-import { formatDecimal } from '@/lib/number-format';
+import { useNumberFormat, type NumberFormatters } from '@/lib/i18n/use-number-format';
 import { BinFormModal } from '../BinFormModal';
 import { BlendModal } from './BlendModal';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { apiDelete } from '@/lib/api-client';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import type { BinRow } from '../BinsClient';
+import { useFormStart } from '@/lib/hooks/use-form-start';
 
 /** One lot inside the bin. Mirrors `BinLotDto`. */
 interface BinLot {
@@ -49,7 +50,11 @@ interface Props {
  */
 const QUALITY_KEYS = ['moisture', 'protein', 'testWeight'] as const;
 
-function qualityValue(attrs: Record<string, unknown> | null, key: string): string {
+function qualityValue(
+    attrs: Record<string, unknown> | null,
+    key: string,
+    formatDecimal: NumberFormatters['formatDecimal'],
+): string {
     const v = attrs?.[key];
     if (v == null) return '—';
     return typeof v === 'number' ? formatDecimal(v, 1) : String(v);
@@ -58,8 +63,10 @@ function qualityValue(attrs: Record<string, unknown> | null, key: string): strin
 export function BinDetailClient({ bin, tenantSlug, permissions }: Props) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('grain.bins');
+    const { formatDecimal } = useNumberFormat();
     const router = useRouter();
     const [editing, setEditing] = useState(false);
+    const binStart = useFormStart('bin', permissions.canWrite);
     const [blending, setBlending] = useState(false);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const buildUrl = useTenantApiUrl();
@@ -96,7 +103,7 @@ export function BinDetailClient({ bin, tenantSlug, permissions }: Props) {
                 ...QUALITY_KEYS.map((key) => ({
                     id: key,
                     header: t(`detail.col_${key}`),
-                    accessorFn: (l: BinLot) => qualityValue(l.attributes, key),
+                    accessorFn: (l: BinLot) => qualityValue(l.attributes, key, formatDecimal),
                     meta: { mobileCard: { slot: 'meta' as const, label: t(`detail.col_${key}`) } },
                 })),
                 {
@@ -111,7 +118,7 @@ export function BinDetailClient({ bin, tenantSlug, permissions }: Props) {
                     meta: { mobileCard: { slot: 'meta', label: t('detail.colExpires') } },
                 },
             ]),
-        [t, formatDate],
+        [t, formatDate, formatDecimal],
     );
 
     const fillPctDisplay =
@@ -274,8 +281,9 @@ export function BinDetailClient({ bin, tenantSlug, permissions }: Props) {
 
             {permissions.canWrite && (
                 <BinFormModal
-                    open={editing}
-                    setOpen={setEditing}
+                    open={editing || binStart.start !== null}
+                    setOpen={binStart.closing(setEditing)}
+                    starting={binStart.start?.values}
                     tenantSlug={tenantSlug}
                     bin={bin}
                     onSaved={() => {

@@ -48,9 +48,9 @@ export const DEFAULT_SPRAY_THRESHOLDS: SprayWindowThresholds = {
 
 /**
  * Structured, i18n-ready spray-window reason. The English `reasons[]` above
- * stay as-is for the consumers that genuinely want English — the AI copilot
- * prompt (whose OUTPUT language is pinned separately) and the audit / signal
- * `detailsJson`, whose only reader is that prompt. `reasonCodes[]` is the
+ * stay as-is for the consumers that genuinely want English — the AI prompt
+ * behind «Обясни» (whose OUTPUT language is pinned separately) and the audit /
+ * signal `detailsJson`. `reasonCodes[]` is the
  * parallel machine form, rendered per recipient at display time so the
  * Bulgarian app shows Bulgarian reasons.
  *
@@ -217,6 +217,12 @@ export function computeSprayWindows(
 }
 
 // ─── Disease risk ────────────────────────────────────────────────────
+
+/**
+ * How far back disease pressure is read, in days. Shared, so the block's page
+ * and the notification judge the same days and never disagree.
+ */
+export const DISEASE_LOOKBACK_DAYS = 10;
 
 export interface DiseaseDay {
     date: string;

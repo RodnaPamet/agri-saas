@@ -11,6 +11,7 @@ import { render, screen } from '@testing-library/react';
 import * as React from 'react';
 
 import { EvidenceAddForm } from '@/components/EvidenceAddForm';
+import { hasUnsavedChanges } from '@/lib/unsaved/registry';
 
 const IDS = {
     trigger: 't-trigger',
@@ -93,5 +94,22 @@ describe('EvidenceAddForm — canonical shape', () => {
         render(<Harness file={file} />);
         expect(document.getElementById('t-url')).toBeDisabled();
         expect(document.getElementById('t-note')).toBeDisabled();
+    });
+
+    it.each([
+        ['a title', { title: 'Invoice' }],
+        ['a link', { url: 'https://x.test' }],
+        ['a note', { note: 'From the shop' }],
+        ['a file', { file: new File(['x'], 'e.txt', { type: 'text/plain' }) }],
+    ])('counts %s as unsaved, only while the form is open (#3903)', (_what, props) => {
+        const { rerender } = render(<Harness {...props} />);
+        expect(hasUnsavedChanges()).toBe(true);
+        rerender(<Harness {...props} show={false} />);
+        expect(hasUnsavedChanges()).toBe(false);
+    });
+
+    it('counts nothing for an empty form, or for spaces', () => {
+        render(<Harness title="  " />);
+        expect(hasUnsavedChanges()).toBe(false);
     });
 });

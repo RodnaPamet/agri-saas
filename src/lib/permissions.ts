@@ -117,7 +117,9 @@ export const PERMISSION_SCHEMA: Record<keyof PermissionSet, string[]> = {
  * instead of manually checking `role === 'ADMIN' || role === 'EDITOR'`
  * which can lead to UI bugs and inconsistencies.
  * 
- * Note: Backend/API authorization must still independently verify permissions.
+ * The API reads this grid through `requirePermission` on wrapped routes and, for a
+ * switch a custom role turned off, `assertNotWithheld` in `policies/common.ts`.
+ * `reports.export` decides for every role, built-in included: `assertCanExport`.
  */
 /**
  * Every `Role`, enumerated once — and exhaustively, by the TYPE SYSTEM.
@@ -156,6 +158,32 @@ export function rolesWithPermission(
     holds: (perms: PermissionSet) => boolean,
 ): Role[] {
     return ALL_ROLES.filter((r) => holds(getPermissionsForRole(r)));
+}
+
+/** `'tasks.edit'`, `'evidence.view'`, … — a key of the role screen's grid. */
+export type PermissionGridKey = {
+    [D in keyof PermissionSet]: `${D & string}.${keyof PermissionSet[D] & string}`;
+}[keyof PermissionSet];
+
+/**
+ * True when a CUSTOM role switched OFF something its base role has.
+ *
+ * Shared by the server's refusal (`isWithheld` in `policies/common.ts`, which
+ * documents why it asks "withheld" rather than "granted") and the screens that
+ * decide whether to offer the control, so the two cannot disagree. It only
+ * narrows: a caller still checks `canWrite` / `canAdmin` first. No grid means
+ * nothing was switched off.
+ */
+export function isSwitchedOff(
+    role: Role,
+    grid: PermissionSet | undefined,
+    key: PermissionGridKey,
+): boolean {
+    const [domain, action] = key.split('.') as [keyof PermissionSet, string];
+    const own = grid?.[domain] as Record<string, boolean> | undefined;
+    if (!own || own[action] === true) return false;
+    const base = getPermissionsForRole(role)[domain] as Record<string, boolean>;
+    return base[action] === true;
 }
 
 export function getPermissionsForRole(role: Role): PermissionSet {
@@ -294,12 +322,10 @@ export function getPermissionsForRole(role: Role): PermissionSet {
  *   - canViewPortfolio  — see the org dashboard summary cards
  *                         (snapshot aggregates across child tenants).
  *   - canDrillDown      — open per-tenant detail rows from the
- *                         portfolio. ORG_ADMIN only — relies on the
- *                         auto-provisioned AUDITOR `TenantMembership`
- *                         in every child tenant; ORG_READER doesn't
- *                         get that auto-provisioning, so even if the
- *                         UI hint were `true` they'd 403 at the
- *                         tenant RLS layer.
+ *                         portfolio. ORG_ADMIN only. This flag IS the
+ *                         control: the tenant RLS layer binds a tenant,
+ *                         not a person, so it does not refuse an
+ *                         ORG_READER. The drill-down usecases check it.
  *   - canExportReports  — CSV/PDF export of portfolio summary +
  *                         non-performing items. Available to both
  *                         org roles; the export only contains data

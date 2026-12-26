@@ -33,11 +33,14 @@
  * See `filter-defs.ts`.
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { Row } from '@tanstack/react-table';
 import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { Plus, Pen2, Trash, Paperclip } from '@/components/ui/icons/nucleo';
 import { createColumns } from '@/components/ui/table';
 import {
@@ -52,11 +55,12 @@ import { GrainSectionNav } from '../GrainSectionNav';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip } from '@/components/ui/tooltip';
-import { apiDelete, ApiClientError } from '@/lib/api-client';
-import { useDebounce, useToastWithUndo } from '@/components/ui/hooks';
+import { apiDelete, apiGet, ApiClientError } from '@/lib/api-client';
+import { useDebounce, useToast, useToastWithUndo } from '@/components/ui/hooks';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
-import { formatDecimal } from '@/lib/number-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { buildCostFilters, COST_FILTER_KEYS } from './filter-defs';
+import { useDailyStart } from '@/lib/hooks/use-form-start';
 import { CostEntryFormModal } from './CostEntryFormModal';
 
 // ─── Types ───
@@ -138,15 +142,36 @@ function CostsPageInner({
 }: CostsClientProps) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('grain.costs');
+    const { formatDecimal } = useNumberFormat();
     const tEnums = useTranslations('grainEnums');
+    const tTables = useTranslations('tables');
     const apiUrl = useCallback((path: string) => `/api/t/${tenantSlug}${path}`, [tenantSlug]);
     const queryClient = useQueryClient();
     const triggerUndoToast = useToastWithUndo();
+    const toast = useToast();
 
     const { state, search, hasActive, clearAll } = useFilters();
 
     const [isCreateOpen, setIsCreateOpen] = useState(false);
+    // An expense the assistant prepared opens the form filled (#3903).
+    const { start, closing } = useDailyStart('cost', permissions.canWrite);
     const [editing, setEditing] = useState<CostRow | null>(null);
+
+    // `?costId`: one expense, as the assistant opens it (#3927). Once for each,
+    // so it does not come back after the person has closed it.
+    const costId = useSearchParams().get('costId');
+    const openedCost = useRef<string | null>(null);
+    useEffect(() => {
+        if (!costId || !permissions.canWrite || openedCost.current === costId) return;
+        openedCost.current = costId;
+        apiGet<CostRow>(apiUrl(`/grain/costs/${encodeURIComponent(costId)}`)).then(
+            (row) => {
+                setEditing(row);
+                setIsCreateOpen(true);
+            },
+            () => toast.error(t('costNotFound')),
+        );
+    }, [costId, permissions.canWrite, apiUrl, toast, t]);
 
     // Search is a SERVER param: an in-memory filter would only ever see
     // the capped page, so a match beyond it would be invisible — a silent
@@ -412,7 +437,7 @@ function CostsPageInner({
                         ) : null,
                 },
             ]),
-        [t, tEnums, permissions.canWrite, handleDelete, attributionOf, formatDate],
+        [t, tEnums, permissions.canWrite, handleDelete, attributionOf, formatDate, formatDecimal],
     );
 
     return (
@@ -426,17 +451,20 @@ function CostsPageInner({
                 title: t('title'),
                 description: t('description'),
                 actions: permissions.canWrite ? (
-                    <Button
-                        variant="primary"
-                        icon={<Plus className="-ml-0.5 -mr-2.5" />}
-                        id="new-cost-btn"
-                        onClick={() => {
-                            setEditing(null);
-                            setIsCreateOpen(true);
-                        }}
-                    >
-                        {t('addCost')}
-                    </Button>
+                    <>
+                        <Link href={`/t/${tenantSlug}/tables`} className={buttonVariants({ variant: 'secondary' })}>{tTables('title')}</Link>
+                        <Button
+                            variant="primary"
+                            icon={<Plus className="-ml-0.5 -mr-2.5" />}
+                            id="new-cost-btn"
+                            onClick={() => {
+                                setEditing(null);
+                                setIsCreateOpen(true);
+                            }}
+                        >
+                            {t('addCost')}
+                        </Button>
+                    </>
                 ) : null,
             }}
             kpis={
@@ -504,10 +532,11 @@ function CostsPageInner({
         >
             {permissions.canWrite && (
                 <CostEntryFormModal
-                    open={isCreateOpen}
-                    setOpen={setIsCreateOpen}
+                    open={isCreateOpen || start !== null}
+                    setOpen={closing(setIsCreateOpen)}
                     tenantSlug={tenantSlug}
-                    record={editing}
+                    record={start ? null : editing}
+                    start={start}
                     onSaved={refetch}
                 />
             )}

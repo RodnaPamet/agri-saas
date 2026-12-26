@@ -43,6 +43,14 @@ jest.mock('@/lib/db-context', () => ({
     runInTenantContext: jest.fn(async (_ctx: any, fn: (db: any) => any) => fn(mockDb)),
 }));
 
+// The ceiling and the clean-up are executed against Postgres in
+// `tests/integration/tenant-storage-quota.test.ts`; this suite's database is a
+// double that cannot answer either.
+jest.mock('@/lib/upload/storage-quota', () => ({
+    assertTenantStorageRoom: jest.fn(),
+    recordingStoredObjects: (_t: string, _k: string[], run: () => unknown) => run(),
+}));
+
 jest.mock('@/app-layer/events/audit', () => ({ logEvent: jest.fn() }));
 
 // The storage pipeline, stubbed at its seams. The point of these tests is
@@ -73,6 +81,7 @@ jest.mock('@/app-layer/repositories/FileRepository', () => ({
     },
 }));
 
+import { Prisma } from '@prisma/client';
 import {
     listCostEntries,
     createCostEntry,
@@ -414,6 +423,10 @@ describe('createCostEntry — one domain link only', () => {
     it('is exported as a pure function, so the rule is testable without a DB', () => {
         expect(() => assertSingleDomainLink({ plantingId: 'p-1' })).not.toThrow();
         expect(() => assertSingleDomainLink({ plantingId: 'p-1', parcelId: 'x' })).toThrow();
+        // A season and a product name no place, and that lets them stand beside a
+        // BASIS that chose the land. It does not make them a second link.
+        expect(() => assertSingleDomainLink({ plantingId: 'p-1', seasonId: 's-1' })).toThrow();
+        expect(() => assertSingleDomainLink({ parcelId: 'x', itemId: 'i-1' })).toThrow();
         expect(() => assertSingleDomainLink({})).not.toThrow();
     });
 });
@@ -495,7 +508,49 @@ describe('the currency a cost may be saved in — #2398', () => {
 
 });
 
+describe('updateCostEntry — the rate follows a corrected total (agrent-ios #921)', () => {
+    const written = () => mockDb.costEntry.update.mock.calls[0][0].data;
+    const correct = async (stored: { amount: string; amountPerDca: string | null }, patch: object) => {
+        mockDb.costEntry.update.mockClear();
+        mockDb.costEntry.findFirst.mockResolvedValue(
+            row({
+                currency: 'EUR',
+                amount: new Prisma.Decimal(stored.amount),
+                amountPerDca: stored.amountPerDca === null ? null : new Prisma.Decimal(stored.amountPerDca),
+            }),
+        );
+        await updateCostEntry(ctx, 'ce-1', patch);
+    };
+
+    it('moves in proportion, for the land did not change', async () => {
+        // 740 dca at 1.6683 is 1234.54.
+        await correct({ amount: '1234.54', amountPerDca: '1.6683' }, { amount: 2469.08 });
+        expect(String(written().amountPerDca)).toBe('3.3366');
+    });
+
+    it.each([
+        ['the total is the same', { amount: '100', amountPerDca: '2' }, { amount: 100 }],
+        ['the total is not mentioned', { amount: '100', amountPerDca: '2' }, { description: 'бележка' }],
+        ['the farmer typed a total and no rate', { amount: '100', amountPerDca: null }, { amount: 150 }],
+        ['the old total was nothing', { amount: '0', amountPerDca: '2' }, { amount: 150 }],
+    ])('is left alone when %s', async (_name, stored, patch) => {
+        await correct(stored, patch);
+        expect(written()).not.toHaveProperty('amountPerDca');
+    });
+});
+
 describe('updateCostEntry — validates the RESULTING row', () => {
+    // The payroll rows of August 2026 could carry a planting AND a season, and
+    // were copied here as they were. Leaving the links out of a patch makes such
+    // a row impossible to save, so the cost form always sends all of them.
+    it('REJECTS a patch that leaves two old links standing, and takes one that names a single link', async () => {
+        mockDb.costEntry.findFirst.mockResolvedValue(row({ plantingId: 'p-1', seasonId: 's-1' }));
+        await expect(updateCostEntry(ctx, 'ce-1', { amount: 5 })).rejects.toThrow(/at most one/);
+        await expect(
+            updateCostEntry(ctx, 'ce-1', { amount: 5, plantingId: 'p-1', seasonId: null }),
+        ).resolves.toBeDefined();
+    });
+
     it('REJECTS a patch that adds a second link to an existing one', async () => {
         // Checking the patch alone would miss this: the patch sets ONE
         // link, but the row already had another.
@@ -668,12 +723,10 @@ describe('uploadCostInvoice', () => {
         expect(mockWrite).not.toHaveBeenCalled();
     });
 
-    it('404s on a missing entry AFTER the write, without attaching', async () => {
-        // The bytes land before the transaction opens — that is the shape
-        // of every upload path in this repo — so the guard here is that no
-        // entry is updated and no audit row is written.
+    it('404s on a missing entry BEFORE any bytes are written', async () => {
         mockDb.costEntry.findFirst.mockResolvedValue(null);
         await expect(uploadCostInvoice(ctx, 'nope', pdf())).rejects.toThrow(/not found/);
+        expect(mockWrite).not.toHaveBeenCalled();
         expect(mockDb.costEntry.update).not.toHaveBeenCalled();
         expect(logEvent).not.toHaveBeenCalled();
     });
@@ -820,6 +873,44 @@ describe('createCostEntry — allocation basis', () => {
             allocationBasis: 'PARCEL_SUBSET',
             allocationParcelCount: 2,
         });
+    });
+});
+
+describe('updateCostEntry — a cost of one crop', () => {
+    const wheat = () => row({ allocationBasis: 'CROP', commodityCanonical: 'wheat' });
+    const written = () => mockDb.costEntry.update.mock.calls[0][0].data;
+
+    it('takes a new amount and leaves the crop alone', async () => {
+        mockDb.costEntry.findFirst.mockResolvedValue(wheat());
+        await updateCostEntry(ctx, 'ce-1', { amount: 512 });
+        expect(written()).toEqual({ amount: 512 });
+    });
+
+    it('moves to another crop', async () => {
+        mockDb.costEntry.findFirst.mockResolvedValue(wheat());
+        await updateCostEntry(ctx, 'ce-1', { commodityCanonical: 'barley' });
+        expect(written()).toEqual({ commodityCanonical: 'barley' });
+    });
+
+    it('becomes one with its crop, and loses the crop with the basis', async () => {
+        mockDb.costEntry.findFirst.mockResolvedValue(row());
+        await updateCostEntry(ctx, 'ce-1', { allocationBasis: 'CROP', commodityCanonical: 'wheat' });
+        expect(written()).toEqual({ allocationBasis: 'CROP', commodityCanonical: 'wheat' });
+
+        mockDb.costEntry.update.mockClear();
+        mockDb.costEntry.findFirst.mockResolvedValue(wheat());
+        await updateCostEntry(ctx, 'ce-1', { allocationBasis: 'HOLDING' });
+        expect(written()).toEqual({ allocationBasis: 'HOLDING', commodityCanonical: null });
+    });
+
+    it('still needs a crop, and still refuses one on any other basis', async () => {
+        mockDb.costEntry.findFirst.mockResolvedValue(wheat());
+        await expect(updateCostEntry(ctx, 'ce-1', { commodityCanonical: null }))
+            .rejects.toMatchObject({ code: 'CROP_COST_NEEDS_COMMODITY' });
+        mockDb.costEntry.findFirst.mockResolvedValue(row());
+        await expect(updateCostEntry(ctx, 'ce-1', { commodityCanonical: 'wheat' }))
+            .rejects.toMatchObject({ code: 'COMMODITY_NOT_APPLICABLE' });
+        expect(mockDb.costEntry.update).not.toHaveBeenCalled();
     });
 });
 

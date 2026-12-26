@@ -39,6 +39,14 @@ export interface UserContext {
      * guessing one.
      */
     userSessionId?: string;
+
+    /**
+     * Farms whose second factor this session still owes. `getUserCtx` does not
+     * refuse on it, because a person's own pages stay open on the phone; an
+     * act that would reach into those farms must
+     * (`assertNoSecondFactorOwed`).
+     */
+    mfaPendingTenantIds?: string[];
 }
 
 export interface RequestContext {
@@ -65,6 +73,13 @@ export interface RequestContext {
         canAudit: boolean;
         canExport: boolean;
     };
+
+    /**
+     * The `UserSession.sessionId` behind this request, when it has one. Absent
+     * for an API key, a job, or a session that predates session tracking, so a
+     * consumer must treat "unknown" as unknown.
+     */
+    userSessionId?: string;
 
     /** Granular UI permission set — custom role–aware when customRoleId is present */
     appPermissions: PermissionSet;

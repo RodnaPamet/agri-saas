@@ -22,9 +22,11 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { Pen2, Trash } from '@/components/ui/icons/nucleo';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
-import { formatDecimal } from '@/lib/number-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { buildYieldFilters, YIELD_FILTER_KEYS } from './filter-defs';
 import { YieldFormModal } from './YieldFormModal';
+import { useFormStart } from '@/lib/hooks/use-form-start';
+import { useStartRecord } from '@/lib/hooks/use-start-record';
 
 // ─── Types ───
 // YieldRecordDto — plain numbers + a computed tPerHa.
@@ -75,11 +77,6 @@ interface YieldClientProps {
     permissions: { canWrite: boolean };
 }
 
-function fmtNum(v: number | null): string {
-    if (v == null) return '—';
-    return formatDecimal(v, 2);
-}
-
 export function YieldClient(props: YieldClientProps) {
     const filterCtx = useFilterContext([], YIELD_FILTER_KEYS, {});
     return (
@@ -97,6 +94,7 @@ function YieldPageInner({
 }: YieldClientProps) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('grain.yield');
+    const { formatDecimal } = useNumberFormat();
     const tEnums = useTranslations('grainEnums');
     const apiUrl = useCallback(
         (path: string) => `/api/t/${tenantSlug}${path}`,
@@ -157,6 +155,18 @@ function YieldPageInner({
         [recordsQuery.data],
     );
     const loading = recordsQuery.isLoading && !recordsQuery.data;
+
+    // What the assistant left for this page: a new record, or a correction (#3891).
+    const yieldStart = useFormStart('yield', permissions.canWrite);
+    const startRecord = useStartRecord<YieldRow>({
+        id: yieldStart.start?.record?.id,
+        rows: rawRecords,
+        url: useCallback((id: string) => apiUrl(`/grain/yield-records/${id}`), [apiUrl]),
+        onMissing: yieldStart.done,
+    });
+    const yieldFilled =
+        yieldStart.start !== null &&
+        (yieldStart.start.record === undefined || startRecord !== null);
 
     // A failed list read must surface as an error, not as the empty
     // state (which claims zero rows). Gated on having nothing to show so
@@ -255,7 +265,7 @@ function YieldPageInner({
                     accessorFn: (r) => r.grossTonnes ?? -1,
                     cell: ({ row }) => (
                         <span className="text-xs text-content-default tabular-nums block text-right">
-                            {fmtNum(row.original.grossTonnes)}
+                            {formatDecimal(row.original.grossTonnes)}
                         </span>
                     ),
                 },
@@ -270,7 +280,7 @@ function YieldPageInner({
                     accessorFn: (r) => r.netTonnesStd ?? -1,
                     cell: ({ row }) => (
                         <span className="text-xs text-content-default tabular-nums block text-right">
-                            {fmtNum(row.original.netTonnesStd)}
+                            {formatDecimal(row.original.netTonnesStd)}
                         </span>
                     ),
                 },
@@ -280,7 +290,7 @@ function YieldPageInner({
                     accessorFn: (r) => r.moisturePct ?? -1,
                     cell: ({ row }) => (
                         <span className="text-xs text-content-muted tabular-nums block text-right">
-                            {fmtNum(row.original.moisturePct)}
+                            {formatDecimal(row.original.moisturePct)}
                         </span>
                     ),
                 },
@@ -290,7 +300,7 @@ function YieldPageInner({
                     accessorFn: (r) => r.areaHa ?? -1,
                     cell: ({ row }) => (
                         <span className="text-xs text-content-muted tabular-nums block text-right">
-                            {fmtNum(row.original.areaHa)}
+                            {formatDecimal(row.original.areaHa)}
                         </span>
                     ),
                 },
@@ -312,7 +322,7 @@ function YieldPageInner({
                             }
                         >
                             <span className="text-xs text-content-emphasis tabular-nums block text-right">
-                                {fmtNum(row.original.tPerHa)}
+                                {formatDecimal(row.original.tPerHa)}
                                 {row.original.tPerHaBasis === 'gross' && row.original.tPerHa != null ? '*' : ''}
                             </span>
                         </Tooltip>
@@ -378,7 +388,7 @@ function YieldPageInner({
                         ) : null,
                 },
             ]),
-        [permissions.canWrite, handleDelete, t, formatDate],
+        [permissions.canWrite, handleDelete, t, formatDate, formatDecimal],
     );
 
     return (
@@ -469,10 +479,11 @@ function YieldPageInner({
         >
             {permissions.canWrite && (
                 <YieldFormModal
-                    open={isCreateOpen}
-                    setOpen={setIsCreateOpen}
+                    open={isCreateOpen || yieldFilled}
+                    setOpen={yieldStart.closing(setIsCreateOpen)}
                     tenantSlug={tenantSlug}
-                    record={editing}
+                    record={yieldFilled ? yieldStart.start?.record && startRecord : editing}
+                    starting={yieldFilled ? yieldStart.start?.values : undefined}
                     onSaved={refetch}
                 />
             )}

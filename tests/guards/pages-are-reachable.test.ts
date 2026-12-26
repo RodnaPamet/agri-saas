@@ -211,9 +211,11 @@ const ROOT_PAGE_SENDERS: Readonly<Record<string, string>> = {
     '/account': 'A redirect to `/account/profile`, catching a typed or bookmarked bare path. Suppressed above.',
     '/account/profile': 'Linked from `AccountNav` and the user menu. Also the destination the bare `/account` index redirects to.',
     '/account/security': 'Linked from `AccountNav` and the user menu — the second of the two account sections.',
-    '/dashboard': 'A legacy redirect shim into a tenant, kept for bookmarks and emailed links predating the `/t/{slug}` move — #1087 is what a silent route removal costs. The post-sign-in senders (both SSO callbacks, the invite accept-redirect) build `/t/{slug}/dashboard` directly, so the ~40 `tenantHref(\'/dashboard\')` breadcrumbs are the TENANT screen and not this one.',
+    '/account/safety': 'Linked from `AccountNav`, and from the report form once a notice is sent (#3848). «Моите сигнали» and «Блокирани».',
+    '/dashboard': 'A legacy redirect shim into a tenant, kept for bookmarks and emailed links predating the `/t/{slug}` move — #1087 is what a silent route removal costs. The post-sign-in senders (both SSO callbacks, `/invite/accepted`) build `/t/{slug}/dashboard` directly, so the ~40 `tenantHref(\'/dashboard\')` breadcrumbs are the TENANT screen and not this one.',
     '/invite/[token]': 'An EMAILED invitation, token-bearing, built by `src/app-layer/usecases/invites.ts` and resolved by `/api/invites/[token]/accept-redirect`.',
     '/invite/org/[token]': 'The organization half of that emailed invitation, built by `src/app-layer/usecases/org-invites.ts`.',
+    '/invite/accepted': 'Where both `accept-redirect` routes send a redeemed invitation: it refreshes the session, then opens the farm or organization. Arrival is a redirect, not a click.',
     '/r/[code]': 'EXTERNAL: a referral link a farmer forwarded from «Покани земеделец» (P10.5) — Viber first, WhatsApp, the phone\'s share sheet or a QR. `noindex`, and resolved to nobody: the page never names the inviter.',
     '/f/[handle]': 'EXTERNAL: a search engine or a link the farm pasted elsewhere. `sitemap.ts` offers it to crawlers and each profile decides its own `noindex`. Also linked in-app from `PublicProfileClient` as a preview of the operator\'s own page.',
     '/library': '«Вдъхновение» (#2980). Linked from the «Пазар» section of `SidebarNav`. Non-tenant by owner ruling, and the page whose addition found this guard\'s blind spot — it was linked, and nothing would have failed had it not been.',
@@ -222,6 +224,7 @@ const ROOT_PAGE_SENDERS: Readonly<Record<string, string>> = {
     '/privacy': 'Linked from the consent checkbox, `/terms`, `/dsa-contact` and the offer modal. Public by legal duty.',
     '/terms': 'Linked from the shared consent control, which is why it must stay public: a login wall there would mean the only way to read the terms is to already hold the account you need them for.',
     '/dsa-contact': 'Linked from `/terms`. DSA Art 11/12 wants the contact point FINDABLE by an authority or a court — none of whom are signed in.',
+    '/social/message/[handle]': 'Linked from «Пиши» on a farm\'s public page, `/f/[handle]` (#3861), while `social.direct-messages` is on. That page is anonymous, so the Edge sends a signed-out visitor through `/login` and back.',
     '/share': 'EXTERNAL: Android\'s share sheet (P11.5). The manifest\'s `share_target` POSTs to `/share-target`, which `public/sw.js` answers on the device with a 303 here; the server fallback at `src/app/share-target/route.ts` redirects here too. No screen in the product links it, and none should: without a shared photo there is nothing for it to show.',
     '/': 'EXTERNAL: somebody typing the domain, or any inbound link from outside the product. It IS the origin, so there is no path for a screen to link, which is why the reachability check skips it — see the docblock on index routes.',
 };
@@ -412,6 +415,10 @@ describe('every page is reachable from inside the product (#2844, #3037)', () =>
     //     always linked and the guard can never fail. It is also the one path
     //     that did work for `/admin/public-profile` — asking the assistant to
     //     navigate — which is not a way a farmer finds a screen.
+    //   * `src/lib/assistant/actions/` is the hand-written list of everything
+    //     the app can do, and its guard makes it name EVERY page. Same
+    //     argument as the generated inventory: asking the assistant is not
+    //     how a farmer finds a screen.
     //   * `src/lib/nav/canonical-parents.ts` maps a page to its BREADCRUMB
     //     PARENT. It says where you came from, not that anything takes you
     //     there. P6 had no hub tile and this entry would have excused it.
@@ -453,7 +460,12 @@ describe('every page is reachable from inside the product (#2844, #3037)', () =>
     //     back link is a way OUT of a subpage rather than a way IN to the page
     //     whose name it prints.
     //
-    // Those last two were added by #3483, and what they were hiding is the
+    //   * `src/lib/assistant/screens.ts` lists which screens the assistant
+    //     may open (#3897) and, in `NOT_OPENED`, which it never does and why.
+    //     `/reset-password` is there to be REFUSED. The page paths it does open
+    //     come from the action list, which is excluded already.
+    //
+    // `page-segregation.ts` and `BackAffordance.tsx` were added by #3483, and what they were hiding is the
     // reason this guard keeps earning its place: FIVE pages were held out of
     // the map by them, four redirect shims and `/access-reviews` — a live,
     // CERTIFICATION-gated screen that no sidebar section named, whose only
@@ -463,6 +475,8 @@ describe('every page is reachable from inside the product (#2844, #3037)', () =>
     const NOT_A_WAY_IN = [
         'src/generated/',
         'src/lib/assistant/generated/page-routes.ts',
+        'src/lib/assistant/actions/',
+        'src/lib/assistant/screens.ts',
         'src/lib/nav/canonical-parents.ts',
         'src/app/robots.ts',
         'src/app/sitemap.ts',

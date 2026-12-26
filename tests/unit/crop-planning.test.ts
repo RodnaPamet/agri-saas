@@ -8,8 +8,8 @@
  * Covers:
  *   - generatePlantings: wires the REAL engine (generateSuccessions)
  *     → UPSERTS Planting rows by the stable (cropPlanId,
- *     successionNumber) identity → fans out field tasks via createTask +
- *     addTaskLink('PLANTING', …); is idempotent + regenerate-safe
+ *     successionNumber) identity → fans out field tasks via
+ *     createTasksLinkedOnTx, linked to PLANTING; is idempotent + regenerate-safe
  *     (creates missing successions, refreshes still-PLANNED rows,
  *     preserves SOWN+ rows, skips a stage whose task already exists).
  *   - getCropPlanProgress: maps planned dates beside the actuals from
@@ -18,8 +18,8 @@
  *
  * The succession engine is NOT mocked — its output is deterministic, so
  * the test asserts the usecase persisted exactly what the engine
- * computes (the integration contract). createTask / addTaskLink ARE
- * mocked (they open their own context + enqueue).
+ * computes (the integration contract). createTasksLinkedOnTx IS
+ * mocked; `crop-plan-generate-once` runs it against the database.
  */
 
 const mockDb = {
@@ -40,6 +40,7 @@ const mockDb = {
     cropType: { findFirst: jest.fn(), create: jest.fn(), findMany: jest.fn() },
     cropVariety: { findFirst: jest.fn(), create: jest.fn(), findMany: jest.fn() },
     parcel: { findFirst: jest.fn() },
+    $executeRaw: jest.fn(),
 } as any;
 
 jest.mock('@/lib/db-context', () => ({
@@ -63,12 +64,13 @@ jest.mock('@/lib/cache/list-cache', () => ({
     bumpEntityCacheVersion: (...args: any[]) => bumpEntityCacheVersion(...args),
 }));
 
-const createTask = jest.fn();
-const addTaskLink = jest.fn();
+const createTasksLinkedOnTx = jest.fn();
+/** Every task the fan-out asked for, across its batches. */
+type RequestedTask = { title: string; entityType: string; entityId: string; dueAt: Date | null; metadataJson: { plantingStage: string } };
+const requestedTasks = (): RequestedTask[] => createTasksLinkedOnTx.mock.calls.flatMap((c) => c[2]);
 const listTaskLinks = jest.fn();
 jest.mock('@/app-layer/usecases/task', () => ({
-    createTask: (...args: any[]) => createTask(...args),
-    addTaskLink: (...args: any[]) => addTaskLink(...args),
+    createTasksLinkedOnTx: (...args: unknown[]) => createTasksLinkedOnTx(...args),
     listTaskLinks: (...args: any[]) => listTaskLinks(...args),
 }));
 
@@ -143,8 +145,7 @@ beforeEach(() => {
     jest.clearAllMocks();
     createdPlantings = [];
     existingPlantings = [];
-    createTask.mockResolvedValue({ id: 'task-new' });
-    addTaskLink.mockResolvedValue({ id: 'link-new' });
+    createTasksLinkedOnTx.mockImplementation(async (_db: unknown, _ctx: unknown, items: unknown[]) => items.length);
 
     // findFirst returns the plan with its variety joined.
     mockDb.cropPlan.findFirst.mockResolvedValue(basePlan);
@@ -172,6 +173,25 @@ beforeEach(() => {
 // ─── generatePlantings — engine → plantings → tasks ─────────────────
 
 describe('generatePlantings', () => {
+    it('saves no planting for a role that may not create tasks', async () => {
+        const withheld = makeRequestContext('EDITOR', {
+            userId: 'user-editor',
+            tenantId: 'tenant-1',
+            appPermissions: {
+                ...editorCtx.appPermissions,
+                tasks: { ...editorCtx.appPermissions.tasks, create: false },
+            },
+        });
+        await expect(generatePlantings(withheld, 'plan-1')).rejects.toMatchObject({
+            code: 'ROLE_PERMISSION_WITHHELD',
+        });
+        expect(mockDb.planting.createMany).not.toHaveBeenCalled();
+
+        // The control: the same role with the right saves them.
+        await generatePlantings(editorCtx, 'plan-1');
+        expect(mockDb.planting.createMany).toHaveBeenCalledTimes(1);
+    });
+
     it('runs the engine and persists exactly the computed plantings', async () => {
         const result = await generatePlantings(editorCtx, 'plan-1');
 
@@ -223,22 +243,20 @@ describe('generatePlantings', () => {
         const result = await generatePlantings(editorCtx, 'plan-1');
 
         // TRANSPLANT method ⇒ 3 stages × 3 successions = 9 tasks.
-        expect(createTask).toHaveBeenCalledTimes(9);
-        expect(addTaskLink).toHaveBeenCalledTimes(9);
+        expect(requestedTasks()).toHaveLength(9);
         expect(result.tasksCreated).toBe(9);
 
         // Every link is a PLANTING link to a created planting id.
-        for (const call of addTaskLink.mock.calls) {
-            expect(call[2]).toBe('PLANTING');
-            expect(call[3]).toMatch(/^planting-\d+$/);
+        for (const item of requestedTasks()) {
+            expect(item.entityType).toBe('PLANTING');
+            expect(item.entityId).toMatch(/^planting-\d+$/);
         }
 
-        // Tasks carry the FARM_TASK type + the stage tag for idempotency.
-        const stages = createTask.mock.calls.map((c) => c[1].metadataJson.plantingStage);
+        // Tasks carry the stage tag for idempotency.
+        const stages = requestedTasks().map((t) => t.metadataJson.plantingStage);
         expect(stages.filter((s) => s === 'SOW')).toHaveLength(3);
         expect(stages.filter((s) => s === 'TRANSPLANT')).toHaveLength(3);
         expect(stages.filter((s) => s === 'HARVEST')).toHaveLength(3);
-        expect(createTask.mock.calls[0][1].type).toBe('FARM_TASK');
     });
 
     it('omits the TRANSPLANT task for a DIRECT_SOW plan', async () => {
@@ -251,9 +269,9 @@ describe('generatePlantings', () => {
         const result = await generatePlantings(editorCtx, 'plan-1');
 
         // 2 stages (SOW + HARVEST) × 3 successions = 6 tasks.
-        expect(createTask).toHaveBeenCalledTimes(6);
+        expect(requestedTasks()).toHaveLength(6);
         expect(result.tasksCreated).toBe(6);
-        const stages = createTask.mock.calls.map((c) => c[1].metadataJson.plantingStage);
+        const stages = requestedTasks().map((t) => t.metadataJson.plantingStage);
         expect(stages).not.toContain('TRANSPLANT');
         // Direct-sow plantings carry no transplant date.
         const persisted = mockDb.planting.createMany.mock.calls[0][0].data;
@@ -269,12 +287,10 @@ describe('generatePlantings', () => {
         const result = await generatePlantings(editorCtx, 'plan-1');
 
         // 9 stages minus the 1 already-present SOW = 8 created.
-        expect(createTask).toHaveBeenCalledTimes(8);
+        expect(requestedTasks()).toHaveLength(8);
         expect(result.tasksCreated).toBe(8);
         // The skipped one is planting-1's SOW.
-        const made = createTask.mock.calls.map(
-            (c, i) => `${addTaskLink.mock.calls[i][3]}:${c[1].metadataJson.plantingStage}`,
-        );
+        const made = requestedTasks().map((t) => `${t.entityId}:${t.metadataJson.plantingStage}`);
         expect(made).not.toContain('planting-1:SOW');
     });
 
@@ -348,7 +364,7 @@ describe('generatePlantings', () => {
         mockDb.cropPlan.findFirst.mockResolvedValue({ ...basePlan, variety: null });
         await expect(generatePlantings(editorCtx, 'plan-1')).rejects.toMatchObject({ code: 'CROP_PLAN_NOT_READY' });
         expect(mockDb.planting.createMany).not.toHaveBeenCalled();
-        expect(createTask).not.toHaveBeenCalled();
+        expect(createTasksLinkedOnTx).not.toHaveBeenCalled();
     });
 
     it('throws notFound for a missing plan', async () => {

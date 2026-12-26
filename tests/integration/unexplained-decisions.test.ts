@@ -93,13 +93,17 @@ describeFn('listDecisionsWithoutStatement', () => {
     });
 
     it('does NOT report a recipientless subject kind', async () => {
-        // PROFILE and THREAD have no recipient by design (#1690), so a
-        // statement was never possible and its absence is not a gap.
-        const profile = await writeAction('CONTENT_REMOVED', 'PROFILE');
+        // THREAD has no recipient by design (#1690), so a statement was never
+        // possible and its absence is not a gap.
         const thread = await writeAction('CONTENT_REMOVED', 'THREAD');
-        const got = await mine();
-        expect(got).not.toContain(profile);
-        expect(got).not.toContain(thread);
+        expect(await mine()).not.toContain(thread);
+    });
+
+    it('DOES report an unexplained PROFILE removal — a page has recipients', async () => {
+        // Since the takedown ruling (2026-12-21) a farm page resolves to its
+        // ACTIVE OWNERs, so a removal with no statement is a real gap.
+        const profile = await writeAction('CONTENT_REMOVED', 'PROFILE');
+        expect(await mine()).toContain(profile);
     });
 
     it('reports a suspension whatever the subject kind, because its recipient is SUPPLIED', async () => {

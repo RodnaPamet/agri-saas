@@ -1,4 +1,5 @@
 import { Prisma, type CostAllocationBasis, type CostCategory } from '@prisma/client';
+import { recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { withDeleted } from '@/lib/soft-delete';
 import { RequestContext } from '../types';
 import { isUniqueViolation } from '@/lib/errors/prisma';
@@ -11,6 +12,7 @@ import { isStoredAsEuro } from '@/lib/grain/currencies';
 import { CostEntryRepository, type CostEntryFilters } from '../repositories/CostEntryRepository';
 import { FileRepository } from '../repositories/FileRepository';
 import { ingestUploadedFile } from '@/lib/upload/ingest';
+import { assertStoredFileMayOpen } from '@/lib/upload/scan-verdict';
 import { COST_DOMAIN_LINKS, COST_SPATIAL_LINKS } from '../schemas/grain.schemas';
 import type {
     CreateCostEntryBatchInput,
@@ -365,10 +367,16 @@ export async function assertUsableInvoice(
     // making the `file.deletedAt != null` branch below unreachable.
     const file = await db.fileRecord.findFirst(withDeleted({
         where: { id: invoiceFileId, tenantId: ctx.tenantId },
-        select: { id: true, status: true, deletedAt: true },
+        select: { id: true, status: true, deletedAt: true, scanStatus: true },
     }));
     if (!file) throw codedBadRequest('COST_ENTRY_INVOICE_FILE_NOT_FOUND', 'Invoice file not found or belongs to a different tenant');
     if (file.status !== 'STORED') {
+        // The scan webhook moves an infected file to FAILED, so FAILED is not
+        // always an upload that stopped. Saying it was would send the farmer to
+        // upload the same file again.
+        if (file.scanStatus === 'INFECTED') {
+            assertStoredFileMayOpen(file.scanStatus, { component: 'cost-entry-invoice', subjectId: file.id });
+        }
         throw codedBadRequest('COST_ENTRY_INVOICE_UPLOAD_INCOMPLETE', 'Invoice file upload has not completed');
     }
     if (file.deletedAt != null) throw codedBadRequest('COST_ENTRY_INVOICE_FILE_DELETED', 'Invoice file has been deleted');
@@ -669,9 +677,9 @@ async function createCostEntryImpl(
  * is refused before a single row is written, so the batch cannot half-commit
  * and then discover line 7 is invalid.
  *
- * Pure: no I/O, so both callers can run it over every line up front.
+ * Pure: no I/O, so a caller can run it over every line up front.
  */
-function prepareCostEntry(input: CreateCostEntryInput) {
+export function prepareCostEntry(input: CreateCostEntryInput) {
     assertSingleDomainLink(input);
     assertAllocationBasis(input);
     // Both create paths come through here, so the euro-only rule is enforced
@@ -699,9 +707,10 @@ type PreparedCostEntry = ReturnType<typeof prepareCostEntry>;
  *
  * Takes `db` rather than opening its own context, which is what lets a batch
  * put every line in ONE transaction. `createCostEntryImpl` used to open the
- * context here, so a batch could not have nested it.
+ * context here, so a batch could not have nested it. `receiveDelivery` is the
+ * third caller: the purchase commits with the stock it paid for.
  */
-async function writeCostEntryOn(
+export async function writeCostEntryOn(
     db: PrismaTx,
     ctx: RequestContext,
     input: CreateCostEntryInput,
@@ -903,6 +912,28 @@ async function replayBatch(ctx: RequestContext, derivedKeys: readonly string[]) 
     return { lines: ordered.map((r) => toDto(r!)) };
 }
 
+/**
+ * The per-decare rate of an entry whose total was corrected (agrent-ios #921).
+ *
+ * The land did not change, so the rate moves with the total. Left as it was,
+ * the next «Нов разход» for the crop started from the figure the farmer had
+ * just put right. By the ratio of the two totals and not by an area, which the
+ * entry does not hold.
+ *
+ * Undefined: nothing to write. An entry whose farmer typed a total has no rate,
+ * and gets none.
+ */
+function rateForNewTotal(
+    rate: Prisma.Decimal | number | null | undefined,
+    before: Prisma.Decimal | number,
+    after: number,
+): Prisma.Decimal | undefined {
+    if (rate == null) return undefined;
+    const was = new Prisma.Decimal(before);
+    if (!was.greaterThan(0) || was.equals(after)) return undefined;
+    return new Prisma.Decimal(rate).times(after).dividedBy(was).toDecimalPlaces(4);
+}
+
 export async function updateCostEntry(
     ctx: RequestContext,
     id: string,
@@ -962,9 +993,18 @@ export async function updateCostEntry(
             input.allocationParcelIds !== undefined
                 ? input.allocationParcelIds
                 : existing.allocationParcels.map((p) => p.parcelId);
+        // The crop belongs to the CROP basis alone, so moving to another basis
+        // takes it away even when the caller does not mention it.
+        const resultingCommodity =
+            input.commodityCanonical !== undefined
+                ? input.commodityCanonical
+                : resultingBasis === 'CROP'
+                    ? existing.commodityCanonical
+                    : null;
         assertAllocationBasis({
             allocationBasis: resultingBasis,
             allocationParcelIds: resultingParcelIds,
+            commodityCanonical: resultingCommodity,
             plantingId: input.plantingId !== undefined ? input.plantingId : existing.plantingId,
             parcelId: input.parcelId !== undefined ? input.parcelId : existing.parcelId,
             locationId: input.locationId !== undefined ? input.locationId : existing.locationId,
@@ -973,6 +1013,13 @@ export async function updateCostEntry(
         await assertFksBelongToTenant(db, ctx, input);
         if (input.invoiceFileId) await assertUsableInvoice(db, ctx, input.invoiceFileId);
 
+        if ((resultingCommodity ?? null) !== (existing.commodityCanonical ?? null)) {
+            data.commodityCanonical = resultingCommodity ?? null;
+        }
+        if (input.amount !== undefined) {
+            const rate = rateForNewTotal(existing.amountPerDca, existing.amount, input.amount);
+            if (rate !== undefined) data.amountPerDca = rate;
+        }
         const record = await CostEntryRepository.update(db, ctx, id, data);
 
         // Rewritten whenever the resulting subset differs from what is
@@ -1193,8 +1240,8 @@ const INVOICE_DOMAIN = 'cost-invoice';
  * There is no generic "upload bytes, get a FileRecord id" route in this
  * repo — every multipart route mints its `FileRecord` inline as part of
  * an entity-specific write. So "reuse the existing path" means reusing
- * the SHAPE: allowlist the client's claim cheaply, write the bytes,
- * reconcile the MIME against the actual signature, scan, then
+ * the SHAPE: allowlist the client's claim cheaply, reconcile the MIME
+ * against the actual signature, scan, write the bytes, then
  * `createPending` + `markStored` inside one transaction. `markStored` is
  * the only writer of `STORED` in the codebase, and leaving a record
  * PENDING is a trap — nothing else advances that state.
@@ -1215,6 +1262,12 @@ export async function uploadCostInvoice(
 ) {
     assertCanWrite(ctx);
 
+    // The entry first: bytes for a cost that does not exist are never written.
+    await runInTenantContext(ctx, async (db) => {
+        const entry = await CostEntryRepository.getById(db, ctx, costEntryId);
+        if (!entry) throw codedNotFound('COST_ENTRY_NOT_FOUND', 'That cost entry was not found.');
+    });
+
     // Validate → key → buffer → sniff → write → scan, once, in
     // `@/lib/upload/ingest`. What stays here is the part that is genuinely
     // per-entity: minting the FileRecord inside the same transaction as the
@@ -1224,9 +1277,11 @@ export async function uploadCostInvoice(
         domain: INVOICE_DOMAIN,
         fallbackName: 'invoice',
         component: 'cost-entry',
+        // Kept and served through the download gate, never opened here.
+        storeUnverified: true,
     });
 
-    return runInTenantContext(ctx, async (db) => {
+    return recordingStoredObjects(ctx.tenantId, [ingested.pathKey], () => runInTenantContext(ctx, async (db) => {
         const entry = await CostEntryRepository.getById(db, ctx, costEntryId);
         if (!entry) throw codedNotFound('COST_ENTRY_NOT_FOUND', 'That cost entry was not found.');
 
@@ -1261,7 +1316,7 @@ export async function uploadCostInvoice(
         });
 
         return toDto(updated);
-    });
+    }));
 }
 
 /**

@@ -67,10 +67,6 @@ const ALLOWLIST: Readonly<Record<string, string>> = {
         'decide where to send somebody who already has one, and renders nothing ' +
         'about them — so a suspended account is routed onward and met by the ' +
         'gate on whatever it was routed to.',
-    'src/app/start/page.tsx':
-        'Onboarding. Renders no existing farm or person data; a suspended ' +
-        'account has nothing here to be shown, and the writes it leads to are ' +
-        'refused by the API, which IS checked (#1652).',
     'src/app/no-tenant/page.tsx':
         'Informational, for an account with no membership. It shows the signed-in ' +
         'email and a sign-out button, both of which a suspended person needs ' +
@@ -79,11 +75,6 @@ const ALLOWLIST: Readonly<Record<string, string>> = {
         'A router, not a surface: it resolves the session to pick a tenant and ' +
         'redirects into `/t/{slug}`, where the gate runs. Renders no data of its ' +
         'own, so gating it would only move the same redirect one hop earlier.',
-    'src/app/accept-terms/page.tsx':
-        'Consent capture, which an unconsented session is HELD at by the Edge. ' +
-        'Renders no farm or person data, and `POST /api/auth/accept-terms` is ' +
-        'checked since #1652 — so a suspended account can read the terms and ' +
-        'cannot record acceptance.',
     'src/app/invite/[token]/page.tsx':
         'An invite PREVIEW, which proceeds for a suspended account by the same ' +
         'owner ruling that covers the API preview halves (#1652): the ruling was ' +

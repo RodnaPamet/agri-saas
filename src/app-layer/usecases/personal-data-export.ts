@@ -25,13 +25,17 @@
  * erased is a promise broken one way and a column erased but not exported is
  * data destroyed without ever being shown. `personal-data-registry-complete`
  * derives the population from the DMMF, so a new tenantless model carrying a
- * person id cannot slip past unclassified.
+ * person id cannot slip past unclassified. The tenant-scoped half
+ * (`TENANT_SCOPED_PERSONAL_DATA`, 2026-12-22) is classified the same way, and
+ * its `exported` entries are read here: the assistant conversations, with
+ * their turns decrypted per farm, the keywords followed and the notification
+ * settings.
  *
  * ## What is deliberately NOT here
  *
- *   - **Farm records.** 49 of the 67 person-naming columns sit on tenant-scoped
- *     models — a journal entry, a task someone closed. The person's name there
- *     is authorship; the record belongs to a farm with its own retention duty
+ *   - **Farm records.** Most tenant-scoped person columns are authorship — a
+ *     journal entry, a task someone closed. The person's name there is
+ *     authorship; the record belongs to a farm with its own retention duty
  *     (БАБХ ДНЕВНИК), and a farmer's own compliance diary is not theirs to take
  *     away from the farm. The privacy notice states this boundary rather than
  *     leaving it implicit.
@@ -47,10 +51,18 @@ import { readContentPerTenant, readableOrNull } from '@/lib/db/per-tenant-conten
 import prisma from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
 import { RAW_POSITION_RETENTION_DAYS } from '@/lib/machines/fleet-view';
+import { USAGE_EVENT_RETENTION_DAYS } from '@/app-layer/telemetry/usage-events';
+import { FARM_DIARY_RETENTION_YEARS } from '@/lib/privacy/farm-retention';
 import { EXPORTED_MODELS } from '@/lib/privacy/personal-data-registry';
 
 /** How many rows per collection. Bounded — see `takeNote` below. */
 const PER_COLLECTION_LIMIT = 1000;
+
+/**
+ * Assistant turns per farm, newest kept. Higher than the row limit because one
+ * conversation is many turns and the text is what the person is asking for.
+ */
+const ASSISTANT_TURN_LIMIT_PER_FARM = 5000;
 
 /**
  * Every collection is bounded at 1000 rows.
@@ -121,7 +133,26 @@ export interface PersonalDataExport {
      * export quietly narrower than the database.
      */
     readonly assistantMemory: ExportCollection<Record<string, unknown>>;
+    /**
+     * Their conversations with the assistant, each with its turns, across every
+     * farm. The turns come from each farm's own context because the text is
+     * encrypted under that farm's key.
+     *
+     * A conversation they deleted is listed with `deletedAt` and no text, the
+     * way a forgotten memory point is.
+     */
+    readonly assistantConversations: ExportCollection<Record<string, unknown>>;
+    /** Keywords they follow, and how they asked to be notified, per farm. */
+    readonly followedKeywords: ExportCollection<Record<string, unknown>>;
+    readonly notificationPreferences: ExportCollection<Record<string, unknown>>;
     readonly organisationMemberships: ExportCollection<Record<string, unknown>>;
+    /**
+     * The farms they are or were a member of: the farm's name, their role and
+     * status, when they joined and left, and the certificate numbers and
+     * agronomist they recorded there. Erasure clears those three fields and
+     * ends the membership, so this is the only copy they can take with them.
+     */
+    readonly farmMemberships: ExportCollection<Record<string, unknown>>;
     readonly featureCohorts: ExportCollection<Record<string, unknown>>;
     /**
      * Direct messages — P8.1 (#2795). Four collections, one per registry
@@ -163,22 +194,46 @@ const NOT_INCLUDED: readonly string[] = [
     'Farm records you authored (journal entries, tasks, parcels). These belong to '
     + 'the farm, which has its own retention duties, and are available from the farm '
     + 'rather than from your own account.',
-    'Credentials and sessions (sign-in links, password reset tokens, OAuth tokens). '
-    + 'These are deleted when you delete your account and are never exported, '
-    + 'because a copy of a credential in a file is a risk to you.',
+    'Credentials (sign-in links, password reset tokens, OAuth tokens, two-factor '
+    + 'secrets). These are deleted when you delete your account and are never '
+    + 'exported, because a copy of a credential in a file is a risk to you. '
+    + 'Sessions are a separate line below.',
     'Blocks that other people have made against you. Social blocks are silent by '
     + 'design, in both directions.',
     'Platform and organisation audit trails. These record actions by and about '
     + 'several people, so a copy would disclose other people\'s activity.',
+    `The spray diary kept from a deleted farm. It is one encrypted document, kept `
+    + `${FARM_DIARY_RETENTION_YEARS} years after that farm was deleted. It can carry the producer's name, address and `
+    + `registration numbers, the certificate number of whoever did a treatment, and the `
+    + `agronomist's name and certificate number. We cannot search it by person, so write `
+    + `to us if you owned or worked in a farm that was deleted.`,
+    // 2026-12-22 — tenant-scoped rows that exist because of the person and are
+    // deleted with the account, but are not copied here.
+    'Your sessions and devices: sign-in sessions (IP address, browser, last '
+    + 'activity) and the push tokens of your devices. You can see and end them '
+    + 'under «Моите устройства». When you delete your account the push tokens are '
+    + 'deleted, and each session is ended and its IP address and browser removed; '
+    + 'the ended session row itself is kept.',
+    'The notifications in your bell, your read markers and the tasks you follow, '
+    + 'inside each farm. They repeat events recorded elsewhere, are shown in the '
+    + 'app, and are deleted when you delete your account.',
+    `Product usage events: which screens and actions were used. They are `
+    + `deleted ${USAGE_EVENT_RETENTION_DAYS} days after they were recorded, `
+    + `whether or not you delete your account.`,
+    'AI usage accounting: which AI feature was used and how many tokens it '
+    + 'cost, kept for the farm\'s AI budget. Your name is removed from these '
+    + 'records when you delete your account; the totals stay.',
     // #2840, owner ruling 2026-11-08: metadata plus this line, rather than the
     // bytes or a signed URL per attachment. The response is ONE JSON document
     // and `PER_COLLECTION_LIMIT` bounds rows rather than megabytes, so bytes
     // would make the export a different artefact. Naming the omission is what
     // Art 15 requires; a silent one would be the worse answer.
-    'The image files attached to your messages. Each message below lists its '
-    + 'photograph\'s type, size and digest, and the photographs themselves stay '
-    + 'in the conversation they were sent to rather than being copied into this '
-    + 'file. Open the conversation to save one.',
+    'The image files and voice notes attached to your messages and channel posts. '
+    + 'Each one below lists its type, size and digest (and a voice note its length), '
+    + 'and the files themselves stay in the conversation or channel they were sent '
+    + 'to rather than being copied into this file. They are removed when your '
+    + 'account is erased, so open the conversation or channel to save any you want '
+    + 'to keep before then.',
     /*
      * #2969, owner ruling 2026-11-13 — "positions: rely on the 30-day sweep;
      * WorkedParcel: retain". The issue offered three options and this is
@@ -235,6 +290,11 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             // processing, and to which wording. Their own decision.
             aiConsentAt: true,
             aiConsentVersion: true,
+            aiExtraDataConsentAt: true,
+            aiExtraDataConsentVersion: true,
+            // The same for their voice (#3902).
+            voiceConsentAt: true,
+            voiceConsentVersion: true,
             suspendedAt: true,
             createdAt: true,
             updatedAt: true,
@@ -296,6 +356,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         promotionLeads,
         assistantMemory,
         orgMemberships,
+        farmMemberships,
         cohorts,
         conversationsIOpened,
         conversationMemberships,
@@ -307,6 +368,9 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         channelPostMentions,
         referralCodes,
         referralAttributions,
+        assistantConversations,
+        followedKeywords,
+        notificationPreferences,
     ] = await Promise.all([
         // At most one row — `userId` is `@unique` — but returned as a
         // collection so the envelope has one shape for every model and a
@@ -330,6 +394,9 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
                 // told, which Art 16 entitles a notifier to know, and it is
                 // explicitly NOT the triage clock (P5.8).
                 alertedAt: true,
+                // Whether, and when, we told them the decision (#3848).
+                outcomeNotifiedAt: true, outcomeAttempts: true,
+                outcomeLastAttemptAt: true, outcomeFailedAt: true,
             },
             orderBy: { createdAt: 'desc' },
             take,
@@ -396,7 +463,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
                 // know what is held, and the Art 17 statement of reasons
                 // already told them; withholding it from the export would
                 // be quieter about our own action than about theirs.
-                removedByModerationAt: true, createdAt: true,
+                removedByModerationAt: true, hiddenForSuspensionAt: true, createdAt: true,
             },
             orderBy: { createdAt: 'desc' },
             take,
@@ -506,6 +573,18 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             orderBy: { createdAt: 'desc' },
             take,
         }),
+        prisma.tenantMembership.findMany({
+            where: { userId },
+            select: {
+                id: true, tenantId: true, role: true, status: true,
+                createdAt: true, invitedAt: true, deactivatedAt: true,
+                applicatorCertNo: true, agronomistCertNo: true, agronomistName: true,
+                entraGateDeniedAt: true,
+                tenant: { select: { name: true } },
+            },
+            orderBy: { createdAt: 'desc' },
+            take,
+        }),
         prisma.featureFlagCohortMember.findMany({
             where: { userId },
             select: { id: true, cohortKey: true, createdAt: true },
@@ -537,9 +616,12 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             // Their own side of each conversation, read cursor included. The
             // counterparty's participant row is NOT here — it is somebody
             // else's membership, and the RLS policy would not admit it either.
+            // `farmTenantId` (2026-12-22) is the farm they spoke AS there,
+            // which the counterparty is shown by name — so it is part of
+            // what is held about them in that conversation.
             select: {
                 id: true, conversationId: true, joinedAt: true,
-                lastReadAt: true, leftAt: true,
+                lastReadAt: true, leftAt: true, farmTenantId: true,
             },
             orderBy: { joinedAt: 'desc' },
             take,
@@ -700,6 +782,31 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             select: { id: true, createdAt: true },
             take,
         }),
+        // Metadata only; the turns are encrypted under each farm's key and are
+        // read below.
+        prisma.assistantConversation.findMany({
+            where: { userId },
+            select: {
+                id: true, tenantId: true, startedAt: true, lastTurnAt: true,
+                deletedAt: true,
+                // Whether and when we drew memory points from it.
+                extractedAt: true,
+            },
+            orderBy: { lastTurnAt: 'desc' },
+            take,
+        }),
+        prisma.userInterest.findMany({
+            where: { userId },
+            select: { id: true, tenantId: true, keyword: true, createdAt: true },
+            orderBy: { createdAt: 'desc' },
+            take,
+        }),
+        prisma.userNotificationPreference.findMany({
+            where: { userId },
+            select: { id: true, tenantId: true, delivery: true, createdAt: true },
+            orderBy: { createdAt: 'desc' },
+            take,
+        }),
     ]);
 
     logger.info('personal-data-export.produced', {
@@ -748,6 +855,40 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         requestMessage: leadMessages.get(lead.id) ?? null,
     }));
 
+    // The turns, oldest first, per farm for the key's sake — the lead messages'
+    // reason. Bounded per farm, and `truncated` below says when the bound was hit.
+    const turnsByConversation = new Map<string, Record<string, unknown>[]>();
+    let turnsTruncated = false;
+    const live = assistantConversations.filter((c) => c.deletedAt === null);
+    if (live.length > 0) {
+        for (const turn of await readContentPerTenant(live, async (db, ids) => {
+            const turns = await db.assistantTurn.findMany({
+                where: { conversationId: { in: ids } },
+                select: {
+                    id: true, conversationId: true, role: true, content: true, createdAt: true,
+                },
+                orderBy: { createdAt: 'desc' },
+                take: ASSISTANT_TURN_LIMIT_PER_FARM,
+            });
+            if (turns.length >= ASSISTANT_TURN_LIMIT_PER_FARM) turnsTruncated = true;
+            return turns;
+        })) {
+            const list = turnsByConversation.get(turn.conversationId) ?? [];
+            list.unshift({
+                role: turn.role,
+                text: readableOrNull(
+                    turn.content, 'personalDataExport.assistantConversations', turn.id,
+                ),
+                createdAt: turn.createdAt,
+            });
+            turnsByConversation.set(turn.conversationId, list);
+        }
+    }
+    const conversationsWithTurns = assistantConversations.map((c) => ({
+        ...c,
+        turns: turnsByConversation.get(c.id) ?? [],
+    }));
+
     return {
         exportedAt: new Date().toISOString(),
         notIncluded: NOT_INCLUDED,
@@ -778,7 +919,18 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         insuranceLeads: collection(insuranceLeads as Record<string, unknown>[]),
         promotionLeads: collection(promotionLeadsWithMessage as Record<string, unknown>[]),
         assistantMemory: collection(assistantMemory as Record<string, unknown>[]),
+        assistantConversations: {
+            rows: conversationsWithTurns as Record<string, unknown>[],
+            truncated: assistantConversations.length >= take || turnsTruncated,
+        },
+        followedKeywords: collection(followedKeywords as Record<string, unknown>[]),
+        notificationPreferences: collection(
+            notificationPreferences as Record<string, unknown>[],
+        ),
         organisationMemberships: collection(orgMemberships as Record<string, unknown>[]),
+        farmMemberships: collection(
+            farmMemberships.map(({ tenant, ...m }) => ({ ...m, farmName: tenant.name })) as Record<string, unknown>[],
+        ),
         featureCohorts: collection(cohorts as Record<string, unknown>[]),
         referralCode: collection(referralCodes as Record<string, unknown>[]),
         referredRegistration: collection(referralAttributions as Record<string, unknown>[]),
