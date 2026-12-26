@@ -103,6 +103,8 @@ interface AppShellProps {
     operator?: boolean;
     /** Whether this person has the assistant on the website (#3903). */
     assistant?: boolean;
+    /** Whether they have their past conversations with it (`assistant.memory`). */
+    assistantMemory?: boolean;
     children: React.ReactNode;
 }
 
@@ -134,6 +136,7 @@ export function AppShell({
     variant = 'tenant',
     operator = false,
     assistant = false,
+    assistantMemory = false,
     children,
 }: AppShellProps) {
     const farmSlug = useParams()?.tenantSlug;
@@ -305,7 +308,13 @@ export function AppShell({
             {/* Beside the pages and not inside one: the conversation goes on
                 while the person moves between them (#3903). */}
             {hasAssistant && (
-                <AssistantPanel key={farmSlug} farmSlug={farmSlug} open={assistantOpen} onClose={closeAssistant} />
+                <AssistantPanel
+                    key={farmSlug}
+                    farmSlug={farmSlug}
+                    open={assistantOpen}
+                    onClose={closeAssistant}
+                    memory={assistantMemory}
+                />
             )}
 
             {/* One-thumb mobile navigation — a fixed bottom-tab bar for the

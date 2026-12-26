@@ -375,7 +375,7 @@ Evidence → retention elapsed → Archived (isArchived=true)
 | Job | Grace Period | Audit Event | Scope |
 |---|---|---|---|
 | `runRetentionSweep` | — | `DATA_EXPIRED` | Per-tenant |
-| `purgeSoftDeletedOlderThan` | 90 days (default) | `DATA_PURGED` | Per-tenant, all 12 models |
+| `purgeSoftDeletedOlderThan` | 90 days (default) | `DATA_PURGED` | Per-tenant, all 12 models; public-page images are left to `farm-media-retention` |
 | `purgeExpiredEvidenceOlderThan` | 365 days (default) | `DATA_PURGED` | Per-tenant |
 
 All jobs support `dryRun: true` for preview without side effects.

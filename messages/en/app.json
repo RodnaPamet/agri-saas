@@ -6317,10 +6317,12 @@
             "emptyTitle": "No conversations recorded",
             "emptyBody": "When you talk to Agrent, the conversation will appear here and you will be able to delete it.",
             "noOpening": "(conversation with no question)",
-            "meta": "{date} · {turns} turns",
+            "meta": "{date} · {turns, plural, one {# turn} other {# turns}}",
             "delete": "Delete",
             "deleted": "Conversation deleted",
+            "deletedNamed": "Conversation deleted: “{opening}”",
             "undo": "Undo",
+            "notDeleted": "The conversation was not deleted. Try again.",
             "deleteAll": "Delete all",
             "deleteAllConfirmTitle": "Delete all conversations?",
             "deleteAllConfirmBody": "Agrent will forget every conversation below and will not be able to look back through them. This cannot be undone. The remembered points are kept.",
@@ -6817,7 +6819,8 @@
         "filter": {
             "type": "Type",
             "status": "Status",
-            "crop": "Culture"
+            "crop": "Culture",
+            "date": "Date"
         },
         "measure": {
             "COUNT": "Count",
@@ -9611,6 +9614,21 @@
         "open": "Open Agrent",
         "close": "Close",
         "newConversation": "New conversation",
+        "past": {
+            "back": "Back to the conversation",
+            "hint": "Every conversation you have had with Agrent, across all your farms. Choose one to read it and continue it.",
+            "loading": "Loading…",
+            "listFailed": "The conversations could not be loaded.",
+            "openFailed": "The conversation could not be opened.",
+            "retry": "Try again",
+            "current": "Open now",
+            "fromFarm": "Farm: {farm}",
+            "otherFarm": "This conversation is about the farm “{farm}” and can only be continued there. Here you can read it or start a new one.",
+            "notContinued": "The earlier conversation can no longer be continued. This is a new one, and Agrent does not see what was said in the earlier one.",
+            "unreadable": "(this turn cannot be read)",
+            "earlierQuestion": "(an earlier question)",
+            "earlierLeftOut": "The earlier turns of this conversation are not shown."
+        },
         "question": "Question",
         "placeholder": "Ask about the farm…",
         "send": "Ask",
@@ -9630,6 +9648,7 @@
             "interrupted": "The connection dropped before Agrent finished. Try again.",
             "no-answer": "Agrent has no answer to this question.",
             "stopped": "You stopped the answer.",
+            "not-kept": "The answer was not kept.",
             "refused": "Agrent could not answer. Try again in a little while."
         },
         "refused": {

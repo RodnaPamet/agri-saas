@@ -1262,6 +1262,14 @@ executorRegistry.register('farm-erasure-sweep', async (payload) => {
     return result;
 });
 
+// ── farm-media-retention ─────────────────────────────────────────────
+
+executorRegistry.register('farm-media-retention', async (payload) => {
+    const { runFarmMediaRetention } = await import('./farm-media-retention');
+    const { result } = await runFarmMediaRetention({ limit: payload.limit, dryRun: payload.dryRun });
+    return result;
+});
+
 // ── dsa-record-retention ─────────────────────────────────────────────
 
 executorRegistry.register('dsa-record-retention', async (payload) => {

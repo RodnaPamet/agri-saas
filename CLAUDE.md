@@ -4556,6 +4556,15 @@ OWNERSHIP (tenant RLS plus an explicit `tenantId`, `domain: farm-media`,
 `STORED`). It is scan-gated and raster-only, and it answers `private, no-cache`.
 Another farm's hash and a made-up one get the same 404.
 
+**An image nothing uses is deleted after 30 days (#3806), once switched on.**
+`farm-media-retention` (daily 04:45 UTC) dates an unused image in
+`FileRecord.unusedSince` and deletes it `FARM_MEDIA_UNUSED_DAYS` later; until
+the flag `farms.unused-media-deletion` is on it only dates and counts. A new
+column that names a `FileRecord` by id goes in its `FILE_REFERENCES`, and any
+new way to put a stored hash on a page must call `assertPublishableMediaHashes`
+in the same transaction: that lock is what stops the job deleting the image
+being saved. Note: `docs/implementation-notes/2026-12-26-unused-farm-media.md`.
+
 **Rollback:** the code before #3802 publishes both columns whatever the consent
 says, so before a revert clear every stored `photoMediaHashes` and the
 `logoMediaHash` of every farm whose `consentTextVersion` is below `v3`. The SQL
