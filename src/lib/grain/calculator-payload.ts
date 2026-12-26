@@ -194,6 +194,8 @@ export function buildCalculatorPayload(result: GrainNetWorthResult): CalculatorD
         // reads as a cost that shrank.
         unallocatedToCrop: result.unallocatedToCrop,
         imputedLandCharge: result.imputedLandCharge,
+        // An estimate of what is not paid yet, so in no net worth above.
+        support: result.support,
         truncated: result.truncated,
     };
 }

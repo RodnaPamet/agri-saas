@@ -5232,7 +5232,12 @@
             "stockUseWithoutParcel": "No parcel",
             "stockUseReplaced": "Replaced by a typed cost",
             "stockUseUnpriced": "No price: {count}. Not in the total. Open the lot and check its price and unit.",
-            "stockUseOtherCurrencies": "In another currency: {currencies}. Not in the total."
+            "stockUseOtherCurrencies": "In another currency: {currencies}. Not in the total.",
+            "supportLabel": "Subsidies",
+            "supportBasis": "{area} dca at {rate} per dca, Ministry of Agriculture ({year}).",
+            "supportBasisConverted": "{area} dca at {rate} per dca, Ministry of Agriculture ({year}), converted to euro.",
+            "supportShared": "The first 300 dca are for the whole farm, and the crops share them by area.",
+            "supportEstimate": "An estimate, by the area of your boundaries. Not in the value or the margin."
         },
         "nav": {
             "ariaLabel": "Grain sections",

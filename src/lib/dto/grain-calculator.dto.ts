@@ -478,6 +478,37 @@ export const CalculatorCashOutLineSchema = z
         description: 'One currency’s worth of money that actually left the bank.',
     });
 
+export const CalculatorSupportSchema = z
+    .object({
+        currency: z.literal('EUR'),
+        /** The crops' sums together, so what the farm gets. */
+        amount: z.number(),
+        crops: z.array(
+            z.object({
+                commodity: z.string(),
+                amount: z.number(),
+                lines: z.array(
+                    z.object({
+                        scheme: z.string(),
+                        label: z.object({ bg: z.string(), en: z.string().optional() }),
+                        campaign: z.number().int(),
+                        amount: z.number(),
+                        /** The decares the sum is for: the crop's own, or its share of the farm's first 300. */
+                        areaDca: z.number(),
+                        perDaEurCents: z.number().int(),
+                        /** The published figure was in leva. */
+                        converted: z.boolean(),
+                        note: z.object({ bg: z.string(), en: z.string().optional() }).nullable(),
+                    }),
+                ),
+            }),
+        ),
+    })
+    .openapi('CalculatorSupport', {
+        description:
+            'What the published support rates come to on the land each crop occupies, in euro. An ESTIMATE beside the net worth and never part of it: eligibility is the paying agency’s decision. The redistributive payment covers the first 300 decares of the whole farm, so the crops share those by area — do not multiply its rate by a crop’s area. A crop with no scheme is absent.',
+    });
+
 export const CalculatorDataSchema = z
     .object({
         /** A full instant — `new Date().toISOString()` at the usecase. */
@@ -521,6 +552,7 @@ export const CalculatorDataSchema = z
             currencies: z.array(z.string()),
         }),
         imputedLandCharge: ImputedLandChargeSchema,
+        support: CalculatorSupportSchema,
         /** True when any batched read hit its cap — the figures cover PART of the farm. */
         truncated: z.boolean(),
     })

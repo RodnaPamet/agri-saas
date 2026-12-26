@@ -95,6 +95,14 @@ export function registerAgroReferencePaths(registry: OpenAPIRegistry): void {
                             kind: z.enum(['area', 'coupled']).optional().openapi({
                                 description: '`area`: paid on every eligible hectare whatever is grown (ОПДУ, the redistributive payment), so it applies to every crop and a `commodity` query returns it too. Absent or `coupled`: coupled support for the crops it names.',
                             }),
+                            firstHa: z.number().int().optional().openapi({
+                                example: 30,
+                                description: 'Paid only on this many hectares of the HOLDING — the whole farm, not each crop. Absent: on all of the area.',
+                            }),
+                            holdingMaxHa: z.number().int().optional().openapi({
+                                example: 600,
+                                description: 'Not paid to a holding larger than this. Absent: no limit.',
+                            }),
                             cite: z.object({
                                 source: z.string(),
                                 page: z.union([z.number(), z.string()]).optional(),

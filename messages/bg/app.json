@@ -5232,7 +5232,12 @@
             "stockUseWithoutParcel": "Без парцел",
             "stockUseReplaced": "Заменено от въведен разход",
             "stockUseUnpriced": "Без цена: {count}. Не е в сумата. Отворете партидата и проверете цената и мярката.",
-            "stockUseOtherCurrencies": "В друга валута: {currencies}. Не е в сумата."
+            "stockUseOtherCurrencies": "В друга валута: {currencies}. Не е в сумата.",
+            "supportLabel": "Субсидии",
+            "supportBasis": "{area} дка по {rate} на дка, по МЗХ ({year}).",
+            "supportBasisConverted": "{area} дка по {rate} на дка, по МЗХ ({year}), превалутирано.",
+            "supportShared": "Първите 300 дка са за цялото стопанство и се делят между културите по площ.",
+            "supportEstimate": "Ориентировъчно, по площта от очертанията. Не влиза в стойността и маржа."
         },
         "nav": {
             "ariaLabel": "Зърнени раздели",
