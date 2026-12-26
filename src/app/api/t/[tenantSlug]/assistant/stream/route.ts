@@ -75,6 +75,7 @@ import {
     openableMessages,
     openablePageForms,
     openableProposals,
+    offersFiles,
     opensSeveralForms,
 } from '@/app-layer/ai/assistant/openable-proposals';
 import { openRecordOf } from '@/app-layer/ai/assistant/open-record';
@@ -210,6 +211,7 @@ export const POST = withApiErrorHandling(
         const messages = openableMessages(req.headers.get(OPENABLE_PROPOSALS_HEADER));
         const pageForms = pageFormsFor(ctx, openablePageForms(req.headers.get(OPENABLE_PROPOSALS_HEADER)));
         const severalForms = opensSeveralForms(req.headers.get(OPENABLE_PROPOSALS_HEADER));
+        const files = offersFiles(req.headers.get(OPENABLE_PROPOSALS_HEADER));
         // And whether it can open a screen we name — #3897.
         const opens = screenClient(req.headers.get(OPENABLE_SCREENS_HEADER)) ?? undefined;
         const screens = opens ? screensToName(ctx) : undefined;
@@ -348,7 +350,7 @@ export const POST = withApiErrorHandling(
                         const loop = await runToolLoop(
                             {
                                 ctx,
-                                access: { farmData, proposals, changes, messages, pageForms, openRecord, severalForms, screens, opens },
+                                access: { farmData, proposals, changes, messages, pageForms, openRecord, severalForms, files, screens, opens },
                                 send,
                                 complete: (messages, tools) =>
                                     completeWithRouting(ctx, 'copilot-chat', {
@@ -424,7 +426,8 @@ export const POST = withApiErrorHandling(
                             promotions: loop.promotions,
                             proposal: loop.proposal,
                             proposals: loop.proposals,
-                            document: loop.document,
+                            documents: loop.documents,
+                            severalDocuments: files,
                             open: loop.open,
                             choices: loop.choices,
                         });

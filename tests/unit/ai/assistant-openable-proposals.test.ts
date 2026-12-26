@@ -121,6 +121,6 @@ describe('a proposal the app cannot open', () => {
 
     it('leaves every tool that prepares nothing alone', () => {
         const readers = Object.keys(ASSISTANT_TOOLS).filter((n) => !ASSISTANT_TOOLS[n]!.proposes).sort();
-        expect(toolDefs({ farmData: true, proposals: [], screens: ASSISTANT_SCREENS }).map((d) => d.name).sort()).toEqual(readers);
+        expect(toolDefs({ farmData: true, proposals: [], files: true, screens: ASSISTANT_SCREENS }).map((d) => d.name).sort()).toEqual(readers);
     });
 });

@@ -37,9 +37,8 @@ import { randomUUID } from 'node:crypto';
 import { endingEvent } from './endings';
 import { mergeLinks, type AssistantLink } from './links';
 import type { AssistantProposal, PreparedProposal } from './propose';
-import type { DiaryDocumentOffer } from './documents';
 import type { ScreenTarget } from './open-screen';
-import { preparesForm, runTool, toolDefs, type AssistantPromotionBlock, type ToolAccess } from './tools';
+import { preparesForm, runTool, toolDefs, type AssistantPromotionBlock, type DocumentOffer, type ToolAccess } from './tools';
 import { sseFormat, type AssistantStreamEvent } from './stream-events';
 import type { HaltCode } from '../safety/refusal-codes';
 import type { AiCompletion, AiMessage } from '../provider/types';
@@ -57,6 +56,9 @@ export const MAX_TOOL_CALLS = 4;
  * Only for an app that shows several; any other keeps the one cap.
  */
 export const MAX_PREPARED_FORMS = 8;
+
+/** Buttons under one answer. More is a list, and «Документи» is the list. */
+export const MAX_DOCUMENTS = 4;
 
 /** What the model is told about a call that was over the budget. */
 const NOT_RUN =
@@ -102,11 +104,10 @@ export interface ToolLoopResult {
      */
     readonly proposals: readonly PreparedProposal[];
     /**
-     * The LAST download offered this turn (#3158), last-call-wins like
-     * `proposal`: one button, not a choice between documents the assistant
-     * could not decide between itself.
+     * Every download offered this turn, in order and once each (#3158, #3900):
+     * «дневника за 2026» is two campaigns, and the person takes theirs.
      */
-    readonly document: DiaryDocumentOffer | null;
+    readonly documents: readonly DocumentOffer[];
     /**
      * The LAST screen opened this turn (#3897), and the places to choose
      * between when several records matched. Never both: the later call replaces
@@ -209,7 +210,7 @@ export async function runToolLoop(
     const proposals: PreparedProposal[] = [];
     let formsMade = 0;
     let readsMade = 0;
-    let document: DiaryDocumentOffer | null = null;
+    const documents = new Map<string, DocumentOffer>();
     let open: ScreenTarget | null = null;
     let choices: readonly ScreenTarget[] = [];
     let readStrangersText = false;
@@ -351,7 +352,7 @@ export async function runToolLoop(
                     proposals.push({ id: randomUUID(), ...proposal });
                 }
             }
-            if (outcome.document) document = outcome.document;
+            for (const offer of outcome.documents ?? []) documents.set(JSON.stringify(offer), offer);
             if (outcome.open || outcome.choices) {
                 open = outcome.open ?? null;
                 choices = outcome.choices ?? [];
@@ -458,7 +459,7 @@ export async function runToolLoop(
         links: mergeLinks(linkGroups),
         proposal,
         proposals,
-        document,
+        documents: [...documents.values()].slice(0, MAX_DOCUMENTS),
         open: open !== null && readStrangersText ? { ...open, mode: 'tap' } : open,
         choices,
         truncatedAny,

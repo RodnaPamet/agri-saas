@@ -265,7 +265,7 @@ async function delivered(loop: Loop): Promise<Pick<Seen, 'reply' | 'forms' | 'op
         promotions: loop.promotions,
         proposal: loop.proposal,
         proposals: loop.proposals,
-        document: loop.document,
+        documents: loop.documents,
         open: loop.open,
         choices: loop.choices,
     });
@@ -295,7 +295,7 @@ async function ask(c: ActionCase, completeWith: (ctx: RequestContext) => Complet
             ctx,
             access: {
                 farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, messages: MESSAGE_TARGETS,
-                pageForms: PAGE_FORMS, severalForms: true, screens: screensToName(ctx), opens: 'web', openRecord: openRecordOf(page),
+                pageForms: PAGE_FORMS, severalForms: true, files: true, screens: screensToName(ctx), opens: 'web', openRecord: openRecordOf(page),
             },
             send: () => undefined,
             complete: (messages, tools) => {

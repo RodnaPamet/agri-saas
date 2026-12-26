@@ -37,6 +37,8 @@ const COVERED_BY: Record<string, readonly [string, string]> = {
     search_past_conversations: ['предишните Ви разговори', 'earlier conversations'],
     list_journal_entries: ['дневник', 'diary'],
     offer_diary_document: ['дневник', 'diary'],
+    // A saved document's name never comes back to the model: only that it was found.
+    offer_file: ['записите на стопанството', 'farm\'s records'],
     list_cost_entries: ['разходи', 'costs'],
     list_exchange_listings: ['обявите в „Борса“', 'listings in “Exchange”'],
     list_blocks: ['блокове и складове', 'blocks and stores'],
@@ -76,7 +78,7 @@ describe('without the second switch', () => {
     });
 
     it('with it, toolDefs offers every registered tool', () => {
-        expect(toolDefs({ farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, messages: MESSAGE_TARGETS, pageForms: PAGE_FORMS, screens: ASSISTANT_SCREENS }).map((d) => d.name).sort()).toEqual(names);
+        expect(toolDefs({ farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, messages: MESSAGE_TARGETS, pageForms: PAGE_FORMS, files: true, screens: ASSISTANT_SCREENS }).map((d) => d.name).sort()).toEqual(names);
     });
 });
 

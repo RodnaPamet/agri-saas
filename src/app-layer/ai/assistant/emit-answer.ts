@@ -34,7 +34,7 @@ import { sseFormat, type AssistantStreamEvent } from './stream-events';
 import { scanEgress } from '../safety/egress-scan';
 import type { AssistantLink } from './links';
 import type { AssistantProposal, PreparedProposal } from './propose';
-import type { DiaryDocumentOffer } from './documents';
+import type { DocumentOffer } from './tools';
 import type { ScreenTarget } from './open-screen';
 import type { AssistantPromotionBlock } from './tools';
 import { logger } from '@/lib/observability';
@@ -63,8 +63,10 @@ export async function emitAnswer(
         proposal?: AssistantProposal | null;
         /** Every prepared form, for an app that shows several (#3890). */
         proposals?: readonly PreparedProposal[];
-        /** A ДНЕВНИК download (#3158). Server-built; nothing is generated until tapped. */
-        document?: DiaryDocumentOffer | null;
+        /** The downloads (#3158, #3900). Server-built; nothing is generated until tapped. */
+        documents?: readonly DocumentOffer[];
+        /** The app shows any file, and several (`offersFiles`). Without it only one ДНЕВНИК is sent. */
+        severalDocuments?: boolean;
         /** The screen to open, or the ones to choose between (#3897). Server-built. */
         open?: ScreenTarget | null;
         choices?: readonly ScreenTarget[];
@@ -98,7 +100,9 @@ export async function emitAnswer(
     const links = meta.links ?? [];
     const proposal = meta.proposal ?? null;
     const proposals = meta.proposals ?? [];
-    const document = meta.document ?? null;
+    const documents = meta.documents ?? [];
+    // For the builds that know one button and three kinds: the last of those.
+    const document = documents.filter((offer) => offer.kind !== 'file').at(-1) ?? null;
     const open = meta.open ?? null;
     const choices = meta.choices ?? [];
     const promotions = meta.promotions ?? [];
@@ -115,7 +119,7 @@ export async function emitAnswer(
             ...proposals.map((p) => JSON.stringify(p.draft)),
             // The offer's LABEL names a block from the farm's own data, so it
             // is outgoing text by the link label's route.
-            ...(document ? [document.label] : []),
+            ...documents.map((offer) => offer.label),
             // A screen's label names a record of the farm, by the same route.
             ...(open ? [open.label] : []),
             ...choices.map((choice) => choice.label),
@@ -149,6 +153,7 @@ export async function emitAnswer(
         ...(proposal ? { proposal } : {}),
         ...(proposals.length > 0 ? { proposals } : {}),
         ...(document ? { document } : {}),
+        ...(meta.severalDocuments && documents.length > 0 ? { documents } : {}),
         ...(open ? { open } : {}),
         ...(choices.length > 0 ? { choices } : {}),
         // Absent rather than empty, as `links`.

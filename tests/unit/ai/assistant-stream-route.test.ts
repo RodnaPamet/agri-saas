@@ -989,7 +989,7 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
                 pageContext: { route: '/t/[tenantSlug]/journal', filters: { status: 'DRAFT' } },
             },
             {
-                'X-Agrent-Proposals': [
+                'X-Agrent-Proposals': ['files',
                     ...PROPOSAL_KINDS,
                     ...CHANGE_SUBJECTS.map((s) => `change.${s}`),
                     ...MESSAGE_TARGETS.map((t) => `message.${t}`),

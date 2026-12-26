@@ -74,6 +74,15 @@ export function opensSeveralForms(header: string | null): boolean {
     return header !== null && namesIn(header).has(SEVERAL_FORMS);
 }
 
+/**
+ * The word that says the app offers any file for download, and several of them
+ * under one answer (#3900). Without it an app has only the ДНЕВНИК's button.
+ */
+export const OFFERED_FILES_WORD = 'files';
+export function offersFiles(header: string | null): boolean {
+    return header !== null && namesIn(header).has(OFFERED_FILES_WORD);
+}
+
 /** The web forms the app can open filled: `page_form.machine`, `page_form.contract` (#3891). */
 export function openablePageForms(header: string | null): readonly PageFormName[] {
     if (header === null) return [];

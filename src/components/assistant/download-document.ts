@@ -3,7 +3,7 @@ import type { Refused } from '@/components/assistant/RefusalNotice';
 import { readRefusal } from '@/lib/api-client';
 import { parseContentDispositionFilename } from '@/lib/http/content-disposition';
 
-type OfferedDocument = NonNullable<AssistantAnswerEvent['document']>;
+export type OfferedDocument = NonNullable<AssistantAnswerEvent['documents']>[number];
 
 /** The document's own route, as its page calls it. */
 export function requestFor(farmSlug: string, document: OfferedDocument): [string, RequestInit] {
@@ -22,6 +22,8 @@ export function requestFor(farmSlug: string, document: OfferedDocument): [string
             ];
         case 'treatment':
             return [`${farm}/journal/treatments/${encodeURIComponent(document.treatmentGroupId)}/farm-record`, {}];
+        case 'file':
+            return [`${farm}${document.path}`, { method: document.method }];
     }
 }
 
@@ -35,7 +37,7 @@ export async function downloadOffered(farmSlug: string, offered: OfferedDocument
         const file = URL.createObjectURL(await res.blob());
         const link = document.createElement('a');
         link.href = file;
-        link.download = parseContentDispositionFilename(res.headers.get('Content-Disposition')) ?? 'dnevnik.pdf';
+        link.download = parseContentDispositionFilename(res.headers.get('Content-Disposition')) ?? (offered.kind === 'file' ? 'agrent' : 'dnevnik.pdf');
         document.body.appendChild(link);
         link.click();
         link.remove();
