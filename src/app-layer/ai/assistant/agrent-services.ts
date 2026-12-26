@@ -145,6 +145,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
         prepares: [
             { kind: 'task', form: 'задача' },
             { kind: 'task_close', form: 'завършване на задача' },
+            { kind: 'task_comment', form: 'коментар по задача' },
         ],
     },
     {

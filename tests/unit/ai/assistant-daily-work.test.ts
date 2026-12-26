@@ -177,6 +177,41 @@ describe('a record on one parcel', () => {
     });
 });
 
+describe('propose_task_comment', () => {
+    const PUMP = { id: 'w1', title: 'Проверка на помпата', badge: 'OPEN', type: 'task' };
+    const found = (...hits: unknown[]) => getUnifiedSearch.mockReset().mockResolvedValue({ hits });
+
+    it('is what was said, on the task that was named', async () => {
+        found(PUMP);
+        const out = await ask('propose_task_comment', { taskName: 'помпата', body: ' Чакаме част. ' });
+        expect(out.proposal).toEqual({
+            kind: 'task_comment', draft: { body: 'Чакаме част.', chosenTask: { id: 'w1', title: 'Проверка на помпата' } },
+        });
+    });
+
+    it('«напиши тук» is the open task on the screen', async () => {
+        getUnifiedSearch.mockReset();
+        getTask.mockResolvedValue({ title: 'Проверка на помпата', status: 'OPEN' });
+        const out = await runTool(ctx, 'propose_task_comment', JSON.stringify({ onScreen: true, body: 'Чакаме част' }), {
+            farmData: true, proposals: PROPOSAL_KINDS, openRecord: { kind: 'task', id: 'w1' },
+        });
+        expect(out.proposal?.draft).toEqual({ body: 'Чакаме част', chosenTask: { id: 'w1', title: 'Проверка на помпата' } });
+        expect(getUnifiedSearch).not.toHaveBeenCalled();
+    });
+
+    it('asks for what is missing, and keeps what was said', async () => {
+        found(PUMP, { ...PUMP, id: 'w2', title: 'Смяна на помпата' });
+        const two = await ask('propose_task_comment', { taskName: 'помпата', body: 'Чакаме част' });
+        expect(two.proposal).toBeNull();
+        for (const said of ['which open task', 'Смяна на помпата', 'Чакаме част']) expect(two.content).toContain(said);
+        found(PUMP);
+        const empty = await ask('propose_task_comment', { taskName: 'помпата' });
+        expect(empty.proposal).toBeNull();
+        expect(empty.content).toContain('what to write');
+        expect((await ask('propose_task_comment', { taskId: 'w1', body: 'x' })).ok).toBe(false);
+    });
+});
+
 describe('propose_task_close', () => {
     const hit = (id: string, title: string, badge: string, type = 'task') => ({ id, title, badge, type });
     const found = (...hits: unknown[]) => getUnifiedSearch.mockReset().mockResolvedValue({ hits });

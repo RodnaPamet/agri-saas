@@ -47,6 +47,7 @@ const COVERED_BY: Record<string, readonly [string, string]> = {
     propose_change: ['дневник, задачи, разходи, блокове и складове', 'diary, tasks, costs, blocks and stores'],
     propose_task: ['блокове', 'blocks'],
     propose_task_close: ['задачи', 'tasks'],
+    propose_task_comment: ['задачи', 'tasks'],
     propose_field_note: ['блокове', 'blocks'],
     propose_weeds: ['блокове', 'blocks'],
     propose_crop_season: ['блокове', 'blocks'],

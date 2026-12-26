@@ -31,6 +31,7 @@ import {
 } from '@/app-layer/ai/assistant/propose';
 import {
     CreateChannelPostSchema,
+    AddTaskCommentSchema,
     CreateFarmTaskSchema,
     RecordDiaryTreatmentSchema,
     RecordFarmActivitySchema,
@@ -175,7 +176,7 @@ describe('the proposal registry', () => {
     it('the kind set is closed and every kind has a schema', () => {
         expect([...PROPOSAL_KINDS]).toEqual([
             'treatment', 'activity', 'cost', 'stock_receipt', 'task', 'field_note', 'weeds', 'crop_season', 'task_close',
-            'change', 'listing', 'insurance', 'offer_request', 'message', 'page_form',
+            'task_comment', 'change', 'listing', 'insurance', 'offer_request', 'message', 'page_form',
         ]);
         for (const kind of PROPOSAL_KINDS) {
             expect(PROPOSAL_SCHEMAS[kind]).toBeDefined();
@@ -213,6 +214,7 @@ describe('the proposal registry', () => {
             ['weeds', shapeOf(PROPOSAL_SCHEMAS.weeds), shapeOf(CreateWeedObservationSchema)],
             ['crop_season', shapeOf(PROPOSAL_SCHEMAS.crop_season), shapeOf(CreateCropSeasonSchema)],
             ['task_close', shapeOf(PROPOSAL_SCHEMAS.task_close), shapeOf(SetTaskStatusSchema)],
+            ['task_comment', shapeOf(PROPOSAL_SCHEMAS.task_comment), shapeOf(AddTaskCommentSchema)],
             ['listing', shapeOf(PROPOSAL_SCHEMAS.listing), shapeOf(CreateListingSchema)],
             ['insurance', shapeOf(PROPOSAL_SCHEMAS.insurance), shapeOf(CreateInsuranceLeadSchema)],
             ['offer_request', shapeOf(PROPOSAL_SCHEMAS.offer_request), shapeOf(CreatePromotionLeadSchema)],
