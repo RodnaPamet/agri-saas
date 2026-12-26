@@ -8,6 +8,7 @@ import type { Page } from '@playwright/test';
 
 import { sseFormat, type AssistantStreamEvent } from '@/app-layer/ai/assistant/stream-events';
 
+import { agPrisma } from './ag-fixtures';
 import { safeGoto } from './e2e-utils';
 import { enableFlags } from './feature-flag-fixtures';
 import { expect, test } from './fixtures';
@@ -54,7 +55,7 @@ async function agree(page: Page) {
 test.describe('the assistant beside the page', () => {
     let restore: (() => Promise<void>) | undefined;
     test.beforeAll(async () => {
-        restore = await enableFlags('assistant.enabled', 'assistant.web');
+        restore = await enableFlags('assistant.enabled', 'assistant.web', 'assistant.memory');
     });
     test.afterAll(async () => {
         await restore?.();
@@ -106,5 +107,32 @@ test.describe('the assistant beside the page', () => {
         await expect(question(page)).toBeInViewport();
         await page.goBack();
         await expect(question(page)).toHaveCount(0);
+    });
+
+    // The list is in a sheet on a phone, and an open sheet takes the taps from
+    // everything outside it: the rendered tests cannot see that.
+    test('takes a deletion back over the open sheet on a phone @mobile', async ({ authedPage: page, isolatedTenant }) => {
+        const prisma = agPrisma();
+        try {
+            const { tenantId, userId } = await prisma.tenantMembership.findFirstOrThrow({
+                where: { tenant: { slug: isolatedTenant.tenantSlug } },
+            });
+            const turns = [
+                { tenantId, role: 'user', content: 'How much was the fuel?' },
+                { tenantId, role: 'assistant', content: 'Here it is.' },
+            ];
+            await prisma.assistantConversation.create({ data: { tenantId, userId, turns: { create: turns } } });
+        } finally {
+            await prisma.$disconnect();
+        }
+        const talk = page.getByRole('button', { name: /How much was the fuel/ });
+
+        await page.locator('#assistant-toggle').tap();
+        await page.getByRole('button', { name: 'Past conversations' }).tap();
+        await expect(talk).toBeVisible();
+        await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).tap();
+        await expect(talk).toHaveCount(0);
+        await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' }).tap();
+        await expect(talk).toBeVisible();
     });
 });

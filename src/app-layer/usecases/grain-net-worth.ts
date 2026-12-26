@@ -39,6 +39,7 @@ import {
 import { summarizePlannedYield, type PlannedYieldInputRow } from '@/lib/planning/planned-yield';
 import { resolveRentBasis, type RentBasisLease } from '@/lib/grain/rent-basis';
 import { EXCHANGE_CURRENCY } from '@/lib/exchange/currency';
+import { farmSupport, type FarmSupport } from '@/lib/agro/benchmarks/farm-support';
 import { UNKNOWN_RENT_CURRENCY } from '@/lib/grain/cost-metrics';
 import { canonicalCostCurrency, normaliseCostToEur } from '@/lib/grain/currencies';
 import { canConvert, convert } from '@/lib/units/unit-conversion';
@@ -695,6 +696,8 @@ export interface GrainNetWorthResult {
     unallocatedToCrop: GrainUnallocatedToCrop;
     /** See {@link GrainImputedLandCharge}. Beside `cashCostTotal`, never in it. */
     imputedLandCharge: GrainImputedLandCharge;
+    /** The published support on this land. An estimate, and in no net worth. */
+    support: FarmSupport;
     /** True when any batched read hit its cap — the figures below cover
      *  only part of the farm. */
     truncated: boolean;
@@ -2547,6 +2550,10 @@ export async function getGrainNetWorth(
         // makes the conservation visible instead of merely true.
         unallocatedToCrop: finalizeUnallocated(unallocated),
         imputedLandCharge,
+        support: farmSupport(
+            rows.map((r) => ({ commodity: r.commodity, areaHa: r.occupiedAreaHa })),
+            parcelInfos.reduce((sum, p) => sum + p.areaHa, 0),
+        ),
         truncated: fetched.truncated || costRollup.truncated || stockUse.capped,
     };
 }

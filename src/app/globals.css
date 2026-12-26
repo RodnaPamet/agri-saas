@@ -348,6 +348,12 @@ textarea.input { @apply resize-y min-h-[80px]; }
   --icon-brand:  var(--brand-muted);
 }
 
+/* An open sheet or modal turns the body's pointer events off, and a message
+   lying over it inherits that: «Върни» was there and could not be pressed. */
+[data-sonner-toast] {
+  pointer-events: auto;
+}
+
 /* Icon-only button utility — enforces touch target + accessible focus */
 .icon-btn {
   @apply inline-flex items-center justify-center rounded-lg

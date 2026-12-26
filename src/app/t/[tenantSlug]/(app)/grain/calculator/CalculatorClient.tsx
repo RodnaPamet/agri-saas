@@ -121,6 +121,7 @@ import {
     BreakEvenRow,
     CommodityStrip,
     CropStockUse,
+    CropSupportLine,
     ExclusionsCard,
     MarginPerDcaCard,
     marginRefusalCopyKey,
@@ -781,6 +782,7 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
                         row={r}
                         soleCommodityLabel={soleCommodityLabel}
                         replaced={data.stockUse.replacedByTyped.filter((x) => x.commodity === r.commodity)}
+                        support={data.support}
                     />
                 </div>
             ))}
@@ -932,11 +934,13 @@ function CommodityDetailCard({
     row,
     soleCommodityLabel,
     replaced,
+    support,
 }: {
     row: CalculatorRow;
     soleCommodityLabel: string | null;
     /** This crop's used stock that a typed cost stands in for. */
     replaced: CalculatorStockUse['replacedByTyped'];
+    support: CalculatorData['support'];
 }) {
     const { formatDate, formatDateTime } = useDateFormat();
     const t = useTranslations('grainEnums');
@@ -961,6 +965,7 @@ function CommodityDetailCard({
     // farm `areaDca` is 0 while the cost rate is real.
     const areaDca = row.perArea.areaDca;
     const costAreaDca = row.perArea.costAreaDca;
+    const cropSupport = support.crops.find((c) => c.commodity === row.commodity);
     const expectedTonnes = row.standingCropExpectedKg / 1000;
 
     // `cashCostCurrencies` mixes real ISO codes with UNKNOWN_RENT_CURRENCY,
@@ -1311,6 +1316,13 @@ function CommodityDetailCard({
                 // explainRefusal, whose whole job is that an
                 // unrecognised code still explains itself.
                 <p className="text-xs text-content-muted">{refusalText}</p>
+            )}
+            {cropSupport != null && (
+                <CropSupportLine
+                    support={cropSupport}
+                    currency={support.currency}
+                    landDca={costAreaDca}
+                />
             )}
             <div className="flex flex-wrap gap-default text-xs text-content-subtle">
                 <span className="tabular-nums">

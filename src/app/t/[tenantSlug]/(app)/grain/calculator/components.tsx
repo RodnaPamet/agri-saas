@@ -33,6 +33,7 @@ import { DivergingBar } from '@/components/ui/diverging-bar';
 import { cn } from '@/lib/cn';
 
 import type {
+    CalculatorData,
     CalculatorExclusions,
     CalculatorRow,
     CalculatorStockUse,
@@ -210,6 +211,64 @@ function StockUseLine({
                         ))}
                         {children}
                     </dl>
+                </AccordionContent>
+            </AccordionItem>
+        </Accordion>
+    );
+}
+
+/**
+ * «Субсидии» for one crop: the sum, folded to one line until it is opened
+ * (owner, 2026-12-26). Under the crop's result and in none of its figures.
+ * The sums are the server's: only it knows how the farm's first 300 decares
+ * are shared between the crops.
+ */
+export function CropSupportLine({
+    support,
+    currency,
+    landDca,
+}: {
+    support: CalculatorData['support']['crops'][number];
+    currency: string;
+    /** The crop's land. A payment for less of it says why. */
+    landDca: number;
+}) {
+    const tc = useTranslations('grain.calculator');
+    const { formatDecimal } = useNumberFormat();
+    // The code the server sent: these are euro whatever sign the farm uses.
+    const format = (amount: number) => `${formatDecimal(amount, 2)} ${currency}`;
+
+    return (
+        <Accordion type="single" collapsible>
+            <AccordionItem value="support" density="compact">
+                <AccordionTrigger size="sm">
+                    <span className="flex grow items-baseline justify-between gap-tight pr-2">
+                        <span className="text-left">{tc('supportLabel')}</span>
+                        <span className="tabular-nums">{format(support.amount)}</span>
+                    </span>
+                </AccordionTrigger>
+                <AccordionContent size="sm">
+                    <div className="space-y-compact pt-2 text-sm">
+                        {support.lines.map((line) => (
+                            <div key={line.scheme} className="space-y-tight">
+                                {/* The scheme's name and note are the
+                                    Ministry's, published in Bulgarian only. */}
+                                <dl lang="bg">
+                                    <AmountRow label={line.label.bg} amount={format(line.amount)} />
+                                </dl>
+                                <p className="text-xs text-content-muted">
+                                    {tc(line.converted ? 'supportBasisConverted' : 'supportBasis', {
+                                        area: formatDecimal(line.areaDca, 2),
+                                        rate: `${formatDecimal(line.perDaEurCents / 100, 2)} ${currency}`,
+                                        year: String(line.campaign),
+                                    })}{' '}
+                                    {line.note?.bg && <span lang="bg">{line.note.bg}</span>}{' '}
+                                    {line.areaDca < landDca - 0.01 && tc('supportShared')}
+                                </p>
+                            </div>
+                        ))}
+                        <p className="text-xs text-content-muted">{tc('supportEstimate')}</p>
+                    </div>
                 </AccordionContent>
             </AccordionItem>
         </Accordion>

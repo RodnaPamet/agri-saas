@@ -61,6 +61,10 @@ export const SupportRateSchema = z.object({
      * default when absent): paid for the crops it names.
      */
     kind: z.enum(['area', 'coupled']).optional(),
+    /** Paid only on this many hectares of the HOLDING, not of each crop. */
+    firstHa: z.number().int().positive().optional(),
+    /** Not paid at all to a holding larger than this. */
+    holdingMaxHa: z.number().int().positive().optional(),
     cite: Citation,
     /** A caveat shown beside the rate (e.g. "2025 not yet published"). */
     note: Localised.optional(),

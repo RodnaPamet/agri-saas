@@ -1458,6 +1458,16 @@
                   ],
                   "description": "`area`: paid on every eligible hectare whatever is grown (ОПДУ, the redistributive payment), so it applies to every crop and a `commodity` query returns it too. Absent or `coupled`: coupled support for the crops it names."
                 },
+                "firstHa": {
+                  "type": "integer",
+                  "example": 30,
+                  "description": "Paid only on this many hectares of the HOLDING — the whole farm, not each crop. Absent: on all of the area."
+                },
+                "holdingMaxHa": {
+                  "type": "integer",
+                  "example": 600,
+                  "description": "Not paid to a holding larger than this. Absent: no limit."
+                },
                 "cite": {
                   "type": "object",
                   "properties": {
@@ -5373,6 +5383,9 @@
           "imputedLandCharge": {
             "$ref": "#/components/schemas/CalculatorImputedLandCharge"
           },
+          "support": {
+            "$ref": "#/components/schemas/CalculatorSupport"
+          },
           "truncated": {
             "type": "boolean"
           }
@@ -5388,6 +5401,7 @@
           "stockUse",
           "unallocatedToCrop",
           "imputedLandCharge",
+          "support",
           "truncated"
         ],
         "description": "The grain net-worth calculator’s whole answer. Every figure is a number, string, boolean or array thereof — no Decimal and no Date crosses this boundary. Read `truncated` before trusting a total: when it is true the figures cover only part of the farm. Read `unallocatedToCrop` too — the per-commodity rows are short by exactly that amount, so a client showing only rows displays a cost that shrinks when the farmer changes how it spreads."
@@ -6166,6 +6180,112 @@
           "capped"
         ],
         "description": "What left the store as inputs, valued at the lot’s current price. It is a cost of USE and is already inside the crop costs (less `replacedByTyped`), so never add it to them, and never add it to `cashOut`, which is what was PAID."
+      },
+      "CalculatorSupport": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "EUR"
+            ]
+          },
+          "amount": {
+            "type": "number"
+          },
+          "crops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "commodity": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "number"
+                },
+                "lines": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "scheme": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "object",
+                        "properties": {
+                          "bg": {
+                            "type": "string"
+                          },
+                          "en": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "bg"
+                        ]
+                      },
+                      "campaign": {
+                        "type": "integer"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "areaDca": {
+                        "type": "number"
+                      },
+                      "perDaEurCents": {
+                        "type": "integer"
+                      },
+                      "converted": {
+                        "type": "boolean"
+                      },
+                      "note": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "bg": {
+                            "type": "string"
+                          },
+                          "en": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "bg"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "scheme",
+                      "label",
+                      "campaign",
+                      "amount",
+                      "areaDca",
+                      "perDaEurCents",
+                      "converted",
+                      "note"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "commodity",
+                "amount",
+                "lines"
+              ]
+            }
+          }
+        },
+        "required": [
+          "currency",
+          "amount",
+          "crops"
+        ],
+        "description": "What the published support rates come to on the land each crop occupies, in euro. An ESTIMATE beside the net worth and never part of it: eligibility is the paying agency’s decision. The redistributive payment covers the first 300 decares of the whole farm, so the crops share those by area — do not multiply its rate by a crop’s area. A crop with no scheme is absent."
       },
       "CalendarResponse": {
         "type": "object",
@@ -49056,7 +49176,7 @@
       "get": {
         "operationId": "getGrainCalculator",
         "summary": "Grain net-worth calculator",
-        "description": "The whole calculator payload, identical to what the web page renders — both call `buildCalculatorPayload` in `@/lib/grain/calculator-payload`, which is the contract. Top level: `generatedAt`, `seasonId`, `rows`, `farm`, `exclusions`, `unvalued`, `cashOut`, `stockUse`, `unallocatedToCrop`, `imputedLandCharge`, `truncated`. Every field is a number, string, boolean or array thereof — no Decimal, no Date. `unallocatedToCrop` and `imputedLandCharge` sit BESIDE the cost side and must never be folded into a cost line: a spread is conserved across `rows + unallocatedToCrop`, so summing only the rows reports a cost that shrank. `stockUse` is what was used from the store, already inside the crop costs; `cashOut` is what was paid. The same bag appears in both, so the two are never added. Carries a weak ETag and honours `If-None-Match` with a 304. Requires the GRAIN module; a tenant without it gets 403 `module_disabled: GRAIN`.",
+        "description": "The whole calculator payload, identical to what the web page renders — both call `buildCalculatorPayload` in `@/lib/grain/calculator-payload`, which is the contract. Top level: `generatedAt`, `seasonId`, `rows`, `farm`, `exclusions`, `unvalued`, `cashOut`, `stockUse`, `unallocatedToCrop`, `imputedLandCharge`, `support`, `truncated`. Every field is a number, string, boolean or array thereof — no Decimal, no Date. `unallocatedToCrop` and `imputedLandCharge` sit BESIDE the cost side and must never be folded into a cost line: a spread is conserved across `rows + unallocatedToCrop`, so summing only the rows reports a cost that shrank. `stockUse` is what was used from the store, already inside the crop costs; `cashOut` is what was paid. The same bag appears in both, so the two are never added. `support` is what the published support rates come to on each crop’s land; an estimate, in none of the net worths. Carries a weak ETag and honours `If-None-Match` with a 304. Requires the GRAIN module; a tenant without it gets 403 `module_disabled: GRAIN`.",
         "tags": [
           "Grain"
         ],
