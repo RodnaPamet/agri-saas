@@ -851,6 +851,15 @@ describe('opening a screen (#3897)', () => {
         const r = await turn([call('list_promotions')], [open('account.open')]);
         expect(r.open).toMatchObject({ key: 'account.open', mode: 'tap' });
     });
+
+    it('asked for in the same step as the reading, it is the person\'s own request and opens (#3904)', async () => {
+        listPromotionsForAssistant.mockResolvedValue([]);
+        const r = await turn([call('list_promotions'), open('account.open')]);
+        expect(r.open).toMatchObject({ key: 'account.open', mode: 'now' });
+        // And a second one, after the text was read, waits for a press again.
+        expect((await turn([call('list_promotions'), open('account.open')], [open('account.security')])).open)
+            .toMatchObject({ key: 'account.security', mode: 'tap' });
+    });
 });
 
 describe('a form after somebody else’s text (#3891)', () => {

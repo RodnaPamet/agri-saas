@@ -34,6 +34,26 @@ describe('redactForExternal', () => {
         expect(Object.keys(map)).toHaveLength(1);
     });
 
+    it('a record\'s dates and amounts reach the model, and a phone beside them does not (#3904)', () => {
+        const row = JSON.stringify({ due: '2026-12-10T09:00:00.000Z', at: '2026-12-10T09:00:00+02:00', day: '2026-12-10', amount: 18420.55, qty: 1234567.5 });
+        expect(redactForExternal([msg(row)]).messages[0].content).toBe(row);
+        const sent = redactForExternal([msg('На 2026-12-10T09:00 се обади на 0888 123 456 за 18420.55 евро')]).messages[0].content;
+        expect(sent).toBe('На 2026-12-10T09:00 се обади на [PHONE_1] за 18420.55 евро');
+    });
+
+    it('two days written together are both dates', () => {
+        for (const said of ['от 10.11.2026-12.11.2026', '10.11.2026 до 2026-11-12.', '1/12/26, 2/12/26']) {
+            expect(redactForExternal([msg(said)]).messages[0].content).toBe(said);
+        }
+    });
+
+    it('a phone or a coordinate with a dot in it stays hidden', () => {
+        for (const secret of ['0888.12.34.56', '0888-12-34-56', '0888 12.34.56', '359-88-12-3456', '+359 88.12 345', '359.8881234', '(02) 987.65 43', '42.697708', '0888 123.45']) {
+            const { messages: out, map } = redactForExternal([msg(`виж ${secret} там`)]);
+            expect([secret, out[0].content.includes(secret), Object.keys(map).length]).toEqual([secret, false, 1]);
+        }
+    });
+
     it('reuses one placeholder for a repeated value', () => {
         const { messages: out, map } = redactForExternal([
             msg('a@b.com and again a@b.com'),

@@ -56,7 +56,7 @@ export const MACHINES = EVAL_FARM.machines.map((name, i) => ({
 
 const task = (id: string, title: string, day: string) => ({
     id, title, status: 'OPEN', priority: 'P2', description: null, assigneeUserId: null,
-    dueAt: new Date(`${day}T09:00:00.000Z`), dueDate: `${day}T09:00:00.000Z`,
+    dueAt: new Date(`${day}T09:00:00.000Z`),
 });
 export const TASKS = [
     task('task-1', 'Оран на Юг 1', '2026-12-09'),

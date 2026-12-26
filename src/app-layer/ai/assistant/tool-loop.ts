@@ -120,8 +120,8 @@ export interface ToolLoopResult {
     /**
      * The LAST screen opened this turn (#3897), and the places to choose
      * between when several records matched. Never both: the later call replaces
-     * what the earlier one left. A turn that read text written outside the farm
-     * opens nothing by itself, only with a button.
+     * what the earlier one left. After text written outside the farm was read,
+     * nothing opens by itself, only with a button.
      */
     readonly open: ScreenTarget | null;
     readonly choices: readonly ScreenTarget[];
@@ -363,7 +363,9 @@ export async function runToolLoop(
             }
             for (const offer of outcome.documents ?? []) documents.set(JSON.stringify(offer), offer);
             if (outcome.open || outcome.choices) {
-                open = outcome.open ?? null;
+                // Asked for before a stranger's words were read, it is the person's own
+                // request; after them it may be the stranger's, so it waits for a press.
+                open = outcome.open && readBeforeThisRound ? { ...outcome.open, mode: 'tap' } : (outcome.open ?? null);
                 choices = outcome.choices ?? [];
             }
             if (outcome.strangersText) readStrangersText = true;
@@ -470,7 +472,7 @@ export async function runToolLoop(
         proposal,
         proposals,
         documents: [...documents.values()].slice(0, MAX_DOCUMENTS),
-        open: open !== null && readStrangersText ? { ...open, mode: 'tap' } : open,
+        open,
         choices,
         truncatedAny,
         partialAny,

@@ -178,6 +178,11 @@ const PROPOSE_ARGS: Record<string, string> = {
  */
 const ctx = makeRequestContext('EDITOR', { userId: 'u1', tenantId: 't1' });
 
+const JOURNAL_ITEM = {
+    id: 'j1', title: 'Пръскане', type: 'INPUT_APPLICATION', status: 'DONE',
+    treatment: { occurredOn: '2026-10-01', productName: null, blockNames: [] },
+};
+
 describe('assistant tools (#2578)', () => {
     /** A GrainNetWorthResult as `buildCalculatorPayload` really consumes it. */
     const grainResult = (over: Record<string, unknown> = {}) => ({
@@ -370,7 +375,7 @@ describe('assistant tools (#2578)', () => {
                     title: 'Пръскане',
                     type: 'INPUT_APPLICATION',
                     status: 'DONE',
-                    occurredAt: '2026-10-01',
+                    treatment: { occurredOn: '2026-10-01', productName: 'Децис', blockNames: ['Север'] },
                     notes: 'SENSITIVE-NOTES',
                 },
             ],
@@ -379,6 +384,7 @@ describe('assistant tools (#2578)', () => {
         expect(out.content).toContain('Пръскане');
         // The handle `offer_diary_document` takes for one treatment (#3158).
         expect(JSON.parse(out.content).rows[0].treatmentGroupId).toBe('tg_1');
+        expect(JSON.parse(out.content).rows[0]).toMatchObject({ occurredOn: '2026-10-01', product: 'Децис', blocks: ['Север'] });
         expect(out.content).not.toContain('SENSITIVE-NOTES');
         expect(out.links).toEqual([{ route: '/journal/j1', label: 'Пръскане' }]);
     });
@@ -997,11 +1003,11 @@ describe('assistant tools (#2578)', () => {
         // `rows` — a shape the usecase has never returned — while asserting
         // that the tool reported `hasMore` correctly from it.
         ['list_journal_entries', () => listLogEntriesPaginated.mockResolvedValue({
-            items: [{ id: 'j1', title: 'Пръскане' }],
+            items: [JOURNAL_ITEM],
             pageInfo: { nextCursor: 'c', hasNextPage: true },
         })],
         ['list_cost_entries', () => listCostEntries.mockResolvedValue({
-            rows: [{ id: 'c1', category: 'FUEL' }], totalCount: 99, truncated: false,
+            rows: [{ id: 'c1', category: 'FUEL', amount: 1, incurredOn: new Date() }], totalCount: 99, truncated: false,
         } as never)],
         ['list_exchange_listings', () => listActiveListings.mockResolvedValue({
             rows: [], nextCursor: 'cur-1',
@@ -1033,7 +1039,7 @@ describe('assistant tools (#2578)', () => {
         // tools with no error, which is why the first attempt at #2647 was
         // abandoned. `linksFromRows` now unwraps `rows`/`items`.
         listLogEntriesPaginated.mockResolvedValue({
-            items: [{ id: 'j1', title: 'Пръскане' }],
+            items: [JOURNAL_ITEM],
             pageInfo: { hasNextPage: false },
         });
         const journal = await runTool(ctx, 'list_journal_entries', '{}', FULL_TOOL_ACCESS);
@@ -1101,7 +1107,7 @@ describe('assistant tools (#2578)', () => {
                 title: 'Пръскане',
                 status: 'OPEN',
                 priority: 'HIGH',
-                dueDate: '2026-11-05',
+                dueAt: new Date('2026-11-04T22:00:00.000Z'),
                 description: 'SENSITIVE-DESCRIPTION',
                 resolution: 'SENSITIVE-RESOLUTION',
             },
@@ -1111,6 +1117,15 @@ describe('assistant tools (#2578)', () => {
         expect(out.content).toContain('Пръскане');
         expect(out.content).not.toContain('SENSITIVE-DESCRIPTION');
         expect(out.content).not.toContain('SENSITIVE-RESOLUTION');
+        // The farm's day: 22:00 UTC is already the 5th in Bulgaria (#3904).
+        expect(JSON.parse(out.content).rows[0].dueOn).toBe('2026-11-05');
+    });
+
+    it('one day of the diary is the whole day, on the farm\'s clock (#3904)', async () => {
+        listLogEntriesPaginated.mockResolvedValue({ pageInfo: { hasNextPage: false }, items: [] });
+        await runTool(ctx, 'list_journal_entries', '{"occurredFrom":"2026-12-08","occurredTo":"2026-12-08"}', FULL_TOOL_ACCESS);
+        const [, { filters }] = listLogEntriesPaginated.mock.calls[0] as unknown as [unknown, { filters: Record<string, string> }];
+        expect(filters).toEqual({ occurredFrom: '2026-12-07T22:00:00.000Z', occurredTo: '2026-12-08T21:59:59.999Z' });
     });
 
     it('TRUNCATES a large result and says so, rather than dropping it', async () => {
@@ -1120,7 +1135,7 @@ describe('assistant tools (#2578)', () => {
                 title: 'a'.repeat(900),
                 status: 'OPEN',
                 priority: 'LOW',
-                dueDate: '2026-11-05',
+                dueAt: new Date('2026-11-04T22:00:00.000Z'),
             })),
         );
         const out = await runTool(ctx, 'list_farm_tasks', '{}', FULL_TOOL_ACCESS);

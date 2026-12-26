@@ -158,7 +158,9 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
                 + 'Look before you ask: when a tool can find what the person '
                 + 'means, call it with their own words first, and ask only '
                 + 'for what it then says is missing. Never ask for a price, '
-                + 'a supplier or a reason that nothing requires. '
+                + 'a supplier or a reason that nothing requires. In the '
+                + 'question say what you already have: «40 литра от кой '
+                + 'продукт?». '
                 // #3890: «купих селитра и глифозат» is two records.
                 + 'When one message names several separate things to record, '
                 + 'prepare each with its own tool call, all in the same step, '
