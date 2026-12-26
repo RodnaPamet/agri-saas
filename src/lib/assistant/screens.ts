@@ -30,6 +30,8 @@ export const SCREEN_RECORDS = [
     'bin',
     'crop_plan',
     'channel',
+    'product',
+    'expense',
 ] as const;
 export type ScreenRecord = (typeof SCREEN_RECORDS)[number];
 
@@ -93,7 +95,14 @@ export interface AssistantScreen {
      * The screen shows ONE record of this kind. Without a name, or when no
      * record matches, `list` opens instead.
      */
-    readonly record?: { readonly kind: ScreenRecord; readonly list: string };
+    readonly record?: {
+        readonly kind: ScreenRecord;
+        readonly list: string;
+        /** The record goes in this part of the query: it opens on its list's own page. */
+        readonly query?: string;
+        /** It opens as a form to change it, so somebody who may only look gets the list. */
+        readonly writers?: true;
+    };
     readonly filters?: readonly ScreenFilter[];
 }
 
@@ -123,12 +132,19 @@ export const ASSISTANT_SCREENS: readonly AssistantScreen[] = [
 
     // Warehouse, grain and money
     { key: 'stock.open', module: 'INVENTORY' },
+    { key: 'stock.open-one', module: 'INVENTORY', record: { kind: 'product', list: 'stock.open', query: 'itemId' } },
     { key: 'stock.table', need: 'write' },
     { key: 'grain.bins', module: 'GRAIN' },
     { key: 'grain.bin-open', module: 'GRAIN', record: { kind: 'bin', list: 'grain.bins' } },
     { key: 'grain.calculator', module: 'GRAIN' },
     { key: 'grain.contracts', module: 'GRAIN' },
     { key: 'grain.costs', module: 'GRAIN', filters: ['costCategory', 'from', 'to'] },
+    {
+        key: 'grain.cost-open',
+        module: 'GRAIN',
+        record: { kind: 'expense', list: 'grain.costs', query: 'costId', writers: true },
+        filters: ['costCategory', 'from', 'to'],
+    },
     { key: 'grain.payroll', module: 'GRAIN' },
     { key: 'grain.yields', module: 'GRAIN' },
     { key: 'rent.open' },

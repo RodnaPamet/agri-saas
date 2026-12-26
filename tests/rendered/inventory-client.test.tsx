@@ -74,6 +74,7 @@ jest.mock('@/lib/api-client', () => ({
 
 type Any = Record<string, unknown>;
 let lotPage: Any | undefined;
+let lotsAsked = '';
 let itemsData: Any[] | undefined;
 let lotDetailData: Any | undefined;
 let traceData: Any | undefined;
@@ -94,6 +95,7 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
             return { data: traceData, isLoading: traceLoading, mutate: jest.fn() };
         }
         if (key.startsWith('/inventory/lots?')) {
+            lotsAsked = key;
             return { data: lotPage, isLoading: false, mutate: mutateLots };
         }
         if (key.startsWith('/inventory/lots/')) {
@@ -403,6 +405,17 @@ describe('InventoryClient — QR deep link', () => {
                 '/api/t/acme/inventory/lots/lot-a/ledger?limit=50',
             ),
         );
+    });
+
+    it('shows one product\'s lots from ?itemId, says so, and leads back to all (#3927)', async () => {
+        lotPage = { items: [], pageInfo: { nextCursor: null, hasNextPage: false } };
+        itemsData = [{ id: 'it-9', name: 'Синтетична селитра', category: 'FERTILIZER' }];
+        searchParams = new URLSearchParams('itemId=it-9');
+        render(<InventoryClient tenantSlug="acme" canCount={false} />);
+        expect(lotsAsked).toBe('/inventory/lots?limit=50&itemId=it-9');
+        const said = await screen.findByTestId('inventory-one-product');
+        expect(said).toHaveTextContent('Синтетична селитра');
+        expect(within(said).getByRole('link')).toHaveAttribute('href', '/t/acme/inventory');
     });
 
     it('stays on the list when there is no ?lotId', async () => {

@@ -88,7 +88,8 @@ function recordPagesWithoutAFinder(list: List): string[] {
             const back = list.screens.find((other) => other.key === s.record?.list);
             if (!back) return [`${s.key}: its list ${s.record.list} is not a row`];
             if (back.record) return [`${s.key}: its list ${s.record.list} is about one record too`];
-            return wanted === 0 ? [`${s.key} looks a record up and has nowhere to put it`] : [];
+            // On its list's own page, named by the query, or in the page's address: one of the two.
+            return (wanted === 0) === (s.record.query === undefined) ? [`${s.key} looks a record up and has nowhere to put it`] : [];
         }
         return wanted > 0 ? [`${s.key} needs a record and does not say which kind`] : [];
     });
