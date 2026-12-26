@@ -37852,11 +37852,21 @@
           "aiVoice": {
             "type": "boolean",
             "description": "The assistant's answers read aloud. Off until turned on."
+          },
+          "voice": {
+            "type": "string",
+            "enum": [
+              "sulafat",
+              "kore",
+              "charon"
+            ],
+            "description": "Whose voice reads them: `sulafat` and `kore` are women's, `charon` is a man's."
           }
         },
         "required": [
           "enabled",
-          "aiVoice"
+          "aiVoice",
+          "voice"
         ]
       },
       "VoiceTranscript": {
@@ -89223,7 +89233,7 @@
       "post": {
         "operationId": "speakAnswer",
         "summary": "Read an answer of the assistant aloud",
-        "description": "Bulgarian text in, an MP3 out, in one voice. Only while `getVoiceAvailability` says `speaks`.\n\nSend what is to be SAID: units, money and dates as words. At most 2,000 characters; send a longer answer in parts, at the end of a sentence, and play the first while the next is made.\n\nThe person's agreement has to be to `currentVersion`: `required: false` with an older `version` covers dictation alone.\n\n**Nothing is kept**, neither the text nor the sound. **30 a minute**; 40,000 characters a day per person over all their farms, and 400,000 a month per farm. A failed call uses nothing up.",
+        "description": "Bulgarian text in, an MP3 out, in the voice the farm chose. Only while `getVoiceAvailability` says `speaks`.\n\nSend what is to be SAID: units, money and dates as words. At most 2,000 characters; send a longer answer in parts, at the end of a sentence, and play the first while the next is made.\n\nThe person's agreement has to be to `currentVersion`: `required: false` with an older `version` covers dictation alone.\n\n**Nothing is kept**, neither the text nor the sound. **30 a minute**; 40,000 characters a day per person over all their farms, and 400,000 a month per farm. A failed call uses nothing up.",
         "tags": [
           "Assistant"
         ],
@@ -89903,7 +89913,7 @@
       "put": {
         "operationId": "setVoiceSettings",
         "summary": "Turn dictation or the AI voice on or off for this farm",
-        "description": "Send one or both; what is not sent stays. With dictation on, the people of the farm may each agree to dictate, and the farm's names go to the speech service with a recording. With the AI voice on, the text of an answer goes there to be read aloud. Off works from the next request. Audited.",
+        "description": "Send what changes; what is not sent stays. `voice` counts from the next answer. With dictation on, the people of the farm may each agree to dictate, and the farm's names go to the speech service with a recording. With the AI voice on, the text of an answer goes there to be read aloud. Off works from the next request. Audited.",
         "tags": [
           "Admin"
         ],
@@ -89937,6 +89947,14 @@
                   },
                   "aiVoice": {
                     "type": "boolean"
+                  },
+                  "voice": {
+                    "type": "string",
+                    "enum": [
+                      "sulafat",
+                      "kore",
+                      "charon"
+                    ]
                   }
                 },
                 "additionalProperties": false

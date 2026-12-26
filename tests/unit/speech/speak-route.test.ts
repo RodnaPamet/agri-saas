@@ -16,7 +16,7 @@ jest.mock('@/lib/legal/voice-consent', () => ({ assertVoiceConsent: (...a: unkno
 jest.mock('@/lib/billing/entitlements', () => ({ assertAiTierAllowed: async () => undefined }));
 jest.mock('@/app-layer/ai/budget', () => ({ assertAiBudget: async () => undefined }));
 jest.mock('@/lib/speech/config', () => ({ speechConfigured: () => mockConfigured }));
-jest.mock('@/app-layer/usecases/voice-settings', () => ({ voiceSettings: async () => ({ enabled: false, aiVoice: mockAiVoice }) }));
+jest.mock('@/app-layer/usecases/voice-settings', () => ({ voiceSettings: async () => ({ enabled: false, aiVoice: mockAiVoice, voice: 'charon' }) }));
 jest.mock('@/app-layer/usecases/voice-speech', () => ({
     ...jest.requireActual('@/app-layer/usecases/voice-speech'),
     speakAnswer: (...a: unknown[]) => mockSpeak(...a),
@@ -52,7 +52,8 @@ it('answers the sound, which nobody may store', async () => {
     expect(res.headers.get('content-type')).toBe('audio/mpeg');
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await res.text()).toBe('MP3');
-    expect(mockSpeak.mock.calls[0][1]).toBe('Имате двеста килограма.');
+    // In the voice the farm chose.
+    expect(mockSpeak.mock.calls[0].slice(1, 3)).toEqual(['Имате двеста килограма.', 'charon']);
     expect(mockVoiceConsent).toHaveBeenCalledWith('u1', 'ai_voice');
 });
 

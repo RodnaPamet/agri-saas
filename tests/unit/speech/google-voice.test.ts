@@ -11,6 +11,7 @@ jest.mock('@/env', () => ({ env: mockEnv }));
 import { resetGoogleTokenCache } from '@/lib/speech/google-token';
 import { speakText } from '@/lib/speech/google-voice';
 import { SpeechError } from '@/lib/speech/types';
+import { AI_VOICE_NAMES, AI_VOICES, aiVoiceNamed, type AiVoiceName } from '@/lib/speech/voices';
 
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const KEY = JSON.stringify({
@@ -29,7 +30,7 @@ const failure = async (p: Promise<unknown>) => {
     expect(err).toBeInstanceOf(SpeechError);
     return err as SpeechError;
 };
-const speak = (signal = new AbortController().signal) => speakText('Блок Тайна', signal);
+const speak = (signal = new AbortController().signal, voice: AiVoiceName = 'sulafat') => speakText('Блок Тайна', voice, signal);
 
 beforeEach(() => {
     mockEnv.SPEECH_GOOGLE_SERVICE_ACCOUNT_KEY = KEY;
@@ -53,6 +54,16 @@ it('sends the words to the pinned EU host, in the voice the owner chose', async 
         voice: { languageCode: 'bg-BG', name: 'bg-BG-Chirp3-HD-Sulafat' },
         audioConfig: { audioEncoding: 'MP3' },
     });
+});
+
+it.each(AI_VOICE_NAMES)('speaks as «%s» when the farm chose it', async (voice) => {
+    answers = [json({ audioContent: 'TVAz' })];
+    await speak(undefined, voice);
+    expect(JSON.parse(calls()[0][1].body).voice).toEqual({ languageCode: 'bg-BG', name: AI_VOICES[voice] });
+});
+
+it('a voice we no longer have is the first one, never silence', () => {
+    expect(['kore', 'gone', '', null].map((v) => aiVoiceNamed(v))).toEqual(['kore', 'sulafat', 'sulafat', 'sulafat']);
 });
 
 it('renews a refused token once', async () => {

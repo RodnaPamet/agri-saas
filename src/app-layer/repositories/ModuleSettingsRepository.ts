@@ -47,7 +47,7 @@ export class ModuleSettingsRepository {
     static async setVoice(
         db: PrismaTx,
         ctx: RequestContext,
-        change: { voiceEnabled?: boolean; aiVoiceEnabled?: boolean },
+        change: { voiceEnabled?: boolean; aiVoiceEnabled?: boolean; aiVoiceName?: string },
     ) {
         return db.tenantModuleSettings.upsert({
             where: { tenantId: ctx.tenantId },

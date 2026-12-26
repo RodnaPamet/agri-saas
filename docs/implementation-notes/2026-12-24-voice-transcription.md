@@ -97,3 +97,6 @@ minute billed is refused and still counted.
   again later would bring the microphone back unasked.
 - **`uncertain` is usually empty.** Chirp 3 gives no confidence per word for this
   request. Empty does not mean certain, so a client must always show the text.
+
+**Three voices (owner, 2026-12-26):** Sulafat and Kore (women), Charon (a man),
+chosen per farm beside the switch (`aiVoiceName`, `src/lib/speech/voices.ts`).

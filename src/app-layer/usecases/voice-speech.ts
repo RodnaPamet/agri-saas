@@ -11,13 +11,19 @@ import { codedClientError } from '@/lib/errors/types';
 import { logger } from '@/lib/observability/logger';
 import { speakText } from '@/lib/speech/google-voice';
 import { SpeechError } from '@/lib/speech/types';
+import type { AiVoiceName } from '@/lib/speech/voices';
 
 import { releaseVoiceSeconds, reserveSpeech } from './voice-allowance';
 
 export const speakUnavailable = () =>
     codedClientError(503, 'SPEAK_UNAVAILABLE', 'Spoken answers are not available on this installation.');
 
-export async function speakAnswer(ctx: RequestContext, text: string, signal: AbortSignal): Promise<Buffer> {
+export async function speakAnswer(
+    ctx: RequestContext,
+    text: string,
+    voice: AiVoiceName,
+    signal: AbortSignal,
+): Promise<Buffer> {
     const row = await reserveSpeech(ctx, text.length);
     const startedAt = Date.now();
     const report = (outcome: string, upstreamStatus: number | null = null) =>
@@ -30,7 +36,7 @@ export async function speakAnswer(ctx: RequestContext, text: string, signal: Abo
             upstreamStatus,
         });
     try {
-        const sound = await speakText(text, signal);
+        const sound = await speakText(text, voice, signal);
         report('ok');
         return sound;
     } catch (err) {

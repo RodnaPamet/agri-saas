@@ -2,6 +2,7 @@
  * Dictation (#3901, #3902): the recording, the person's agreement, the farm's
  * switch. Documented the day it lands because agrent-ios records against it.
  */
+import { AI_VOICE_NAMES } from '@/lib/speech/voices';
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
@@ -30,6 +31,9 @@ const VoiceSettingsSchema = z
     .object({
         enabled: z.boolean().openapi({ description: 'Dictation. On unless turned off.' }),
         aiVoice: z.boolean().openapi({ description: 'The assistant\'s answers read aloud. Off until turned on.' }),
+        voice: z.enum(AI_VOICE_NAMES).openapi({
+            description: 'Whose voice reads them: `sulafat` and `kore` are women\'s, `charon` is a man\'s.',
+        }),
     })
     .openapi('VoiceSettings');
 
@@ -132,7 +136,7 @@ export function registerVoicePaths(registry: OpenAPIRegistry): void {
         operationId: 'speakAnswer',
         summary: 'Read an answer of the assistant aloud',
         description:
-            'Bulgarian text in, an MP3 out, in one voice. Only while `getVoiceAvailability` says `speaks`.\n\n'
+            'Bulgarian text in, an MP3 out, in the voice the farm chose. Only while `getVoiceAvailability` says `speaks`.\n\n'
             + 'Send what is to be SAID: units, money and dates as words. At most 2,000 characters; send a longer '
             + 'answer in parts, at the end of a sentence, and play the first while the next is made.\n\n'
             + 'The person\'s agreement has to be to `currentVersion`: `required: false` with an older `version` '
@@ -222,7 +226,7 @@ export function registerVoicePaths(registry: OpenAPIRegistry): void {
         operationId: 'setVoiceSettings',
         summary: 'Turn dictation or the AI voice on or off for this farm',
         description:
-            'Send one or both; what is not sent stays. With dictation on, the people of the farm may each agree to dictate, and the farm\'s names go to the speech '
+            'Send what changes; what is not sent stays. `voice` counts from the next answer. With dictation on, the people of the farm may each agree to dictate, and the farm\'s names go to the speech '
             + 'service with a recording. With the AI voice on, the text of an answer goes there to be '
             + 'read aloud. Off works from the next request. Audited.',
         tags: ['Admin'],
