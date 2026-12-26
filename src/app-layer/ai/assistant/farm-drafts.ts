@@ -559,8 +559,8 @@ const WORDS: Readonly<Record<PageFormName, string>> = {
     product: 'product = a new product for the store, before any delivery of it: name, category, unit, warnBelow, quarantineDays, activeIngredient, registrationNumber',
     member_invite: 'member_invite = an invitation to somebody who is NOT in the farm yet, which the person sends: email, role. To change the role of a member, open farm.members with open_screen instead',
     member_certificates: 'member_certificates = the certificates of somebody already in the farm: member, applicatorCertificate, agronomist, agronomistCertificate',
-    evidence: 'evidence = a document already saved in «Доказателства»: correct, title, contents (its description), folder, keepUntil',
-    article: 'article = an article for the farm\'s own library: title, topic, summary, contents',
+    evidence: 'evidence = a document already saved in «Доказателства» («доказателството за…», how long it is kept or valid): correct, title, contents (its description), folder, keepUntil',
+    article: 'article = an article or an instruction («напиши статия», «инструкция за…») for the farm\'s own library: title, topic, summary, contents',
     epord: 'epord = a notice to the beekeepers before spraying (ЕПОРД): day, fromHour, toHour, productName, dose, doseUnit. The parcels are marked on the form',
     rent_payment: 'rent_payment = rent the farm paid under a lease: lease, rentYear (the year it is for, only when said), amount in the unit of that lease (euro, or kg when the rent is grain)',
     diary_entry: 'diary_entry = a correction of an entry somebody wrote in the diary by hand, never of a treatment or of field work: correct, title, entryStatus, day, contents (all of the new text), cost',
@@ -736,7 +736,9 @@ export function pageFormDef(tool: PageFormTool, forms: readonly PageFormName[]):
             + `Forms: ${forms.map((f) => WORDS[f]).join('; ')}. Fill in only what was said. `
             + (corrected.length === 0
                 ? ''
-                : `To change a saved one (${corrected.join(', ')}) put the words that name it in \`correct\`, and only the changed values. `)
+                : `To change a saved one (${corrected.join(', ')}) put the words that name it in \`correct\`, and only the changed values: `
+                    + 'it is found here, so do not look for it with another tool first. ')
+                + 'Call it at once, even with a name alone. '
             + 'Name everything in WORDS, never an id. While the result has `prepared: false`, ask what its '
             + '`missing`, `unresolved` or `note` says, in one short question, then call again with everything.',
         parameters: {

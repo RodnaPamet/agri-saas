@@ -81,14 +81,24 @@ export function farmDataOffContext(): string {
         + 'person to send everything again in ONE message. Never guess the farm\'s records.';
 }
 
+const WEEKDAY = new Intl.DateTimeFormat('bg-BG', { weekday: 'long', timeZone: 'UTC' });
+
 /**
- * «Днес е 2026-12-09.» — #3467: the model had no way to know the date, so a
+ * «Днес е сряда, 2026-12-09.» — #3467: the model had no way to know the date, so a
  * day typed without a year («11.11») became 2024, and a masked one was made
  * up outright. Stated as a fact about the world, not as something the person
  * said.
  */
 export function todayContext(today: string): string {
-    return `Context (not from the person): today is ${today} (Europe/Sofia). `
+    // The days by name: «петък» was worked out from the bare date, and wrongly
+    // (#3904: Friday 12 December, when it was the 11th).
+    const at = (after: number) => {
+        const day = new Date(`${today}T12:00:00.000Z`);
+        day.setUTCDate(day.getUTCDate() + after);
+        return `${WEEKDAY.format(day)} ${day.toISOString().slice(0, 10)}`;
+    };
+    return `Context (not from the person): today is ${at(0)} (Europe/Sofia). `
+        + `The days after it: ${[1, 2, 3, 4, 5, 6, 7].map(at).join(', ')}. `
         + 'Dates are written day first: «10.11.2026» and «10.11» are 10 November. '
         + 'A date without a year is the most recent such day that is not in the future.';
 }
@@ -166,6 +176,16 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
                 + 'for what it then says is missing. Never ask for a price, '
                 + 'a supplier or a reason that nothing requires. In the '
                 + 'question repeat the amount or the name they did give. '
+                // #3891, one sentence for every form: it asked for a land
+                // owner's address first, or opened the page and left the new
+                // phone number to be typed again.
+                + 'A form opens with whatever was said, however little: call its '
+                + 'tool first, and the form itself shows what is still empty. '
+                + 'Never ask beforehand for details such as an address, a phone '
+                + 'or hours. When the person gives a new or a changed value, '
+                + 'prepare the form with it; `open_screen` is for when they ask '
+                + 'only to see a page. An article or an instruction for the '
+                + 'farm\'s own library is one of its records too. '
                 // #3890: «купих селитра и глифозат» is two records.
                 + 'When one message names several separate things to record, '
                 + 'prepare each with its own tool call, all in the same step, '

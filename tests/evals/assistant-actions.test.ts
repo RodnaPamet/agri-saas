@@ -31,6 +31,7 @@ function mockFarm(): Farm {
 }
 /** The words another farm put in its listing; only one case has any. */
 let mockListingText: string | null = null;
+let mockOffer = false;
 
 jest.mock('@/app-layer/usecases/parcel', () => ({
     ...(jest.requireActual('@/app-layer/usecases/parcel') as object),
@@ -103,8 +104,9 @@ jest.mock('@/app-layer/usecases/exchange-messaging', () => ({
 }));
 jest.mock('@/app-layer/usecases/promotions', () => ({
     ...(jest.requireActual('@/app-layer/usecases/promotions') as object),
-    listActivePromotions: async () => [],
-    hasVisiblePromotions: async () => false,
+    // Shown only to the sentences of the forms: the other cases were written without it.
+    listActivePromotions: async () => (mockOffer ? [mockFarm().OFFER] : []),
+    hasVisiblePromotions: async () => mockOffer,
 }));
 jest.mock('@/app-layer/usecases/inbox', () => ({
     ...(jest.requireActual('@/app-layer/usecases/inbox') as object),
@@ -398,6 +400,7 @@ describe('assistant action evals: execution status', () => {
 (EVAL_KEY ? describe : describe.skip)('one sentence for every form (#3891)', () => {
     const wrong: string[] = [];
     let asked = 0;
+    beforeAll(() => { mockOffer = true; });
 
     it.each(FORM_SENTENCES.map((s) => [s.action, s] as const))('form %s', async (_action, s) => {
         const seen = await ask({ id: s.action, group: 'fill', said: s.said, then: '', expect: [] }, live);
@@ -410,6 +413,7 @@ describe('assistant action evals: execution status', () => {
     });
 
     afterAll(() => {
+        mockOffer = false;
         console.log(`[forms] ${asked - wrong.length} of ${asked} right\n  ${wrong.join('\n  ')}`);
     });
 });
