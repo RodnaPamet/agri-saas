@@ -299,11 +299,13 @@ async function applyMembershipClaims(
                 // Exclude soft-deleted (org-removed) tenants so they
                 // never enter the JWT fast-path / tenant switcher.
                 where: { status: 'ACTIVE', tenant: { deletedAt: null } },
-                orderBy: { createdAt: 'asc' },
+                // The first is the farm a person lands in, so two joined at the
+                // same moment need an order of their own (#3975).
+                orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
                 include: { tenant: { select: { slug: true, id: true } } },
             },
             orgMemberships: {
-                orderBy: { createdAt: 'asc' },
+                orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
                 include: { organization: { select: { slug: true, id: true } } },
             },
         },

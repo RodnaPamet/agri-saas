@@ -285,7 +285,8 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
         [treatmentItems],
     );
     const unitList = useMemo(() => (Array.isArray(units) ? units : (units?.units ?? [])), [units]);
-    // What was said and has no field here, or no product by that name.
+    // What was said and has no field here, or no product by that name; and a
+    // spray's pest when it was not said (owner, 2026-12-26).
     const [left, setLeft] = useState<string[]>([]);
     // At once, and not with the lists below: by then the person may have typed.
     useFillOnce(
@@ -326,6 +327,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
                     said.phenophase,
                     said.pppRegistrationNo,
                     ...(parcelsOfOneCrop(said).length > 0 ? [] : (said.chosenParcels ?? []).map((p) => p.label)),
+                    kindSaid(said) === 'SPRAY' && !said.targetNote ? t('targetNote') : undefined,
                 ].filter((one): one is string => one !== undefined),
             );
         },

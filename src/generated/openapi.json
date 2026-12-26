@@ -26705,6 +26705,9 @@
               "null"
             ],
             "description": "The person’s OWN first question, so the row is recognisable. NOT a generated summary: their words need no model call, cannot drift from the exchange they label, and cannot assert something the conversation never said. `null` for an exchange abandoned before a question landed."
+          },
+          "farm": {
+            "$ref": "#/components/schemas/PastConversationFarm"
           }
         },
         "required": [
@@ -26712,7 +26715,8 @@
           "startedAt",
           "lastTurnAt",
           "turns",
-          "opening"
+          "opening",
+          "farm"
         ]
       },
       "PastConversationDetail": {
@@ -26766,6 +26770,9 @@
           },
           "truncated": {
             "type": "boolean"
+          },
+          "farm": {
+            "$ref": "#/components/schemas/PastConversationFarm"
           }
         },
         "required": [
@@ -26774,8 +26781,25 @@
           "lastTurnAt",
           "turns",
           "items",
-          "truncated"
+          "truncated",
+          "farm"
         ]
+      },
+      "PastConversationFarm": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name"
+        ],
+        "description": "The farm the exchange was had in. Only that farm’s `assistant/stream` continues it: the id sent to another farm’s stream starts a NEW exchange."
       },
       "PastConversationList": {
         "type": "object",
@@ -28913,6 +28937,18 @@
             ],
             "description": "The feed’s current price, so the form can show what the override is replacing. A hand-entered `manual` price is NOT reported here: it is a typed price too, and presenting it as the API’s would say the override is replacing a feed when it is replacing somebody’s typing."
           },
+          "inUse": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "typed",
+              "api",
+              null
+            ],
+            "description": "Which of the two farms are shown now. `api` beside a typed price means ZarnoBorsa has a price from the last 7 days, which comes before a typed one; the typed price takes over by itself once ZarnoBorsa is older than that. Null when there is neither."
+          },
           "apiFeed": {
             "type": "string",
             "enum": [
@@ -28930,6 +28966,7 @@
           "entryCurrency",
           "typed",
           "api",
+          "inUse",
           "apiFeed"
         ]
       },
@@ -36854,7 +36891,7 @@
           "generatedAt",
           "series"
         ],
-        "description": "Market price series for one commodity, grouped by source and region. Staleness is generatedAt minus a series’ lastObservedAt and must be computed against generatedAt rather than the device clock — the payload is cached for 6h and a rural device may be hours off."
+        "description": "Market price series for one commodity, grouped by source and region. To show ONE price, take ZarnoBorsa’s Bulgarian EXW while it is at most 7 days old, then the typed `platform` series, then the best Bulgarian per-tonne feed: a current one before an old one (7 days for ZarnoBorsa, 21 for `mzh` and `ec-agrifood`), then `zarnoborsa`, `mzh`, `ec-agrifood`. The calculator uses the same rule. Staleness is generatedAt minus a series’ lastObservedAt and must be computed against generatedAt rather than the device clock — the payload is cached for 6h and a rural device may be hours off."
       },
       "TrendSeries": {
         "type": "object",
@@ -73600,8 +73637,8 @@
       },
       "post": {
         "operationId": "upsertPriceOverrideDay",
-        "summary": "Type a day of prices that win for every farm",
-        "description": "Owner ruling 2026-10-10: a typed price **always wins** over the API, on every surface and for every farm, until a superuser CLEARS it. A manual override, not a stale-only fallback — chosen over \"API unless missing or stale\" and over \"newest wins\".\n\n**One DAY, all or nothing.** Up to ten commodities in one transaction, so a refusal on the tenth rolls back the first nine. A day that half-commits is worse than one that failed, because the superuser cannot tell which prices are live — and these move every farm’s calculator.\n\n**Unit and currency are NOT accepted from you.** They are derived server-side per commodity, and that is deliberate: a caller that could choose the unit could put a per-tonne figure into the litre series, and the six-column natural key `(source, commodity, region, stage, currency, unit)` would dutifully create it. `entryUnit` on the GET tells you what will be used, as a label and a sanity check — never as an input.\n\n**The override is published as its own series** with a fixed `source: \"platform\"`, region `BG`, in the derived unit. It appears in the same market-prices payload Тенденции and Табло already read, beside the feed’s series. For the calculator’s reference price it SUPPRESSES every feed series for that commodity — suppressed, not averaged and not offered as comparable, because consumers group by currency or refuse and never blend.\n\n**A client must prefer a marked override ACROSS unit groups, not within one.** Ranking normally happens inside a `(unit, currency)` group, and the diesel bulletin is published in `EUR/1000l` while a typed diesel price is `EUR/l` — so an override in a different group is never compared against the feed and is never chosen. Marking the series is necessary and not sufficient.\n\n**The 400s this raises, by `error.code`, so a client can switch on them rather than show a generic message:**\n\n- `DUPLICATE_COMMODITY` — the same commodity appears twice in one day, with it named in `params.commodity`. The feeds average genuine duplicate observations; two prices typed for one commodity on one day is a typo, and averaging a typo produces a number nobody entered while taking the last silently discards the first.\n- `UNKNOWN_COMMODITY` — a spelling the vocabulary does not resolve, echoed in `params.commodity`.\n- `COMMODITY_NOT_OVERRIDABLE` — a commodity the vocabulary KNOWS but the owner has not opened to overrides. A different thing to fix from a typo: `oats` has no feed either and is a plausible thing to try, but widening the list is a decision rather than a retry.\n- `OVERRIDE_DENOMINATION_CHANGED` — a live override for that commodity is recorded in a different unit or currency from the one the server now derives, with both in `params` as `stored` and `expected`. Clear it before typing a new one: two live overrides for one commodity in different denominations is an ambiguity no consumer can resolve, so this refuses rather than minting a second series.\n\nAny of them refuses the WHOLE day, before anything is written.\n\n**`clientMutationId` is recorded, not relied on.** Send it in the body or as `Idempotency-Key` — both are honoured, so you need not discover which. But idempotency here comes from the point upsert on `(seriesId, date)`: re-sending a day produces the identical state. These are GLOBAL tables with no `tenantId`, so the `(tenantId, clientMutationId)` convention used by the cost batch is not available and is not needed — a cost sheet accumulates, a price day does not.\n\nGated on `admin.manage` **inside** `PLATFORM_TENANT_SLUG`. Both halves are load-bearing: `admin.manage` is held by the OWNER of EVERY tenant, so alone it would hand any farm’s owner the global price cache. The gate FAILS CLOSED — unset slug means 404 for everyone, the owner included.",
+        "summary": "Type a day of prices for every farm",
+        "description": "Owner ruling 2026-12-26: **ZarnoBorsa first, the typed price second**, on every surface and for every farm, until a superuser CLEARS it. A ZarnoBorsa price at most 7 days old comes before a typed one; no other feed does. Until that day a typed price always won.\n\n**One DAY, all or nothing.** Up to ten commodities in one transaction, so a refusal on the tenth rolls back the first nine. A day that half-commits is worse than one that failed, because the superuser cannot tell which prices are live — and these move every farm’s calculator.\n\n**Unit and currency are NOT accepted from you.** They are derived server-side per commodity, and that is deliberate: a caller that could choose the unit could put a per-tonne figure into the litre series, and the six-column natural key `(source, commodity, region, stage, currency, unit)` would dutifully create it. `entryUnit` on the GET tells you what will be used, as a label and a sanity check — never as an input.\n\n**The override is published as its own series** with a fixed `source: \"platform\"`, region `BG`, in the derived unit. It appears in the same market-prices payload Тенденции and Табло already read, beside the feed’s series. For the calculator’s reference price it SUPPRESSES every feed series for that commodity, except a ZarnoBorsa price at most 7 days old — suppressed, not averaged and not offered as comparable, because consumers group by currency or refuse and never blend.\n\n**A client must prefer a marked override ACROSS unit groups, not within one.** Ranking normally happens inside a `(unit, currency)` group, and the diesel bulletin is published in `EUR/1000l` while a typed diesel price is `EUR/l` — so an override in a different group is never compared against the feed and is never chosen. Marking the series is necessary and not sufficient.\n\n**The 400s this raises, by `error.code`, so a client can switch on them rather than show a generic message:**\n\n- `DUPLICATE_COMMODITY` — the same commodity appears twice in one day, with it named in `params.commodity`. The feeds average genuine duplicate observations; two prices typed for one commodity on one day is a typo, and averaging a typo produces a number nobody entered while taking the last silently discards the first.\n- `UNKNOWN_COMMODITY` — a spelling the vocabulary does not resolve, echoed in `params.commodity`.\n- `COMMODITY_NOT_OVERRIDABLE` — a commodity the vocabulary KNOWS but the owner has not opened to overrides. A different thing to fix from a typo: `oats` has no feed either and is a plausible thing to try, but widening the list is a decision rather than a retry.\n- `OVERRIDE_DENOMINATION_CHANGED` — a live override for that commodity is recorded in a different unit or currency from the one the server now derives, with both in `params` as `stored` and `expected`. Clear it before typing a new one: two live overrides for one commodity in different denominations is an ambiguity no consumer can resolve, so this refuses rather than minting a second series.\n\nAny of them refuses the WHOLE day, before anything is written.\n\n**`clientMutationId` is recorded, not relied on.** Send it in the body or as `Idempotency-Key` — both are honoured, so you need not discover which. But idempotency here comes from the point upsert on `(seriesId, date)`: re-sending a day produces the identical state. These are GLOBAL tables with no `tenantId`, so the `(tenantId, clientMutationId)` convention used by the cost batch is not available and is not needed — a cost sheet accumulates, a price day does not.\n\nGated on `admin.manage` **inside** `PLATFORM_TENANT_SLUG`. Both halves are load-bearing: `admin.manage` is held by the OWNER of EVERY tenant, so alone it would hand any farm’s owner the global price cache. The gate FAILS CLOSED — unset slug means 404 for everyone, the owner included.",
         "tags": [
           "Trends"
         ],
@@ -104348,7 +104385,7 @@
       "post": {
         "operationId": "recordUsageEvents",
         "summary": "Record a batch of product-usage events",
-        "description": "First-party product analytics — screen opens and key actions. No third-party analytics is involved.\n\nSend at most 50 events per batch. Answers **204 with no body**, deliberately: a client must not branch on what telemetry replied, and parsing a body invites exactly that.\n\n**Unknown names are DROPPED, never refused.** A shipped build cannot be recalled, so retiring a name here must not start failing requests — and telemetry must never break the product it measures. A batch containing unknown names still answers 204; the unknown ones are simply not stored, and the drop COUNT is logged server-side so client drift stays visible.\n\n**Treat every non-2xx as a no-op.** Never surface a telemetry failure to a user, never block a screen on it, never retry aggressively. Drop the batch and move on.\n\n`tenantId` and `userId` come from the SESSION. Sending either in the body has it silently STRIPPED rather than rejected, so an error can never teach a caller that the field exists.\n\n`at` is the client’s clock and is **advisory**: it is clamped to now if it is in the future or more than 48h old, because a phone left in a vehicle reports a past that never happened. The server stamps `receivedAt` and every count groups by that. Clamped rather than rejected — discarding it would bias the data toward people with correct clocks.\n\nGated on the `usage.events` feature flag, **default OFF**; expect 403 until an operator enables it, which is the normal state rather than a fault. The resolved flag is also returned by `GET /api/auth/me` under `featureFlags`, so a client should check it and record nothing while it is false rather than learning from a refusal. An ABSENT key means off.\n\nRate-limited in its OWN bucket (30 requests/min per person), deliberately not the shared mutation budget — on that budget a looping telemetry client would consume the allowance a farmer’s journal write needs, putting the failure on the field record instead of on the measurement.\n\n**Retention: 90 days**, swept daily. This is Product Interaction data LINKED to the user, so declare it that way in App Privacy — linked to the user, NOT used for tracking.\n\n**The 45 accepted names:** `screen_opened`, `treatment_saved`, `activity_saved`, `treatment_corrected`, `treatment_deleted`, `diary_pdf_downloaded`, `farm_diary_downloaded`, `cost_saved`, `cost_deleted`, `invoice_scanned`, `task_created`, `task_closed`, `task_comment_added`, `document_uploaded`, `document_scanned`, `drive_copy_requested`, `listing_created`, `listing_edited`, `listing_fulfilled`, `listing_withdrawn`, `inquiry_sent`, `message_sent`, `profile_prompt_shown`, `profile_published`, `profile_share_native`, `profile_share_viber`, `profile_share_whatsapp`, `profile_share_copied`, `profile_card_downloaded`, `listing_share_native`, `listing_share_viber`, `listing_share_whatsapp`, `listing_share_copied`, `referral_share_native`, `referral_share_viber`, `referral_share_whatsapp`, `referral_share_copied`, `assistant_asked`, `assistant_entry_opened`, `photo_hint_requested`, `photo_hint_shown`, `knowledge_answer_useful`, `knowledge_answer_not_useful`, `notification_opened`, `parcel_located`.\n\n**The 28 accepted surfaces**, for `screen_opened` only (sent on any other name, `surface` is discarded): `/journal`, `/grain/calculator`, `/exchange`, `/locations`, `/farm-tasks`, `/trends`, `/news`, `/farm-risk`, `/dashboard`, `/notifications`, `/documents`, `/offers`, `/channels`, `/channels/for-you`, `channel_feed`, `channel_thread`, `/exchange/threads`, `exchange_conversation`, `dm_conversation`, `/admin/public-profile`, `public_farm`, `/hubs/home`, `/hubs/field`, `/hubs/conversations`, `/hubs/profile`, `mechanisator_home`, `profile`, `menu`.\n\nA surface must be one of those STATIC values. A parameterised route such as `/locations/{id}` is a screen plus a farm record identifier and is dropped — the vocabulary is a closed union precisely so a record id, a crop or a parcel cannot reach this table by way of a client that means well.",
+        "description": "First-party product analytics — screen opens and key actions. No third-party analytics is involved.\n\nSend at most 50 events per batch. Answers **204 with no body**, deliberately: a client must not branch on what telemetry replied, and parsing a body invites exactly that.\n\n**Unknown names are DROPPED, never refused.** A shipped build cannot be recalled, so retiring a name here must not start failing requests — and telemetry must never break the product it measures. A batch containing unknown names still answers 204; the unknown ones are simply not stored, and the drop COUNT is logged server-side so client drift stays visible.\n\n**Treat every non-2xx as a no-op.** Never surface a telemetry failure to a user, never block a screen on it, never retry aggressively. Drop the batch and move on.\n\n`tenantId` and `userId` come from the SESSION. Sending either in the body has it silently STRIPPED rather than rejected, so an error can never teach a caller that the field exists.\n\n`at` is the client’s clock and is **advisory**: it is clamped to now if it is in the future or more than 48h old, because a phone left in a vehicle reports a past that never happened. The server stamps `receivedAt` and every count groups by that. Clamped rather than rejected — discarding it would bias the data toward people with correct clocks.\n\nGated on the `usage.events` feature flag, **default OFF**; expect 403 until an operator enables it, which is the normal state rather than a fault. The resolved flag is also returned by `GET /api/auth/me` under `featureFlags`, so a client should check it and record nothing while it is false rather than learning from a refusal. An ABSENT key means off.\n\nRate-limited in its OWN bucket (30 requests/min per person), deliberately not the shared mutation budget — on that budget a looping telemetry client would consume the allowance a farmer’s journal write needs, putting the failure on the field record instead of on the measurement.\n\n**Retention: 90 days**, swept daily. This is Product Interaction data LINKED to the user, so declare it that way in App Privacy — linked to the user, NOT used for tracking.\n\n**The 45 accepted names:** `screen_opened`, `treatment_saved`, `activity_saved`, `treatment_corrected`, `treatment_deleted`, `diary_pdf_downloaded`, `farm_diary_downloaded`, `cost_saved`, `cost_deleted`, `invoice_scanned`, `task_created`, `task_closed`, `task_comment_added`, `document_uploaded`, `document_scanned`, `drive_copy_requested`, `listing_created`, `listing_edited`, `listing_fulfilled`, `listing_withdrawn`, `inquiry_sent`, `message_sent`, `profile_prompt_shown`, `profile_published`, `profile_share_native`, `profile_share_viber`, `profile_share_whatsapp`, `profile_share_copied`, `profile_card_downloaded`, `listing_share_native`, `listing_share_viber`, `listing_share_whatsapp`, `listing_share_copied`, `referral_share_native`, `referral_share_viber`, `referral_share_whatsapp`, `referral_share_copied`, `assistant_asked`, `assistant_entry_opened`, `photo_hint_requested`, `photo_hint_shown`, `knowledge_answer_useful`, `knowledge_answer_not_useful`, `notification_opened`, `parcel_located`.\n\n**The 29 accepted surfaces**, for `screen_opened` only (sent on any other name, `surface` is discarded): `/journal`, `/grain/calculator`, `/exchange`, `/locations`, `/farm-tasks`, `/trends`, `/news`, `/farm-risk`, `/dashboard`, `/notifications`, `/documents`, `/offers`, `/inventory`, `/channels`, `/channels/for-you`, `channel_feed`, `channel_thread`, `/exchange/threads`, `exchange_conversation`, `dm_conversation`, `/admin/public-profile`, `public_farm`, `/hubs/home`, `/hubs/field`, `/hubs/conversations`, `/hubs/profile`, `mechanisator_home`, `profile`, `menu`.\n\nA surface must be one of those STATIC values. A parameterised route such as `/locations/{id}` is a screen plus a farm record identifier and is dropped — the vocabulary is a closed union precisely so a record id, a crop or a parcel cannot reach this table by way of a client that means well.",
         "tags": [
           "Telemetry"
         ],

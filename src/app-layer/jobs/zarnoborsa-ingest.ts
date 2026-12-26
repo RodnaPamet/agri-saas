@@ -251,7 +251,7 @@ export async function ingestZarnoBorsaRows(
     /*
      * DROP THE CACHED READ PAYLOADS FOR WHAT WE JUST WROTE (#3126).
      *
-     * `getPriceTrends` serves `trends:prices:v3:<locale>:<commodity>:<range>`
+     * `getPriceTrends` serves `trends:prices:v4:<locale>:<commodity>:<range>`
      * from Redis for SIX HOURS, so without this the whole ingest is invisible
      * until each key expires. That is not hypothetical: the owner opened
      * Тенденции, saw the EC price from 19 October, and reported "prices are

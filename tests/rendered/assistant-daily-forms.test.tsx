@@ -217,6 +217,24 @@ it('a treatment, with the product and the dose unit found by their names', async
     expect(screen.getByTestId(NOTICE)).not.toHaveTextContent('Not filled in');
 });
 
+it('a spray whose pest was not said says that field is empty', async () => {
+    mount(
+        <TreatmentEntryModal
+            {...TREATMENT}
+            start={{
+                kind: 'SPRAY',
+                occurredOn: '2026-05-01',
+                productName: 'Тест Препарат',
+                doseValue: 0.2,
+                doseUnitLabel: 'л/дка',
+                chosenParcels: [{ id: 'p1', label: 'Парцел 1', crop: 'Wheat' }],
+            }}
+        />,
+    );
+    await waitFor(() => expect(screen.getByTestId(NOTICE)).toHaveTextContent(/Not filled in: [^,.]+\.$/));
+    expect(document.querySelector<HTMLInputElement>('#treatment-pest')?.value).toBe('');
+});
+
 it('a treatment keeps a dose typed before the products came', async () => {
     const { '/items': items } = swr;
     swr['/items'] = undefined;

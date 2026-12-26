@@ -451,6 +451,14 @@ const AvatarUploadResultSchema = z
  * sentence a point was derived from invites "where did you get that" without
  * helping them decide whether to delete it.
  */
+const PastConversationFarmSchema = z
+    .object({ slug: z.string(), name: z.string() })
+    .openapi('PastConversationFarm', {
+        description:
+            'The farm the exchange was had in. Only that farm\u2019s `assistant/stream` continues it: '
+            + 'the id sent to another farm\u2019s stream starts a NEW exchange.',
+    });
+
 const PastConversationSchema = z
     .object({
         id: z.string(),
@@ -466,6 +474,7 @@ const PastConversationSchema = z
                 + 'label, and cannot assert something the conversation never said. `null` for an '
                 + 'exchange abandoned before a question landed.',
         }),
+        farm: PastConversationFarmSchema,
     })
     .openapi('PastConversation');
 
@@ -1998,6 +2007,7 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                         }),
                     ),
                     truncated: z.boolean(),
+                    farm: PastConversationFarmSchema,
                 })
                 .openapi('PastConversationDetail'),
         },

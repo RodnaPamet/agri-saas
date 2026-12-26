@@ -118,9 +118,12 @@ export async function assertAiSpendAllowed(ctx: RequestContext): Promise<AiBudge
 
 /**
  * What an UNVERIFIED farm may use in a UTC month when
- * `AI_UNVERIFIED_MONTHLY_TOKEN_CAP` is unset (OD72, owner ruling 2026-12-23).
+ * `AI_UNVERIFIED_MONTHLY_TOKEN_CAP` is unset. The same as a verified farm's
+ * (owner, 2026-12-26: «1,000,000 for everyone»), after 100,000 stopped the
+ * owner's own farm at some sixty questions (OD72, 2026-12-23). The allowance
+ * stays a lever: set lower, it binds again and says so.
  */
-const DEFAULT_UNVERIFIED_AI_TOKEN_CAP = 100_000;
+const DEFAULT_UNVERIFIED_AI_TOKEN_CAP = 1_000_000;
 
 /** The `reason` param of `AI_BUDGET_EXCEEDED` when the smaller allowance is the one spent. */
 export const UNVERIFIED_FARM_REASON = 'unverified_farm';

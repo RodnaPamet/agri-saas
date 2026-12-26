@@ -349,6 +349,12 @@ describeFn('the past-conversation detail reader (#2721)', () => {
         await recordTurn(ctxFor(FARM_B, userOne), inB, 'user', 'във второто стопанство');
         const d = await getPastConversation(userOne, inB);
         expect(d.items[0].text).toBe('във второто стопанство');
+        // And says which farm: the first one's stream would not continue it (§3),
+        // so a client that did not know would show it and start another.
+        const { slug, name } = await prisma.tenant.findUniqueOrThrow({ where: { id: FARM_B } });
+        expect(d.farm).toEqual({ slug, name });
+        const listed = (await listPastConversations(userOne)).find((r) => r.id === inB);
+        expect(listed?.farm).toEqual({ slug, name });
     });
 });
 

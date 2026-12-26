@@ -953,6 +953,25 @@ describe('assistant tools (#2578)', () => {
         expect(res.content).toContain('"stage":"DELIVERED"');
     });
 
+    it('price_trends gives the price Agrent shows first, past a dozen EC markets', async () => {
+        const ec = Array.from({ length: 12 }, (_, i) => ({
+            source: 'ec-agrifood', region: 'BG', stage: `Market ${i}`, unit: 'EUR/t', currency: 'EUR',
+            label: null, lastObservedAt: '2026-08-28', points: [{ date: '2026-08-28', price: 200 + i }],
+        }));
+        getPriceTrends.mockResolvedValue({
+            commodity: 'wheat', range: '3m', generatedAt: '2026-09-01T00:00:00.000Z',
+            series: [...ec, { ...ec[0], source: 'mzh', stage: 'PURCHASE', points: [{ date: '2026-08-28', price: 188 }] }],
+        });
+        const res = await runTool(ctx, 'price_trends', '{"commodity":"wheat"}', FULL_TOOL_ACCESS);
+        const { series, seriesTotal } = JSON.parse(res.content) as {
+            series: Array<{ source: string; shownInAgrent: boolean }>;
+            seriesTotal: number;
+        };
+        expect(series.map((x) => x.shownInAgrent)).toEqual([true, ...Array(7).fill(false)]);
+        expect(series[0].source).toBe('mzh');
+        expect(seriesTotal).toBe(13);
+    });
+
     it('price_trends refuses a commodity the usecase does not chart', async () => {
         expect((await runTool(ctx, 'price_trends', '{"commodity":"wheat"}', FULL_TOOL_ACCESS)).ok).toBe(true);
         for (const bad of ['WHEAT', 'rapeseed', '']) {
