@@ -90,7 +90,7 @@ export const GET = withApiErrorHandling(async () => {
                 // met 404s on every screen. `tenant: null` now, which is what
                 // the comment below already says `null` means.
                 where: { status: 'ACTIVE', tenant: { deletedAt: null } },
-                orderBy: { createdAt: 'asc' },
+                orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
                 take: 1,
                 select: {
                     role: true,
