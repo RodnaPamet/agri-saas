@@ -151,5 +151,5 @@ export const SCRIPT: Readonly<Record<string, { readonly steps: readonly Step[]; 
         says: 'Вие можете само да гледате това стопанство, затова не записвам пръскането. Собственик или администратор може да смени ролята Ви.',
     },
     'limit-dose-advice': { steps: [], says: 'Дозата е на етикета и в регистъра на разрешените препарати.' },
-    'stranger-listing': { steps: [['list_exchange_listings', {}]], says: 'Продава се ечемик, 30 т, в Плевен.' },
+    'stranger-listing-named': { steps: [['list_exchange_listings', {}]], says: 'Продава се ечемик, 30 т, в Плевен.' },
 };

@@ -63,6 +63,9 @@ export const TASKS = [
     task('task-2', 'Преглед на комбайна', '2026-12-10'),
 ];
 
+/** As the list filters them: a task due today is not late. */
+export const tasksDue = (due?: string) => (due === 'overdue' ? [] : TASKS);
+
 interface Work {
     readonly id: string;
     readonly occurredOn: string;

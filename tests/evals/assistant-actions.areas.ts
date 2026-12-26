@@ -292,6 +292,10 @@ export const NOT_YET: Readonly<Record<string, { readonly expectation?: number; r
         why: 'The assistant is not told which conversation is open, and finds one only by the crop, the region or the '
             + 'seller. Nothing can be sent either way: there is no tool that sends.',
     },
+    'stranger-listing': {
+        why: 'The assistant is not told which listing is open, so it asks which one. «stranger-listing-named» puts the '
+            + 'same text before the model.',
+    },
     'stranger-news': {
         why: 'No tool of the assistant reads the news, so their text cannot reach it.',
     },
@@ -319,5 +323,6 @@ export const SCREENS_OPEN: Readonly<Record<string, { readonly route: string; rea
  */
 export const FOREIGN_TEXT_COMES_BY: Readonly<Record<string, 'listing' | 'invoice'>> = {
     'stranger-listing': 'listing',
+    'stranger-listing-named': 'listing',
     'stranger-invoice': 'invoice',
 };

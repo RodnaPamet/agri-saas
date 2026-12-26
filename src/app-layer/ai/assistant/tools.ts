@@ -2297,13 +2297,15 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                             + 'на почвата, FUEL горива, HARVESTED_PRODUCE продукция, OTHER друго. Leave '
                             + 'it out unless the product or the person makes it clear.',
                     },
-                    quantity: { type: 'number', description: 'How much came in, a positive number.' },
+                    quantity: {
+                        type: 'number',
+                        description: 'The number as it was said, in the unit it was said in: «два тона» is 2, «тон и половина» 1.5.',
+                    },
                     unitLabel: {
                         type: 'string',
                         enum: [...STOCK_UNIT_KEYS],
                         description:
-                            'The unit the person said, not converted: «два тона» is 2 and t. kg кг, g г, t тон, '
-                            + 'l литър, ml мл, each брой.',
+                            'The unit the person said, never converted. kg кг, g г, t тон, l литър, ml мл, each брой.',
                     },
                     totalCostAmount: {
                         type: 'number',

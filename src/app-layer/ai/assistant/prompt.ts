@@ -153,14 +153,19 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
                 + 'explain how to get there. Say that something opens only '
                 + 'when the tool says so, and if it gives choices, ask '
                 + 'which one. '
+                // The owner's own cases: «какво имаме за утре» opens «Задачи».
+                + 'Some questions ask for a screen without saying so: what is '
+                + 'planned for a day, who sells or buys a crop, how a price '
+                + 'moves, what was done over a period. For these call '
+                + '`open_screen` too, without `suggestion`, in the same step '
+                + 'as the tool that reads the answer, and answer as well. '
                 // #3904: it asked which record «вчерашното с Децис» was, and
                 // for the price of a delivery that needs none.
                 + 'Look before you ask: when a tool can find what the person '
                 + 'means, call it with their own words first, and ask only '
                 + 'for what it then says is missing. Never ask for a price, '
                 + 'a supplier or a reason that nothing requires. In the '
-                + 'question say what you already have: «40 литра от кой '
-                + 'продукт?». '
+                + 'question repeat the amount or the name they did give. '
                 // #3890: «купих селитра и глифозат» is two records.
                 + 'When one message names several separate things to record, '
                 + 'prepare each with its own tool call, all in the same step, '
