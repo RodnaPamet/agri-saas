@@ -1239,7 +1239,7 @@ export async function updateFarmBrand(
             ...(input.logoMediaHash ? [input.logoMediaHash] : []),
             ...(input.photoMediaHashes ?? []),
         ];
-        await assertPublishableMediaHashes(db, claimedHashes);
+        await assertPublishableMediaHashes(db, ctx.tenantId, claimedHashes);
 
         if (input.logoMediaHash !== undefined) data.logoMediaHash = input.logoMediaHash;
         if (input.photoMediaHashes !== undefined) {

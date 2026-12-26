@@ -25,7 +25,7 @@ import { assertAiBudget } from '@/app-layer/ai/budget';
 import { getTenantCtx } from '@/app-layer/context';
 import { assertCanRead } from '@/app-layer/policies/common';
 import type { RequestContext } from '@/app-layer/types';
-import { isVoiceEnabled } from '@/app-layer/usecases/voice-settings';
+import { voiceSettings } from '@/app-layer/usecases/voice-settings';
 import {
     transcribeVoice,
     voiceCancelled,
@@ -72,11 +72,13 @@ async function speaker(req: NextRequest, routeArgs: RouteArgs): Promise<RequestC
 
 export const GET = withApiErrorHandling(async (req: NextRequest, routeArgs: RouteArgs) => {
     const ctx = await speaker(req, routeArgs);
-    const reason = !speechConfigured() ? 'not_configured' : (await isVoiceEnabled(ctx)) ? null : 'farm_off';
+    const farm = await voiceSettings(ctx);
+    const reason = !speechConfigured() ? 'not_configured' : farm.enabled ? null : 'farm_off';
     return jsonResponse(
         {
             available: reason === null,
             reason,
+            speaks: speechConfigured() && farm.aiVoice,
             limits: { maxSeconds: VOICE_MAX_SECONDS, maxBytes: VOICE_MAX_BYTES },
         },
         NO_STORE,
@@ -87,7 +89,7 @@ export const POST = withApiErrorHandling(
     async (req: NextRequest, routeArgs: RouteArgs) => {
         const ctx = await speaker(req, routeArgs);
         if (!speechConfigured()) throw voiceUnavailable();
-        if (!(await isVoiceEnabled(ctx))) {
+        if (!(await voiceSettings(ctx)).enabled) {
             throw codedForbidden('VOICE_DISABLED_FOR_FARM', 'Dictation is turned off for this farm.');
         }
         const { extraData } = await assertAiConsent(ctx.userId);

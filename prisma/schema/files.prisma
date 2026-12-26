@@ -41,6 +41,13 @@ model FileRecord {
   /// relationship, and the name should not have to be rewritten for it.
   derivedFromSha256 String?
 
+  /// #3806: since when nothing uses this public-page image. Kept by
+  /// `farm-media-retention`, for the `farm-media` domain only: stamped the
+  /// first time the job finds the image unused, cleared when it is used again.
+  /// The 30 days count from here and never from `createdAt`, so a logo
+  /// uploaded a year ago and replaced yesterday still has its 30 days.
+  unusedSince DateTime?
+
   uploadedByUserId     String
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt

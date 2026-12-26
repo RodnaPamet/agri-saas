@@ -18,7 +18,9 @@ export interface AssistantTurn {
     readonly notes: readonly string[];
     readonly halted?: string;
     /** It ended with neither an answer nor a reason, or the person ended it. */
-    readonly failed?: 'interrupted' | 'no-answer' | 'stopped';
+    readonly failed?: 'interrupted' | 'no-answer' | 'stopped' | 'not-kept';
+    /** The server could not continue the earlier conversation and began this one. */
+    readonly notContinued?: boolean;
     /** The server did not take the question. */
     readonly refused?: Refused;
     /** Its page was not opened by itself: the button waits for the person. */
@@ -76,4 +78,34 @@ export function finish(turn: AssistantTurn, failed: 'interrupted' | 'no-answer')
     if (turn.state === 'over') return turn;
     const empty = turn.answer === undefined && turn.halted === undefined;
     return { ...turn, state: 'over', ...(empty ? { text: '', failed } : {}) };
+}
+
+/** One stored turn, as `/api/account/assistant-conversations/{id}` gives it. */
+export interface PastTurn {
+    readonly role: 'user' | 'assistant';
+    /** Null when the server could not read it. */
+    readonly text: string | null;
+}
+
+/**
+ * A stored conversation as turns (#3903). Words only: its pages, forms and files
+ * were never kept, so nothing of it can be opened or sent again.
+ */
+export function pastTurns(
+    id: string,
+    items: readonly PastTurn[],
+    words: { readonly unreadable: string; readonly earlierQuestion: string },
+): AssistantTurn[] {
+    const turns: AssistantTurn[] = [];
+    const add = (question: string, rest: Partial<AssistantTurn>) =>
+        turns.push({ ...newTurn(`${id}:${turns.length}`, question), state: 'over', ...rest });
+    for (const { role, text } of items) {
+        const said = text ?? words.unreadable;
+        const last = turns.at(-1);
+        if (role === 'user') add(said, { failed: 'not-kept' });
+        else if (last?.failed === 'not-kept') turns[turns.length - 1] = { ...last, text: said, failed: undefined };
+        // The oldest turns are left out of a long one, and its question with them.
+        else add(words.earlierQuestion, { text: said });
+    }
+    return turns;
 }

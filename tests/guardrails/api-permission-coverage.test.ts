@@ -211,6 +211,14 @@ const EXCLUDED_ROUTES: ReadonlyArray<{ relPath: string; reason: string }> = [
             + 'recording the caller sent. It adds the farm switch and the '
             + "person's own agreement on top.",
     },
+    {
+        relPath: 'api/t/[tenantSlug]/assistant/speak/route.ts',
+        reason:
+            'The other half of dictation: whoever may use the assistant may '
+            + 'hear its answer, behind the same gates and the farm\'s own switch '
+            + 'for the AI voice. It returns no farm data: only the sound of the '
+            + 'text the caller sent.',
+    },
     // ── A file attached to the conversation (#3898) ─────────────────
     {
         relPath: 'api/t/[tenantSlug]/assistant/file-kind/route.ts',

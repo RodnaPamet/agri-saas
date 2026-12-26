@@ -125,7 +125,7 @@ afterAll(async () => {
 });
 
 const check = (hashes: string[]) =>
-    runInTenantContext(ctxA(), (db) => assertPublishableMediaHashes(db, hashes));
+    runInTenantContext(ctxA(), (db) => assertPublishableMediaHashes(db, TENANT_A, hashes));
 
 describeFn('thumbnailsForOriginals — #2062', () => {
     const THUMB_OF_A = 'c1'.repeat(32);

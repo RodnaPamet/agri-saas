@@ -176,6 +176,11 @@ app.agrent.bg {
     # `agrent-app` resolves to exactly one container, which is why it is used
     # here: this block must not depend on what another stack names its services.
     reverse_proxy agrent-app:3000 {
+        # During a deploy the app is away for ~40 s. Wait for it instead of
+        # answering 502. A write that reached the app is never sent twice.
+        # Live since 2026-12-26 (owner).
+        lb_try_duration 60s
+        lb_try_interval 500ms
         # Next.js sits behind the proxy — forward the original host so
         # NextAuth + server-side redirects resolve to the public URL.
         header_up Host {host}

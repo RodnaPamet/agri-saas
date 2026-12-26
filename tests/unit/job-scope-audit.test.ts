@@ -132,6 +132,8 @@ describe('Executor Registry — tenantId propagation audit', () => {
             // dealt with, which is why it runs on the privileged client.
             // farm-erasure-sweep selects the deleted farms itself; a tenantId
             // in its payload would be a way to ask for one farm's erasure.
+            // farm-media-retention (#3806) covers every farm by the age of each
+            // image; the farm is on the row.
             // embed-chunks-sweep picks the farms that have chunks without a
             // vector, then runs embed-chunks inside each one's own context.
             // notice-score (P5.5b) shadow-scores DSA notices, which are
@@ -247,7 +249,7 @@ describe('Executor Registry — tenantId propagation audit', () => {
             // no farm to have forgotten.
             // notice-outcome-dispatch (#3848) tells the PERSON who filed a DSA
             // notice what was decided — `ContentReport` has no tenantId.
-            if (['notice-outcome-dispatch', 'dem-tile-sync', 'cadastre-lookup-index', 'cadastre-owners-fetch', 'cadastre-folder-map', 'person-push-send', 'person-push-summary', 'channel-push-trailing', 'personal-data-retention', 'channel-cards', 'channel-digest', 'zarnoborsa-pull', 'mzh-prices-pull', 'source-document-watch', 'source-document-discovery', 'channel-auto-hide', 'usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction', 'promotion-lead-retention', 'insurance-lead-retention', 'referral-lead-retention', 'dsa-recipient-count', 'dsa-record-retention', 'process-outbox', 'zero-success-route-check', 'unverified-account-sweep', 'mail-canary', 'statement-dispatch', 'notice-score', 'account-erasure-sweep', 'farm-erasure-sweep', 'embed-chunks-sweep', 'notice-triage-alert', 'referral-lead-alert', 'launch-rollback-guard', 'document-retention-sweep', 'document-drive-copy-sweep', 'memory-extract'].includes(jobName)) continue;
+            if (['notice-outcome-dispatch', 'dem-tile-sync', 'cadastre-lookup-index', 'cadastre-owners-fetch', 'cadastre-folder-map', 'person-push-send', 'person-push-summary', 'channel-push-trailing', 'personal-data-retention', 'channel-cards', 'channel-digest', 'zarnoborsa-pull', 'mzh-prices-pull', 'source-document-watch', 'source-document-discovery', 'channel-auto-hide', 'usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction', 'promotion-lead-retention', 'insurance-lead-retention', 'referral-lead-retention', 'dsa-recipient-count', 'dsa-record-retention', 'process-outbox', 'zero-success-route-check', 'unverified-account-sweep', 'mail-canary', 'statement-dispatch', 'notice-score', 'account-erasure-sweep', 'farm-erasure-sweep', 'farm-media-retention', 'embed-chunks-sweep', 'notice-triage-alert', 'referral-lead-alert', 'launch-rollback-guard', 'document-retention-sweep', 'document-drive-copy-sweep', 'memory-extract'].includes(jobName)) continue;
 
             // If the parameter is named _payload, it means tenantId is being ignored
             if (paramName.startsWith('_')) {

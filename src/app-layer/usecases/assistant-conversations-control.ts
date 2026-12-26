@@ -60,6 +60,17 @@ export interface PastConversation {
     turns: number;
     /** The person's FIRST question, so the row is recognisable. */
     opening: string | null;
+    farm: ConversationFarm;
+}
+
+/**
+ * The farm it was had in. Only that farm's stream can continue it:
+ * `resolveConversation` starts a new one for an id from another farm, so a
+ * client has to know before it offers the next question.
+ */
+export interface ConversationFarm {
+    slug: string;
+    name: string;
 }
 
 /**
@@ -89,6 +100,7 @@ export async function listPastConversations(userId: string): Promise<PastConvers
             tenantId: true,
             startedAt: true,
             lastTurnAt: true,
+            tenant: { select: { slug: true, name: true } },
             _count: { select: { turns: true } },
         },
     });
@@ -123,6 +135,7 @@ export async function listPastConversations(userId: string): Promise<PastConvers
         lastTurnAt: r.lastTurnAt.toISOString(),
         turns: r._count.turns,
         opening: openings.get(r.id) ?? null,
+        farm: r.tenant,
     }));
 }
 
@@ -172,6 +185,7 @@ export interface PastConversationDetail {
     items: PastConversationTurn[];
     /** True when the cap elided the OLDEST turns, so a client can say so. */
     truncated: boolean;
+    farm: ConversationFarm;
 }
 
 /**
@@ -229,6 +243,7 @@ export async function getPastConversation(
             tenantId: true,
             startedAt: true,
             lastTurnAt: true,
+            tenant: { select: { slug: true, name: true } },
             _count: { select: { turns: true } },
         },
     });
@@ -269,6 +284,7 @@ export async function getPastConversation(
         turns: row._count.turns,
         items,
         truncated: row._count.turns > items.length,
+        farm: row.tenant,
     };
 }
 

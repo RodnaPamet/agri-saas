@@ -26,7 +26,8 @@ unless that is a host on the operator's own machine or network (`isOwnHostUrl`):
 pointed at a hosted endpoint it is not used at all.
 
 **Dictation is not in this table** because it does not go through
-`completeWithRouting`. It is on for the owner's farm only (`assistant.voice`). It sends a recording
+`completeWithRouting`. A farm can turn it off. The AI voice, off until a farm turns it
+on, sends the text of an answer to the same company. Dictation sends a recording
 and the farm's names to Google Speech-to-Text in the EU, unredacted: the names
 are what the list is for. It has its own agreement, `src/lib/legal/voice-consent.ts`.
 

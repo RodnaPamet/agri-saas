@@ -77,7 +77,7 @@ export async function readTenantStorageBytes(db: PrismaTx, tenantId: string): Pr
 }
 
 /** Serialises everything that adds to, or decides about, one farm's bytes. */
-async function lockTenantStorage(db: PrismaTx, tenantId: string): Promise<void> {
+export async function lockTenantStorage(db: PrismaTx, tenantId: string): Promise<void> {
     await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`storage:${tenantId}`}))`;
 }
 
