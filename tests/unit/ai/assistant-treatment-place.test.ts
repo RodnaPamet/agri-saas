@@ -73,6 +73,18 @@ describe('resolveAgainst', () => {
             expect(ids({ block: 'Юг', parcels: ['Голямата'] })).toEqual(['yg']);
         });
 
+        it('a village is every parcel in its land, by its whole name only', () => {
+            const LAND = NAMED.map((o) => ({ ...o, landDistrict: o.id.startsWith('s') ? 'Дерманци (20688)' : null }));
+            const of = (words: object) => resolveAgainst(LAND as never, words);
+            for (const block of ['Дерманци', 'дерманци', 'землище Дерманци', 'с. Дерманци']) {
+                expect(of({ block }).parcels.map((p) => p.id)).toEqual(['s1', 's2', 's12', 'sg']);
+            }
+            // With one of its parcels said, and a part of the name.
+            expect(of({ block: 'Дерман' })).toEqual({ parcels: [], unresolved: [{ said: 'Дерман', candidates: [] }] });
+            // A block or a parcel of the same name comes first.
+            expect(of({ block: 'Юг 1' }).parcels.map((p) => p.id)).toEqual(['y1']);
+        });
+
         it('a block beside parcels of another block stays a place of its own', () => {
             expect(ids({ block: 'Юг', parcels: ['Север 2'] })).toEqual(['y1', 'yg', 's2']);
         });

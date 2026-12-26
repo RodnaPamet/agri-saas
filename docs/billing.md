@@ -46,7 +46,8 @@ with today. It is not a roadmap for future billing features.
   * `ai_tokens`: `AI_MONTHLY_TOKEN_CAP`, default 1,000,000 per farm per
     month. Where a platform farm is configured (`PLATFORM_TENANT_SLUG`), a
     farm that is not verified gets `AI_UNVERIFIED_MONTHLY_TOKEN_CAP`
-    instead, default 100,000 (OD72). The same allowance caps an unverified
+    instead, default 1,000,000 as well (owner, 2026-12-26; it was
+    100,000, OD72). The same allowance caps an unverified
     farm in SaaS mode.
   * `exchange_listing`: `EXCHANGE_MAX_ACTIVE_LISTINGS`, default 100
     ACTIVE listings per farm. The marketplace feed is shared by every
