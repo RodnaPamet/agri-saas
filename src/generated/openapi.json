@@ -38411,6 +38411,17 @@
           {
             "schema": {
               "type": "string",
+              "description": "A period as whole days on the farm's clock, `2026-11-01|2026-11-30`; either side may be empty. Takes the place of `occurredFrom` and `occurredTo`.",
+              "example": "2026-11-01|2026-11-30"
+            },
+            "required": false,
+            "description": "A period as whole days on the farm's clock, `2026-11-01|2026-11-30`; either side may be empty. Takes the place of `occurredFrom` and `occurredTo`.",
+            "name": "occurredOn",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
               "enum": [
                 "true",
                 "false"

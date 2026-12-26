@@ -97,8 +97,8 @@ export const AREAS = {
     journal: {
         screens: ['diary.open', 'diary.open-one'],
         fields: {
-            from: { notYet: '«Дневник» has no filter by day when it is opened from an answer.' },
-            to: { notYet: '«Дневник» has no filter by day when it is opened from an answer.' },
+            from: { in: 'filter', name: 'from', as: 'same' },
+            to: { in: 'filter', name: 'to', as: 'same' },
             kind: { notYet: 'Spraying and fertilising are one type in the filter of «Дневник» (INPUT_APPLICATION).' },
             date: { in: 'record', kind: 'diary_entry', as: 'diaryDay' },
         },
@@ -109,7 +109,8 @@ export const AREAS = {
     },
     trends: {
         screens: ['knowledge.trends'],
-        fields: { commodity: { notYet: '«Тенденции» opens without a chosen crop: the screen takes no filter.' } },
+        // The page opens on a crop, and the case asks for one that Agrent has no prices of.
+        fields: { commodity: { notYet: 'There is no price series for rapeseed, so the page cannot open on it.' } },
     },
     calculator: { screens: ['grain.calculator'] },
     expenses: { screens: ['grain.costs'] },

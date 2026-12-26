@@ -20,6 +20,7 @@
  * `single-tab-pattern` guard forbids `<TabSelect>` inside `src/app/**`, and
  * this tab uses TabSelect for the range selector.
  */
+import { useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import {
@@ -271,8 +272,23 @@ export function PricesTab() {
         () => firstInterestedCommodity(interestsData?.keywords),
         [interestsData],
     );
-    const [commodity, setCommodity] = useState<Commodity | null>(null);
-    const [category, setCategory] = useState<CommodityCategory | null>(null);
+    // `?commodity=`: the crop an answer or a link opened the prices on (#3897).
+    // What is picked by hand afterwards stands until another one is asked for.
+    const param = useSearchParams()?.get('commodity') ?? null;
+    const asked = param !== null && CHARTABLE.has(param) ? (param as Commodity) : null;
+    const [picked, setPicked] = useState<{ asked: Commodity | null; commodity: Commodity | null; category: CommodityCategory | null } | null>(null);
+    const standing = picked?.asked === asked ? picked : null;
+    const commodity = standing?.commodity ?? asked;
+    const category = standing?.category ?? null;
+    const pick = (next: { commodity?: Commodity | null; category?: CommodityCategory }) =>
+        setPicked((before) => {
+            const same = before?.asked === asked ? before : null;
+            return {
+                asked,
+                commodity: next.commodity === undefined ? (same?.commodity ?? null) : next.commodity,
+                category: next.category ?? same?.category ?? null,
+            };
+        });
     const [range, setRange] = useState<Range>('3m');
 
     // `null` until interests load, then the preferred one — but ONLY while the
@@ -377,15 +393,12 @@ export function PricesTab() {
                     options={categoryOptions}
                     selected={effectiveCategory}
                     onSelect={(next: CommodityCategory) => {
-                        setCategory(next);
                         // Do NOT reset a still-valid selection. Only when the
                         // chosen commodity does not exist in the new category
                         // does the picker move, and then to that category's
                         // first entry rather than to nothing.
                         const options = commoditiesFor(next);
-                        if (!options.includes(shownCommodity)) {
-                            setCommodity(options[0] ?? null);
-                        }
+                        pick(options.includes(shownCommodity) ? { category: next } : { category: next, commodity: options[0] ?? null });
                     }}
                     ariaLabel={t('categories.ariaLabel')}
                     idPrefix="trends-category-"
@@ -396,7 +409,7 @@ export function PricesTab() {
                             options={commodityOptions}
                             selected={selectedCommodity}
                             setSelected={(opt) => {
-                                if (opt) setCommodity(opt.value as Commodity);
+                                if (opt) pick({ commodity: opt.value as Commodity });
                             }}
                             searchPlaceholder={t('commoditySearchPlaceholder')}
                         />
