@@ -39,7 +39,8 @@
  * (`assertPublishableMediaHashes`), so an image is either marked first and the
  * save is refused, or used first and kept. Bytes go after the commit and the row
  * last, so bytes that could not be deleted still have a row saying where they
- * are, and go to the back of tomorrow's queue.
+ * are, and go to the back of tomorrow's queue. The 90-day purge of soft-deleted
+ * rows (`data-lifecycle`) leaves these rows alone for the same reason.
  *
  * OFF until the flag `farms.unused-media-deletion` is on. No tenant context, like
  * the other retention jobs: it covers every farm.

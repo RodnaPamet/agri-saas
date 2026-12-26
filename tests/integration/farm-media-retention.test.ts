@@ -13,6 +13,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 
+import { purgeSoftDeletedOlderThan } from '@/app-layer/jobs/data-lifecycle';
 import { runFarmMediaRetention } from '@/app-layer/jobs/farm-media-retention';
 import { updateFarmBrand } from '@/app-layer/usecases/public-farm-profile';
 import { hashForLookup } from '@/lib/security/encryption';
@@ -293,6 +294,29 @@ describeFn('farm-media-retention', () => {
         await db.fileRecord.update({ where: { id: bad.id }, data: { pathKey: buildTenantObjectKey(farm, 'farm-media', 'p.jpg') } });
         await enforce();
         expect(await row(bad.id)).toBeNull();
+    });
+
+    it('is the only job that deletes the row of an image whose bytes are still stored', async () => {
+        const farm = await aFarm();
+        const img = await anImage(farm, `stuck-${TAG}`, 40);
+        const refuse = jest.spyOn(storage, 'delete').mockRejectedValue(new Error('storage down'));
+        try {
+            await enforce();
+            expect(refuse).toHaveBeenCalledWith(img.key);
+        } finally {
+            refuse.mockRestore();
+        }
+        expect((await row(img.id))!.status).toBe('DELETED');
+        const other = await anImage(farm, `other-${TAG}`, null);
+        await db.fileRecord.update({ where: { id: other.id }, data: { domain: 'evidence', deletedAt: new Date() } });
+
+        // Deletion is off for longer than the 90 days of the general cleanup.
+        await purgeSoftDeletedOlderThan({ tenantId: farm, now: daysAgo(-91) });
+
+        expect(await row(other.id)).toBeNull(); // control: the cleanup did run
+        expect(await row(img.id)).not.toBeNull();
+        await enforce();
+        expect(await gone(img)).toBe(true);
     });
 
     it('takes at most `limit` images a run, the longest unused first', async () => {

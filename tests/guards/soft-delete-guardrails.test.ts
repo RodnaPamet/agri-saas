@@ -182,6 +182,7 @@ describe('Soft-Delete CI Guardrails', () => {
             'data-lifecycle.ts',          // purgeSoftDeletedOlderThan + purgeExpiredEvidence use raw DELETE
             'soft-delete-lifecycle.ts',   // purgeSoftDeleted uses raw DELETE
             'farm-erasure.ts',            // a farm deleted 30 days ago, removed for good
+            'farm-media-retention.ts',    // an unused public-page image: the row goes only after its bytes
         ]);
 
         const violations: string[] = [];

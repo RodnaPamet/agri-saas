@@ -50,7 +50,8 @@ erased.
   bytes".
 - **Rows marked first, bytes after the commit, the row last.** A byte delete
   that fails leaves the row with the path, tried again the next night behind the
-  others. The other order would leave bytes nobody can find.
+  others. The other order would leave bytes nobody can find. The 90-day purge of
+  soft-deleted rows skips this domain, or it would delete such a row first.
 - **An undecided notice holds the farm's images.** The moderator's copy stores
   the address of an image, not the image.
 
