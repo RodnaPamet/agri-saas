@@ -180,7 +180,7 @@ export class SpatialLimitError extends CodedFailureError {
          * English fallback for a client that does not recognise the code.
          */
         code: string,
-        readonly statusCode: 413 | 422 = 422,
+        readonly statusCode: 409 | 413 | 422 = 422,
         params?: Readonly<Record<string, string | number>>,
     ) {
         super(message, code, params);

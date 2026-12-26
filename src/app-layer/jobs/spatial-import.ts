@@ -352,6 +352,7 @@ export async function runLocationSpatialImport(
             // so re-importing a file gave the location a second copy of every
             // field, the original holding all the history and the duplicate
             // holding none.
+            const hadBefore = payload.askAboutMissing ? await ParcelRepository.idsNotMissing(db, ctx, payload.locationId) : [];
             const merged = await ParcelRepository.mergeParcelsForLocation(
                 db,
                 ctx,
@@ -364,6 +365,19 @@ export async function runLocationSpatialImport(
             );
             const parcelIds = [...merged.matchedIds, ...merged.createdIds];
             const count = parcelIds.length;
+            // Asked AFTER the merge, because which field is which is what the
+            // merge works out; thrown inside its transaction, so none of it
+            // stays. The person answers and sends the file again.
+            const kept = new Set(merged.matchedIds);
+            const missing = hadBefore.filter((id) => !kept.has(id)).length;
+            if (missing > 0) {
+                throw new SpatialLimitError(
+                    `The file leaves out ${missing} of the ${hadBefore.length} fields of this block.`,
+                    'SPATIAL_IMPORT_LEAVES_OUT',
+                    409,
+                    { count: missing, total: hadBefore.length },
+                );
+            }
             // Additive import keeps existing parcels, so the location bounds must
             // be the extent of ALL parcels — NOT just the freshly-imported set
             // (`parsed.bounds`). Recompute from the DB; otherwise the satellite /

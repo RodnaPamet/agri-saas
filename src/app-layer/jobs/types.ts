@@ -954,6 +954,8 @@ export interface SpatialImportJobPayload {
     mimeType?: string;
     /** Default crop stamped on every imported parcel (#7); omitted = "mixed". */
     cropType?: string;
+    /** Stop before a field of the block is marked as missing, and ask (#3973). */
+    askAboutMissing?: boolean;
     /** Upstream request id for log correlation. */
     requestId?: string;
 }

@@ -71,7 +71,7 @@ export function formatCountIn(locale: string, n: number): string {
  * `null` means the code's sentence takes no interpolation.
  */
 const BYTE_PARAMS = new Set(['sizeBytes', 'limitBytes', 'unpackedBytes']);
-const COUNT_PARAMS = new Set(['count', 'limit', 'vertices', 'skipped']);
+const COUNT_PARAMS = new Set(['count', 'total', 'limit', 'vertices', 'skipped']);
 
 /**
  * Every code this module has a sentence for.
@@ -106,6 +106,8 @@ export const KNOWN_REFUSAL_CODES = [
     // The write stage.
     'SPATIAL_GEOMETRY_UNPARSEABLE',
     'SPATIAL_GEOMETRY_INVALID',
+    // Not a fault of the file: a question, which the form asks (#3973).
+    'SPATIAL_IMPORT_LEAVES_OUT',
     // Server faults — a sentence that does not blame the farmer's file.
     'SPATIAL_IMPORT_INTERNAL',
     // The cadastre walk.
