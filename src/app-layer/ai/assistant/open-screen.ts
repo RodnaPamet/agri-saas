@@ -162,6 +162,7 @@ export function screensToName(ctx: RequestContext): readonly AssistantScreen[] {
 const ADMINS_ONLY = 'Only an administrator of the farm can open this screen.';
 const SWITCHED_OFF = 'This screen is switched off for this person\'s role; the farm\'s administrator can change that.';
 const NOT_AVAILABLE = 'This screen is not available for this farm at the moment.';
+const WRITERS_ONLY = 'This person may look at the farm\'s records and not change them, and this page only adds. Say so.';
 const WEBSITE_ONLY =
     'This screen is not in the phone app. It opens on the website, app.agrent.bg, after signing in. Say so.';
 
@@ -187,6 +188,9 @@ async function whyNot(ctx: RequestContext, screen: AssistantScreen): Promise<str
         case 'public_page':
             if (!admin) return ADMINS_ONLY;
             if (!(await isFeatureEnabled('social.public-profile', ctx.userId))) return NOT_AVAILABLE;
+            break;
+        case 'write':
+            if (!ctx.permissions.canWrite) return WRITERS_ONLY;
             break;
         case 'operator':
             if (!isPlatformTenant(ctx.tenantSlug) || !admin) return NOT_AVAILABLE;

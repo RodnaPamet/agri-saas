@@ -35,9 +35,11 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { Row } from '@tanstack/react-table';
 import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { Plus, Pen2, Trash, Paperclip } from '@/components/ui/icons/nucleo';
 import { createColumns } from '@/components/ui/table';
 import {
@@ -141,6 +143,7 @@ function CostsPageInner({
     const t = useTranslations('grain.costs');
     const { formatDecimal } = useNumberFormat();
     const tEnums = useTranslations('grainEnums');
+    const tTables = useTranslations('tables');
     const apiUrl = useCallback((path: string) => `/api/t/${tenantSlug}${path}`, [tenantSlug]);
     const queryClient = useQueryClient();
     const triggerUndoToast = useToastWithUndo();
@@ -430,17 +433,20 @@ function CostsPageInner({
                 title: t('title'),
                 description: t('description'),
                 actions: permissions.canWrite ? (
-                    <Button
-                        variant="primary"
-                        icon={<Plus className="-ml-0.5 -mr-2.5" />}
-                        id="new-cost-btn"
-                        onClick={() => {
-                            setEditing(null);
-                            setIsCreateOpen(true);
-                        }}
-                    >
-                        {t('addCost')}
-                    </Button>
+                    <>
+                        <Link href={`/t/${tenantSlug}/tables`} className={buttonVariants({ variant: 'secondary' })}>{tTables('title')}</Link>
+                        <Button
+                            variant="primary"
+                            icon={<Plus className="-ml-0.5 -mr-2.5" />}
+                            id="new-cost-btn"
+                            onClick={() => {
+                                setEditing(null);
+                                setIsCreateOpen(true);
+                            }}
+                        >
+                            {t('addCost')}
+                        </Button>
+                    </>
                 ) : null,
             }}
             kpis={

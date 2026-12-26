@@ -3047,6 +3047,16 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/tables/read",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/tables/save",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/task-templates",
       "status": "live",
       "documented": true

@@ -34,6 +34,10 @@ const TENANT_API_DIR = path.join(REPO_ROOT, 'src/app/api/t/[tenantSlug]');
  * whose IMAGERY is being redistributed.
  */
 const DELIBERATELY_EXCLUDED: readonly string[] = [
+    // A person's own table, read and then saved row by row after they have
+    // looked at it (#3899). A machine client has the records themselves and
+    // writes them through `inventory`, `grain` and `locations`.
+    'tables',
     // A farm's map markers (#3661): pins with a note and a photo, drawn by
     // the web and the phone. No machine client has asked for them;
     // fail-closed until one does.

@@ -121,6 +121,9 @@ export const SUBPAGES: readonly string[] = [
     // Locations
     '/locations/[locationId]',
 
+    // A table into stock, expenses and fields: opened from each of the three.
+    '/tables',
+
     // Onboarding
     '/onboarding',
 
