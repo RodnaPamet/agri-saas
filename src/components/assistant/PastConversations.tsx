@@ -19,12 +19,15 @@ import { useDateFormat } from '@/lib/i18n/use-date-format';
 /** «Минали разговори» inside the assistant's panel, with the words of the list in the profile. */
 export function PastConversations({
     farmSlug,
+    current,
     onOpen,
-    onDeleted,
+    onBack,
 }: {
     farmSlug: string;
+    /** The conversation behind the list. */
+    current: string | undefined;
     onOpen: (past: PastConversationDetail) => void;
-    onDeleted: (id: string) => void;
+    onBack: () => void;
 }) {
     const t = useTranslations('assistantPanel.past');
     const words = useTranslations('account.assistantConversations');
@@ -42,6 +45,8 @@ export function PastConversations({
     }, []);
 
     const open = async (item: PastConversation) => {
+        // As it is, with its buttons and a running answer: the stored one has neither.
+        if (item.id === current) return onBack();
         wanted.current = item.id;
         setOpening(item.id);
         setFailed(null);
@@ -52,9 +57,17 @@ export function PastConversations({
             if (wanted.current !== item.id) return;
             setOpening(null);
             setFailed({ item, refused: refused as Refused });
-            // Deleted meanwhile: its row goes too.
-            if ((refused as Refused).status === 404) void reload();
+            if ((refused as Refused).status !== 404) return;
+            // Deleted meanwhile: its row goes too, and the focus was on it.
+            heading.current?.focus();
+            void reload();
         }
+    };
+
+    /** The button goes away when this helps, or while it is tried. */
+    const again = (attempt: () => Promise<unknown>) => {
+        heading.current?.focus();
+        void attempt();
     };
 
     return (
@@ -67,7 +80,7 @@ export function PastConversations({
                 <div className="space-y-tight pb-2">
                     <RefusalNotice refused={failed.refused} otherwise={t('openFailed')} />
                     {failed.refused.status !== 404 && (
-                        <Button variant="secondary" size="sm" onClick={() => void open(failed.item)} text={t('retry')} />
+                        <Button variant="secondary" size="sm" onClick={() => again(() => open(failed.item))} text={t('retry')} />
                     )}
                 </div>
             )}
@@ -76,7 +89,7 @@ export function PastConversations({
                     error ? (
                         <div className="space-y-tight">
                             <RefusalNotice refused={error as Refused} otherwise={t('listFailed')} />
-                            <Button variant="secondary" size="sm" onClick={() => void reload()} text={t('retry')} />
+                            <Button variant="secondary" size="sm" onClick={() => again(reload)} text={t('retry')} />
                         </div>
                     ) : (
                         <p role="status" className="text-sm text-content-muted">
@@ -100,6 +113,9 @@ export function PastConversations({
                                     <span className="block text-xs text-content-muted">
                                         {words('meta', { date: formatDate(item.lastTurnAt), turns: item.turns })}
                                     </span>
+                                    {item.id === current && (
+                                        <span className="block text-xs text-content-muted">{t('current')}</span>
+                                    )}
                                     {item.farm.slug !== farmSlug && (
                                         <span className="block break-words text-xs text-content-muted">
                                             {t('fromFarm', { farm: item.farm.name })}
@@ -117,7 +133,7 @@ export function PastConversations({
                                     label={words('delete')}
                                     aria-describedby={`past-${item.id}`}
                                     onClick={() => {
-                                        remove(item, onDeleted);
+                                        if (!remove(item)) return;
                                         if (wanted.current === item.id) {
                                             wanted.current = null;
                                             setOpening(null);

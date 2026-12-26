@@ -14,6 +14,7 @@ import { useTranslations } from 'next-intl';
 import { useAiConsentGate } from '@/components/ai/ai-consent';
 import { AssistantTurnView } from '@/components/assistant/AssistantTurnView';
 import { AttachmentView } from '@/components/assistant/AttachmentView';
+import { DOUBLE_CLICK_MS } from '@/components/assistant/double-click';
 import { PastConversations } from '@/components/assistant/PastConversations';
 import { useAssistant } from '@/components/assistant/use-assistant';
 import { ACCEPTED, useAttachment, type AttachedForm } from '@/components/assistant/use-attachment';
@@ -35,8 +36,6 @@ import { useTenantContext } from '@/lib/tenant-context-provider';
 
 /** The longest question the server takes. */
 const MAX_QUESTION = 2000;
-/** A second press this soon belongs to the double click whose first one changed what is under it. */
-const DOUBLE_CLICK_MS = 500;
 
 export interface AssistantPanelProps {
     farmSlug: string;
@@ -64,6 +63,7 @@ export function AssistantPanel({ farmSlug, open, onClose, memory = false }: Assi
     /** «Минали разговори» is up in place of the conversation. */
     const [listing, setListing] = useState(false);
     const listedAt = useRef(0);
+    const shownAt = useRef(0);
     // Opened again, it is on the conversation.
     if (listing && !open) setListing(false);
 
@@ -95,6 +95,8 @@ export function AssistantPanel({ farmSlug, open, onClose, memory = false }: Assi
     };
     const addressOf = (target: ScreenTarget) => (target.outsideFarm ? target.web : `/t/${farmSlug}${target.web}`);
     const askFirst = (act: () => void) => {
+        // The conversation's buttons came up under the row that was pressed.
+        if (Date.now() - shownAt.current < DOUBLE_CLICK_MS) return;
         if (!wouldLose()) return act();
         askedAt.current = Date.now();
         setWaiting(() => act);
@@ -108,7 +110,7 @@ export function AssistantPanel({ farmSlug, open, onClose, memory = false }: Assi
     });
 
     // Its button stays either way.
-    const { turns, asking, reopened, ask, stop, startAgain, reopen, forget, markOpened } = useAssistant(farmSlug, (target) => {
+    const { turns, asking, reopened, current, ask, stop, startAgain, reopen, markOpened } = useAssistant(farmSlug, (target) => {
         const may = mayMove();
         if (may) go(addressOf(target));
         return may;
@@ -152,7 +154,11 @@ export function AssistantPanel({ farmSlug, open, onClose, memory = false }: Assi
                 reopen(chosen);
                 setListing(false);
             }}
-            onDeleted={forget}
+            current={current}
+            onBack={() => {
+                shownAt.current = Date.now();
+                setListing(false);
+            }}
         />
     ) : (
         <Conversation

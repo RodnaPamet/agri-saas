@@ -17,7 +17,7 @@
 import { useCallback, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
-import { deleteAllPastConversations, usePastConversations } from '@/components/assistant/use-past-conversations';
+import { usePastConversations } from '@/components/assistant/use-past-conversations';
 import { Heading } from '@/components/ui/typography';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -29,14 +29,13 @@ export function AssistantConversationsCard({ enabled }: { enabled: boolean }) {
     const { formatDate } = useDateFormat();
     const [confirmAll, setConfirmAll] = useState(false);
 
-    const { items: listed, reload, remove } = usePastConversations(enabled);
+    const { items: listed, remove, removeAll } = usePastConversations(enabled);
     const items = listed ?? [];
 
     const deleteAll = useCallback(async () => {
         setConfirmAll(false);
-        await deleteAllPastConversations();
-        void reload();
-    }, [reload]);
+        await removeAll();
+    }, [removeAll]);
 
     if (!enabled) return null;
 

@@ -7,7 +7,7 @@
  */
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
-import { Toaster } from 'sonner';
+import { toast, Toaster } from 'sonner';
 import { SWRConfig } from 'swr';
 import type { AssistantStreamEvent } from '@/app-layer/ai/assistant/stream-events';
 
@@ -40,7 +40,8 @@ jest.mock('@/lib/api-client', () => ({
 }));
 
 import { AssistantPanel } from '@/components/assistant/AssistantPanel';
-import { conversations, useAssistant } from '@/components/assistant/use-assistant';
+import { conversations, forgetConversations, setDeleting } from '@/components/assistant/kept-conversations';
+import { useAssistant } from '@/components/assistant/use-assistant';
 import { __resetPendingUndoToastsForTest } from '@/components/ui/hooks/use-toast-with-undo';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ApiClientError } from '@/lib/api-client';
@@ -103,6 +104,7 @@ async function ask(question: string) {
 beforeEach(() => {
     jest.clearAllMocks();
     conversations.clear();
+    for (const id of ['c1', 'c2', 'c3']) setDeleting(id, false);
     cache = new Map();
     now = 1_000_000;
     clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
@@ -123,6 +125,7 @@ beforeEach(() => {
 afterEach(() => {
     clock.mockRestore();
     __resetPendingUndoToastsForTest();
+    toast.dismiss();
     restoreViewport();
 });
 
@@ -251,6 +254,7 @@ it('leaves an answer running behind the list, opens no page from it, and stops i
 it('keeps the conversation when the person goes back before the chosen one has come', async () => {
     let come: (value: unknown) => void = () => {};
     details.c1 = () => new Promise((resolve) => (come = resolve));
+    answer = [{ type: 'conversation', conversationId: 'now' }, { type: 'answer', text: 'Ново.' }, DONE];
     render(page());
     await ask('Първи');
     await screen.findByText('Ново.');
@@ -285,6 +289,12 @@ it('is on the conversation when the panel is opened again', async () => {
 });
 
 describe('what does not load', () => {
+    /** The pressed button goes, and must not take the keyboard out of the panel. */
+    const retry = () => {
+        screen.getByRole('button', { name: W.past.retry }).focus();
+        press(W.past.retry);
+        expect(screen.getByRole('heading', { name: L.title })).toHaveFocus();
+    };
     const fault = () => new ApiClientError('Internal server error', 'INTERNAL', 500);
 
     it('the list: is said, and can be tried again; it is not «none»', async () => {
@@ -294,7 +304,7 @@ describe('what does not load', () => {
         expect(await screen.findByText(W.past.listFailed)).toBeInTheDocument();
         expect(screen.queryByText(L.emptyTitle)).toBeNull();
         list = [];
-        press(W.past.retry);
+        retry();
         expect(await screen.findByText(L.emptyTitle)).toBeInTheDocument();
     });
 
@@ -304,8 +314,10 @@ describe('what does not load', () => {
         await openList();
         fireEvent.click(await screen.findByRole('button', { name: /Кога сеем/ }));
         expect(await screen.findByText(W.past.openFailed)).toBeInTheDocument();
+        await act(async () => retry());
+        expect(await screen.findByText(W.past.openFailed)).toBeInTheDocument();
         details.c1 = async () => detail('c1', TALK);
-        press(W.past.retry);
+        retry();
         expect(await screen.findByText('края')).toBeInTheDocument();
     });
 
@@ -316,12 +328,27 @@ describe('what does not load', () => {
         };
         render(page());
         await openList();
-        fireEvent.click(await screen.findByRole('button', { name: /Кога сеем/ }));
+        const its = await screen.findByRole('button', { name: /Кога сеем/ });
+        its.focus();
+        fireEvent.click(its);
         expect(await screen.findByText('Този разговор не беше намерен.')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: W.past.retry })).toBeNull();
         await waitFor(() => expect(screen.queryByRole('button', { name: /Кога сеем/ })).toBeNull());
+        expect(screen.getByRole('heading', { name: L.title })).toHaveFocus();
     });
 });
+
+/** The five seconds of «Върни» pass after `during`. */
+async function letWindowClose(during: () => unknown) {
+    jest.useFakeTimers({ doNotFake: ['Date'] });
+    try {
+        await during();
+        await act(async () => jest.advanceTimersByTime(5000));
+        await act(async () => jest.advanceTimersByTime(100));
+    } finally {
+        jest.useRealTimers();
+    }
+}
 
 describe('deleting one', () => {
     const removeFirst = async () => {
@@ -341,15 +368,17 @@ describe('deleting one', () => {
             fireEvent.click(screen.getAllByRole('button', { name: L.delete })[0]);
             await act(async () => jest.advanceTimersByTime(1000));
             expect(apiDelete).not.toHaveBeenCalled();
-            press(W.past.back);
-            expect(screen.getByText('края')).toBeInTheDocument();
+            // Nothing can be asked in it while it is on its way out.
+            expect(screen.queryByRole('button', { name: W.past.back })).toBeNull();
+            press(W.newConversation);
+            expect(screen.queryByText('края')).toBeNull();
             press(L.title);
             await act(async () => undefined);
             expect(screen.queryByRole('button', { name: /Кога сеем/ })).toBeNull();
-            later();
-            press(W.past.back);
             await act(async () => jest.advanceTimersByTime(5000));
             await act(async () => undefined);
+            later();
+            press(W.newConversation);
         } finally {
             jest.useRealTimers();
         }
@@ -372,16 +401,129 @@ describe('deleting one', () => {
         render(<>{page()}<Toaster /></>);
         await openList();
         await screen.findByRole('button', { name: /Кога сеем/ });
-        jest.useFakeTimers({ doNotFake: ['Date'] });
-        try {
-            fireEvent.click(screen.getAllByRole('button', { name: L.delete })[0]);
-            await act(async () => jest.advanceTimersByTime(5000));
-            await act(async () => jest.advanceTimersByTime(100));
-        } finally {
-            jest.useRealTimers();
-        }
+        await letWindowClose(() => fireEvent.click(screen.getAllByRole('button', { name: L.delete })[0]));
         expect(await screen.findByText(L.notDeleted)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Кога сеем/ })).toBeInTheDocument();
+    });
+});
+
+describe('a deleted one stays away', () => {
+    const rows = () => screen.queryAllByRole('button', { name: L.delete }).length;
+    const bin = (nth = 0) => fireEvent.click(screen.getAllByRole('button', { name: L.delete })[nth]);
+
+    it('takes only the one named in the message on a double click', async () => {
+        list = [row('c1', 'Кога сеем рапица? '.repeat(20)), ...(list as ReturnType<typeof row>[]).slice(1)];
+        render(<>{page()}<Toaster /></>);
+        await openList();
+        await screen.findByRole('button', { name: /Кога сеем/ });
+        bin();
+        now += 150;
+        bin();
+        expect(rows()).toBe(2);
+        expect(await screen.findByText(/^Conversation deleted: “Кога сеем рапица\?.{20,60}…”$/)).toBeInTheDocument();
+        later();
+        bin();
+        expect(rows()).toBe(1);
+    });
+
+    it('when the list could not be read again, and when it had been left meanwhile', async () => {
+        render(page());
+        await openList();
+        await screen.findByRole('button', { name: /Кога сеем/ });
+        await letWindowClose(() => {
+            bin();
+            list = new ApiClientError('Internal server error', 'INTERNAL', 500);
+        });
+        expect(apiDelete).toHaveBeenCalledWith(`${LIST}/c1`);
+        expect(rows()).toBe(2);
+        apiGet.mockImplementation(() => new Promise(() => {}));
+        later();
+        press(W.newConversation);
+        press(L.title);
+        expect(rows()).toBe(2);
+    });
+
+    it('in another farm, whose list is read anew', async () => {
+        const first = render(page());
+        await openList();
+        await screen.findByRole('button', { name: /Кога сеем/ });
+        bin();
+        first.unmount();
+        cache = new Map();
+        render(page());
+        await openList();
+        await screen.findByRole('button', { name: /Цени на царевица/ });
+        expect(rows()).toBe(2);
+    });
+
+    it('and what is asked meanwhile is a new conversation, which outlives it', async () => {
+        const { rerender } = render(page());
+        await reopen(/Кога сеем/);
+        await openList();
+        await letWindowClose(async () => {
+            bin();
+            // Closed and opened, the panel is on the conversation, not on the list.
+            rerender(page(false));
+            rerender(page());
+            answer = [{ type: 'conversation', conversationId: 'fresh' }, { type: 'answer', text: 'Ново.' }, DONE];
+            await ask('Нов въпрос');
+        });
+        expect(asked.mock.calls[0][1]).toMatchObject({ question: 'Нов въпрос', conversationId: undefined });
+        expect(apiDelete).toHaveBeenCalledWith(`${LIST}/c1`);
+        expect(screen.getByText('Нов въпрос')).toBeInTheDocument();
+    });
+
+    it('but the open one is back on the screen with «Върни»', async () => {
+        render(<>{page()}<Toaster /></>);
+        await reopen(/Кога сеем/);
+        await openList();
+        bin();
+        expect(screen.queryByRole('button', { name: W.past.back })).toBeNull();
+        fireEvent.click(await screen.findByRole('button', { name: L.undo }));
+        fireEvent.click(await screen.findByRole('button', { name: W.past.back }));
+        expect(screen.getByText('края')).toBeInTheDocument();
+        await ask('А ечемик?');
+        expect(asked.mock.calls[0][1]).toMatchObject({ conversationId: 'c1' });
+    });
+});
+
+describe('the one that is already open', () => {
+    const open: AssistantStreamEvent = {
+        type: 'answer',
+        text: 'Готово.',
+        open: { key: 'tasks', label: 'Задачи', params: {}, web: '/farm-tasks', mode: 'button' } as never,
+    };
+
+    it('is shown as it was, with its buttons, and a double click does not press them', async () => {
+        answer = [{ type: 'conversation', conversationId: 'c1' }, open, DONE];
+        render(page());
+        await ask('Къде са задачите?');
+        await screen.findByRole('button', { name: /Задачи/ });
+        await openList();
+        const its = await screen.findByRole('button', { name: /Кога сеем/ });
+        expect(its).toHaveTextContent(W.past.current);
+        fireEvent.click(its);
+        fireEvent.click(screen.getByRole('button', { name: /Задачи/ }));
+        expect(push).not.toHaveBeenCalled();
+        later();
+        fireEvent.click(screen.getByRole('button', { name: /Задачи/ }));
+        expect(push).toHaveBeenCalledWith('/t/acme/farm-tasks');
+        expect(apiGet).not.toHaveBeenCalledWith(`${LIST}/c1`);
+    });
+
+    it('goes on with its running answer', async () => {
+        render(page());
+        await ask('Първи');
+        await screen.findByText('Ново.');
+        let letGo = () => {};
+        until = new Promise((resolve) => (letGo = resolve));
+        answer = [{ type: 'conversation', conversationId: 'c1' }, { type: 'answer', text: 'Второ.' }, DONE];
+        await ask('Втори');
+        await openList();
+        fireEvent.click(await screen.findByRole('button', { name: /Кога сеем/ }));
+        expect((asked.mock.calls[1][2] as AbortSignal).aborted).toBe(false);
+        await act(async () => letGo());
+        expect(await screen.findByText('Второ.')).toBeInTheDocument();
     });
 });
 
@@ -402,10 +544,18 @@ describe('the hook', () => {
         expect(again.result.current.turns[0].question).toBe('Кога сеем рапица?');
     });
 
-    it('forgets a deleted conversation that another farm still holds', () => {
+    it('forgets a deleted conversation, here and where another farm still holds it', () => {
         conversations.set('other', { turns: [], id: 'c9' });
+        conversations.set('third', { turns: [], id: 'c8' });
         const { result } = renderHook(() => useAssistant('acme', () => true));
-        act(() => result.current.forget('c9'));
+        act(() => result.current.reopen(detail('c9', TALK) as never));
+        act(() => forgetConversations('c9'));
+        expect(result.current.turns).toHaveLength(0);
         expect(conversations.has('other')).toBe(false);
+        expect(conversations.has('third')).toBe(true);
+        act(() => result.current.reopen(detail('c7', TALK) as never));
+        act(() => forgetConversations());
+        expect(result.current.turns).toHaveLength(0);
+        expect(conversations.has('third')).toBe(false);
     });
 });
