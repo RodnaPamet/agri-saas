@@ -106,7 +106,7 @@ async function resolvePrimaryTenantId(userId: string): Promise<string | null> {
     try {
         const m = await prisma.tenantMembership.findFirst({
             where: { userId, status: 'ACTIVE' },
-            orderBy: { createdAt: 'asc' },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
             select: { tenantId: true },
         });
         return m?.tenantId ?? null;

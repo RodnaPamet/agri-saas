@@ -46,6 +46,9 @@ export const USAGE_SURFACES = [
     // «Промоции». iOS has emitted it since its `AppSurface` gained the case
     // (#528) and the server dropped every one, because this list never did.
     '/offers',
+    // «Склад» (agrent-ios#905): the phone has sent it since 2026-12-24 and it
+    // was dropped here (#3927).
+    '/inventory',
 
     // ── social (P8/P9, owner ruling 2026-12-20: measured NOW, for OD9) ──
     //
