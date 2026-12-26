@@ -17,6 +17,11 @@ name: Assistant evals
 #     regression.
 #   - Cost: 17 conversations, ~40 model calls, about USD 0.55 a run on Sonnet
 #     (estimated from the first six at USD 0.20).
+#   - Scope and product-guide evals (#3227) run in a second step: 19 one-turn
+#     questions scored on the first response, so ~25 model calls. They run even
+#     when the journal step failed, because the two answer different questions,
+#     and every answer is uploaded as `assistant-scope-report` for the owner to
+#     read, the borderline cases above all.
 
 on:
     schedule:
@@ -44,7 +49,7 @@ jobs:
     journal:
         name: Assistant journal evals
         runs-on: ubuntu-latest
-        timeout-minutes: 20
+        timeout-minutes: 35
         steps:
             - name: Skip when the eval key is not configured
               id: key
@@ -72,3 +77,23 @@ jobs:
               run: |
                   set -o pipefail
                   npx jest tests/evals/assistant-journal.test.ts --runInBand 2>&1 | tee eval.log
+
+            - name: Run the scope and product-guide evals
+              if: ${{ !cancelled() && steps.key.outputs.present == 'true' }}
+              env:
+                  AGRENT_EVAL_ANTHROPIC_KEY: ${{ secrets.AGRENT_EVAL_ANTHROPIC_KEY }}
+                  ASSISTANT_SCOPE_REPORT: assistant-scope-report.json
+              run: |
+                  set -o pipefail
+                  npx jest tests/evals/assistant-scope.test.ts --runInBand 2>&1 | tee scope.log
+
+            - name: Upload the scope answers
+              if: ${{ !cancelled() && steps.key.outputs.present == 'true' }}
+              uses: actions/upload-artifact@v7
+              with:
+                  name: assistant-scope-report
+                  path: |
+                      assistant-scope-report.json
+                      scope.log
+                  if-no-files-found: warn
+                  retention-days: 30
