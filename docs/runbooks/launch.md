@@ -77,12 +77,10 @@ api() {  # api METHOD PATH [JSON]
    sit side by side without contradiction: OD40 is about the pack, while
    OD45's text is what every new user reads, so its approval does block.
 
-   **The App Store is NOT a precondition (OD75, owner ruling 2026-12-24,
-   replacing OD42).** iPhone users come through the web or the public
-   TestFlight link, so check that link instead: open it on an iPhone that is
-   not a tester yet, and it offers the current build. "This beta isn't
-   accepting any new testers" or an expired build is a reason to fix it before
-   the launch, because a build stops working 90 days after its upload.
+   **The iPhone app is published in the App Store (OD80, owner ruling
+   2026-12-26, replacing OD75).** Published, not only approved: open its App
+   Store page on an iPhone that was never a tester, install it and sign in. A
+   build that is "Ready for Distribution" but not released yet does not count.
 1. **The build carries P11.8.** `api GET /api/admin/launch` answers `200`
    with `launch.state: "closed"`. A 404 means the image is older.
 2. **The SLOs are readable.** `curl -sS https://app.agrent.bg/api/readyz`
