@@ -19,6 +19,13 @@ import { LOCALES, type Locale } from '@/lib/i18n/locales';
 import { getCacheRedis } from '@/lib/redis';
 import { logger } from '@/lib/observability/logger';
 import type { MarketReference } from '@/lib/market/contract-benchmark';
+import {
+    BENCHMARK_REGION,
+    FEED_SOURCES,
+    beatsTypedPrice,
+    chooseFeedPrice,
+    isPerTonneUnit,
+} from '@/lib/market/price-choice';
 import { cursorWhere, decodeFeedCursor, encodeFeedCursor } from '@/lib/news/feed-cursor';
 import {
     RANGE_LOOKBACK_DAYS,
@@ -33,76 +40,7 @@ const MAX_SERIES = 100;
 const MAX_POINTS_PER_SERIES = 1000;
 const MAX_NEWS = 100;
 const COMPONENT = 'trends';
-/** Source slugs eligible to benchmark an owned price. */
-/**
- * #3081 — the ZarnoBorsa feed's source key.
- *
- * A LITERAL here rather than an import from `@/app-layer/jobs/zarnoborsa-ingest`,
- * matching how `SOURCE_EC_AGRIFOOD` is spelled directly beside it: this
- * module is a usecase and that one is a job, so importing it would pull a
- * job's module graph into the request path for one string. The two are held in
- * step by `zarnoborsa-source-key-agrees`.
- */
-const SOURCE_ZARNOBORSA = 'zarnoborsa';
-/**
- * МЗХ's weekly «изкупни цени» (#3136).
- *
- * A LITERAL for the reason the line above is, and held in step with
- * `MZH_SOURCE` by `zarnoborsa-source-key-agrees`, which covers both keys
- * because both carry the same silent-drift exposure: the ingest would keep
- * writing under one spelling while the resolver looked for another, the
- * prices would still appear in «Тенденции», and the reference would quietly
- * stay on the EC average.
- */
-const SOURCE_MZH = 'mzh';
-const SOURCE_EC_AGRIFOOD = 'ec-agrifood';
-const SOURCE_ALPHA_VANTAGE = 'alpha-vantage';
 
-/**
- * The region whose quotes benchmark a farm, and the stage within it.
- *
- * `region` on `MarketPriceSeries` is a COUNTRY code — production carries BG,
- * EL, RO, EU and (for Alpha Vantage) GLOBAL — while `stage` is the delivery
- * point or market stage within it. Both matter, and until #1072 this read
- * filtered on NEITHER.
- *
- * ── Why BG is a constant and not a lookup ──
- *
- * There is no country field to read. `FarmProfile` carries `eik`, `urn`,
- * `registrationEkatte`, `odbhCity` and `agricultureDirectorateCity` — every
- * one a Bulgarian registry concept — so the schema is structurally
- * single-country and a per-tenant country column would be inventing a
- * dimension the product does not have. This constant is the ONE place to
- * change when that stops being true; a lookup would spread the assumption
- * instead of naming it.
- *
- * ── Why no fallback to another country ──
- *
- * Measured on production: the 21 EC wheat series sharing 2026-07-20 span
- * 178.00–250.00 EUR/t, bottom a Bulgarian depot and top a Greek farm gate.
- * Benchmarking a Bulgarian farm against a Greek quote is not a degraded
- * answer, it is a different question answered confidently — the same
- * objection the own-listings median already carries above. A commodity with
- * no BG series therefore yields NO reference, which `grain-net-worth`
- * already surfaces as the `NO_MARKET_PRICE` refusal rather than a silent
- * zero.
- *
- * That also excludes Alpha Vantage, whose region is GLOBAL and whose prices are
- * in USD — so the reference can no longer arrive in a currency the caller did
- * not expect.
- */
-const BENCHMARK_REGION = 'BG';
-
-/**
- * The national figure, as EC spells it — verified as the only `stage` value
- * on production matching `%National%`. Preferred over a named delivery point
- * because a farm is not tied to one depot, and the nine Bulgarian points for
- * wheat disagree by tens of euros.
- *
- * Not every commodity has one: wheat, maize and barley do; sunflower's only
- * BG series is `FGATE`. So this ranks candidates, it does not filter them.
- */
-const NATIONAL_AVERAGE_STAGE = 'National Average - Not Specified';
 /** Every range the read caches under — the invalidation key space. */
 const TREND_RANGES = ['1m', '3m', '1y', 'all'] as const;
 
@@ -282,7 +220,9 @@ async function readFromDb(
             sourceUrl: s.sourceUrl ?? null,
             region: s.region,
             stage: s.stage,
-            unit: s.unit,
+            // МЗХ stores a bare `t` with its currency beside it. Served as every
+            // other per-tonne series is, so they share an axis and a wording.
+            unit: s.unit === 't' ? `${s.currency}/t` : s.unit,
             currency: s.currency,
             label: localisedLabels.get(s.label ?? '') ?? null,
             lastObservedAt: lastDates.get(s.id)?.toISOString().slice(0, 10) ?? null,
@@ -327,7 +267,8 @@ export async function getPriceTrends(
     // language-specific and the LOCALE is part of its identity. Without it
     // whichever language asked first would be served to everyone until the
     // TTL expired.
-    const cacheKey = `trends:prices:v3:${locale}:${commodity}:${range}`;
+    // v4: МЗХ's bare `t` is served as `EUR/t`.
+    const cacheKey = `trends:prices:v4:${locale}:${commodity}:${range}`;
     const redis = getCacheRedis();
 
     if (redis) {
@@ -673,7 +614,7 @@ export async function invalidatePriceTrendsCache(
     // the failure mode a cache-key change causes in the invalidator rather
     // than in the reader, so it is invisible at the call site that changed.
     const keys = wanted.flatMap((c) =>
-        TREND_RANGES.flatMap((r) => LOCALES.map((l) => `trends:prices:v3:${l}:${c}:${r}`)),
+        TREND_RANGES.flatMap((r) => LOCALES.map((l) => `trends:prices:v4:${l}:${c}:${r}`)),
     );
     try {
         await redis.del(...keys);
@@ -699,192 +640,14 @@ export async function invalidatePriceTrendsCache(
  * two in the same sentence. `Contract.commodityCanonical` gave them a join
  * key; this gives them a value.
  *
- * Preference order per commodity is deliberate and matches what the Prices
- * tab treats as the headline: the official EC quote first, then the
- * reference benchmark. **The own-listings median is excluded** — it is the
+ * The choice is `@/lib/market/price-choice`, which every other screen uses
+ * too. **The own-listings median is excluded** — it is the
  * median asking price on our own noticeboard, so benchmarking a farmer's
  * contract against it would be telling them how they compare to their
  * neighbours' hopes and calling it the market.
  *
  * Global data, no tenant scope. Bounded by the caller's commodity list.
  */
-/**
- * Does a candidate beat the incumbent?
- *
- * Deliberately written as "strictly better on the first axis that differs",
- * with the caller's iteration order as the final tie-break — because the
- * previous version was
- *
- *     candidate.observedAt > existing.observedAt
- *
- * and that NEVER FIRED on this data. EC quotes every series for a week on the
- * same date, so 21 Bulgarian and foreign wheat series shared 2026-07-20 and
- * every comparison was false. The winner was therefore the first row Postgres
- * happened to return, across a 178–250 EUR/t spread, in a figure a farmer
- * plans against (#1072).
- *
- * A strict comparison over data that TIES is not a preference, it is a coin
- * flip wearing one. The fix is two-part and both halves are required: rank on
- * an axis that actually discriminates (the national figure vs a delivery
- * point), and make the residual order deterministic — which the `orderBy` on
- * the query now guarantees, so "first one wins" is stable rather than
- * arbitrary.
- */
-/**
- * Which SOURCE leads, lower first (#3081).
- *
- * Owner ruling 2026-11-15: a typed platform price still wins, and ZarnoBorsa
- * fills every crop that is not typed — ahead of the EC national average. The
- * typed price is not ranked here at all: it SUPPRESSES the feed further down
- * (#1587 contract §4), which is a stronger relationship than winning a
- * comparison.
- *
- * Owner ruling 2026-11-16 adds МЗХ ABOVE EC (#3136). It covers the same five
- * commodities as ZarnoBorsa, so in steady state it leads nothing — its value
- * is as the fallback when the ZarnoBorsa fetch is ABSENT, where the
- * alternative was EC's lagging national average.
- *
- * **And when it is STALE, since #3550.** Measured in production 2026-12-18: a
- * ZarnoBorsa series last updated 2026-11-19 was still the benchmark while MZH
- * had points to 2026-12-02, because `isBetter` compared SOURCE first with no
- * staleness term. The owner ruled the same day that a stale source yields
- * (`STALE_AFTER_DAYS`): freshness is compared first, then this rank. An official weekly Bulgarian
- * изкупна figure from САПИ is the better answer to "what are buyers paying
- * here" than an EU-wide national average, which is the comparison the ruling
- * turned on.
- *
- * Corroboration rather than proof, measured 2026-11-16: ZarnoBorsa EXW wheat
- * is 188.65 and the МЗХ figure for the week to 30.09 is 188 — close enough
- * that the fallback does not move the number a farmer sees by much, which is
- * what makes it a safe fallback rather than a different claim.
- *
- * Ranked ABOVE stage, deliberately. ZarnoBorsa quotes EXW and FOB, neither of
- * which is `NATIONAL_AVERAGE_STAGE`, so under the old order every EC national
- * figure would have beaten it on stage alone and the ruling would have had no
- * effect — the series would be stored, shown in «Тенденции», and silently
- * never used as the reference.
- *
- * An unknown source sorts last rather than throwing: a new feed must not
- * become the benchmark by arriving.
- */
-function sourceRank(source: string): number {
-    if (source === SOURCE_ZARNOBORSA) return 0;
-    if (source === SOURCE_MZH) return 1;
-    if (source === SOURCE_EC_AGRIFOOD) return 2;
-    if (source === SOURCE_ALPHA_VANTAGE) return 3;
-    return 4;
-}
-
-/**
- * How long a source's newest price stays current, in days (#3550). A feed
- * that stops must stand down: owner ruling 2026-12-18, "stale yields" — the
- * ranked-first source leads only while it is fresh, and a fresher source wins
- * once it is not. Per source, because a daily feed and a weekly one do not go
- * stale at the same rate: ZarnoBorsa and Alpha Vantage quote every trading
- * day, so a week without a point is a stopped feed; МЗХ and EC publish weekly
- * and a fortnight behind, so three weeks is their ordinary lag, not a stop.
- */
-export const STALE_AFTER_DAYS: Readonly<Record<string, number>> = {
-    [SOURCE_ZARNOBORSA]: 7,
-    [SOURCE_ALPHA_VANTAGE]: 7,
-    [SOURCE_MZH]: 21,
-    [SOURCE_EC_AGRIFOOD]: 21,
-};
-
-function isFresh(source: string, observedAt: Date, now: Date): boolean {
-    const days = STALE_AFTER_DAYS[source] ?? 21;
-    return now.getTime() - observedAt.getTime() <= days * 86_400_000;
-}
-
-/**
- * Rank of a series' STAGE within its source — lower is better. EC: the
- * national average first, then any delivery point (see
- * NATIONAL_AVERAGE_STAGE). Every other source has one admitted stage per
- * commodity, so they all rank 0.
- */
-function stageRank(source: string, stage: string | null): number {
-    if (source === SOURCE_EC_AGRIFOOD) return stage === NATIONAL_AVERAGE_STAGE ? 0 : 1;
-    return 0;
-}
-
-/**
- * ZarnoBorsa's FOB quote is never a benchmark. FOB is the Black Sea port —
- * what a buyer pays at Varna, separated from the farm gate by haulage — and a
- * fresh FOB used to beat a fresh МЗХ figure on source rank once EXW was a week
- * old (205 instead of 192 for a farmer's grain). Only EXW is admitted, which
- * is what iOS already leads with. FOB stays visible as its own line in
- * «Тенденции»; this decides only what a farmer's grain is valued against.
- */
-function isBenchmarkStage(source: string, stage: string | null): boolean {
-    return source !== SOURCE_ZARNOBORSA || stage === 'EXW';
-}
-
-interface Ranked {
-    /** `sourceRank`. */
-    source: number;
-    stage: number;
-    observedAt: Date;
-    fresh: boolean;
-    /** Series id — the last tie-break, so equal rows cannot resolve on input order. */
-    id: string;
-}
-
-/**
- * The best series WITHIN one source: fresh, then stage, then the newer date,
- * then the id. A total order, so the answer cannot depend on row order.
- */
-function isBetterWithinSource(candidate: Ranked, incumbent: Ranked): boolean {
-    if (candidate.fresh !== incumbent.fresh) return candidate.fresh;
-    if (candidate.stage !== incumbent.stage) return candidate.stage < incumbent.stage;
-    const dc = candidate.observedAt.getTime();
-    const di = incumbent.observedAt.getTime();
-    if (dc !== di) return dc > di;
-    return candidate.id < incumbent.id;
-}
-
-/**
- * Between the WINNERS of different sources (#3550, owner ruling 2026-12-18):
- * a fresh price beats a stale one whatever its source; between two fresh
- * prices the ranked source wins (`sourceRank`); between two stale prices the
- * newer wins, then the ranked source — a feed that stopped a month ago must
- * not stay the benchmark, and when nothing fresher exists the stale price is
- * still the answer, dated, as the owner asked.
- *
- * The two comparisons used to be ONE, applied pairwise across every row:
- * stage and date decided within a source while date and rank decided across
- * them, and that relation is not transitive. With every feed stale, three
- * sources and two stages produced a cycle, and six row orders gave three
- * answers. Choosing within each source first and then across the winners
- * makes each step a total order.
- */
-function isBetterAcrossSources(candidate: Ranked, incumbent: Ranked): boolean {
-    if (candidate.fresh !== incumbent.fresh) return candidate.fresh;
-    if (!candidate.fresh) {
-        const dc = candidate.observedAt.getTime();
-        const di = incumbent.observedAt.getTime();
-        if (dc !== di) return dc > di;
-    }
-    return candidate.source < incumbent.source;
-}
-
-/**
- * Whether a series' `unit` is a price PER TONNE — the only base
- * `getMarketReferences` compares on.
- *
- * Accepts both spellings in the store: `EUR/t` (ZarnoBorsa, EC, overrides)
- * and a bare `t` (МЗХ, `MZH_UNIT`, whose currency lives in its own column).
- * The bare form failed the old `/\/t$/i` test, so МЗХ was never SELECTED as a
- * benchmark however its rank was set — the 2026-11-16 and 2026-12-18 rulings
- * were inert. The unit is part of the series' unique key, so the fix is here
- * rather than in the constant: changing it would start a second МЗХ series.
- *
- * Still refused: per-bushel (`USd/bu`), per-1000-litres (`EUR/1000l`), and
- * `USD/mt` — anything whose last segment is not exactly `t`.
- */
-export function isPerTonneUnit(unit: string): boolean {
-    return /(^|\/)t$/i.test(unit.trim());
-}
-
 /**
  * The per-tonne price each commodity's FEEDS give, before any typed override.
  *
@@ -903,17 +666,9 @@ export async function getFeedReferences(
     const series = await prisma.marketPriceSeries.findMany({
         where: {
             commodity: { in: wanted },
-            // Never benchmark against our own noticeboard — see above.
-            // #3081 — ZarnoBorsa joins the benchmark set and LEADS it, per
-            // the owner's ruling. Still never our own noticeboard.
-            // `SOURCE_MZH` belongs in the FILTER as well as in the rank, and
-            // the filter is the half that would have been easy to miss: a
-            // source absent from here is not ranked last, it is never
-            // SELECTED — invisible to the resolver rather than merely
-            // outranked, and no amount of ranking would have shown it.
-            source: {
-                in: [SOURCE_ZARNOBORSA, SOURCE_MZH, SOURCE_EC_AGRIFOOD, SOURCE_ALPHA_VANTAGE],
-            },
+            // Never our own noticeboard. A source missing from this list is not
+            // ranked last, it is never SELECTED.
+            source: { in: [...FEED_SOURCES] },
             // The farm's own market. See BENCHMARK_REGION.
             region: BENCHMARK_REGION,
         },
@@ -948,51 +703,36 @@ export async function getFeedReferences(
         });
     }
 
-    // Two passes: the best series per (commodity, source), then the best of
-    // those per commodity. See `isBetterAcrossSources` for why one pass over
-    // every row is not the same thing.
-    const perSource = new Map<string, Map<number, { ref: MarketReference; rank: Ranked }>>();
-    for (const s of series) {
-        const latest = s.points[0];
-        if (!latest) continue;
-        // Per-tonne only. A per-bushel quote is a different base, and the
-        // no-conversion invariant forbids making it look like the same one.
-        if (!isPerTonneUnit(s.unit)) continue;
-        if (!isBenchmarkStage(s.source, s.stage)) continue;
-
-        const ref: MarketReference = {
-            commodity: s.commodity as MarketReference['commodity'],
-            pricePerTonne: Number(latest.price),
-            currency: s.currency,
-            observedAt: latest.date.toISOString().slice(0, 10),
-            source: s.source,
-            stage: s.stage,
-        };
-        const rank: Ranked = {
-            source: sourceRank(s.source),
-            stage: stageRank(s.source, s.stage),
-            observedAt: latest.date,
-            fresh: isFresh(s.source, latest.date, now),
-            id: s.id,
-        };
-        let bySource = perSource.get(s.commodity);
-        if (!bySource) {
-            bySource = new Map();
-            perSource.set(s.commodity, bySource);
-        }
-        const incumbent = bySource.get(rank.source);
-        if (!incumbent || isBetterWithinSource(rank, incumbent.rank)) {
-            bySource.set(rank.source, { ref, rank });
-        }
-    }
+    const rows = new Map<string, typeof series>();
+    for (const s of series) rows.set(s.commodity, [...(rows.get(s.commodity) ?? []), s]);
 
     const byCommodity = new Map<string, MarketReference>();
-    for (const [commodity, bySource] of perSource) {
-        let best: { ref: MarketReference; rank: Ranked } | undefined;
-        for (const entry of bySource.values()) {
-            if (!best || isBetterAcrossSources(entry.rank, best.rank)) best = entry;
-        }
-        if (best) byCommodity.set(commodity, best.ref);
+    for (const [commodity, mine] of rows) {
+        const chosen = chooseFeedPrice(
+            mine,
+            (s) =>
+                s.points[0]
+                    ? {
+                          source: s.source,
+                          region: BENCHMARK_REGION,
+                          stage: s.stage,
+                          unit: s.unit,
+                          observedAt: s.points[0].date,
+                          id: s.id,
+                      }
+                    : null,
+            now,
+        );
+        if (!chosen) continue;
+        const [latest] = chosen.points;
+        byCommodity.set(commodity, {
+            commodity: commodity as MarketReference['commodity'],
+            pricePerTonne: Number(latest.price),
+            currency: chosen.currency,
+            observedAt: latest.date.toISOString().slice(0, 10),
+            source: chosen.source,
+            stage: chosen.stage,
+        });
     }
 
     return byCommodity;
@@ -1007,22 +747,15 @@ export async function getMarketReferences(
 
     const byCommodity = await getFeedReferences(wanted, now);
 
-    // ── The superuser override SUPPRESSES the feed (#1587 contract §4) ────
+    // ── A typed price SUPPRESSES the feed, unless ZarnoBorsa is current ──
     //
-    // Owner ruling 2026-10-10: a typed price always wins, for every farm and
-    // every surface, until it is cleared. Applied as a post-pass rather than by
-    // folding `'platform'` into the admit-list above, and that is deliberate:
-    // the ranking in that loop encodes #1072's fix — an `isBetter` that never
-    // fired because EC quotes every series for a week on the same date, so the
-    // winner across a 178-250 EUR/t spread was whichever row Postgres returned
-    // first. An override does not compete on that axis at all; it replaces the
-    // result. Mixing it into the comparison would put a hard-won total order at
-    // risk to express a rule that has nothing to do with it.
+    // Owner ruling 2026-12-26, which replaces "a typed price always wins"
+    // (#1587): ZarnoBorsa first, the typed price second. Once ZarnoBorsa has
+    // been silent for a week the typed price stands again by itself, until it
+    // is cleared.
     //
-    // SUPPRESSED, not averaged and not offered alongside as comparable. The
-    // house rule is that consumers group by currency or refuse, never blend —
-    // and urea against the Pink Sheet's USD/mt makes that concrete: preferring
-    // one series needs no conversion, combining them needs a rate nobody has.
+    // SUPPRESSED, not averaged and not offered alongside as comparable: the
+    // house rule is that consumers group by currency or refuse, never blend.
     const overrides = await prisma.marketPriceSeries.findMany({
         where: {
             commodity: { in: wanted },
@@ -1063,6 +796,8 @@ export async function getMarketReferences(
         // tonne of this crop worth", and the pull job's comment says the same
         // filter is why diesel can never reach it.
         if (!isPerTonneUnit(o.unit)) continue;
+        const feed = byCommodity.get(o.commodity);
+        if (feed && beatsTypedPrice({ source: feed.source, observedAt: new Date(feed.observedAt) }, now)) continue;
 
         byCommodity.set(o.commodity, {
             commodity: o.commodity as MarketReference['commodity'],

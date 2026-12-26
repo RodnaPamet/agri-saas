@@ -94,6 +94,16 @@ describe('MarketTrendsWidget slideshow', () => {
         expect(screen.getByRole('link')).toHaveAttribute('href', '/t/acme/trends');
     });
 
+    it('quotes the price the calculator uses, not the EC average beside it', () => {
+        const [ec] = DATA.data.series;
+        const mzh = { ...ec, source: 'mzh', stage: 'PURCHASE', points: [{ date: '2026-01-07', price: 188 }], lastObservedAt: '2026-01-07' };
+        useTenantSWR.mockReturnValue({ data: { ...DATA.data, series: [ec, mzh] } });
+        renderWidget();
+        expect(screen.getByText('188 EUR')).toBeInTheDocument();
+        expect(screen.getByText('sources.mzh')).toBeInTheDocument();
+        expect(screen.queryByText('212 EUR')).not.toBeInTheDocument();
+    });
+
     it('renders one dot per crop, the first selected', () => {
         useTenantSWR.mockReturnValue(DATA);
         renderWidget();

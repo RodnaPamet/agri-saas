@@ -1,10 +1,9 @@
 /**
  * #3081 — the two spellings of the ZarnoBorsa source key must agree.
  *
- * `trends.ts` is a usecase and declares the key as a LITERAL beside
- * `SOURCE_EC_AGRIFOOD`, rather than importing it from the job that writes it —
- * importing would pull a job's module graph into the request path for one
- * string, and the file next door sets that precedent.
+ * `price-choice.ts` declares the keys as LITERALS rather than importing them
+ * from the jobs that write them: it runs in the browser too, and importing
+ * would pull a job's module graph there for a string.
  *
  * The cost of the duplication is that the two can drift, and the drift would
  * be SILENT in the worst direction: the ingest would keep writing series under
@@ -25,54 +24,24 @@ import { blankNonCode } from '../helpers/blank-non-code';
 import { ZARNOBORSA_SOURCE } from '@/app-layer/jobs/zarnoborsa-ingest';
 import { ZARNOBORSA_LOCKED_MARKER } from '@/lib/market/zarnoborsa-extract';
 import { MZH_SOURCE } from '@/app-layer/jobs/mzh-prices-pull';
+import { PLATFORM_OVERRIDE_SOURCE } from '@/app-layer/usecases/market-price-overrides';
+import { FEED_SOURCES, SOURCE_MZH, SOURCE_TYPED, SOURCE_ZARNOBORSA } from '@/lib/market/price-choice';
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
 
 describe('#3081 — duplicated constants stay in step', () => {
-    it('the reference resolver looks for the key the ingest WRITES', () => {
-        const trends = read('src/app-layer/usecases/trends.ts');
-        const m = /const SOURCE_ZARNOBORSA = '([^']+)';/.exec(trends);
-        // EXTRACTION CONTROL: without this the assertion below passes over a
-        // null match if the declaration is renamed.
-        expect(m).not.toBeNull();
-        expect(m?.[1]).toBe(ZARNOBORSA_SOURCE);
+    it('the price rule looks for the keys the ingests WRITE', () => {
+        expect(SOURCE_ZARNOBORSA).toBe(ZARNOBORSA_SOURCE);
+        expect(SOURCE_MZH).toBe(MZH_SOURCE);
+        expect(SOURCE_TYPED).toBe(PLATFORM_OVERRIDE_SOURCE);
     });
 
-    it('the resolver looks for the МЗХ key the ingest WRITES too (#3136)', () => {
-        // Second key, identical exposure: the ingest would keep writing under
-        // one spelling while the resolver looked for another, the prices would
-        // still show in «Тенденции», and the reference would quietly stay on
-        // the EC average.
-        const trends = read('src/app-layer/usecases/trends.ts');
-        const m = /const SOURCE_MZH = '([^']+)';/.exec(trends);
-        expect(m).not.toBeNull();
-        expect(m?.[1]).toBe(MZH_SOURCE);
-    });
-
-    it('both are actually USED in the benchmark query and the rank', () => {
-        // A constant that agrees and is unreferenced would satisfy the checks
-        // above while the resolver still ignored the feed.
-        //
-        // The FILTER is asserted separately from the RANK because they fail
-        // differently, and the filter is the half that hides: a source absent
-        // from `in: [...]` is never SELECTED, so it is invisible to the
-        // resolver rather than merely outranked — and #3136 shipped its first
-        // version with the rank and without the filter.
-        const trends = read('src/app-layer/usecases/trends.ts');
-        const filter = /source:\s*\{\s*\n?\s*in:\s*\[([^\]]+)\]/.exec(trends);
-        expect(filter).not.toBeNull();
-        // Matched against the extracted list rather than a formatted literal:
-        // the previous needle was `'source: { in: [SOURCE_ZARNOBORSA,'`, which
-        // a line wrap broke while the code stayed correct.
-        expect(filter?.[1]).toContain('SOURCE_ZARNOBORSA');
-        expect(filter?.[1]).toContain('SOURCE_MZH');
-        expect(trends).toMatch(/if \(source === SOURCE_ZARNOBORSA\) return 0;/);
-        expect(trends).toMatch(/if \(source === SOURCE_MZH\) return 1;/);
-        // The ORDER the owner ruled: ZarnoBorsa, then МЗХ, then EC. Asserted
-        // as the numbers rather than as text, so a renumbering that put EC
-        // above МЗХ fails here.
-        expect(trends).toMatch(/if \(source === SOURCE_EC_AGRIFOOD\) return 2;/);
+    it('and the benchmark query SELECTS every one of them', () => {
+        // The filter is the half that hides: a source it does not name is
+        // invisible to the rule rather than outranked (#3136 shipped so).
+        expect(FEED_SOURCES).toEqual(['zarnoborsa', 'mzh', 'ec-agrifood', 'alpha-vantage']);
+        expect(read('src/app-layer/usecases/trends.ts')).toContain('source: { in: [...FEED_SOURCES] }');
     });
 
     it('the extractor inlines the SAME paywall marker it exports', () => {

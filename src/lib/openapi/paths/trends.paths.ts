@@ -129,7 +129,7 @@ const TrendPricesResponseSchema = z
     })
     .openapi('TrendPricesResponse', {
         description:
-            'Market price series for one commodity, grouped by source and region. Staleness is generatedAt minus a series’ lastObservedAt and must be computed against generatedAt rather than the device clock — the payload is cached for 6h and a rural device may be hours off.',
+            'Market price series for one commodity, grouped by source and region. To show ONE price, take ZarnoBorsa\u2019s Bulgarian EXW while it is at most 7 days old, then the typed `platform` series, then the best Bulgarian per-tonne feed: a current one before an old one (7 days for ZarnoBorsa, 21 for `mzh` and `ec-agrifood`), then `zarnoborsa`, `mzh`, `ec-agrifood`. The calculator uses the same rule. Staleness is generatedAt minus a series’ lastObservedAt and must be computed against generatedAt rather than the device clock — the payload is cached for 6h and a rural device may be hours off.',
     });
 
 const NewsItemSchema = z
@@ -233,6 +233,16 @@ const PriceOverrideRow = z
                     'A hand-entered `manual` price is NOT reported here: it is a typed price too, and ' +
                     'presenting it as the API\u2019s would say the override is replacing a feed when it is ' +
                     'replacing somebody\u2019s typing.',
+            }),
+        inUse: z
+            .enum(['typed', 'api'])
+            .nullable()
+            .openapi({
+                description:
+                    'Which of the two farms are shown now. `api` beside a typed price means ' +
+                    'ZarnoBorsa has a price from the last 7 days, which comes before a typed one; ' +
+                    'the typed price takes over by itself once ZarnoBorsa is older than that. ' +
+                    'Null when there is neither.',
             }),
         apiFeed: z
             .enum(['ec-agrifood', 'world-bank', 'oil-bulletin', 'none'])
@@ -403,12 +413,12 @@ export function registerTrendsPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/t/{tenantSlug}/admin/market-prices/overrides',
         operationId: 'upsertPriceOverrideDay',
-        summary: 'Type a day of prices that win for every farm',
+        summary: 'Type a day of prices for every farm',
         description:
-            'Owner ruling 2026-10-10: a typed price **always wins** over the API, on every surface and for every farm, until a superuser CLEARS it. A manual override, not a stale-only fallback \u2014 chosen over "API unless missing or stale" and over "newest wins".' +
+            'Owner ruling 2026-12-26: **ZarnoBorsa first, the typed price second**, on every surface and for every farm, until a superuser CLEARS it. A ZarnoBorsa price at most 7 days old comes before a typed one; no other feed does. Until that day a typed price always won.' +
             '\n\n**One DAY, all or nothing.** Up to ten commodities in one transaction, so a refusal on the tenth rolls back the first nine. A day that half-commits is worse than one that failed, because the superuser cannot tell which prices are live \u2014 and these move every farm\u2019s calculator.' +
             '\n\n**Unit and currency are NOT accepted from you.** They are derived server-side per commodity, and that is deliberate: a caller that could choose the unit could put a per-tonne figure into the litre series, and the six-column natural key `(source, commodity, region, stage, currency, unit)` would dutifully create it. `entryUnit` on the GET tells you what will be used, as a label and a sanity check \u2014 never as an input.' +
-            '\n\n**The override is published as its own series** with a fixed `source: "platform"`, region `BG`, in the derived unit. It appears in the same market-prices payload \u0422\u0435\u043d\u0434\u0435\u043d\u0446\u0438\u0438 and \u0422\u0430\u0431\u043b\u043e already read, beside the feed\u2019s series. For the calculator\u2019s reference price it SUPPRESSES every feed series for that commodity \u2014 suppressed, not averaged and not offered as comparable, because consumers group by currency or refuse and never blend.' +
+            '\n\n**The override is published as its own series** with a fixed `source: "platform"`, region `BG`, in the derived unit. It appears in the same market-prices payload \u0422\u0435\u043d\u0434\u0435\u043d\u0446\u0438\u0438 and \u0422\u0430\u0431\u043b\u043e already read, beside the feed\u2019s series. For the calculator\u2019s reference price it SUPPRESSES every feed series for that commodity, except a ZarnoBorsa price at most 7 days old \u2014 suppressed, not averaged and not offered as comparable, because consumers group by currency or refuse and never blend.' +
             '\n\n**A client must prefer a marked override ACROSS unit groups, not within one.** Ranking normally happens inside a `(unit, currency)` group, and the diesel bulletin is published in `EUR/1000l` while a typed diesel price is `EUR/l` \u2014 so an override in a different group is never compared against the feed and is never chosen. Marking the series is necessary and not sufficient.' +
             '\n\n**The 400s this raises, by `error.code`, so a client can switch on them rather than show a generic message:**' +
             '\n\n- `DUPLICATE_COMMODITY` \u2014 the same commodity appears twice in one day, with it named in `params.commodity`. The feeds average genuine duplicate observations; two prices typed for one commodity on one day is a typo, and averaging a typo produces a number nobody entered while taking the last silently discards the first.' +
