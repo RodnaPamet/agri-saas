@@ -28,7 +28,7 @@ export interface SupportLine {
     perDaEurCents: number;
     /** The published figure was in leva. */
     converted: boolean;
-    note: SupportRate['note'] | null;
+    note: NonNullable<SupportRate['note']> | null;
 }
 
 export interface CropSupport {

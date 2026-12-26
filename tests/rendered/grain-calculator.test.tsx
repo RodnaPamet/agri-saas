@@ -42,6 +42,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { formatDate, formatDateTime } from '@/lib/format-date';
 
+import { farmSupport } from '@/lib/agro/benchmarks/farm-support';
 import { foldFarmTotals } from '@/lib/grain/farm-total';
 import { foldFarmPerArea } from '@/lib/grain/farm-per-area';
 import { UNKNOWN_RENT_CURRENCY } from '@/lib/grain/cost-metrics';
@@ -2056,5 +2057,41 @@ describe('the farm block carries per-decare figures (#2249)', () => {
         // is noise. The per-decare figures inherit it rather than reopening it.
         renderPage(data({ rows: [wheatRow()] }));
         expect(screen.queryByText(COPY.farmTotalTitle)).toBeNull();
+    });
+});
+
+describe('GrainCalculator — the subsidies on a crop’s land', () => {
+    const support = farmSupport(
+        [
+            { commodity: 'wheat', areaHa: 60 },
+            { commodity: 'maize', areaHa: 40 },
+        ],
+        100,
+    );
+    const rows = () => [wheatRow({ occupiedAreaHa: 60 }), maizeRow({ occupiedAreaHa: 40 })];
+
+    it('is one folded line with the sum, and opens to each payment', () => {
+        setViewport('mobile');
+        renderPage(data({ rows: rows(), support }));
+
+        const [wheat] = screen.getAllByRole('button', { name: new RegExp(COPY.supportLabel) });
+        expect(wheat).toHaveAttribute('aria-expanded', 'false');
+        expect(wheat).toHaveTextContent('8,312.16 EUR');
+        expect(screen.queryByText(COPY.supportEstimate)).not.toBeInTheDocument();
+
+        fireEvent.click(wheat);
+        expect(wheat).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByText('6,139.2 EUR')).toBeVisible();
+        expect(screen.getByText('2,172.96 EUR')).toBeVisible();
+        expect(screen.getByText(COPY.supportEstimate)).toBeVisible();
+        // 180 of its 600 decares, so the line says why.
+        expect(screen.getAllByText(new RegExp(COPY.supportShared))).toHaveLength(1);
+        expect(screen.getByText(/180 dca at 12\.07 EUR per dca/)).toBeVisible();
+    });
+
+    it('is absent for a crop the server gave none', () => {
+        setViewport('mobile');
+        renderPage();
+        expect(screen.queryByText(COPY.supportLabel)).not.toBeInTheDocument();
     });
 });
