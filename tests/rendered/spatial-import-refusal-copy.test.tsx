@@ -255,3 +255,29 @@ describe('a refused upload reads in Bulgarian (#3318)', () => {
         expect(text).not.toContain('10.1.2.3');
     });
 });
+
+it('asks before fields are marked as missing, and sends the file again on a yes (#3973)', async () => {
+    const sent: Array<FormDataEntryValue | null> = [];
+    let polls = 0;
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async (url: string, init?: RequestInit) => {
+        if (init?.body instanceof FormData) {
+            sent.push(init.body.get('missing'));
+            return { ok: true, status: 202, json: async () => ({ jobId: `job-${sent.length}` }) };
+        }
+        polls += 1;
+        const body = polls === 1
+            ? { state: 'failed', failedReason: 'english', failedCode: 'SPATIAL_IMPORT_LEAVES_OUT', failedParams: { count: 10, total: 12 } }
+            : { state: 'completed', result: { details: { parcelCount: 3 } } };
+        return { ok: true, status: 200, json: async () => body };
+    });
+    const onImported = jest.fn();
+    render(<SpatialImportModal locationId="loc-1" open setOpen={() => undefined} cadastreEnabled={false} onImported={onImported} />);
+    await userEvent.upload(document.querySelector('input[type="file"]') as HTMLInputElement, FILE);
+    await userEvent.click(screen.getByRole('button', { name: /^Импорт/ }));
+    const goOn = await screen.findByRole('button', { name: 'Импортирай въпреки това' }, { timeout: 5000 });
+    expect(document.body.textContent).toContain('ги няма 10 от 12 парцела');
+    expect(onImported).not.toHaveBeenCalled();
+    await userEvent.click(goOn);
+    await waitFor(() => expect(onImported).toHaveBeenCalledWith(expect.objectContaining({ parcelCount: 3 })), { timeout: 5000 });
+    expect(sent).toEqual(['ask', null]);
+});

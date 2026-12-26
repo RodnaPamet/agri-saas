@@ -25,6 +25,12 @@ export interface SpatialImportInput {
      * import UI allows "mixed / set later", which submits nothing.
      */
     cropType?: string | null;
+    /**
+     * Refuse, with nothing changed, when the file leaves out fields the block
+     * has (#3973): that is how a file for another block looks. Only for a
+     * client that can then ask the person; an older one would be stuck.
+     */
+    askAboutMissing?: boolean;
 }
 
 export interface SpatialImportStageResult {
@@ -149,6 +155,7 @@ export async function stageLocationSpatialImport(
         filename: file.filename,
         mimeType: file.mimeType,
         cropType: file.cropType ?? undefined,
+        askAboutMissing: file.askAboutMissing || undefined,
         requestId: ctx.requestId,
     }).catch(async (err: unknown) => {
         // No job will ever read the file, so it does not stay.

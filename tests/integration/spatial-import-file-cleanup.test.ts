@@ -69,8 +69,8 @@ describeFn('spatial import keeps only the file the location shows', () => {
     });
     afterAll(async () => { await db.$disconnect(); });
 
-    async function stage(coordinates: unknown): Promise<SpatialImportJobPayload> {
-        await stageLocationSpatialImport(ctx, locationId, { filename: 'f.geojson', buffer: geojson(coordinates) });
+    async function stage(coordinates: unknown, askAboutMissing?: boolean): Promise<SpatialImportJobPayload> {
+        await stageLocationSpatialImport(ctx, locationId, { filename: 'f.geojson', buffer: geojson(coordinates), askAboutMissing });
         return mockEnqueue.mock.calls.at(-1)![1] as SpatialImportJobPayload;
     }
     /** The rows the farm's quota counts, read as the quota reads them. */
@@ -109,6 +109,37 @@ describeFn('spatial import keeps only the file the location shows', () => {
         await expect(runLocationSpatialImport(bad)).rejects.toBeDefined();
         expect(await shown()).toBe(second.stagingFileRecordId);
         expect(await stored(second)).toBe(true);
+    });
+
+    it('stops before it marks a field as missing, when asked to, and changes nothing (#3973)', async () => {
+        const first = await stage(square(0, 0));
+        await runLocationSpatialImport(first);
+        const fields = () => db.parcel.findMany({
+            where: { tenantId: ctx.tenantId, locationId }, orderBy: { id: 'asc' }, select: { id: true, absentFromImportAt: true },
+        });
+        const before = await fields();
+        expect(before).toHaveLength(1);
+
+        // Another block's file: it holds none of this one's fields.
+        const wrong = await stage(square(1, 1), true);
+        await expect(runLocationSpatialImport(wrong)).rejects.toMatchObject({
+            code: 'SPATIAL_IMPORT_LEAVES_OUT', params: { count: 1, total: 1 },
+        });
+        expect(await fields()).toEqual(before);
+        expect(await shown()).toBe(first.stagingFileRecordId);
+        expect(await stored(wrong)).toBe(false);
+
+        // The same field again leaves nothing out, so nobody is asked.
+        await runLocationSpatialImport(await stage(square(0, 0), true));
+        expect(await fields()).toEqual(before);
+
+        // The person said yes, or the app is one that cannot ask.
+        await runLocationSpatialImport(await stage(square(1, 1)));
+        const after = await fields();
+        expect(after).toHaveLength(2);
+        expect(after.filter((field) => field.absentFromImportAt !== null).map(({ id }) => id)).toEqual([before[0]!.id]);
+        // What is marked already is not asked about again.
+        await runLocationSpatialImport(await stage(square(1, 1), true));
     });
 
     it('a file another location shows is not deleted', async () => {

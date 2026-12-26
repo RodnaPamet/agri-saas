@@ -134,6 +134,7 @@ export const POST = withApiErrorHandling(async (req: NextRequest, { params: para
         buffer,
         mimeType: file.type || undefined,
         cropType,
+        askAboutMissing: formData.get('missing') === 'ask',
     });
 
     // 202 Accepted — the parse + persist runs off-thread. The client

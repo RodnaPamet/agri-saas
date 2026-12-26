@@ -15,6 +15,7 @@
  */
 import { useLocale, useTranslations } from 'next-intl';
 import { useState, type Dispatch, type SetStateAction } from 'react';
+import { InlineNotice } from '@/components/ui/inline-notice';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
@@ -81,6 +82,10 @@ interface JobStatus {
     failedParams?: RefusalParams | null;
 }
 
+/** Stopped with nothing changed, because the file may be another block's. A question, not a fault. */
+const LEAVES_OUT = 'SPATIAL_IMPORT_LEAVES_OUT';
+class LeavesOut extends Error {}
+
 const POLL_INTERVAL_MS = 1000;
 const MAX_POLLS = 120; // ~2 min ceiling — the КАИС walk can take longer than a file parse.
 
@@ -108,6 +113,8 @@ export function SpatialImportModal({
     const [identifiers, setIdentifiers] = useState<string>('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    /** The file leaves out fields the block has: the question, until it is answered (#3973). */
+    const [leavesOut, setLeavesOut] = useState<string | null>(null);
 
     // Live client-side per-line validation for the cadastre tab.
     const parsedIds = parseIdentifierList(identifiers);
@@ -157,6 +164,9 @@ export function SpatialImportModal({
             const status = (await res.json()) as JobStatus;
             if (status.state === 'completed') return status;
             if (status.state === 'failed') {
+                if (status.failedCode === LEAVES_OUT) {
+                    throw new LeavesOut(refusalText(status.failedCode, status.failedParams, t('failedProcessing')));
+                }
                 /*
                  * `failedReason` is the LAST resort, and only when a code came
                  * with it. With no code the job DIED rather than refused, and
@@ -183,7 +193,7 @@ export function SpatialImportModal({
         setIdentifiers('');
     };
 
-    const submitFile = async () => {
+    const submitFile = async (goOn: boolean) => {
         if (!file) {
             setError(t('chooseFile'));
             return;
@@ -191,6 +201,7 @@ export function SpatialImportModal({
         const fd = new FormData();
         fd.append('file', file);
         if (crop) fd.append('cropType', crop);
+        if (!goOn) fd.append('missing', 'ask');
         const res = await fetch(buildUrl(`/locations/${locationId}/spatial-import`), { method: 'POST', body: fd });
         if (!res.ok) {
             const body = await res.json().catch(() => null);
@@ -248,15 +259,16 @@ export function SpatialImportModal({
         resetAndClose();
     };
 
-    const submit = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const submit = async (goOn = false) => {
         setBusy(true);
         setError(null);
+        setLeavesOut(null);
         try {
             if (mode === 'cadastre') await submitCadastre();
-            else await submitFile();
+            else await submitFile(goOn);
         } catch (err) {
-            setError(err instanceof Error ? err.message : t('importFailed'));
+            if (err instanceof LeavesOut) setLeavesOut(err.message);
+            else setError(err instanceof Error ? err.message : t('importFailed'));
         } finally {
             setBusy(false);
         }
@@ -272,11 +284,24 @@ export function SpatialImportModal({
             preventDefaultClose={busy}
         >
             <Modal.Header title={t('title')} description={t('description')} />
-            <Modal.Form id="spatial-import-form" onSubmit={submit}>
+            <Modal.Form id="spatial-import-form" onSubmit={(e) => {
+                    e.preventDefault();
+                    void submit();
+                }}
+            >
                 <Modal.Body>
                     {error && (
                         <div role="alert" className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error">
                             {error}
+                        </div>
+                    )}
+
+                    {leavesOut && (
+                        <div className="mb-4 space-y-tight">
+                            <InlineNotice variant="warning">{leavesOut}</InlineNotice>
+                            <Button variant="secondary" size="sm" type="button" disabled={busy} onClick={() => void submit(true)}>
+                                {t('importAnyway')}
+                            </Button>
                         </div>
                     )}
 
@@ -306,7 +331,10 @@ export function SpatialImportModal({
                                 <input
                                     type="file"
                                     accept=".zip,.kml,.kmz,.geojson,.json"
-                                    onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                                    onChange={(e) => {
+                                        setFile(e.target.files?.[0] ?? null);
+                                        setLeavesOut(null);
+                                    }}
                                     className="block w-full text-sm text-content-muted file:mr-3 file:rounded-md file:border file:border-border-subtle file:bg-bg-subtle file:px-3 file:py-1.5 file:text-sm"
                                 />
                             </FormField>

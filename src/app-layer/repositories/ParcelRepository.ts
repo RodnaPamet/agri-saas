@@ -363,6 +363,15 @@ export class ParcelRepository {
         return { matchedIds, createdIds, flaggedCount: flagged.count };
     }
 
+    /** The fields of a block that no import has left out. */
+    static async idsNotMissing(db: PrismaTx, ctx: RequestContext, locationId: string): Promise<string[]> {
+        const rows = await db.parcel.findMany({
+            where: { tenantId: ctx.tenantId, locationId, deletedAt: null, absentFromImportAt: null },
+            select: { id: true },
+        });
+        return rows.map((row) => row.id);
+    }
+
     static async addParcelsForLocation(
         db: PrismaTx,
         ctx: RequestContext,

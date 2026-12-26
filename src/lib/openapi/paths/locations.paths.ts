@@ -783,7 +783,10 @@ const ImportJobStatus = z
                     '`SPATIAL_IMPORT_TOO_COMPLEX` (each `params.limit`, plus `params.count` ' +
                     'or `params.vertices`) for the complexity caps; ' +
                     '`SPATIAL_GEOMETRY_UNPARSEABLE` and `SPATIAL_GEOMETRY_INVALID` ' +
-                    '(`params.count`) for topology; `SPATIAL_SOURCE_CRS_UNRESOLVED` when a ' +
+                    '(`params.count`) for topology; `SPATIAL_IMPORT_LEAVES_OUT` ' +
+                    '(`params.count` of `params.total`), only when `missing=ask` was sent: the file leaves out ' +
+                    'fields this block has, as a file for another block does, and NOTHING was changed. Ask the ' +
+                    'person and send the file again without `missing`; `SPATIAL_SOURCE_CRS_UNRESOLVED` when a ' +
                     'prj-less projected layer could not be placed in Bulgaria; and ' +
                     '`SPATIAL_IMPORT_INTERNAL` for a broken server invariant — the one case ' +
                     'where the uploader can do nothing but retry, so it carries no params and ' +
@@ -866,6 +869,12 @@ const SpatialImportUpload = z
         }),
         cropType: z.string().optional().openapi({
             description: 'Default crop stamped on every imported parcel. Blank means "mixed / set later".',
+        }),
+        missing: z.enum(['ask']).optional().openapi({
+            description:
+                'Send `ask` when the client can put a question to the person: an import that would mark fields of this ' +
+                'block as missing then stops with `SPATIAL_IMPORT_LEAVES_OUT` and changes nothing. Without it such ' +
+                'fields are marked at once, as before.',
         }),
     })
     .openapi('SpatialImportUpload', { description: 'multipart/form-data body for a parcel-boundary import.' });

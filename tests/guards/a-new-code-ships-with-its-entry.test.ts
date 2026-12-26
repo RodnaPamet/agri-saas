@@ -168,6 +168,11 @@ const CLIENT_COMPOSED_CODES: ReadonlyArray<[code: string, why: string]> = [
             + 'code, so an entry could never be reached.',
     ],
     [
+        'SPATIAL_IMPORT_LEAVES_OUT',
+        'A question and not a failure, stamped on the job and read off a poll. Its sentence is composed by '
+            + 'the import form, which puts the button to go on beside it.',
+    ],
+    [
         'SPATIAL_GEOMETRY_INVALID',
         'A job-failure stamp from the topology check, read off a poll. Same unreachability as '
             + 'its sibling above.',
