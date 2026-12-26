@@ -6,7 +6,7 @@
 export const WAITING_FILE_EVENT = 'agrent:waiting-file';
 const LASTS_MS = 5 * 60_000;
 
-export type FileUse = 'document' | 'boundaries';
+export type FileUse = 'document' | 'boundaries' | 'table';
 
 /** `page` is the address it is for, farm and block included. */
 let waiting: { readonly use: FileUse; readonly page: string; readonly file: File; readonly at: number } | null = null;

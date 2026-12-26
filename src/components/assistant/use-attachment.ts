@@ -4,8 +4,8 @@
  * A file attached in the conversation (#3898; owner, 2026-12-25: the AI
  * recognises it, buttons when it is not sure).
  *
- * Field boundaries and office files are known by their type and nobody is
- * asked. A photo or a PDF goes to the server for one word. Recognising saves
+ * Field boundaries, tables and office files are known by their type and nobody
+ * is asked. A photo or a PDF goes to the server for one word. Recognising saves
  * nothing, and neither does this: each form keeps its own button.
  */
 import { useCallback, useRef, useState } from 'react';
@@ -15,7 +15,7 @@ import { apiGet, readRefusal } from '@/lib/api-client';
 import { readDailyForm, type DailyValues } from '@/lib/assistant/daily-forms';
 import { downscalePhoto } from '@/lib/image/downscale-photo';
 
-export type AttachedForm = 'invoice' | 'delivery' | 'plant' | 'document' | 'boundaries';
+export type AttachedForm = 'invoice' | 'delivery' | 'plant' | 'document' | 'boundaries' | 'table';
 const ANSWERED: readonly AttachedForm[] = ['invoice', 'delivery', 'plant', 'document'];
 
 export type AttachmentStep =
@@ -76,6 +76,8 @@ export function possibleForms(file: File): readonly AttachedForm[] {
     if (/\.(kml|kmz|geojson)$/i.test(file.name)) return ['boundaries'];
     if (/\.(json|zip)$/i.test(file.name)) return ['boundaries', 'document'];
     if (/^image\/(jpeg|png|webp)$/.test(file.type)) return ['invoice', 'delivery', 'plant', 'document'];
+    // An old .xls is not one the table page can read (#3899).
+    if (/\.(xlsx|csv)$/i.test(file.name)) return ['table', 'document'];
     if (file.type === 'application/pdf') return ['invoice', 'delivery', 'document'];
     return ['document'];
 }
@@ -145,7 +147,7 @@ export function useAttachment(
         setAttachment(null);
     }, []);
 
-    /** Reads what the form needs. «Документи» needs nothing: its page takes the file. */
+    /** Reads what the form needs. «Документи» and «От таблица» need nothing: their pages take the file. */
     const prepare = useCallback(
         async (id: string, file: File, form: AttachedForm) => {
             if (form === 'boundaries') {
@@ -158,7 +160,7 @@ export function useAttachment(
                 }
                 return;
             }
-            if (form === 'document') return;
+            if (form === 'document' || form === 'table') return;
             const before = scan.current?.id === id ? scan.current : null;
             const already = form === 'plant' ? undefined : before?.[form];
             if (already) return step(id, already);
@@ -217,7 +219,8 @@ export function useAttachment(
             }
             const possible = possibleForms(small);
             const forms = possible.filter(mayUse);
-            const known = possible[0] === 'boundaries' || possible.length === 1 ? (forms[0] ?? null) : null;
+            const certain = possible[0] === 'boundaries' || possible[0] === 'table' || possible.length === 1;
+            const known = certain ? (forms[0] ?? null) : null;
             const ask = known === null && forms.length > 0 && !tooLarge(small);
             step(id, ask ? { kind: 'recognising' } : { kind: 'known', taken: known }, {
                 small,

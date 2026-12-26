@@ -247,17 +247,6 @@
       ]
     },
     {
-      "key": "account.handwriting",
-      "title": "Ръкописен шрифт в дневника",
-      "words": [
-        "пусни ръкописа",
-        "дневникът да е с печатни букви"
-      ],
-      "way": "COMMAND",
-      "web": null,
-      "covers": []
-    },
-    {
       "key": "account.language",
       "title": "Смени езика",
       "words": [

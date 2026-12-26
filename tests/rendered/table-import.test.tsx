@@ -9,6 +9,7 @@ jest.mock('next/navigation', () => ({
     useParams: () => ({ tenantSlug: 'acme' }),
 }));
 
+import { leaveFile } from '@/lib/assistant/waiting-file';
 import { restoreViewport, setViewport } from './viewport';
 import messages from '../../messages/en/app.json';
 import { TableImportClient } from '@/app/t/[tenantSlug]/(app)/tables/TableImportClient';
@@ -119,6 +120,15 @@ describe('«От таблица»', () => {
         const list = await screen.findByTestId('table-import-rows');
         expect(await within(list).findByText(messages.errors.LOT_CODE_ALREADY_EXISTS)).toBeInTheDocument();
         expect(screen.getByRole('radio', { name: '5 June (day/month)' })).toBeDisabled();
+    });
+
+    it('reads the file the assistant left for it', async () => {
+        window.history.pushState({}, '', '/t/acme/tables');
+        answers = [{ status: 200, body: table() }];
+        leaveFile('table', '/t/acme/tables', new File(['Дата;Сума'], 'от асистента.csv', { type: 'text/csv' }));
+        render(<TableImportClient tenantSlug="acme" kinds={['costs']} />);
+        expect(await screen.findByText('от асистента.csv')).toBeInTheDocument();
+        expect(sent.map(({ url }) => url)).toEqual(['/api/t/acme/tables/read']);
     });
 
     it('gives the server\'s own reason for a file that is no table', async () => {

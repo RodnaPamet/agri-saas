@@ -72,14 +72,6 @@ export const ACCOUNT_ACTIONS: readonly AssistantAction[] = [
         naturalKey: 'sets the whole order, so a second send changes nothing',
     },
     {
-        key: 'account.handwriting',
-        title: 'Ръкописен шрифт в дневника',
-        words: ['пусни ръкописа', 'дневникът да е с печатни букви'],
-        way: 'COMMAND',
-        web: null,
-        covers: [],
-    },
-    {
         key: 'account.switch-farm',
         title: 'Изберете работно пространство',
         words: ['смени стопанството', 'отвори другата ферма'],

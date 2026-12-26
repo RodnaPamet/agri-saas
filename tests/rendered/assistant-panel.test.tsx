@@ -281,6 +281,15 @@ describe('a page never opens by itself', () => {
     });
 });
 
+it('takes a table to its own page, and shows it to no AI', async () => {
+    global.fetch = jest.fn() as unknown as typeof fetch;
+    show();
+    const picker = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(picker, { target: { files: [new File(['Дата;Сума'], 'разходи.csv', { type: 'text/csv' })] } });
+    await waitFor(() => expect(push).toHaveBeenCalledWith(expect.stringMatching(/^\/t\/[^/]+\/tables$/)));
+    expect(global.fetch).not.toHaveBeenCalled();
+});
+
 it('shows an invoice under a long conversation, and marks the line that was opened', async () => {
     // Chrome answers with a promise, which an effect must not hand to React.
     const scrolled = jest.fn(function (this: Element) {
