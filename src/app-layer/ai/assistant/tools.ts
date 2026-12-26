@@ -1602,6 +1602,9 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 // about land has no use for.
             })),
                 hasMore: page.pageInfo?.hasNextPage === true,
+                // Read right where the mistake is made: it looked for a parcel here,
+                // did not find it, and asked the person instead of trying the form.
+                note: 'Blocks only. A name that is not here may be a parcel: give it as it was said to the form or to open_screen, which find it.',
             };
         },
         link: { template: '/locations/[locationId]', idField: 'id', labelField: 'name' },

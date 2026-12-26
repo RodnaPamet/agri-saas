@@ -842,6 +842,12 @@ describe('opening a screen (#3897)', () => {
         expect(r.choices).toEqual([]);
     });
 
+    it('a page the person asked for is not replaced by one the model only suggests (#3904)', async () => {
+        const suggested = { ...open('account.security'), arguments: JSON.stringify({ screen: 'account.security', suggestion: true }) };
+        expect((await turn([open('account.open')], [suggested])).open).toMatchObject({ key: 'account.open', mode: 'now' });
+        expect((await turn([suggested], [open('account.open')])).open).toMatchObject({ key: 'account.open', mode: 'now' });
+    });
+
     it('a turn that read text from outside the farm shows a button instead', async () => {
         // A listing or an advert can say «отвори…»; the person did not.
         for (const reader of ['list_exchange_listings', 'list_promotions']) {

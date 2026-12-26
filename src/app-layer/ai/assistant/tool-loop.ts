@@ -362,7 +362,9 @@ export async function runToolLoop(
                 }
             }
             for (const offer of outcome.documents ?? []) documents.set(JSON.stringify(offer), offer);
-            if (outcome.open || outcome.choices) {
+            // A page the person asked for is not given up for one the model suggests.
+            const onlySuggested = outcome.open?.mode === 'tap' && open?.mode === 'now';
+            if ((outcome.open || outcome.choices) && !onlySuggested) {
                 // Asked for before a stranger's words were read, it is the person's own
                 // request; after them it may be the stranger's, so it waits for a press.
                 open = outcome.open && readBeforeThisRound ? { ...outcome.open, mode: 'tap' } : (outcome.open ?? null);
