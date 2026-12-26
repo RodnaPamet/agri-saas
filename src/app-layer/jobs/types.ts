@@ -540,6 +540,14 @@ export interface FarmErasureSweepPayload {
     limit?: number;
 }
 
+/** Deletes public-page images unused for `FARM_MEDIA_UNUSED_DAYS`, once its flag is on (#3806). */
+export interface FarmMediaRetentionPayload {
+    /** Images for this run. Defaults to 200. */
+    limit?: number;
+    /** Force a dry run. Only the flag can turn deletion on. */
+    dryRun?: boolean;
+}
+
 /**
  * The usage-event retention sweep (#493).
  *
@@ -1222,6 +1230,7 @@ export interface JobPayloadMap {
     'memory-extract': MemoryExtractPayload;
     'account-erasure-sweep': AccountErasureSweepPayload;
     'farm-erasure-sweep': FarmErasureSweepPayload;
+    'farm-media-retention': FarmMediaRetentionPayload;
     'usage-event-retention': UsageEventRetentionPayload;
     'personal-data-retention': PersonalDataRetentionPayload;
     'dsa-record-retention': DsaRecordRetentionPayload;
@@ -1776,6 +1785,13 @@ export const JOB_DEFAULTS: Record<JobName, {
     // ONE attempt, as above: the queue is the absence of `Tenant.erasedAt`, and
     // tomorrow's run continues where this one stopped.
     'farm-erasure-sweep': {
+        attempts: 1,
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 200,
+        removeOnFail: 500,
+    },
+    // ONE attempt: whatever a run leaves is selected again tomorrow.
+    'farm-media-retention': {
         attempts: 1,
         backoff: { type: 'exponential', delay: 10000 },
         removeOnComplete: 200,

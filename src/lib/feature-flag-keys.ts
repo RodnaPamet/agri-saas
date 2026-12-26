@@ -188,6 +188,13 @@ export const REFERENCED_FLAG_KEYS = [
      * it on 2026-12-24.
      */
     'farms.erasure-sweep',
+    /**
+     * Deleting public-page images nothing has used for 30 days (#3806, owner
+     * ruling 2026-12-26). Without the row, or OFF, `farm-media-retention` only
+     * dates and counts them. Turned on after the owner has read a count, with
+     * NO cohorts: a job carries no user.
+     */
+    'farms.unused-media-deletion',
     'integrations.google',
     /**
      * P11.8 — while ON, the launch rollback guard logs and mails a breach and
@@ -383,6 +390,9 @@ export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
     'auth.open-registration',
     'auth.scim',
     'auth.tenant-sso',
+    // #3806 (owner ruling 2026-12-26): counts only until the owner has read a
+    // count. Delete this entry in the change that inserts the row.
+    'farms.unused-media-deletion',
     // OD32 (owner ruling 2026-12-21): notice scoring stays off until the
     // legitimate-interest assessment exists. Delete this entry in the change
     // that inserts the row.

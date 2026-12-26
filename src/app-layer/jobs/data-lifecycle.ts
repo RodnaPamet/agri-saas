@@ -24,6 +24,7 @@ import { prisma as defaultPrisma } from '@/lib/prisma';
 import { SOFT_DELETE_MODELS, withDeleted } from '@/lib/soft-delete';
 import { HARVEST_REVERSAL_PREFIX, USE_REVERSAL_PREFIX } from '@/lib/inventory/use-keys';
 import { runJob } from '@/lib/observability/job-runner';
+import { FARM_MEDIA_DOMAIN } from '@/lib/public-profile/farm-media';
 import { logger } from '@/lib/observability/logger';
 
 /** Minimal delegate interface for dynamic model access by string key */
@@ -201,6 +202,7 @@ async function tasksWithStockMovements(db: typeof defaultPrisma, taskIds: string
  *   - Tenant-scoped
  *   - A task whose work holds a stock movement is never purged: it stays deleted for
  *     everybody and goes on telling a recall which field the lot went to
+ *   - A public-page image is never purged here: `farm-media-retention` does it
  */
 export async function purgeSoftDeletedOlderThan(
     options: PurgeSoftDeletedOptions = {},
@@ -226,6 +228,9 @@ export async function purgeSoftDeletedOlderThan(
             if (options.tenantId) {
                 whereClause.tenantId = options.tenantId;
             }
+            // The row is all that says where the image's bytes are, and
+            // `farm-media-retention` deletes it only once they are gone.
+            if (model === 'FileRecord') whereClause.domain = { not: FARM_MEDIA_DOMAIN };
 
             const candidates = await delegate.findMany(withDeleted({
                 where: whereClause,
