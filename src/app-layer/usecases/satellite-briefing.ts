@@ -15,13 +15,12 @@
  *     activity context. `satelliteAvailable` reflects whether any real
  *     reading was obtained this run, so the card can label the data basis.
  *
- * Cost practice: a successful briefing is cached per tenant per day (6h TTL)
- * in Redis, so the dashboard's frequent SWR polls cost at most one EE +
- * Haiku pass per tenant per day. A FAILED generation is remembered for 15
+ * Cost practice: a successful briefing is cached per tenant, day and language
+ * (6h TTL) in Redis, so the dashboard's frequent SWR polls cost at most one EE +
+ * Haiku pass each. A FAILED generation is remembered for 15
  * minutes, because the failure is paid for too, and one lock per tenant and
  * day keeps requests that arrive together from each paying.
  */
-import { getLocale } from 'next-intl/server';
 import { RequestContext } from '../types';
 import { assertCanRead, assertNotWithheld } from '../policies/common';
 import { listLocations, listLocationParcels } from './location';
@@ -41,8 +40,11 @@ import { awaitFlight, takeFlight } from '../ai/single-flight';
 import { CROP_VALUES } from '@/lib/agriculture/crop-options';
 import { cropPickerValueFor } from '@/lib/grain/crop-picker';
 import { translateFor } from '@/lib/i18n/server-messages';
+import type { Locale } from '@/lib/i18n/locales';
 import { normalizeCommodity } from '@/lib/market/commodity-vocabulary';
 import { getCacheRedis } from '@/lib/redis';
+import { cropSeasonLine } from '@/lib/agro/crop-season';
+import { resolveRequestLocale } from '@/lib/i18n/request-locale';
 import { logger } from '@/lib/observability/logger';
 
 /** The dashboard card payload. */
@@ -140,10 +142,16 @@ export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefi
         };
     }
 
-    // Cache hit — one satellite + Haiku pass per tenant per day.
-    // v2 (2026-12-24): a v1 entry may name sources about another crop and was
-    // never checked for doses, so it must not outlive the deploy that adds both.
-    const cacheKey = `field-briefing:v2:${ctx.tenantId}:${date}`;
+    // The reader's own language. `getLocale()` stood here and reads the
+    // website's cookie, which the phone never sends, so a Bulgarian farmer read
+    // English (owner, 2026-12-26).
+    const locale = resolveRequestLocale();
+
+    // Cache hit — one satellite + Haiku pass per tenant, day and language: the
+    // entry is prose, and without the language in the key the first reader
+    // chose it for the whole farm.
+    // v3 (2026-12-26): a v2 entry may be in the wrong language.
+    const cacheKey = `field-briefing:v3:${ctx.tenantId}:${date}:${locale}`;
     const cached = await readCached(cacheKey);
     if (cached) return cached;
 
@@ -165,7 +173,7 @@ export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefi
     try {
         // Again, now that we hold the lock: the previous holder may have
         // finished between our miss and our turn.
-        return (await readCached(cacheKey)) ?? (await generateAndCache(ctx, now, cacheKey));
+        return (await readCached(cacheKey)) ?? (await generateAndCache(ctx, now, cacheKey, locale));
     } finally {
         await flight.release();
     }
@@ -184,6 +192,7 @@ async function generateAndCache(
     ctx: RequestContext,
     now: Date,
     cacheKey: string,
+    locale: Locale,
 ): Promise<FieldBriefingPayload> {
     const date = ymd(now);
     const redis = getCacheRedis();
@@ -259,8 +268,9 @@ async function generateAndCache(
         listLogEntries(ctx, { includeTaskWritten: true }).catch(() => []),
     ]);
 
-    // Pin the briefing's output language to the operator's UI locale (bg → Bulgarian).
-    const locale = await getLocale().catch(() => undefined);
+    const cropSeasons = [...new Set(fields.flatMap((f) => f.crops).map((c) => normalizeCommodity(c)))]
+        .map((c) => (c ? cropSeasonLine(c, date) : null))
+        .filter((line): line is string => line !== null);
 
     // ── W1/#89 — ground the briefing in the tenant's own SOPs + the
     // GLOBAL agronomy catalogue. Bounded to ONE `retrieve()` call keyed
@@ -313,6 +323,7 @@ async function generateAndCache(
         openTaskCount: tasks.length,
         recentJournalCount: journal.length,
         knowledgeContext,
+        cropSeasons,
     });
 
     // Dedup by source label — several chunks commonly share one label
