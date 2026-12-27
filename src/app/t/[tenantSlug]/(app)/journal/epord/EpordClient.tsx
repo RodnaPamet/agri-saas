@@ -75,6 +75,8 @@ interface EpordPreview {
     timeProblem: string | null;
     blocks: EpordBlock[];
     unplaced: Array<{ id: string; name: string }>;
+    /** Absent from a server older than this page. */
+    outsideBlocks?: Array<{ id: string; name: string }>;
     blocksUnavailable: boolean;
     products: EpordProduct[];
 }
@@ -416,6 +418,9 @@ function NewNoticeModal({
           }
         : null;
     const ready = Boolean(input) && to > from && cleanProducts.length > 0 && selected.length > 0;
+    // МЗХ answered for only some of the fields: the cards are not all of them,
+    // so the button asks МЗХ again instead of saving.
+    const incomplete = preview?.blocksUnavailable === true;
     const refused =
         !preview || preview.timeProblem !== null || preview.window.state === 'tooLate' || preview.blocks.length === 0;
 
@@ -453,13 +458,15 @@ function NewNoticeModal({
                 id="epord-new-form"
                 onSubmit={(e) => {
                     e.preventDefault();
-                    void run(preview ? 'save' : 'preview');
+                    void run(preview && !incomplete ? 'save' : 'preview');
                 }}
             >
                 {preview ? (
                     <div className="space-y-default" id="epord-preview">
-                        {preview.blocksUnavailable && preview.blocks.length === 0 ? (
-                            <p className="text-content-warning">{t('blocksUnavailable')}</p>
+                        {incomplete ? (
+                            <p className="text-content-warning" role="alert">
+                                {preview.blocks.length === 0 ? t('blocksUnavailable') : t('blocksIncomplete')}
+                            </p>
                         ) : null}
                         {preview.timeProblem ? <p className="text-content-error">{t('timeProblem')}</p> : null}
                         {preview.window.state === 'tooLate' ? <p className="text-content-error">{t('tooLate')}</p> : null}
@@ -480,6 +487,11 @@ function NewNoticeModal({
                         {preview.unplaced.length > 0 ? (
                             <p className="text-sm text-content-warning">
                                 {t('unplaced', { names: preview.unplaced.map((p) => p.name).join(', ') })}
+                            </p>
+                        ) : null}
+                        {preview.outsideBlocks?.length ? (
+                            <p className="text-sm text-content-warning">
+                                {t('outsideBlocks', { names: preview.outsideBlocks.map((p) => p.name).join(', ') })}
                             </p>
                         ) : null}
                     </div>
@@ -606,10 +618,10 @@ function NewNoticeModal({
                     <Button
                         variant="primary"
                         type="submit"
-                        disabled={working || (preview ? refused : !ready)}
+                        disabled={working || (preview && !incomplete ? refused : !ready)}
                         id="epord-submit"
                     >
-                        {preview ? t('save') : t('prepare')}
+                        {incomplete ? t('retry') : preview ? t('save') : t('prepare')}
                     </Button>
                 </Modal.Footer>
             </Modal.Form>

@@ -26,15 +26,23 @@ jest.mock('@/lib/tenant-context-provider', () => ({
 }));
 
 const apiPatch = jest.fn();
+const apiPost = jest.fn();
 jest.mock('@/lib/api-client', () => ({
     apiPatch: (...a: unknown[]) => apiPatch(...a),
     apiGet: jest.fn(),
-    apiPost: jest.fn(),
+    apiPost: (...a: unknown[]) => apiPost(...a),
     apiDelete: jest.fn(),
 }));
 
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({
-    useTenantSWR: () => ({ data: undefined, isLoading: false }),
+    useTenantSWR: (path: string | null) => ({
+        data: path === '/parcels/by-crop'
+            ? { crops: [{ cropType: 'Wheat', parcelCount: 2 }] }
+            : path
+              ? { parcels: [{ id: 'p1', name: 'SYNTH-1' }, { id: 'p2', name: 'SYNTH-2' }] }
+              : undefined,
+        isLoading: false,
+    }),
 }));
 
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -100,5 +108,60 @@ describe('a prepared notice', () => {
         expect(screen.queryByRole('button', { name: COPY.notice })).toBeNull();
         expect(screen.queryByRole('button', { name: COPY.deleteNotice })).toBeNull();
         expect(screen.getByRole('checkbox', { name: /00000-13-1/ })).toBeDisabled();
+    });
+});
+
+describe('preparing a notice', () => {
+    const preview = (over: Record<string, unknown>) => ({
+        window: NOTICE.window,
+        timeProblem: null,
+        blocks: NOTICE.blocks,
+        unplaced: [],
+        outsideBlocks: [],
+        blocksUnavailable: false,
+        products: NOTICE.products,
+        ...over,
+    });
+
+    async function prepare() {
+        const user = userEvent.setup();
+        mount();
+        await user.click(screen.getByRole('button', { name: COPY.notice }));
+        await user.type(document.getElementById('epord-product-0')!, 'Synthprod');
+        await user.type(document.getElementById('epord-dose-0')!, '7.5');
+        await user.click(document.getElementById('epord-crop')!);
+        await user.click(await screen.findByRole('option', { name: 'Wheat' }));
+        for (const name of ['SYNTH-1', 'SYNTH-2']) await user.click(await screen.findByText(name));
+        await user.click(document.getElementById('epord-submit')!);
+        await waitFor(() => expect(document.getElementById('epord-preview')).not.toBeNull());
+        return user;
+    }
+
+    it('does not offer to save while МЗХ answered for only some fields, and asks again', async () => {
+        apiPost.mockReset()
+            .mockResolvedValueOnce(preview({ blocksUnavailable: true }))
+            .mockResolvedValueOnce(preview({}));
+        const user = await prepare();
+        // One card came back, so without the sentence this looks complete.
+        expect(document.getElementById('epord-block-00000-13-1')).not.toBeNull();
+        expect(screen.getByRole('alert')).toHaveTextContent(COPY.blocksIncomplete);
+        const submit = document.getElementById('epord-submit')!;
+        expect(submit).toHaveTextContent(COPY.retry);
+
+        await user.click(submit);
+        await waitFor(() => expect(document.getElementById('epord-submit')).toHaveTextContent(COPY.save));
+        expect(apiPost.mock.calls.map(([path]) => path)).toEqual([
+            '/api/t/acme/agro/epord-notices/preview',
+            '/api/t/acme/agro/epord-notices/preview',
+        ]);
+        expect(screen.queryByText(COPY.blocksIncomplete)).toBeNull();
+    });
+
+    it('names a field that lies in no physical block, and still saves the others', async () => {
+        apiPost.mockReset().mockResolvedValueOnce(preview({ outsideBlocks: [{ id: 'p2', name: 'SYNTH-2' }] }));
+        await prepare();
+        expect(screen.getByText(COPY.outsideBlocks.replace('{names}', 'SYNTH-2'))).toBeInTheDocument();
+        expect(document.getElementById('epord-submit')).toHaveTextContent(COPY.save);
+        expect(document.getElementById('epord-submit')).toBeEnabled();
     });
 });
