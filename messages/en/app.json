@@ -5367,6 +5367,13 @@
         }
     },
     "inventory": {
+        "colTraceShareUp": "Share of the traced lot",
+        "colTraceShareDown": "Share with the traced lot",
+        "traceShareUnknown": "not known",
+        "traceShareAtLeast": "at least {share}",
+        "traceShareGrownWith": "grown with it",
+        "traceShareOnHand": "affected of what is on hand: {amount} {unit}",
+        "traceShareExplain": "The shares are over every path. “Grown with it” means that this part is from a harvest the lot was used for (seed, spray, fertiliser), and not that it is in the grain. “Not known”: a blend recorded before amounts were kept.",
         "onlyProduct": "Only the lots of “{name}”.",
         "allProducts": "All products",
         "breadcrumbDashboard": "Dashboard",

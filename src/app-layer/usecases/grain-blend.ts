@@ -302,6 +302,7 @@ export async function blendLots(
                 parentLotId: s.lotId,
                 childLotId: outputLot.id,
                 type: 'MERGE',
+                quantity: s.quantity,
             });
             if (created) mergeLinks += 1;
         }

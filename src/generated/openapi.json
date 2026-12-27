@@ -37231,6 +37231,31 @@
             "minimum": 0,
             "description": "Levels from the traced lot at first visit, counted in this node’s own direction: the root is 0, a direct parent or child 1. Where two paths reach one lot it is the shorter. Absent from servers that predate it."
           },
+          "amount": {
+            "type": "object",
+            "properties": {
+              "share": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "overHarvest": {
+                "type": "boolean"
+              },
+              "atLeast": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "share",
+              "overHarvest",
+              "atLeast"
+            ],
+            "description": "How much, over EVERY path. On an ancestor: the share of the traced lot that is from it. On a descendant: the share of THAT lot that has the traced one in it, so `share × quantityOnHand` is what of it to hold. `share` is null when it is not known (a blend from before its amounts were kept): say so, never 0. `overHarvest`: some path runs over a harvest, so the share was GROWN WITH the upper lot (a seed, a spray) and is not made of it. `atLeast`: that direction was cut, so there may be more. Absent on the root, and from servers that predate it."
+          },
           "witness": {
             "$ref": "#/components/schemas/TraceLotWitness"
           }

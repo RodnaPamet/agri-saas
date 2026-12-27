@@ -28,6 +28,7 @@ import { resolveEnabledModules } from '@/lib/modules';
 import { computeAppliedQuantity, recordedAppliedQuantity } from '@/lib/units/applied-quantity';
 import { RATE_NUMERATOR_KEYS } from '@/lib/units/unit-conversion';
 import { storedUnitCost } from '@/lib/inventory/stored-unit-cost';
+import { sharesAbove, sharesBelow, type AmountLink, type LotShare } from '@/lib/inventory/trace-amounts';
 import { walkBounded, type TraceDirectionCompleteness } from '@/lib/inventory/trace-walk';
 import {
     DERIVATION_LINK_NOTE,
@@ -1463,6 +1464,13 @@ export interface TraceLotNode {
      * lot is reachable, never a claim that no other path exists.
      */
     witness?: TraceLotWitness;
+    /**
+     * Of an ancestor: how much of the traced lot is from it. Of a descendant: how
+     * much of THAT lot has the traced one in it (#4038). `share` is null when not
+     * known, and `atLeast` says that the walk was cut, so there may be more.
+     * `overHarvest`: grown with it, and not made of it. Absent on the root.
+     */
+    amount?: LotShare & { atLeast: boolean };
 }
 
 export interface TraceWitnessStep {
@@ -1710,6 +1718,19 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
         const withWitness = (node: TraceLotNode, witness: TraceLotWitness | undefined): TraceLotNode =>
             witness ? { ...node, witness } : node;
 
+        // How much, over every path. One read, and only when a blend kept its amounts.
+        const amountLinks = (links: typeof up.links): AmountLink[] =>
+            links.map((l) => ({ ...l, quantity: l.quantity == null ? null : Number(l.quantity) }));
+        const [linksUp, linksDown] = [amountLinks(up.links), amountLinks(down.links)];
+        const blends = [...linksUp, ...linksDown].filter((l) => l.type === 'MERGE' && l.quantity !== null).map((l) => l.childLotId);
+        const received = blends.length > 0 ? await InventoryRepository.sumReceived(db, ctx, [...new Set(blends)]) : new Map<string, number>();
+        const above = sharesAbove(rootLotId, linksUp, received);
+        const below = sharesBelow(rootLotId, linksDown, received);
+        const withAmount = (node: TraceLotNode, shares: Map<string, LotShare>, whole: TraceDirectionCompleteness): TraceLotNode => {
+            const share = shares.get(node.id);
+            return share ? { ...node, amount: { ...share, atLeast: whole.status === 'TRUNCATED' } } : node;
+        };
+
         // One path back to the root per lot, read off the parent pointers the
         // walk already holds — no read. `back` is the lot one level nearer the
         // root across a pointer link, in that direction.
@@ -1762,11 +1783,11 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
             ancestors: ancestorIds
                 .map((id) => byId.get(id))
                 .filter(Boolean)
-                .map((l) => withWitness(toNode(l!, up.depthById.get(l!.id)!), witnessOf(l!.id, up.parentLinkById, (k) => k.childLotId))),
+                .map((l) => withAmount(withWitness(toNode(l!, up.depthById.get(l!.id)!), witnessOf(l!.id, up.parentLinkById, (k) => k.childLotId)), above, upstream)),
             descendants: descendantIds
                 .map((id) => byId.get(id))
                 .filter(Boolean)
-                .map((l) => withWitness(toNode(l!, down.depthById.get(l!.id)!), witnessOf(l!.id, down.parentLinkById, (k) => k.parentLotId))),
+                .map((l) => withAmount(withWitness(toNode(l!, down.depthById.get(l!.id)!), witnessOf(l!.id, down.parentLinkById, (k) => k.parentLotId)), below, downstream)),
             edges,
             completeness: { upstream, downstream },
             fieldsTruncated: consumed.truncated,

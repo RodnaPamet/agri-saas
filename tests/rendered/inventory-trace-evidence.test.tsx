@@ -565,3 +565,36 @@ describe('trace evidence view — loading and failure', () => {
         expect(await screen.findByText('The trace could not be loaded.')).toBeInTheDocument();
     });
 });
+
+describe.each<[Viewport]>([['desktop'], ['mobile']])('trace evidence view — how much (%s)', (viewport) => {
+    beforeEach(() => setViewport(viewport));
+    afterEach(() => restoreViewport());
+
+    const shown = (amount: Any | undefined, over: Any = {}) => {
+        traceData = {
+            root: node({}), ancestors: [], edges: [],
+            descendants: [node({ id: 'n-d', lotCode: 'BLEND-9', quantityOnHand: 50, depth: 1, ...(amount ? { amount } : {}), ...over })],
+        };
+        renderPage();
+        return screen.getByTestId('trace-descendants-table').textContent!.replace(/\s+/g, ' ');
+    };
+
+    it('says the share and what of the lot on hand it is', () => {
+        const text = shown({ share: 0.3, overHarvest: true, atLeast: false });
+        expect(text).toContain('30%');
+        expect(text).toContain('grown with it');
+        expect(text).toContain('affected of what is on hand: 15 t');
+    });
+
+    it('a cut trace is a least, and an unknown share is said and never a zero', () => {
+        expect(shown({ share: 0.3, overHarvest: false, atLeast: true })).toContain('at least 30%');
+        document.body.innerHTML = '';
+        const unknown = shown({ share: null, overHarvest: false, atLeast: false });
+        expect(unknown).toContain('not known');
+        expect(unknown).not.toMatch(/\d%/);
+    });
+
+    it('an older server says no share at all', () => {
+        expect(shown(undefined)).not.toMatch(/%|not known/);
+    });
+});

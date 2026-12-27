@@ -5367,6 +5367,13 @@
         }
     },
     "inventory": {
+        "colTraceShareUp": "Дял в проследената",
+        "colTraceShareDown": "Дял с проследената",
+        "traceShareUnknown": "не е известно",
+        "traceShareAtLeast": "поне {share}",
+        "traceShareGrownWith": "отгледано с нея",
+        "traceShareOnHand": "засегнато от наличното: {amount} {unit}",
+        "traceShareExplain": "Дяловете са по всички пътища. „Отгледано с нея“ значи, че тази част е от реколта, за която партидата е използвана (семена, препарат, тор), а не че е част от зърното. „Не е известно“: смесване, записано преди да се пазят количествата.",
         "onlyProduct": "Само партидите на „{name}“.",
         "allProducts": "Всички продукти",
         "breadcrumbDashboard": "Табло",
