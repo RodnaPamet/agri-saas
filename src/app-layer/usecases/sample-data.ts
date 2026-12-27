@@ -119,6 +119,7 @@ const SAMPLE_YIELD_KG_PER_HA = 5_000;
  * crop the planting above implies (12 ha x 5 t/ha).
  */
 export const SAMPLE_LOT_TONNES = 18;
+const SAMPLE_LOT_PREFIX = 'ПРИМЕР-';
 /**
  * The crop name is also the ITEM name, and the calculator derives a lot's
  * commodity from `normalizeCommodity(item.name)` while a CropType carries
@@ -288,11 +289,22 @@ export async function loadSampleData(ctx: RequestContext): Promise<{ created: bo
                     select: { id: true },
                 });
             }
+            // A cleared sample lot keeps its number, as a real one does: the next
+            // free one, or loading the sample again fails on it (#3924).
+            const taken = await db.inventoryLot.findMany({
+                where: { tenantId: t, itemId: item.id, lotCode: { startsWith: SAMPLE_LOT_PREFIX } },
+                select: { lotCode: true },
+                // guardrail-allow: unbounded — one for each time the sample was loaded.
+            });
+            const numbers = new Set(taken.map((lot) => lot.lotCode));
+            const codeOf = (n: number) => `${SAMPLE_LOT_PREFIX}${String(n).padStart(3, '0')}`;
+            let number = 1;
+            while (numbers.has(codeOf(number))) number += 1;
             await db.inventoryLot.create({
                 data: {
                     tenantId: t,
                     itemId: item.id,
-                    lotCode: 'ПРИМЕР-001',
+                    lotCode: codeOf(number),
                     unitId: unit.id,
                     locationId: location.id,
                     quantityOnHand,
