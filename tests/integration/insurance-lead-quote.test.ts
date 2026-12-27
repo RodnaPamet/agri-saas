@@ -110,7 +110,7 @@ describeFn('the lead carries a server-computed quote', () => {
 
         for (const wrong of [
             { covers: ['drought' as const] },
-            { season: 'spring' as const, covers: ['lateFrost' as const] },
+            { productKey: 'peas' as const, season: 'autumn' as const, covers: ['resowing' as const] },
         ]) {
             await expect(
                 createInsuranceLead(ctx, { parcelId: `${TAG}-p1`, quote: { ...QUOTE, ...wrong } }),
