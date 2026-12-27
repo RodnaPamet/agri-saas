@@ -8,6 +8,7 @@ import type { Page } from '@playwright/test';
 
 import { sseFormat, type AssistantStreamEvent } from '@/app-layer/ai/assistant/stream-events';
 
+import { runA11yScan } from './a11y-scan';
 import { agPrisma } from './ag-fixtures';
 import { safeGoto } from './e2e-utils';
 import { enableFlags } from './feature-flag-fixtures';
@@ -30,6 +31,19 @@ const EXPENSE: Answer = {
     proposals: [{ id: 'p1', kind: 'cost', draft: { category: 'FUEL', amount: 120.5, supplier: 'Test Supplier' } }],
 };
 
+/** One of everything an answer can bring. The company and the product are invented. */
+const EVERYTHING: Answer = {
+    type: 'answer',
+    text: 'Three tasks are **late**.\n\n- Test task one\n- Test task two',
+    open: { key: 'tasks.open', label: 'Overdue tasks', params: {}, web: '/farm-tasks?due=overdue', mode: 'tap' },
+    choices: [{ key: 'grain.costs', label: 'Expenses', params: {}, web: '/grain/costs', mode: 'tap' }],
+    links: [{ route: '/journal', label: 'Test entry' }],
+    proposals: EXPENSE.proposals,
+    promotions: [
+        { id: 'a1', company: 'Test Company', product: 'Test Product', details: 'Ten percent off.', validTo: '2030-01-31', safetyWording: 'Use plant protection products safely.' },
+    ],
+};
+
 /** Every question is answered with `answer`, once `until` comes. */
 async function answerWith(page: Page, answer: Answer, until: Promise<void> = Promise.resolve()) {
     await page.unroute('**/assistant/stream');
@@ -50,6 +64,13 @@ async function agree(page: Page) {
     await page.locator('#ai-consent-switch-ai').click();
     await page.locator('#ai-consent-save').click();
     await expect(page.locator('#ai-consent-body')).toHaveCount(0);
+}
+
+/** As a person who chose it; the scan itself reads the browser's scheme. */
+async function inTheme(page: Page, theme: 'light' | 'dark') {
+    await page.context().addCookies([{ name: 'agrent_theme_v2', value: theme, url: page.url() }]);
+    await page.emulateMedia({ colorScheme: theme });
+    await page.reload();
 }
 
 test.describe('the assistant beside the page', () => {
@@ -135,4 +156,65 @@ test.describe('the assistant beside the page', () => {
         await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' }).tap();
         await expect(talk).toBeVisible();
     });
+
+    test('is used with the keyboard alone', async ({ authedPage: page, isolatedTenant }) => {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await answerWith(page, EVERYTHING);
+        const toggle = page.locator('#assistant-toggle');
+        await toggle.focus();
+        await page.keyboard.press('Enter');
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        await expect(question(page)).toBeFocused();
+        await ask(page, 'Which tasks are overdue?');
+        await agree(page);
+
+        const panel = page.getByRole('complementary', { name: 'Agrent' });
+        await expect(panel.getByRole('status').filter({ hasText: /answer/i })).toBeAttached();
+        // Back from the field through what the answer brought, each with its name.
+        await question(page).focus();
+        const passed: string[] = [];
+        for (let i = 0; i < 12 && !passed.includes('Open the form'); i += 1) {
+            await page.keyboard.press('Shift+Tab');
+            passed.push(await page.evaluate(() => {
+                const at = document.activeElement;
+                return at?.getAttribute('aria-label') ?? at?.textContent?.trim() ?? '';
+            }));
+        }
+        expect(passed).toEqual(expect.arrayContaining(['Test entry', 'Expenses', 'Overdue tasks', 'Open the form']));
+
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Enter');
+        await page.waitForURL(`**/t/${isolatedTenant.tenantSlug}/farm-tasks?due=overdue`);
+
+        await question(page).focus();
+        await page.keyboard.press('Escape');
+        await expect(question(page)).toHaveCount(0);
+        await expect(toggle).toBeFocused();
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    for (const scheme of ['light', 'dark'] as const) {
+        test(`has no serious accessibility fault, ${scheme}`, async ({ authedPage: page }) => {
+            await page.setViewportSize({ width: 1280, height: 800 });
+            await inTheme(page, scheme);
+            await answerWith(page, EVERYTHING);
+            await page.locator('#assistant-toggle').click();
+            await ask(page, 'Which tasks are overdue?');
+            await expect(page.locator('#ai-consent-body')).toBeVisible();
+            await runA11yScan(page, `assistant consent, ${scheme}`);
+            await agree(page);
+            await expect(page.getByTestId('assistant-promotion')).toBeVisible();
+            await runA11yScan(page, `assistant answer, ${scheme}`);
+        });
+
+        test(`has no serious accessibility fault on a phone, ${scheme} @mobile`, async ({ authedPage: page }) => {
+            await inTheme(page, scheme);
+            await answerWith(page, EVERYTHING);
+            await page.locator('#assistant-toggle').tap();
+            await ask(page, 'Which tasks are overdue?');
+            await agree(page);
+            await expect(page.getByTestId('assistant-promotion')).toBeVisible();
+            await runA11yScan(page, `assistant sheet, ${scheme}`);
+        });
+    }
 });
