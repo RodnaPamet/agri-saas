@@ -1,5 +1,5 @@
 /** What follows for a field, with its reasons (#4041). Every product here is invented. */
-import { fieldConclusions, type PlannedHarvestTask, type SprayRecord } from '@/lib/rules/field-conclusions';
+import { earlyGrainIn, fieldConclusions, type PlannedHarvestTask, type SprayRecord } from '@/lib/rules/field-conclusions';
 import { conclude, type Fact } from '@/lib/rules/engine';
 import { FIELD_RULES } from '@/lib/rules/field-rules';
 import { waitingOn } from '@/lib/agriculture/waiting-period';
@@ -52,5 +52,18 @@ it('grain harvested too early is followed through every blend, with the way ther
         f('blended', 'EARLY', 'B1'), f('blended', 'FINE', 'B1'), f('blended', 'B1', 'B2'), f('blended', 'FINE', 'B3'),
     ], FIELD_RULES);
     expect(known.all('holds').map(({ of }) => of[0]).sort()).toEqual(['B1', 'B2', 'EARLY']);
-    expect(known.because(f('holds', 'B2', 's1')).map(({ is, of }) => `${is} ${of[0]}`)).toEqual(['harvested EARLY', 'spray s1', 'period s1', 'blended EARLY', 'blended B1']);
+    expect(known.because(f('holds', 'B2', 's1', 'EARLY')).map(({ is, of }) => `${is} ${of[0]}`)).toEqual(['harvested EARLY', 'spray s1', 'period s1', 'blended EARLY', 'blended B1']);
+});
+
+it('a batch names each harvest in it that was too early, and a seed harvested early is not in the grain', () => {
+    const lot = (lotId: string, parcelId: string, day: string) => ({ lotId, parcelId, parcel: parcelId, day });
+    const harvests = [lot('H1', 'p1', '2026-06-10'), lot('H2', 'p2', '2026-06-12'), lot('H3', 'p1', '2026-07-01')];
+    const sprays = [spray(), spray({ id: 's2', parcelId: 'p2', parcel: 'Юг 2', periodDays: 14 }), spray({ id: 's3', parcelId: 'p2', parcel: 'Юг 2', product: 'Препарат Б', periodDays: 20 })];
+    const blends = [{ from: 'H1', into: 'B' }, { from: 'H2', into: 'B' }, { from: 'H3', into: 'B' }, { from: 'B', into: 'C' }];
+    expect(earlyGrainIn('C', harvests, blends, sprays)).toEqual({ cut: false, found: [
+        { lotId: 'H1', parcel: 'p1', harvestedOn: '2026-06-10', from: '2026-06-22', because: [expect.objectContaining({ product: 'Препарат А' })] },
+        { lotId: 'H2', parcel: 'p2', harvestedOn: '2026-06-12', from: '2026-06-21', because: [expect.objectContaining({ periodDays: 14 }), expect.objectContaining({ periodDays: 20 })] },
+    ] });
+    expect(earlyGrainIn('H1', harvests, [], sprays).found.map((e) => e.lotId)).toEqual(['H1']);
+    expect(earlyGrainIn('H3', harvests, blends, sprays).found).toEqual([]);
 });

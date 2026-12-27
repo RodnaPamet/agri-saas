@@ -10,6 +10,8 @@
  */
 import { randomUUID } from 'crypto';
 import { traceLot, withdrawHarvestLot } from '@/app-layer/usecases/inventory';
+import { catalogUnitId } from '../helpers/catalog-units';
+import { recordDiaryTreatment } from '@/app-layer/usecases/diary-treatment';
 import { blendLots } from '@/app-layer/usecases/grain-blend';
 import { createLogEntry } from '@/app-layer/usecases/journal';
 import { getEnabledModules, setEnabledModules } from '@/app-layer/usecases/modules';
@@ -145,6 +147,29 @@ describeFn('harvests blended through the product', () => {
             expect([t.completeness.upstream.status, t.completeness.downstream.status]).toEqual(['COMPLETE', 'COMPLETE']);
             expect(t.unharvestedUses).toEqual([]);
         }
+    });
+});
+
+describeFn('a harvest inside a waiting period', () => {
+    test('is said on its own batch and on every blend it went into, and not on the others', async () => {
+        const farm = await makeFarm('early');
+        const ctx = ctxOf(farm);
+        const [sprayed, clean] = [await makeParcel(farm, `E1-${TAG}`), await makeParcel(farm, `E2-${TAG}`)];
+        const poison = await prisma.item.create({ data: { tenantId: farm.tenantId, name: `Препарат ${TAG}`, category: 'PESTICIDE', defaultUnitId: await catalogUnitId(prisma, 'l'), pppRegistrationNo: '1-ПРЗ', quarantinePeriodDays: 21 } });
+        await recordDiaryTreatment(ctx, {
+            kind: 'SPRAY', occurredOn: '2026-07-01', parcelIds: [sprayed], productItemId: poison.id, doseValue: 20,
+            doseUnitId: await catalogUnitId(prisma, 'ml-per-dca'), title: 'Пръскане', quarantinePeriodDays: 21,
+        }, randomUUID());
+        const early = await recordHarvest(farm, '2026-07-10T00:00:00Z', 'EARLY', { parcelId: sprayed });
+        const fine = await recordHarvest(farm, '2026-07-10T00:00:00Z', 'FINE', { parcelId: clean });
+        const blend = async (lots: [string, number][]) => (await blendLots(ctx, { outputItemId: farm.produceItemId, sourceLots: lots.map(([lotId, quantity]) => ({ lotId, quantity })) })).outputLotId;
+        const first = await blend([[early.lotId, 10], [fine.lotId, 10]]);
+        const second = await blend([[first, 5], [fine.lotId, 5]]);
+
+        const said = [{ lotId: early.lotId, parcel: `E1-${TAG}`, harvestedOn: '2026-07-10', from: '2026-07-22', because: [expect.objectContaining({ product: poison.name, day: '2026-07-01', periodDays: 21 })] }];
+        for (const lot of [early.lotId, first, second]) expect((await trace(farm, lot)).earlyHarvests).toEqual(said);
+        expect((await trace(farm, fine.lotId)).earlyHarvests).toEqual([]);
+        expect((await trace(farm, second)).earlyHarvestsTruncated).toBe(false);
     });
 });
 

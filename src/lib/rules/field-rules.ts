@@ -32,12 +32,13 @@ export const FIELD_RULES: readonly Rule[] = [
         when: [{ is: 'planned', of: [v('task'), v('parcel'), v('day')] }, { is: 'waits', of: [v('parcel'), v('day'), v('spray')] }],
     },
     {
-        then: { is: 'holds', of: [v('lot'), v('spray')] },
+        // Of the grain itself: which harvest it is from goes along.
+        then: { is: 'holds', of: [v('lot'), v('spray'), v('lot')] },
         when: [{ is: 'harvested', of: [v('lot'), v('parcel'), v('day')] }, { is: 'waits', of: [v('parcel'), v('day'), v('spray')] }],
     },
     // And whatever it was blended into, however far.
     {
-        then: { is: 'holds', of: [v('into'), v('spray')] },
-        when: [{ is: 'holds', of: [v('lot'), v('spray')] }, { is: 'blended', of: [v('lot'), v('into')] }],
+        then: { is: 'holds', of: [v('into'), v('spray'), v('from')] },
+        when: [{ is: 'holds', of: [v('lot'), v('spray'), v('from')] }, { is: 'blended', of: [v('lot'), v('into')] }],
     },
 ];

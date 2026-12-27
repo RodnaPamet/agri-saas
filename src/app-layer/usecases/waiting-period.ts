@@ -22,8 +22,8 @@ export interface HarvestPlace {
     locationIds?: readonly string[];
 }
 
-/** A year's sprayings on these parcels up to a day, newest first. */
-export async function spraysBefore(db: PrismaTx, ctx: RequestContext, place: HarvestPlace, day: string) {
+/** The sprayings on these parcels up to a day, newest first, from a year before `first` on. */
+export async function spraysBefore(db: PrismaTx, ctx: RequestContext, place: HarvestPlace, day: string, first = day) {
     const parcelIds = [...new Set(place.parcelIds ?? [])];
     const locationIds = [...new Set(place.locationIds ?? [])];
     if (parcelIds.length + locationIds.length === 0) return [];
@@ -31,7 +31,7 @@ export async function spraysBefore(db: PrismaTx, ctx: RequestContext, place: Har
         where: {
             tenantId: ctx.tenantId,
             status: 'DONE',
-            completedAt: { gte: farmDayRange(addDays(day, -LONGEST_PERIOD_DAYS)).start, lt: farmDayRange(day).end },
+            completedAt: { gte: farmDayRange(addDays(first, -LONGEST_PERIOD_DAYS)).start, lt: farmDayRange(day).end },
             task: { deletedAt: null },
             parcel: { deletedAt: null },
             productItemId: { not: null },

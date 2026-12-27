@@ -678,6 +678,22 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
                     unharvestedUsesTruncated: z.boolean().optional().openapi({
                         description: '`true` when there were more than 500 of them.',
                     }),
+                    earlyHarvests: z
+                        .array(
+                            z.object({
+                                lotId: z.string(), parcel: z.string(), harvestedOn: z.string(), from: z.string(),
+                                because: z.array(z.object({
+                                    kind: z.literal('SPRAY'), entryId: z.string().nullable(), product: z.string(), day: z.string(),
+                                    periodDays: z.number().int().nullable(), parcels: z.array(z.string()),
+                                })),
+                            }),
+                        )
+                        .optional()
+                        .openapi({
+                            description:
+                                'Harvests in the traced lot, its own or blended into it however far, made before a recorded spray’s waiting period (карантинен срок) had ended: `from` is the first day it might have been. `because` names the sprays. A harvest with no field, and a spray with no period, are not judged. Not asked of a seed the lot was grown from. Absent from servers that predate it, which a client must read as UNKNOWN.',
+                        }),
+                    earlyHarvestsTruncated: z.boolean().optional().openapi({ description: '`true` when not all of it was worked out.' }),
                 })
                 .openapi('TraceLotResult', {
                     description:

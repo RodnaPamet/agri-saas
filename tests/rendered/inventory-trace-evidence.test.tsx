@@ -598,3 +598,24 @@ describe.each<[Viewport]>([['desktop'], ['mobile']])('trace evidence view — ho
         expect(shown(undefined)).not.toMatch(/%|not known/);
     });
 });
+
+describe.each<[Viewport]>([['desktop'], ['mobile']])('trace evidence view — harvested too early (%s)', (viewport) => {
+    beforeEach(() => setViewport(viewport));
+    afterEach(() => restoreViewport());
+
+    it('says which harvest, its field and from when it could be', () => {
+        traceData = {
+            root: node({}), ancestors: [node({ id: 'n-e', lotCode: 'HARV-7', depth: 1 })], descendants: [], edges: [],
+            earlyHarvests: [{ lotId: 'n-e', parcel: 'South 1', harvestedOn: '2026-07-10', from: '2026-07-22', because: [{ kind: 'SPRAY', entryId: null, product: 'Product A', day: '2026-07-01', periodDays: 21, parcels: ['South 1'] }] }],
+        };
+        renderPage();
+        const note = document.getElementById('trace-early-harvests')!;
+        expect(note).toHaveTextContent(/HARV-7 from South 1, harvested on .*2026.* After Product A it could be from .*2026/);
+    });
+
+    it('says nothing when none was, or on an older server', () => {
+        traceData = { root: node({}), ancestors: [], descendants: [], edges: [], earlyHarvests: [] };
+        renderPage();
+        expect(document.getElementById('trace-early-harvests')).toBeNull();
+    });
+});
