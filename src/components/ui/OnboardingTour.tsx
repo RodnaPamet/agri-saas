@@ -39,7 +39,7 @@ import {
 } from 'react';
 import { useTranslations } from 'next-intl';
 
-import { useLocalStorage } from '@/components/ui/hooks';
+import { COARSE_POINTER_QUERY, useLocalStorage } from '@/components/ui/hooks';
 import {
     DEFAULT_TOUR_STEPS,
     filterStepsForCurrentPage,
@@ -131,7 +131,9 @@ export function OnboardingTourProvider({
         const visibleSteps = filterStepsForCurrentPage(
             steps,
             visibleAnchor,
-            window.matchMedia('(pointer: coarse)').matches,
+            // Asked at the moment it starts: as a hook's value it would remake `start`,
+            // and the effect below would put its own timer out.
+            window.matchMedia(COARSE_POINTER_QUERY).matches,
         );
         if (visibleSteps.length === 0) return;
 
