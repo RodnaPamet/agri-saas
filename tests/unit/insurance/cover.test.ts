@@ -1,6 +1,7 @@
 /**
  * The insurer's rules, against its General Conditions valid from 1 August 2026.
- * Each expectation is a sentence of theirs, not a reading of `cover.ts`.
+ * Each expectation is a sentence of theirs, not a reading of `cover.ts`. Who can
+ * have late frost, and until when, is their answer of 27 December 2026.
  */
 import {
     coversFor,
@@ -23,12 +24,18 @@ describe('which risk goes with which crop', () => {
         expect(dry.map((p) => p.key)).toEqual(['maize']);
     });
 
-    it('late frost is for the autumn cereals and rapeseed that are listed', () => {
-        const late = INSURED_CROPS.filter((p) => p.seasons!.some((s) => coversFor(p, s).some((r) => r.key === 'lateFrost')));
-        expect(late.map((p) => p.key).sort()).toEqual(
-            ['barley', 'einkorn', 'oats', 'rapeseed', 'rye', 'spelt', 'triticale', 'wheat'],
+    it('late frost is for every crop, in both sowings', () => {
+        const without = INSURED_CROPS.flatMap((p) => p.seasons!
+            .filter((s) => !coversFor(p, s).some((r) => r.key === 'lateFrost')).map((s) => `${p.key} ${s}`));
+        expect(without).toEqual([]);
+    });
+
+    it('it goes only with the frost for the autumn cereals and rapeseed that are listed', () => {
+        const tied = INSURED_CROPS.flatMap((p) => p.seasons!
+            .filter((s) => withIncluded(coversFor(p, s), ['lateFrost']).includes('frost')).map((s) => `${p.key} ${s}`));
+        expect(tied.sort()).toEqual(
+            ['barley', 'einkorn', 'oats', 'rapeseed', 'rye', 'spelt', 'triticale', 'wheat'].map((key) => `${key} autumn`),
         );
-        expect(rules('wheat', 'spring').map((r) => r.key)).not.toContain('lateFrost');
     });
 
     it('a danger by itself carries no choice', () => {
@@ -41,7 +48,8 @@ describe('what goes only together', () => {
         ['wheat', 'autumn', 'frost', ['frost', 'lateFrost']],
         ['wheat', 'autumn', 'lateFrost', ['frost', 'lateFrost']],
         ['maize', 'spring', 'drought', ['fire', 'storm', 'drought']],
-        ['maize', 'spring', 'resowing', ['fire', 'storm', 'frost', 'resowing']],
+        ['maize', 'spring', 'resowing', ['fire', 'storm', 'frost', 'lateFrost', 'resowing']],
+        ['maize', 'spring', 'lateFrost', ['lateFrost']],
         ['rapeseed', 'autumn', 'resowing', ['fire', 'storm', 'frost', 'lateFrost', 'resowing']],
         ['sunflower', 'spring', 'fire', ['fire']],
     ])('%s, %s: %s', (crop, season, picked, all) => {
@@ -71,11 +79,14 @@ describe('the last day to ask, for the harvest that is meant', () => {
     it.each<[string, InsuranceProductKey, InsuranceSeason, string, string | null]>([
         // Sown this autumn, asked at the end of December.
         ['2026-12-27', 'wheat', 'autumn', 'frost', '2026-11-30'],
-        // Its own day is 15 March, but it goes only with the frost, which has passed.
         ['2026-12-27', 'wheat', 'autumn', 'lateFrost', '2026-11-30'],
+        ['2026-12-27', 'peas', 'autumn', 'lateFrost', '2026-11-30'],
+        ['2026-12-27', 'maize', 'spring', 'lateFrost', '2027-03-15'],
+        ['2026-12-27', 'maize', 'spring', 'frost', '2027-04-30'],
         ['2026-12-27', 'wheat', 'autumn', 'storm', '2027-04-30'],
         ['2026-12-27', 'maize', 'spring', 'drought', '2027-04-15'],
-        ['2026-12-27', 'maize', 'spring', 'resowing', '2027-03-31'],
+        // Its own day is 31 March, and the late frost in it closes before that.
+        ['2026-12-27', 'maize', 'spring', 'resowing', '2027-03-15'],
         // The same crops in the spring of the harvest.
         ['2027-04-20', 'wheat', 'autumn', 'storm', '2027-04-30'],
         ['2027-04-20', 'maize', 'spring', 'drought', '2027-04-15'],

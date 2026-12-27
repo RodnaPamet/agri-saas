@@ -10,9 +10,9 @@ import {
  * 2027 product sheet, on 27 December 2026. A crop they do not list is not here:
  * lentils, vegetables, orchards and vines are not in the product.
  *
- * Two things are OURS. The tariff, which is provisional: they publish none, and
- * say only that it depends on the crop and the place. What a farmer is shown
- * says so. And when a crop is usually sown, where they name no season.
+ * Two things are OURS. The tariff, a benchmark of 10%: asked on 27 December 2026,
+ * they will not share theirs, and say only that it depends on the crop and the
+ * place. What a farmer is shown says so. And when a crop is usually sown, where they name no season.
  *
  * NO user-facing strings live here. Keys double as i18n keys, so they stay
  * camelCase with no dots or hyphens; names come from `messages/`.
@@ -34,8 +34,11 @@ export interface InsuranceProduct {
     /** The first is the usual one. Absent on a peril. */
     seasons?: readonly InsuranceSeason[];
     commodity?: CanonicalCommodity;
-    /** Autumn-sown, it can be insured against a late frost (clause 2, item 2). */
-    lateFrost?: true;
+    /**
+     * A winter cereal or winter rape of the insurer's list (clause 2, item 2).
+     * Autumn-sown, it takes the frost and the late frost only together.
+     */
+    winterCrop?: true;
     /** Only maize for grain can be insured against drought. */
     drought?: true;
     /** Integer basis points. 1000 = 10 %. */
@@ -93,16 +96,16 @@ const SPRING = ['spring'] as const;
 const AUTUMN = ['autumn'] as const;
 
 export const INSURANCE_PRODUCTS: readonly InsuranceProduct[] = [
-    { key: 'wheat', kind: 'crop', group: 'cereals', seasons: BOTH, commodity: 'wheat', lateFrost: true, ...TARIFF },
-    { key: 'barley', kind: 'crop', group: 'cereals', seasons: BOTH, commodity: 'barley', lateFrost: true, ...TARIFF },
+    { key: 'wheat', kind: 'crop', group: 'cereals', seasons: BOTH, commodity: 'wheat', winterCrop: true, ...TARIFF },
+    { key: 'barley', kind: 'crop', group: 'cereals', seasons: BOTH, commodity: 'barley', winterCrop: true, ...TARIFF },
     { key: 'maize', kind: 'crop', group: 'maize', seasons: SPRING, commodity: 'maize', drought: true, ...TARIFF },
     { key: 'sunflower', kind: 'crop', group: 'oilseeds', seasons: SPRING, commodity: 'sunflower', ...TARIFF },
-    { key: 'rapeseed', kind: 'crop', group: 'oilseeds', seasons: BOTH, commodity: 'rapeseed', lateFrost: true, ...TARIFF },
-    { key: 'rye', kind: 'crop', group: 'cereals', seasons: BOTH, commodity: 'rye', lateFrost: true, ...TARIFF },
-    { key: 'triticale', kind: 'crop', group: 'cereals', seasons: BOTH, lateFrost: true, ...TARIFF },
-    { key: 'oats', kind: 'crop', group: 'cereals', seasons: SPRING_FIRST, commodity: 'oats', lateFrost: true, ...TARIFF },
-    { key: 'einkorn', kind: 'crop', group: 'cereals', seasons: BOTH, lateFrost: true, ...TARIFF },
-    { key: 'spelt', kind: 'crop', group: 'cereals', seasons: AUTUMN, lateFrost: true, ...TARIFF },
+    { key: 'rapeseed', kind: 'crop', group: 'oilseeds', seasons: BOTH, commodity: 'rapeseed', winterCrop: true, ...TARIFF },
+    { key: 'rye', kind: 'crop', group: 'cereals', seasons: BOTH, commodity: 'rye', winterCrop: true, ...TARIFF },
+    { key: 'triticale', kind: 'crop', group: 'cereals', seasons: BOTH, winterCrop: true, ...TARIFF },
+    { key: 'oats', kind: 'crop', group: 'cereals', seasons: SPRING_FIRST, commodity: 'oats', winterCrop: true, ...TARIFF },
+    { key: 'einkorn', kind: 'crop', group: 'cereals', seasons: BOTH, winterCrop: true, ...TARIFF },
+    { key: 'spelt', kind: 'crop', group: 'cereals', seasons: AUTUMN, winterCrop: true, ...TARIFF },
     { key: 'emmer', kind: 'crop', group: 'cereals', seasons: BOTH, ...TARIFF },
     { key: 'sorghum', kind: 'crop', group: 'cereals', seasons: SPRING, ...TARIFF },
     { key: 'millet', kind: 'crop', group: 'cereals', seasons: SPRING, ...TARIFF },
