@@ -22,6 +22,7 @@
  * `single-tab-pattern` guard forbids `<TabSelect>` inside `src/app/**`.
  */
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
@@ -113,7 +114,14 @@ export function NewsTab() {
     const isAdmin = permissions.admin.manage;
     // Default to the full feed (content-first); For You is the opt-in first tab.
     const [filter, setFilter] = useState<Filter>('all');
-    const [query, setQuery] = useState('');
+    // `?q=`: a link may open the feed on a subject, also while it is open.
+    const linked = useSearchParams().get('q') ?? '';
+    const [query, setQuery] = useState(linked);
+    const [lastLinked, setLastLinked] = useState(linked);
+    if (linked !== lastLinked) {
+        setLastLinked(linked);
+        setQuery(linked);
+    }
     const [modalOpen, setModalOpen] = useState(false);
 
     const forYou = filter === 'foryou';
