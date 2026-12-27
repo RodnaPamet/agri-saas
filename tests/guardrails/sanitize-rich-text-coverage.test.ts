@@ -260,6 +260,7 @@ const RICH_TEXT_COVERAGE: Readonly<
     // which calls `sanitizePlainText` — the repo-local-helper shape this
     // guard resolves transitively rather than pushing into an exemption.
     ParcelCropSeason: { usecases: ['src/app-layer/usecases/parcel-history.ts'], sanitizer: 'sanitizePlainText' },
+    ParcelSoilAnalysis: { usecases: ['src/app-layer/usecases/parcel-soil-analysis.ts'], sanitizer: 'sanitizePlainText' },
     ParcelWeedObservation: { usecases: ['src/app-layer/usecases/parcel-history.ts'], sanitizer: 'sanitizePlainText' },
     // `LogEntry.notes` is the one of the eight using the HTML sanitiser:
     // journal notes are rich text by design (`journal.ts:253` on create,

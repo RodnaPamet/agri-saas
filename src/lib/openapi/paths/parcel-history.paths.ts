@@ -25,6 +25,9 @@ import { TaskListItemDTOSchema } from '@/lib/dto/task.dto';
 import {
     AddParcelCommentSchema,
     CreateCropSeasonSchema,
+    CreateSoilAnalysisSchema,
+    SoilAnalysisSchema,
+    UpdateSoilAnalysisSchema,
     CreateWeedObservationSchema,
     UpdateCropSeasonSchema,
     UpdateWeedObservationSchema,
@@ -176,6 +179,8 @@ const ParcelHistory = z
         cropSeasons: z.array(CropSeason),
         operations: z.array(HistoryOperation),
         weedObservations: z.array(WeedObservation),
+        /** «Почвен анализ»: laboratory reports, the newest sample first. */
+        soilAnalyses: z.array(SoilAnalysisSchema),
         /**
          * Opaque position of the next OLDER page, PER LIST. Null means that
          * list has nothing older — which is per-list, so two of the three can
@@ -184,6 +189,7 @@ const ParcelHistory = z
         cropSeasonsCursor: z.string().nullable(),
         operationsCursor: z.string().nullable(),
         weedObservationsCursor: z.string().nullable(),
+        soilAnalysesCursor: z.string().nullable(),
     })
     .openapi('ParcelHistory');
 
@@ -251,6 +257,10 @@ export function registerParcelHistoryPaths(registry: OpenAPIRegistry): void {
                 param: { name: 'weedsBefore', in: 'query' },
                 description: 'From a previous response\'s `weedObservationsCursor`. A stale or ' +
                     'malformed cursor RESTARTS that list rather than erroring.',
+            }),
+            soilBefore: z.string().optional().openapi({
+                param: { name: 'soilBefore', in: 'query' },
+                description: 'From a previous response\'s `soilAnalysesCursor`.',
             }),
         }),
         success: { status: 200, description: 'The parcel archive.', schema: ParcelHistory },
@@ -358,6 +368,58 @@ export function registerParcelHistoryPaths(registry: OpenAPIRegistry): void {
             },
             404: { description: '`WEED_OBSERVATION_NOT_FOUND`' },
         },
+    });
+
+    const soilRefusals = {
+        400: {
+            description:
+                '`SOIL_ANALYSIS_EMPTY`: no measured value. `SOIL_VALUE_OUT_OF_RANGE`: `params.field`, `min`, `max`. '
+                + '`SOIL_UNIT_REQUIRED`: phosphorus or potassium without its unit, named in `params.field`. '
+                + '`SOIL_DEPTH_INVALID`: one end only, or upside down. `SOIL_DAY_IN_FUTURE`. `NOTES_TOO_LONG`. '
+                + '`NO_FIELDS_TO_UPDATE`: a correction that changes nothing.',
+        },
+        404: { description: '`PARCEL_NOT_FOUND` · `SOIL_ANALYSIS_NOT_FOUND`' },
+    };
+    const SoilParams = ParcelParams.extend({
+        analysisId: z.string().openapi({ param: { name: 'analysisId', in: 'path' } }),
+    });
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/agro/parcels/{parcelId}/soil-analyses',
+        operationId: 'createParcelSoilAnalysis',
+        createsOnce: true,
+        summary: 'Record a laboratory\'s soil report',
+        description:
+            'What the report says, each figure in the unit it gives: nothing is converted. Leave out what was not '
+            + 'measured. The depth is from and to, or neither.',
+        tags: ['Parcel history'],
+        params: ParcelParams,
+        body: CreateSoilAnalysisSchema,
+        success: { status: 201, description: 'Recorded.', schema: SoilAnalysisSchema },
+        extraResponses: soilRefusals,
+    });
+    op(registry, {
+        method: 'patch',
+        path: '/api/t/{tenantSlug}/agro/parcels/{parcelId}/soil-analyses/{analysisId}',
+        operationId: 'updateParcelSoilAnalysis',
+        summary: 'Correct a soil analysis',
+        description: 'A field left out keeps its value and `null` empties it. The result is checked as a whole.',
+        tags: ['Parcel history'],
+        params: SoilParams,
+        body: UpdateSoilAnalysisSchema,
+        success: { status: 200, description: 'Corrected.', schema: SoilAnalysisSchema },
+        extraResponses: soilRefusals,
+    });
+    op(registry, {
+        method: 'delete',
+        path: '/api/t/{tenantSlug}/agro/parcels/{parcelId}/soil-analyses/{analysisId}',
+        operationId: 'deleteParcelSoilAnalysis',
+        summary: 'Remove a soil analysis',
+        description: 'The row is kept and no read shows it. One that is already gone is a 404.',
+        tags: ['Parcel history'],
+        params: SoilParams,
+        success: { status: 200, description: 'Removed.', schema: z.object({ ok: z.boolean() }) },
+        extraResponses: { 404: soilRefusals[404] },
     });
 
     op(registry, {
