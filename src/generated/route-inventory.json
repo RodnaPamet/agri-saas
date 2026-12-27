@@ -1533,6 +1533,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/agro/soil-report-scan",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/ai/automation-suggestions",
       "status": "retired",
       "documented": true,

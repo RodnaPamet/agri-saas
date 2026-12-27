@@ -252,6 +252,14 @@ export const MAP_ACTIONS: readonly AssistantAction[] = [
         covers: ['POST /api/t/[tenantSlug]/agro/parcels/[parcelId]/soil-analyses'],
     },
     {
+        key: 'map.soil-scan',
+        title: 'Прочети протокол от почвен анализ',
+        words: ['снимай протокола за почвата', 'прочети резултатите от лабораторията'],
+        way: 'FILE',
+        web: '/t/[tenantSlug]/parcels/[parcelId]',
+        covers: ['POST /api/t/[tenantSlug]/agro/soil-report-scan'],
+    },
+    {
         key: 'map.soil-edit',
         title: 'Поправи почвен анализ',
         words: ['сгрешил съм стойност в почвения анализ', 'поправи анализа на почвата'],

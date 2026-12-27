@@ -19,7 +19,11 @@ jest.mock('@/lib/api-client', () => ({
     apiPatch: (...a: unknown[]) => mockApi.patch(...a),
     apiDelete: (...a: unknown[]) => mockApi.remove(...a),
     ApiClientError: class extends Error {},
+    readRefusal: async (res: { status: number; json: () => Promise<{ error: object }> }) => ({ ...(await res.json()).error, status: res.status }),
 }));
+
+const mockEnsure = jest.fn();
+jest.mock('@/components/ai/ai-consent', () => ({ useAiConsentGate: () => ({ ensure: mockEnsure, dialog: null }) }));
 
 import { setViewport } from './viewport';
 import { SoilAnalyses } from '@/app/t/[tenantSlug]/(app)/parcels/[parcelId]/SoilAnalyses';
@@ -45,6 +49,7 @@ describe.each(['desktop', 'mobile'] as const)('on %s', (device) => {
         mockCanWrite = true;
         jest.clearAllMocks();
         for (const call of Object.values(mockApi)) call.mockResolvedValue({ id: 's1' });
+        mockEnsure.mockResolvedValue(true);
     });
 
     it('is folded, and then gives each figure with the unit of its report and nothing for the rest', () => {
@@ -116,5 +121,59 @@ describe.each(['desktop', 'mobile'] as const)('on %s', (device) => {
         show();
         expect(screen.getByText('pH в KCl')).toBeInTheDocument();
         for (const name of ['Добави анализ', 'Коригирай', 'Изтрий']) expect(screen.queryByRole('button', { name })).toBeNull();
+    });
+
+    describe('read from the paper', () => {
+        const PAPER = new File(['x'], 'report.pdf', { type: 'application/pdf' });
+        const { id: _id, notes: _notes, ...analysis } = REPORT;
+        const answers = (body: object, ok = true) => {
+            const sent = jest.fn().mockResolvedValue({ ok, status: ok ? 200 : 422, json: async () => body, headers: new Headers() });
+            global.fetch = sent as unknown as typeof fetch;
+            return sent;
+        };
+        const give = async () => {
+            show([]);
+            fireEvent.click(screen.getByRole('button', { name: 'Добави анализ' }));
+            await userEvent.setup().upload(document.querySelector('input[type=file]') as HTMLInputElement, PAPER);
+        };
+
+        it('fills the form for the person to check, and saves nothing', async () => {
+            const sent = answers({ samples: [{ place: 'Проба 1', analysis, leftOut: [] }], more: 0 });
+            await give();
+            await waitFor(() => expect(field('pH в KCl')).toHaveValue('5,6'));
+            expect(sent.mock.calls[0][0]).toBe('/api/t/acme/agro/soil-report-scan');
+            expect(screen.getByText(/Сравнете ги с него/)).toBeInTheDocument();
+            expect(mockApi.post).not.toHaveBeenCalled();
+            fireEvent.click(screen.getByRole('button', { name: 'Запази' }));
+            await waitFor(() => expect(mockApi.post.mock.calls[0][1]).toEqual({ ...analysis, notes: null }));
+        });
+
+        it('asks which sample is this parcel\'s, and says what it left out', async () => {
+            answers({
+                samples: [
+                    { place: 'Горно поле', analysis: { ...analysis, phKcl: 7.1 }, leftOut: [] },
+                    { place: null, analysis: { ...analysis, potassium: null, potassiumUnit: null, sampledOn: null }, leftOut: ['potassium'] },
+                ],
+                more: 0,
+            });
+            await give();
+            const second = await screen.findByRole('button', { name: 'Проба 2' });
+            expect(field('pH в KCl')).toHaveValue('');
+            fireEvent.click(second);
+            expect(field('pH в KCl')).toHaveValue('5,6');
+            expect(screen.getByText(/Не попълних: Калий/)).toBeInTheDocument();
+            // The report did not say the day, so the person must.
+            expect(screen.getByRole('button', { name: 'Запази' })).toBeDisabled();
+        });
+
+        it('sends nothing before the agreement, and says so when it cannot be read', async () => {
+            mockEnsure.mockResolvedValue(false);
+            const sent = answers({ error: { code: 'SOIL_REPORT_NOT_RECOGNISED', message: 'Не намерих резултати.' } }, false);
+            await give();
+            expect(sent).not.toHaveBeenCalled();
+            mockEnsure.mockResolvedValue(true);
+            await userEvent.setup().upload(document.querySelector('input[type=file]') as HTMLInputElement, PAPER);
+            expect(await screen.findByText(/Не намерих резултати/)).toBeInTheDocument();
+        });
     });
 });
