@@ -440,6 +440,60 @@ describe('step 4 — schedule, and sending', () => {
         expect(apiPost).not.toHaveBeenCalled();
     });
 
+    describe('the state aid for the premium', () => {
+        const AID = enMessages.insurance.stateAid;
+        const amount = () => el('insurance-state-aid-amount');
+        const offer = () => el('insurance-state-aid-offer');
+
+        it('is the smaller of 70% and the ceiling, and shows both', async () => {
+            await openToPayment();
+            // 70% of €10,000 is €7,000; 100 ha × €38.65 is €3,865.
+            expect(amount()).toHaveTextContent('up to €3,865.00');
+            expect(el('insurance-state-aid-left')).toHaveTextContent('€6,135.00');
+            expect(screen.getByText('70% of €10,000.00 = €7,000.00')).toBeInTheDocument();
+            expect(screen.getByText(/€38\.65 a hectare × 100 ha = €3,865\.00/)).toBeInTheDocument();
+        });
+
+        it('follows the premium of an offer, which is never sent', async () => {
+            await openToPayment();
+            await userEvent.type(offer(), '1 000');
+            expect(amount()).toHaveTextContent('up to €700.00');
+            expect(el('insurance-state-aid-left')).toHaveTextContent('€300.00');
+            // The estimate stays what it was.
+            expect(el('insurance-quote-premium')).toHaveTextContent('€10,000.00');
+            await userEvent.click(finishBtn());
+            await waitFor(() => expect(apiPost).toHaveBeenCalled());
+            expect(JSON.stringify(apiPost.mock.calls[0])).not.toContain('offer');
+        });
+
+        it('shows no sum for an offer it cannot read', async () => {
+            await openToPayment();
+            await userEvent.type(offer(), '0');
+            expect(amount()).toBeNull();
+            expect(screen.getByText(AID.offerUnread)).toBeInTheDocument();
+            expect(finishBtn()).toBeEnabled();
+        });
+
+        it('calculates nothing for a crop the ordinance leaves open', async () => {
+            await openToPayment({ cropType: 'Soybean' });
+            expect(screen.getByText(AID.unclear)).toBeInTheDocument();
+            expect(amount()).toBeNull();
+            expect(offer()).toBeNull();
+        });
+
+        it('warns only when fire is among the risks', async () => {
+            await openToPayment();
+            expect(screen.queryByText(AID.withFire)).toBeNull();
+            cleanup();
+            await openToRisks();
+            await userEvent.click(cover('fire'));
+            await userEvent.click(nextBtn());
+            await userEvent.type(sumInput(), '100 000');
+            await userEvent.click(nextBtn());
+            expect(await screen.findByText(AID.withFire)).toBeInTheDocument();
+        });
+    });
+
     it('sends the note when one is typed', async () => {
         await openToPayment();
         await userEvent.type(el('insurance-quote-note'), 'Hail cover please');

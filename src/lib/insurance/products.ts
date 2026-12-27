@@ -2,6 +2,7 @@ import {
     normalizeCommodity,
     type CanonicalCommodity,
 } from '@/lib/market/commodity-vocabulary';
+import type { StateAidGroup } from './state-aid';
 
 /**
  * What the partner insurer (agrozastrahovane.bg, «Аграр Базис») insures.
@@ -41,6 +42,8 @@ export interface InsuranceProduct {
     winterCrop?: true;
     /** Only maize for grain can be insured against drought. */
     drought?: true;
+    /** Its group in the ordinance on state aid. Absent where the ordinance leaves it open. */
+    aid?: StateAidGroup;
     /** Integer basis points. 1000 = 10 %. */
     tariffBp: number;
 }
@@ -96,28 +99,28 @@ const SPRING = ['spring'] as const;
 const AUTUMN = ['autumn'] as const;
 
 export const INSURANCE_PRODUCTS: readonly InsuranceProduct[] = [
-    { key: 'wheat', kind: 'crop', group: 'cereals', seasons: BOTH, commodity: 'wheat', winterCrop: true, ...TARIFF },
-    { key: 'barley', kind: 'crop', group: 'cereals', seasons: BOTH, commodity: 'barley', winterCrop: true, ...TARIFF },
-    { key: 'maize', kind: 'crop', group: 'maize', seasons: SPRING, commodity: 'maize', drought: true, ...TARIFF },
-    { key: 'sunflower', kind: 'crop', group: 'oilseeds', seasons: SPRING, commodity: 'sunflower', ...TARIFF },
-    { key: 'rapeseed', kind: 'crop', group: 'oilseeds', seasons: BOTH, commodity: 'rapeseed', winterCrop: true, ...TARIFF },
-    { key: 'rye', kind: 'crop', group: 'cereals', seasons: BOTH, commodity: 'rye', winterCrop: true, ...TARIFF },
-    { key: 'triticale', kind: 'crop', group: 'cereals', seasons: BOTH, winterCrop: true, ...TARIFF },
-    { key: 'oats', kind: 'crop', group: 'cereals', seasons: SPRING_FIRST, commodity: 'oats', winterCrop: true, ...TARIFF },
-    { key: 'einkorn', kind: 'crop', group: 'cereals', seasons: BOTH, winterCrop: true, ...TARIFF },
-    { key: 'spelt', kind: 'crop', group: 'cereals', seasons: AUTUMN, winterCrop: true, ...TARIFF },
-    { key: 'emmer', kind: 'crop', group: 'cereals', seasons: BOTH, ...TARIFF },
-    { key: 'sorghum', kind: 'crop', group: 'cereals', seasons: SPRING, ...TARIFF },
-    { key: 'millet', kind: 'crop', group: 'cereals', seasons: SPRING, ...TARIFF },
+    { key: 'wheat', kind: 'crop', group: 'cereals', seasons: BOTH, commodity: 'wheat', winterCrop: true, aid: 'cereals', ...TARIFF },
+    { key: 'barley', kind: 'crop', group: 'cereals', seasons: BOTH, commodity: 'barley', winterCrop: true, aid: 'cereals', ...TARIFF },
+    { key: 'maize', kind: 'crop', group: 'maize', seasons: SPRING, commodity: 'maize', drought: true, aid: 'cereals', ...TARIFF },
+    { key: 'sunflower', kind: 'crop', group: 'oilseeds', seasons: SPRING, commodity: 'sunflower', aid: 'oilseeds', ...TARIFF },
+    { key: 'rapeseed', kind: 'crop', group: 'oilseeds', seasons: BOTH, commodity: 'rapeseed', winterCrop: true, aid: 'oilseeds', ...TARIFF },
+    { key: 'rye', kind: 'crop', group: 'cereals', seasons: BOTH, commodity: 'rye', winterCrop: true, aid: 'cereals', ...TARIFF },
+    { key: 'triticale', kind: 'crop', group: 'cereals', seasons: BOTH, winterCrop: true, aid: 'cereals', ...TARIFF },
+    { key: 'oats', kind: 'crop', group: 'cereals', seasons: SPRING_FIRST, commodity: 'oats', winterCrop: true, aid: 'cereals', ...TARIFF },
+    { key: 'einkorn', kind: 'crop', group: 'cereals', seasons: BOTH, winterCrop: true, aid: 'cereals', ...TARIFF },
+    { key: 'spelt', kind: 'crop', group: 'cereals', seasons: AUTUMN, winterCrop: true, aid: 'cereals', ...TARIFF },
+    { key: 'emmer', kind: 'crop', group: 'cereals', seasons: BOTH, aid: 'cereals', ...TARIFF },
+    { key: 'sorghum', kind: 'crop', group: 'cereals', seasons: SPRING, aid: 'cereals', ...TARIFF },
+    { key: 'millet', kind: 'crop', group: 'cereals', seasons: SPRING, aid: 'cereals', ...TARIFF },
     { key: 'amaranth', kind: 'crop', group: 'cereals', seasons: SPRING, ...TARIFF },
     { key: 'cerealMix', kind: 'crop', group: 'cereals', seasons: BOTH, ...TARIFF },
     { key: 'maizeSilage', kind: 'crop', group: 'maize', seasons: SPRING, ...TARIFF },
     { key: 'maizeSeed', kind: 'crop', group: 'maize', seasons: SPRING, ...TARIFF },
     { key: 'flax', kind: 'crop', group: 'oilseeds', seasons: SPRING, ...TARIFF },
-    { key: 'poppy', kind: 'crop', group: 'oilseeds', seasons: SPRING, ...TARIFF },
+    { key: 'poppy', kind: 'crop', group: 'oilseeds', seasons: SPRING, aid: 'oilseeds', ...TARIFF },
     { key: 'milkThistle', kind: 'crop', group: 'oilseeds', seasons: SPRING, ...TARIFF },
-    { key: 'mustard', kind: 'crop', group: 'oilseeds', seasons: SPRING, ...TARIFF },
-    { key: 'oilRadish', kind: 'crop', group: 'oilseeds', seasons: SPRING, ...TARIFF },
+    { key: 'mustard', kind: 'crop', group: 'oilseeds', seasons: SPRING, aid: 'oilseeds', ...TARIFF },
+    { key: 'oilRadish', kind: 'crop', group: 'oilseeds', seasons: SPRING, aid: 'oilseeds', ...TARIFF },
     { key: 'peas', kind: 'crop', group: 'legumes', seasons: SPRING_FIRST, commodity: 'peas', ...TARIFF },
     { key: 'fieldBeans', kind: 'crop', group: 'legumes', seasons: SPRING, ...TARIFF },
     { key: 'vetch', kind: 'crop', group: 'legumes', seasons: SPRING_FIRST, ...TARIFF },
