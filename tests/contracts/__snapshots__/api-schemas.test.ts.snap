@@ -9044,6 +9044,116 @@ exports[`API contract — per-schema snapshots schema: CreateParcelCropSeason 1`
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: CreateParcelSoilAnalysis 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "sampledOn": {
+      "type": "string",
+      "pattern": "^\\\\d{4}-\\\\d{2}-\\\\d{2}$",
+      "example": "2026-09-14"
+    },
+    "laboratory": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 400
+    },
+    "depthFromCm": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "depthToCm": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "phWater": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "pH in water."
+    },
+    "phKcl": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "pH in KCl."
+    },
+    "humusPct": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "mineralNitrogen": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Ammonium and nitrate together, mg/kg."
+    },
+    "totalNitrogenPct": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "phosphorus": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "phosphorusUnit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "P2O5_MG_100G",
+        "P2O5_MG_KG",
+        "P_MG_KG",
+        null
+      ]
+    },
+    "potassium": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "potassiumUnit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "K2O_MG_100G",
+        "K2O_MG_KG",
+        "K_MG_KG",
+        null
+      ]
+    },
+    "notes": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "sampledOn"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: CreateParcelWeedObservation 1`] = `
 "{
   "type": "object",
@@ -26341,6 +26451,12 @@ exports[`API contract — per-schema snapshots schema: ParcelHistory 1`] = `
         "$ref": "#/components/schemas/ParcelWeedObservation"
       }
     },
+    "soilAnalyses": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/ParcelSoilAnalysis"
+      }
+    },
     "cropSeasonsCursor": {
       "type": [
         "string",
@@ -26358,6 +26474,12 @@ exports[`API contract — per-schema snapshots schema: ParcelHistory 1`] = `
         "string",
         "null"
       ]
+    },
+    "soilAnalysesCursor": {
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [
@@ -26365,9 +26487,11 @@ exports[`API contract — per-schema snapshots schema: ParcelHistory 1`] = `
     "cropSeasons",
     "operations",
     "weedObservations",
+    "soilAnalyses",
     "cropSeasonsCursor",
     "operationsCursor",
-    "weedObservationsCursor"
+    "weedObservationsCursor",
+    "soilAnalysesCursor"
   ]
 }"
 `;
@@ -27599,6 +27723,133 @@ exports[`API contract — per-schema snapshots schema: ParcelSlope 1`] = `
     "pixelM",
     "lowConfidence",
     "attribution"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ParcelSoilAnalysis 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "sampledOn": {
+      "type": "string",
+      "pattern": "^\\\\d{4}-\\\\d{2}-\\\\d{2}$",
+      "example": "2026-09-14"
+    },
+    "laboratory": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 400
+    },
+    "depthFromCm": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "depthToCm": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "phWater": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "pH in water."
+    },
+    "phKcl": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "pH in KCl."
+    },
+    "humusPct": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "mineralNitrogen": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Ammonium and nitrate together, mg/kg."
+    },
+    "totalNitrogenPct": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "phosphorus": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "phosphorusUnit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "P2O5_MG_100G",
+        "P2O5_MG_KG",
+        "P_MG_KG",
+        null
+      ]
+    },
+    "potassium": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "potassiumUnit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "K2O_MG_100G",
+        "K2O_MG_KG",
+        "K_MG_KG",
+        null
+      ]
+    },
+    "notes": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "sampledOn",
+    "laboratory",
+    "depthFromCm",
+    "depthToCm",
+    "phWater",
+    "phKcl",
+    "humusPct",
+    "mineralNitrogen",
+    "totalNitrogenPct",
+    "phosphorus",
+    "phosphorusUnit",
+    "potassium",
+    "potassiumUnit",
+    "notes"
   ]
 }"
 `;
@@ -34890,6 +35141,201 @@ exports[`API contract — per-schema snapshots schema: SoilReason 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: SoilReportDraft 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "laboratory": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 400
+    },
+    "depthFromCm": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "depthToCm": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "phWater": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "pH in water."
+    },
+    "phKcl": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "pH in KCl."
+    },
+    "humusPct": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "mineralNitrogen": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Ammonium and nitrate together, mg/kg."
+    },
+    "totalNitrogenPct": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "phosphorus": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "phosphorusUnit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "P2O5_MG_100G",
+        "P2O5_MG_KG",
+        "P_MG_KG",
+        null
+      ]
+    },
+    "potassium": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "potassiumUnit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "K2O_MG_100G",
+        "K2O_MG_KG",
+        "K_MG_KG",
+        null
+      ]
+    },
+    "sampledOn": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "description": "Null when the report does not say it. Ask; do not put today."
+    }
+  },
+  "required": [
+    "laboratory",
+    "depthFromCm",
+    "depthToCm",
+    "phWater",
+    "phKcl",
+    "humusPct",
+    "mineralNitrogen",
+    "totalNitrogenPct",
+    "phosphorus",
+    "phosphorusUnit",
+    "potassium",
+    "potassiumUnit",
+    "sampledOn"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SoilReportRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "format": "binary"
+    }
+  },
+  "required": [
+    "file"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SoilReportResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "samples": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/SoilReportSample"
+      }
+    },
+    "more": {
+      "type": "integer",
+      "description": "Samples in the report beyond the first 30."
+    }
+  },
+  "required": [
+    "samples",
+    "more"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SoilReportSample 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "place": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "What the report calls the sample. Shown to choose by; it is not matched to a parcel."
+    },
+    "analysis": {
+      "$ref": "#/components/schemas/SoilReportDraft"
+    },
+    "leftOut": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "phWater",
+          "phKcl",
+          "humusPct",
+          "mineralNitrogen",
+          "totalNitrogenPct",
+          "phosphorus",
+          "potassium"
+        ]
+      },
+      "description": "Figures that are in the report and were not filled in: without a unit we keep, or outside what a field can have. Say which."
+    }
+  },
+  "required": [
+    "place",
+    "analysis",
+    "leftOut"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: SoilSection 1`] = `
 "{
   "type": "object",
@@ -39761,6 +40207,113 @@ exports[`API contract — per-schema snapshots schema: UpdateParcelCropSeason 1`
       ],
       "minimum": 0,
       "maximum": 100000
+    }
+  }
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: UpdateParcelSoilAnalysis 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "sampledOn": {
+      "type": "string",
+      "pattern": "^\\\\d{4}-\\\\d{2}-\\\\d{2}$",
+      "example": "2026-09-14"
+    },
+    "laboratory": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 400
+    },
+    "depthFromCm": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "depthToCm": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "phWater": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "pH in water."
+    },
+    "phKcl": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "pH in KCl."
+    },
+    "humusPct": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "mineralNitrogen": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Ammonium and nitrate together, mg/kg."
+    },
+    "totalNitrogenPct": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "phosphorus": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "phosphorusUnit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "P2O5_MG_100G",
+        "P2O5_MG_KG",
+        "P_MG_KG",
+        null
+      ]
+    },
+    "potassium": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "potassiumUnit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "K2O_MG_100G",
+        "K2O_MG_KG",
+        "K_MG_KG",
+        null
+      ]
+    },
+    "notes": {
+      "type": [
+        "string",
+        "null"
+      ]
     }
   }
 }"

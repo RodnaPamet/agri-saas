@@ -327,6 +327,11 @@ const LIST_QUERY_INDEXES: readonly CompositeIndex[] = [
         justification:
             "getParcelHistory reads one parcel's observations newest-first. Same shape as the crop archive above, with the observation date as the sort key.",
     },
+    {
+        model: 'ParcelSoilAnalysis',
+        fields: ['tenantId', 'parcelId', 'sampledOn'],
+        justification: "getParcelHistory reads one parcel's laboratory reports, the newest sample first (#4012).",
+    },
     // ── Asset (machine register, since the Equipment merge) ─────────
     {
         model: 'Asset',

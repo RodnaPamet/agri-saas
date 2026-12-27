@@ -14,6 +14,22 @@ require('node:events').EventEmitter.defaultMaxListeners = Math.max(
 
 const withNextIntl = createNextIntlPlugin('./src/i18n.ts');
 
+/**
+ * Loaded with `require` on the server, never `import()` (#4017).
+ *
+ * Next externalises a package that offers ESM as `import("pg")`, and one such
+ * external makes every module above it async: 700 bundles, `src/lib/prisma.ts`
+ * among them. A second request that asks for one of those modules in the
+ * microtask after `import("pg")` resolves gets it with empty exports, and the
+ * failure stays cached until the process restarts. On 27 December 2026 that
+ * answered 500 on almost every page after a publish. With `require` there is no
+ * async module left to catch half-loaded.
+ *
+ * `scripts/verify-image-deps.mjs` fails an image whose server bundle holds an
+ * `import()` external again. It names the package: add it here.
+ */
+const REQUIRED_ON_THE_SERVER = ['pg', 'sharp', 'pdfkit', '@opentelemetry/semantic-conventions'];
+
 const defaultOptions = {
     // GAP-05 — Next 15 promoted `serverComponentsExternalPackages`
     // out of `experimental` and renamed it to `serverExternalPackages`.
@@ -186,5 +202,14 @@ const nextConfig = {
     // app already passes `unoptimized`; this makes that the only mode.
     // Held by tests/guards/next-image-optimizer-disabled.test.ts.
     images: { unoptimized: true },
+    webpack(config, { isServer, nextRuntime }) {
+        if (isServer && nextRuntime === 'nodejs') {
+            // First, so it is asked before Next's own handler.
+            config.externals.unshift(
+                Object.fromEntries(REQUIRED_ON_THE_SERVER.map((name) => [name, `commonjs ${name}`])),
+            );
+        }
+        return config;
+    },
 };
 module.exports = withNextIntl(nextConfig);

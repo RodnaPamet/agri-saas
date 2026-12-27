@@ -74,7 +74,7 @@ export function decodeCursor(raw: string | null | undefined): Cursor | null {
  * silently build a predicate on a column the ORDER BY does not use — which
  * returns wrong rows rather than failing.
  */
-export type KeysetDateField = 'lastMessageAt' | 'createdAt' | 'completedAt' | 'observedAt';
+export type KeysetDateField = 'lastMessageAt' | 'createdAt' | 'completedAt' | 'observedAt' | 'sampledOn';
 
 export function keysetBefore(cursor: Cursor, field: KeysetDateField) {
     return {

@@ -23,6 +23,9 @@ import { jest } from '@jest/globals';
 
 const mockQueryRaw = jest.fn<() => Promise<unknown>>();
 
+// How the app's own client arrives: loaded, empty, or failing to load.
+let mockAppClient: () => unknown = () => ({ prisma: { $queryRaw: () => undefined } });
+jest.mock('@/lib/prisma', () => mockAppClient());
 jest.mock('@prisma/client', () => ({
     PrismaClient: jest.fn().mockImplementation(() => ({
         $queryRaw: mockQueryRaw,
@@ -87,6 +90,30 @@ async function callReadyz() {
 }
 
 // ─── Tests ─────────────────────────────────────────────────────────
+
+describe("readyz — the app's own database client (#4017)", () => {
+    beforeEach(() => {
+        mockQueryRaw.mockResolvedValue([{ '?column?': 1 }]);
+        mockPing.mockResolvedValue('PONG');
+        mockS3Send.mockResolvedValue({ $metadata: { httpStatusCode: 200 } });
+    });
+    afterEach(() => {
+        mockAppClient = () => ({ prisma: { $queryRaw: () => undefined } });
+    });
+
+    it.each([
+        ['throws while loading', () => { throw new TypeError('f.M is not a constructor'); }],
+        ['comes back empty after an earlier failure', () => ({})],
+    ])('is not ready when it %s, although the database answers', async (_what, load) => {
+        mockAppClient = load as () => unknown;
+        const { status, body } = await callReadyz();
+        expect(status).toBe(503);
+        expect(body.status).toBe('not_ready');
+        expect(body.failed).toEqual(['database']);
+        expect(body.checks.database.error).toBe('App client failed to load');
+        expect(JSON.stringify(body)).not.toContain('constructor');
+    });
+});
 
 describe('OI-3 readyz — all-ready path', () => {
     beforeEach(() => {

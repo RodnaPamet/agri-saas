@@ -1498,6 +1498,16 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/agro/parcels/{parcelId}/soil-analyses",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/agro/parcels/{parcelId}/soil-analyses/{analysisId}",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/agro/parcels/{parcelId}/tasks",
       "status": "live",
       "documented": true
@@ -1519,6 +1529,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/agro/signals",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/agro/soil-report-scan",
       "status": "live",
       "documented": true
     },

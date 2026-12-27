@@ -26,7 +26,7 @@ export const FARM_DELETE_GROUPS: readonly { readonly what: string; readonly mode
             + 'saved in FarmDiaryArchive before any of them goes.',
         models: [
             'Location', 'Parcel', 'ParcelCropSeason', 'ParcelIndexReading', 'ParcelComment',
-            'ParcelWeedObservation', 'ParcelNdviMonth', 'OperationParcel', 'LandscapeFeature',
+            'ParcelWeedObservation', 'ParcelSoilAnalysis', 'ParcelNdviMonth', 'OperationParcel', 'LandscapeFeature',
             'LandscapeFeatureScan', 'FarmMarker', 'EpordNotice', 'WeatherObservation', 'DataStream',
             'DataStreamReading', 'AgroSignal', 'CropType', 'CropVariety', 'Season', 'CropPlan',
             'Planting', 'LogEntry', 'LogQuantity', 'LogLocation', 'LogEquipment', 'LogEntryFile',

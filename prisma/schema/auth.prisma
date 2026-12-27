@@ -185,6 +185,7 @@ model Tenant {
   parcelNdviMonths           ParcelNdviMonth[]
   parcelCropSeasons          ParcelCropSeason[]
   parcelWeedObservations     ParcelWeedObservation[]
+  parcelSoilAnalyses         ParcelSoilAnalysis[]
   parcelLeases               ParcelLease[]
   landOwners                 LandOwner[]
   taskTemplates              TaskTemplate[]

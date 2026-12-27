@@ -12,6 +12,13 @@
  * So these validate SHAPE, and the usecase validates MEANING.
  */
 import { z } from '@/lib/openapi/zod';
+import { PHOSPHORUS_UNITS, POTASSIUM_UNITS } from '@/lib/agriculture/soil-analysis';
+import { DAY_KEY_PATTERN } from '@/lib/calendar-day-key';
+
+const isCalendarDay = (day: string) => {
+    const at = new Date(`${day}T00:00:00.000Z`);
+    return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === day;
+};
 
 export const CreateCropSeasonSchema = z
     .object({
@@ -159,3 +166,51 @@ export const AddParcelCommentSchema = z
     .strip()
     .openapi('AddParcelComment');
 export type AddParcelCommentBody = z.infer<typeof AddParcelCommentSchema>;
+
+/**
+ * A laboratory's soil report (#4012). Every figure may be `null`: the usecase
+ * asks for at least one, and for the unit of phosphorus and potassium.
+ */
+const SOIL_ANALYSIS_FIELDS = {
+    sampledOn: z.string().regex(DAY_KEY_PATTERN).refine(isCalendarDay, 'not a day of the calendar').openapi({ example: '2026-09-14' }),
+    laboratory: z.string().max(400).nullable(),
+    depthFromCm: z.number().int().nullable(),
+    depthToCm: z.number().int().nullable(),
+    phWater: z.number().nullable().openapi({ description: 'pH in water.' }),
+    phKcl: z.number().nullable().openapi({ description: 'pH in KCl.' }),
+    humusPct: z.number().nullable(),
+    mineralNitrogen: z.number().nullable().openapi({ description: 'Ammonium and nitrate together, mg/kg.' }),
+    totalNitrogenPct: z.number().nullable(),
+    phosphorus: z.number().nullable(),
+    phosphorusUnit: z.enum(PHOSPHORUS_UNITS).nullable(),
+    potassium: z.number().nullable(),
+    potassiumUnit: z.enum(POTASSIUM_UNITS).nullable(),
+    notes: z.string().nullable(),
+};
+const { sampledOn, ...SOIL_NULLABLE } = SOIL_ANALYSIS_FIELDS;
+/** Left out is `null` here: a report is typed with what it has. */
+const orNull = <T extends z.ZodTypeAny>(field: T) => field.optional().transform((value) => value ?? null);
+
+export const CreateSoilAnalysisSchema = z
+    .object({
+        sampledOn,
+        laboratory: orNull(SOIL_NULLABLE.laboratory),
+        depthFromCm: orNull(SOIL_NULLABLE.depthFromCm),
+        depthToCm: orNull(SOIL_NULLABLE.depthToCm),
+        phWater: orNull(SOIL_NULLABLE.phWater),
+        phKcl: orNull(SOIL_NULLABLE.phKcl),
+        humusPct: orNull(SOIL_NULLABLE.humusPct),
+        mineralNitrogen: orNull(SOIL_NULLABLE.mineralNitrogen),
+        totalNitrogenPct: orNull(SOIL_NULLABLE.totalNitrogenPct),
+        phosphorus: orNull(SOIL_NULLABLE.phosphorus),
+        phosphorusUnit: orNull(SOIL_NULLABLE.phosphorusUnit),
+        potassium: orNull(SOIL_NULLABLE.potassium),
+        potassiumUnit: orNull(SOIL_NULLABLE.potassiumUnit),
+        notes: orNull(SOIL_NULLABLE.notes),
+    })
+    .strip()
+    .openapi('CreateParcelSoilAnalysis');
+
+export const UpdateSoilAnalysisSchema = z.object(SOIL_ANALYSIS_FIELDS).partial().strip().openapi('UpdateParcelSoilAnalysis');
+
+export const SoilAnalysisSchema = z.object({ id: z.string(), ...SOIL_ANALYSIS_FIELDS }).openapi('ParcelSoilAnalysis');

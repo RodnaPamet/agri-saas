@@ -113,6 +113,7 @@ import {
 import { dayKeyInTz, FARM_TIME_ZONE, farmDayRange } from '@/lib/calendar-day-key';
 import { PERSON_NOTE, resolvePerson } from './people';
 import { oneCropProblem, resolveOneParcel, resolvePlace } from './place';
+import { soilAnalysesFor } from './soil';
 import { ON_SCREEN_ARG, type OpenRecord } from './open-record';
 import { openTaskById, resolveOpenTask } from './task-words';
 import { buildDiaryOffers, DiaryDocumentOfferSchema, OfferDiaryDocumentArgs, type DiaryDocumentOffer } from './documents';
@@ -665,6 +666,8 @@ const ProposeStockReceiptToolArgs = ProposeStockReceiptArgs.extend({ newProduct:
 const ListStockArgs = z
     .object({ name: z.string().trim().min(1).max(120).optional(), belowMinimum: z.literal(true).optional() })
     .strict();
+const ListSoilAnalysesArgs = z.object({ place: z.string().trim().min(1).max(120).optional() }).strict();
+
 const ListBlocksArgs = z.object({
     kinds: z.array(z.nativeEnum(LocationKind)).max(3).optional(),
     statuses: z.array(z.nativeEnum(LocationStatus)).max(2).optional(),
@@ -1730,6 +1733,30 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                     })),
             };
         },
+    },
+    list_soil_analyses: {
+        keyScopes: ['agro'],
+        farmData: true,
+        def: {
+            name: 'list_soil_analyses',
+            description:
+                'What the LABORATORY measured in the farm\'s own soil («Почвен анализ»): pH, humus, nitrogen, phosphorus '
+                + 'and potassium by parcel, each with its unit and the day of the sample. Use it for «какво е pH на Юг 1», '
+                + '«къде калият е нисък», «кога съм правил почвен анализ». Without `place`: the newest of every parcel '
+                + 'that has one. With it: all of that field\'s, newest first. Give a figure with its unit as it is here '
+                + 'and never convert it or compare two with different units. No rows means the farm has recorded none: '
+                + 'say so, and do not answer from the soil maps instead. It gives no fertiliser doses; do not work '
+                + 'any out from it.',
+            parameters: {
+                type: 'object',
+                properties: { place: { type: 'string', description: 'A parcel or a block, in the person\'s own words. Omit for the whole farm.' } },
+                additionalProperties: false,
+            },
+        },
+        args: ListSoilAnalysesArgs,
+        isPartial: (r) => (r as { hasMore?: boolean }).hasMore === true,
+        link: { template: '/parcels/[parcelId]', idField: 'parcelId', labelField: 'parcel' },
+        run: (ctx, args) => soilAnalysesFor(ctx, ListSoilAnalysesArgs.parse(args).place),
     },
     parcel_risk_trend: {
         keyScopes: ['agro'],
