@@ -53,4 +53,11 @@ export interface StockUsePreview {
     unit: UnitRef | null;
     /** EUR. Null when any part of it has no price: «без цена», never 0. */
     cost: number | null;
+    /**
+     * Only for a correction (#4010): what the treatment has taken of this product
+     * so far, in `unit`. It goes back first, and `before` is the store as it is now.
+     */
+    earlier: { used: number; cost: number | null } | null;
+    /** What goes back and is not replaced: the product that was recorded by mistake. */
+    returned: { product: string; quantity: number; unit: UnitRef }[];
 }
