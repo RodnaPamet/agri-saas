@@ -33,7 +33,7 @@
 const mockDb = {
     tenantMembership: { findFirst: jest.fn() },
     notification: { create: jest.fn() },
-    evidence: { delete: jest.fn(), findMany: jest.fn() },
+    evidence: { updateMany: jest.fn(), delete: jest.fn(), findMany: jest.fn() },
     practiceEvidenceLink: { create: jest.fn() },
     // SP audit — getEvidence now looks up an optional SharePoint sync mapping.
     integrationSyncMapping: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -69,6 +69,7 @@ jest.mock('@/app-layer/usecases/soft-delete-operations', () => ({
 }));
 
 jest.mock('@/lib/soft-delete', () => ({
+    ...jest.requireActual('@/lib/soft-delete'),
     withDeleted: jest.fn((args: any) => ({ ...args, _withDeleted: true })),
 }));
 
@@ -332,10 +333,13 @@ describe('reviewEvidence — illegal transitions', () => {
 describe('deleteEvidence', () => {
     it('soft-deletes and emits an audit event for ADMIN', async () => {
         (EvidenceRepository.getById as jest.Mock).mockResolvedValue({ id: 'ev-1', title: 'X' });
-        (mockDb.evidence.delete as jest.Mock).mockResolvedValue({});
+        (mockDb.evidence.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
         const res = await deleteEvidence(adminCtx, 'ev-1');
         expect(res).toEqual({ success: true });
-        expect(mockDb.evidence.delete).toHaveBeenCalledWith({ where: { id: 'ev-1' } });
+        expect(mockDb.evidence.updateMany).toHaveBeenCalledWith({
+            where: { id: 'ev-1', tenantId: adminCtx.tenantId },
+            data: { deletedAt: expect.any(Date), deletedByUserId: adminCtx.userId },
+        });
         const auditPayload = (logEvent as jest.Mock).mock.calls[0][2];
         expect(auditPayload.action).toBe('SOFT_DELETE');
         expect(bumpEntityCacheVersion).toHaveBeenCalledWith(adminCtx, 'evidence');
@@ -344,7 +348,7 @@ describe('deleteEvidence', () => {
     it('throws notFound when the row is missing', async () => {
         (EvidenceRepository.getById as jest.Mock).mockResolvedValue(null);
         await expect(deleteEvidence(adminCtx, 'missing')).rejects.toMatchObject({ code: 'EVIDENCE_NOT_FOUND' });
-        expect(mockDb.evidence.delete).not.toHaveBeenCalled();
+        expect(mockDb.evidence.updateMany).not.toHaveBeenCalled();
     });
 
     it('rejects EDITOR (admin gate)', async () => {

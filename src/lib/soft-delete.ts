@@ -39,6 +39,16 @@ export function withDeleted<T extends Record<string, any>>(args: T): T {
 }
 
 /**
+ * What a soft delete writes. Give it to `updateMany` on the transaction's own
+ * client, never call `delete` / `deleteMany` on a model of `SOFT_DELETE_MODELS`:
+ * the extension answers those on a connection of its own, so the delete survives
+ * a transaction that failed and waits for ever on a row it has touched (#3911).
+ */
+export function markDeleted(byUserId: string | null | undefined): { deletedAt: Date; deletedByUserId: string | null } {
+    return { deletedAt: new Date(), deletedByUserId: byUserId ?? null };
+}
+
+/**
  * @deprecated v5 mutating shape — Prisma 7 removed `$use`. Use
  * `withSoftDeleteExtension(client)` instead, which returns a new
  * extended client. This stub remains so existing test files that
@@ -61,7 +71,9 @@ export function registerSoftDeleteMiddleware(_client: any): void {
  * are identical:
  *
  *   - `delete` / `deleteMany` on allowlisted models → transformed
- *     to `update` / `updateMany` setting `deletedAt`.
+ *     to `update` / `updateMany` setting `deletedAt`. A NET, not the way:
+ *     it is outside the caller's transaction, so app code writes
+ *     `markDeleted` itself and a guard holds it to that (#3911).
  *   - Read actions (`findUnique` / `findFirst` / `findMany` / `count`
  *     / `aggregate` / `groupBy`) → injected `where.deletedAt = null`
  *     unless the caller used `withDeleted(...)` or explicitly set

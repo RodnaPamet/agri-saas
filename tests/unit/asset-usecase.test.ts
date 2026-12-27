@@ -78,6 +78,7 @@ jest.mock('@/app-layer/usecases/soft-delete-operations', () => ({
 }));
 
 jest.mock('@/lib/soft-delete', () => ({
+    ...jest.requireActual('@/lib/soft-delete'),
     withDeleted: jest.fn((args: any) => ({ ...args, _withDeleted: true })),
 }));
 

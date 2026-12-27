@@ -413,7 +413,7 @@ export async function reviewEvidence(ctx: RequestContext, id: string, data: { ac
 // ─── Soft Delete / Restore / Purge ───
 
 import { restoreEntity, purgeEntity } from './soft-delete-operations';
-import { withDeleted } from '@/lib/soft-delete';
+import { markDeleted, withDeleted } from '@/lib/soft-delete';
 
 export async function deleteEvidence(ctx: RequestContext, id: string) {
     assertCanAdmin(ctx);
@@ -422,7 +422,7 @@ export async function deleteEvidence(ctx: RequestContext, id: string) {
         const evidence = await EvidenceRepository.getById(db, ctx, id);
         if (!evidence) throw codedNotFound('EVIDENCE_NOT_FOUND', 'That evidence was not found.');
 
-        await db.evidence.delete({ where: { id } });
+        await db.evidence.updateMany({ where: { id, tenantId: ctx.tenantId }, data: markDeleted(ctx.userId) });
 
         await logEvent(db, ctx, {
             action: 'SOFT_DELETE',
@@ -457,8 +457,9 @@ export async function bulkDeleteEvidence(
         });
         if (rows.length === 0) return { deleted: 0 };
 
-        await db.evidence.deleteMany({
+        await db.evidence.updateMany({
             where: { id: { in: rows.map((r) => r.id) }, tenantId: ctx.tenantId },
+            data: markDeleted(ctx.userId),
         });
 
         for (const r of rows) {

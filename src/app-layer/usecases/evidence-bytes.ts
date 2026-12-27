@@ -28,7 +28,9 @@
  *
  * @module app-layer/usecases/evidence-bytes
  */
+import { getAuditContext } from '@/lib/audit-context';
 import type { PrismaTx } from '@/lib/db-context';
+import { markDeleted, withDeleted } from '@/lib/soft-delete';
 import { getStorageProvider, assertTenantKey } from '@/lib/storage';
 import { logger } from '@/lib/observability/logger';
 
@@ -75,33 +77,37 @@ export async function purgeEvidenceBytes(
     if (evidenceIdsBeingPurged.length === 0) return result;
 
     // One query for the whole batch, not one per row (query-shape guard D1).
-    const rows = await db.evidence.findMany({
+    //
+    // `withDeleted`, here and below: what is purged was soft-deleted first, and an
+    // ordinary read hides it. The files were left on disk and reported purged.
+    const rows = await db.evidence.findMany(withDeleted({
         where: { id: { in: [...evidenceIdsBeingPurged] }, tenantId, fileRecordId: { not: null } },
         select: { fileRecordId: true },
-    });
+    }));
     const fileRecordIds = [...new Set(rows.map((r) => r.fileRecordId).filter((v): v is string => !!v))];
     if (fileRecordIds.length === 0) return result;
 
     // Surviving references: any evidence pointing at these records that is
     // NOT itself being purged. Counted across the whole tenant in one query.
-    const survivors = await db.evidence.findMany({
+    // One that is deleted and can still be restored is a reference too.
+    const survivors = await db.evidence.findMany(withDeleted({
         where: {
             tenantId,
             fileRecordId: { in: fileRecordIds },
             id: { notIn: [...evidenceIdsBeingPurged] },
         },
         select: { fileRecordId: true },
-    });
+    }));
     const stillReferenced = new Set(survivors.map((r) => r.fileRecordId));
 
     const releasable = fileRecordIds.filter((id) => !stillReferenced.has(id));
     result.stillReferenced = fileRecordIds.length - releasable.length;
     if (releasable.length === 0) return result;
 
-    const records = await db.fileRecord.findMany({
+    const records = await db.fileRecord.findMany(withDeleted({
         where: { id: { in: releasable }, tenantId },
         select: { id: true, pathKey: true },
-    });
+    }));
 
     const storage = getStorageProvider();
     const deletable: string[] = [];
@@ -129,14 +135,11 @@ export async function purgeEvidenceBytes(
     }
 
     if (deletable.length > 0) {
-        // The delete below is a SOFT delete, and the storage quota counts such a
-        // row because its bytes normally outlive it. Here they are gone.
-        await db.fileRecord.updateMany({
+        // The storage quota counts a soft-deleted row because its bytes normally
+        // outlive it. Here they are gone, and the status says so.
+        const del = await db.fileRecord.updateMany({
             where: { id: { in: deletable }, tenantId },
-            data: { status: 'DELETED' },
-        });
-        const del = await db.fileRecord.deleteMany({
-            where: { id: { in: deletable }, tenantId },
+            data: { status: 'DELETED', ...markDeleted(getAuditContext()?.actorUserId) },
         });
         result.recordsDeleted = del.count;
     }
