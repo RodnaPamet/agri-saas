@@ -12,7 +12,8 @@
  *
  *   npx tsx scripts/module-usage-report.ts
  */
-import { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
+import { scriptPrisma } from './lib/script-prisma';
 
 // Representative tenant-scoped models per domain. Counts are summed per domain;
 // a model that doesn't exist / isn't tenant-scoped is skipped (best-effort).
@@ -32,7 +33,7 @@ async function countModel(prisma: PrismaClient, model: string, tenantId: string)
 }
 
 async function main(): Promise<void> {
-    const prisma = new PrismaClient();
+    const prisma = scriptPrisma();
     try {
         const tenants = await prisma.tenant.findMany({
             select: { id: true, slug: true, name: true },

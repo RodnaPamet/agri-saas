@@ -351,10 +351,17 @@ export async function loadSampleData(ctx: RequestContext): Promise<{ created: bo
         });
 
         const year = new Date().getUTCFullYear();
+        const key = `sample-${year}`;
+        // A cleared sample season keeps its key, and the key is unique among the
+        // deleted too: loading the sample again failed on it (#3924).
+        await db.season.updateMany({
+            where: { tenantId: t, key, isSampleData: true, deletedAt: { not: null } },
+            data: { key: null },
+        });
         const season = await db.season.create({
             data: {
                 tenantId: t,
-                key: `sample-${year}`,
+                key,
                 name: `${year} — примерен сезон`,
                 year,
                 // March 1 → October 31, the temperate main growing window,

@@ -43,7 +43,7 @@ const {
 } = require('../src/lib/security/tenant-keys') as typeof import('../src/lib/security/tenant-keys');
 
 
-import { PrismaClient } from '@prisma/client';
+import { scriptPrisma } from './lib/script-prisma';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -254,7 +254,7 @@ function printReport(
 
 async function main(): Promise<void> {
     const options = parseArgs(process.argv);
-    const prisma = new PrismaClient();
+    const prisma = scriptPrisma();
     try {
         const deps: TenantDekBackfillDeps = {
             prisma,

@@ -25,7 +25,7 @@
  *   FILE_STORAGE_ROOT     — Local storage root
  */
 
-import { PrismaClient } from '@prisma/client';
+import { scriptPrisma } from './lib/script-prisma';
 import { createReadStream, existsSync } from 'fs';
 import { unlink } from 'fs/promises';
 import path from 'path';
@@ -42,7 +42,7 @@ const BATCH_SIZE = BATCH_FLAG ? parseInt(BATCH_FLAG.split('=')[1], 10) : 50;
 
 // ─── Setup ───
 
-const prisma = new PrismaClient();
+const prisma = scriptPrisma();
 const FILE_STORAGE_ROOT = process.env.FILE_STORAGE_ROOT || process.env.UPLOAD_DIR || '/data/uploads';
 
 // Stats
