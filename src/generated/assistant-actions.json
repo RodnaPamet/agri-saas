@@ -2957,6 +2957,19 @@
       ]
     },
     {
+      "key": "map.soil-scan",
+      "title": "Прочети протокол от почвен анализ",
+      "words": [
+        "снимай протокола за почвата",
+        "прочети резултатите от лабораторията"
+      ],
+      "way": "FILE",
+      "web": "/t/[tenantSlug]/parcels/[parcelId]",
+      "covers": [
+        "POST /api/t/[tenantSlug]/agro/soil-report-scan"
+      ]
+    },
+    {
       "key": "map.warning-explain",
       "title": "Обясни предупреждението за блока",
       "words": [

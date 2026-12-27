@@ -9,6 +9,7 @@ import { useFormStart } from '@/lib/hooks/use-form-start';
 import { useStartRecord } from '@/lib/hooks/use-start-record';
 import { CACHE_KEYS } from '@/lib/swr-keys';
 import type { CappedList } from '@/lib/list-backfill-cap';
+import { Explained } from '@/components/ui/explained';
 import { TruncationBanner } from '@/components/ui/TruncationBanner';
 import { useUrlFilters } from '@/lib/hooks/useUrlFilters';
 import { useHydratedNow } from '@/lib/hooks/use-hydrated-now';
@@ -965,10 +966,9 @@ function EvidencePageInner({ initialEvidence, tenantSlug, permissions, switchedO
                             ]}
                             className="mb-1"
                         />
-                        <Heading level={1}>{t.title}</Heading>
-                        {t.listDescription && (
-                            <p className="text-sm text-content-muted mt-1">{t.listDescription}</p>
-                        )}
+                        <Explained title={<Heading level={1}>{t.title}</Heading>} name={t.title}>
+                            {t.listDescription}
+                        </Explained>
                     </div>
                     {canUpload && (
                         <div className="flex gap-tight">

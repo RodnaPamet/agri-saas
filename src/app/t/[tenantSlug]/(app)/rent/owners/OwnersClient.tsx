@@ -133,7 +133,7 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
                     { label: t('title') },
                 ]}
                 title={t('title')}
-                description={t('description')}
+                explains={t('description')}
                 actions={canWrite ? (
                     <Button variant="primary" icon={<Plus />} onClick={() => setEditing('new')} id="land-owner-new">
                         {t('person')}

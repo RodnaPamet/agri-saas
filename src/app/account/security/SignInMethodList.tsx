@@ -15,6 +15,7 @@ import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 
@@ -167,10 +168,16 @@ export function SignInMethodList({ graceDays }: { graceDays: number }) {
 
     return (
         <section className="space-y-default" aria-labelledby="account-sign-in-methods">
-            <Heading level={3} id="account-sign-in-methods">
-                {t('title')}
-            </Heading>
-            <p className="text-xs text-content-muted">{t('intro')}</p>
+            <Explained
+                title={
+                    <Heading level={3} id="account-sign-in-methods">
+                        {t('title')}
+                    </Heading>
+                }
+                name={t('title')}
+            >
+                {t('intro')}
+            </Explained>
 
             {notice || loadFailed ? (
                 <p

@@ -108,5 +108,8 @@ export const StockUsePreviewQuerySchema = z
         unit: z.string().min(1).max(40),
         areaHa: z.coerce.number().finite().positive().max(200_000),
         day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        correcting: z.string().min(1).max(200).optional().openapi({
+            description: 'The `treatmentGroupId` being corrected: what it has taken goes back first. Leave it out for a new treatment.',
+        }),
     })
     .strict();

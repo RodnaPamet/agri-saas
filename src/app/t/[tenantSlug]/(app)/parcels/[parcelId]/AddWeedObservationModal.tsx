@@ -89,7 +89,7 @@ export function AddWeedObservationModal({
             <div className="space-y-default p-4">
                 <Heading level={3}>{t('weedsAdd')}</Heading>
                 <FilledByAssistant shown={start !== null} />
-                <FormField label={t('fieldWeeds')} description={t('fieldWeedsHint')}>
+                <FormField label={t('fieldWeeds')}>
                     <div className="flex flex-wrap gap-tight">
                         {options.map((o) => (
                             <Button

@@ -408,7 +408,8 @@ function YieldPageInner({
                           shown: rawRecords.length,
                           total: recordsQuery.data.totalCount,
                       })
-                    : t('description'),
+                    : undefined,
+                explains: t('description'),
                 actions: permissions.canWrite ? (
                     <Button
                         variant="primary"

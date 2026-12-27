@@ -262,7 +262,9 @@ describeFn('what it would take, said before it is saved (#4007)', () => {
     ] as const)('%s: takes nothing and says why', async (_what, status, stock, over) => {
         const item = await newProduct();
         await stock(item);
-        expect(await preview(item, over)).toEqual({ status, used: null, before: null, after: null, unit: null, cost: null });
+        expect(await preview(item, over)).toEqual({
+            status, used: null, before: null, after: null, unit: null, cost: null, earlier: null, returned: [],
+        });
     });
 
     it('a farm that does not deduct is told so, whatever is in the store', async () => {
@@ -270,6 +272,66 @@ describeFn('what it would take, said before it is saved (#4007)', () => {
         await lotOf(item);
         await startDay(null);
         expect((await preview(item)).status).toBe('DIARY_OFF');
+    });
+
+    describe('for a correction, what it has taken goes back first (#4010)', () => {
+        /** 5 L/ha on A, which is 4 ha: 20 L of 100, at `PRICE`. */
+        const recorded = async () => {
+            const item = await newProduct();
+            await lotOf(item);
+            return { item, handle: await treat(item) };
+        };
+
+        it.each<[string, CorrectDiaryTreatmentInput, Partial<Parameters<typeof previewStockUse>[1]>, number]>([
+            ['a larger dose', { doseValue: 10 }, { doseValue: 10 }, 60],
+            ['a smaller one', { doseValue: 2 }, { doseValue: 2 }, 92],
+            ['another day', { occurredOn: '2026-03-10' }, { day: '2026-03-10' }, 80],
+            ['nothing of it', {}, {}, 80],
+        ])('%s: said as it is then done', async (_what, input, over, left) => {
+            const { item, handle } = await recorded();
+            const said = await preview(item, { areaHa: 4, ...over, correcting: handle });
+            expect(said).toMatchObject({
+                status: 'DEDUCTED', used: 100 - left, before: 80, after: left, cost: (100 - left) * PRICE,
+                earlier: { used: 20, cost: 20 * PRICE }, returned: [],
+            });
+            expect(await balance(item)).toBe(80);
+            await correct(handle, input);
+            expect(await balance(item)).toBe(left);
+            expect(await netCost(item)).toBe(said.cost);
+        });
+
+        it('another product: the one recorded by mistake comes back, and is named', async () => {
+            const { item: wrong, handle } = await recorded();
+            const right = await newProduct();
+            await lotOf(right, { quantity: 10 });
+            const said = await preview(right, { areaHa: 4, correcting: handle });
+            const { name } = await prisma.item.findUniqueOrThrow({ where: { id: wrong } });
+            expect(said).toMatchObject({ status: 'SHORT', used: 20, before: 10, after: -10, earlier: null });
+            expect(said.returned).toEqual([{ product: name, quantity: 20, unit: expect.objectContaining({ key: 'l' }) }]);
+            await correct(handle, { productItemId: right });
+            expect([await balance(wrong), await balance(right)]).toEqual([100, said.after]);
+        });
+
+        it('a product with no stock takes nothing, and what was taken still comes back', async () => {
+            const { handle } = await recorded();
+            const said = await preview(await newProduct(), { areaHa: 4, correcting: handle });
+            expect(said).toMatchObject({ status: 'NO_STOCK', used: null });
+            expect(said.returned).toHaveLength(1);
+        });
+
+        it('moved to before the count: it comes back, and the count stands', async () => {
+            const { item, handle } = await recorded();
+            const said = await preview(item, { areaHa: 4, day: '2025-12-31', correcting: handle });
+            expect(said).toMatchObject({ status: 'BEFORE_START', used: null, returned: [{ quantity: 20 }] });
+            await correct(handle, { occurredOn: '2025-12-31' });
+            expect(await balance(item)).toBe(100);
+        });
+
+        it('one that was never deducted is as a new one', async () => {
+            await startDay(null);
+            const { item, handle } = await recorded();
+            expect(await preview(item, { areaHa: 4, correcting: handle })).toMatchObject({ status: 'DIARY_OFF', returned: [] });
+        });
     });
 
     it('is for writers, and of the farm\'s own products', async () => {

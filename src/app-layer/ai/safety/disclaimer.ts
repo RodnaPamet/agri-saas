@@ -31,6 +31,7 @@
  */
 import type { Locale } from '@/lib/i18n/locales';
 import { RECIPIENT_FALLBACK_LOCALE } from '@/lib/email/recipient-locale';
+import { NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
 
 const DISCLAIMERS: Readonly<Record<Locale, string>> = {
     en:
@@ -39,6 +40,16 @@ const DISCLAIMERS: Readonly<Record<Locale, string>> = {
     bg:
         'Това е обща насока, а не предписание — преди да действате, проверете с '
         + 'правоспособен агроном и с етикета на продукта.',
+};
+
+/**
+ * "Not in my sources", for an ordinary question. English is the exact sentence
+ * the model is told to use (`NO_SOURCES_ANSWER`), which code matches; Bulgarian
+ * is what a farmer who asked in Bulgarian reads instead of it.
+ */
+const NOT_IN_SOURCES: Readonly<Record<Locale, string>> = {
+    en: NO_SOURCES_ANSWER,
+    bg: 'Нямам това в източниците си.',
 };
 
 const SAFE_FALLBACKS: Readonly<Record<Locale, string>> = {
@@ -96,4 +107,9 @@ export function advisoryDisclaimer(locale: Locale): string {
 /** The safe-fallback answer in `locale`. */
 export function safeFallbackAnswer(locale: Locale): string {
     return SAFE_FALLBACKS[locale];
+}
+
+/** "Not in my sources" in `locale`, for an ordinary question. */
+export function notInSourcesAnswer(locale: Locale): string {
+    return NOT_IN_SOURCES[locale];
 }

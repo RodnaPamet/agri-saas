@@ -50,7 +50,12 @@ const Preview = z
         unplaced: z.array(z.object({ id: z.string(), name: z.string() })).openapi({
             description: 'Chosen parcels with no outline: they cannot be placed in a ФБ.',
         }),
-        blocksUnavailable: z.boolean().openapi({ description: 'МЗХ did not answer for some parcels; the blocks may be short.' }),
+        outsideBlocks: z.array(z.object({ id: z.string(), name: z.string() })).openapi({
+            description: 'Chosen parcels with an outline that lie in no ФБ. Empty while `blocksUnavailable`, when nobody can say.',
+        }),
+        blocksUnavailable: z.boolean().openapi({
+            description: 'МЗХ did not answer for some parcels: the blocks are not all of them, and creating the notice is refused with EPORD_BLOCKS_UNAVAILABLE.',
+        }),
         products: z.array(Product),
         epordUrl: z.string(),
     })
@@ -105,7 +110,7 @@ export function registerEpordNoticePaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             400: `${INPUT_400} EPORD_TOO_LATE (the start is within 72 hours — \`params.closesAt\`).`,
             404: 'EPORD_PARCEL_NOT_FOUND.',
-            422: 'EPORD_NO_BLOCKS (no chosen parcel lies in a ФБ), EPORD_BLOCKS_UNAVAILABLE (МЗХ did not answer; try again).',
+            422: 'EPORD_NO_BLOCKS (no chosen parcel lies in a ФБ), EPORD_BLOCKS_UNAVAILABLE (МЗХ did not answer for every chosen parcel; try again).',
         }),
         success: { status: 201, description: 'The notice.', schema: Notice },
     });

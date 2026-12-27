@@ -39,6 +39,7 @@ import { useEffect, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
+import { Explained } from '@/components/ui/explained';
 import { Heading, TextLink } from '@/components/ui/typography';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { useTenantHref, useTenantApiUrl } from '@/lib/tenant-context-provider';
@@ -139,17 +140,18 @@ export default function SatelliteImageryGuidePage() {
                 <Button variant="ghost" size="sm" onClick={() => router.back()}>
                     {t('back')}
                 </Button>
-                <Heading level={1}>{t('title')}</Heading>
-                <p className="max-w-prose text-content-muted">{t('intro')}</p>
-                {/* W5 — the sections below are sourced from this same GLOBAL
-                    article category; this link is how a reader finds it in
-                    the searchable /knowledge list too. See the module doc
-                    comment. */}
-                <p className="text-xs text-content-subtle">
-                    <TextLink href={tenantHref(`/knowledge?category=${encodeURIComponent(SATELLITE_ARTICLE_CATEGORY)}`)}>
-                        {t('searchableInKnowledgeBase')}
-                    </TextLink>
-                </p>
+                <Explained title={<Heading level={1}>{t('title')}</Heading>} name={t('title')}>
+                    <p>{t('intro')}</p>
+                    {/* W5 — the sections below are sourced from this same GLOBAL
+                        article category; this link is how a reader finds it in
+                        the searchable /knowledge list too. See the module doc
+                        comment. */}
+                    <p className="mt-1">
+                        <TextLink href={tenantHref(`/knowledge?category=${encodeURIComponent(SATELLITE_ARTICLE_CATEGORY)}`)}>
+                            {t('searchableInKnowledgeBase')}
+                        </TextLink>
+                    </p>
+                </Explained>
             </div>
 
             {/* Table of contents — jump links to each index's section. */}

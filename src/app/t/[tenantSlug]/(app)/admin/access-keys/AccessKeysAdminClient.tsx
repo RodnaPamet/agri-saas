@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { NumberStepper } from '@/components/ui/number-stepper';
 import { useCopyToClipboard } from '@/components/ui/hooks/use-copy-to-clipboard';
 import { FormField } from '@/components/ui/form-field';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -92,8 +93,9 @@ export function AccessKeysAdminClient() {
         <ListPageShell>
             <ListPageShell.Header>
                 <PageBreadcrumbs items={[{ label: t('title') }]} />
-                <Heading level={1}>{t('title')}</Heading>
-                <p className="text-xs text-content-muted">{t('intro')}</p>
+                <Explained title={<Heading level={1}>{t('title')}</Heading>} name={t('title')}>
+                    {t('intro')}
+                </Explained>
             </ListPageShell.Header>
 
             <ListPageShell.Body>

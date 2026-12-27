@@ -734,7 +734,10 @@ export function PromotionsAdminClient({ tenantSlug }: { tenantSlug: string }) {
                             </FormField>
                         </div>
 
-                        <FormField label={t('fieldImage')}>
+                        <FormField
+                            label={t('fieldImage')}
+                            explains={editing ? t('imageHint') : undefined}
+                        >
                             {/*
                               * Artwork attaches to a SAVED promotion — the storage
                               * key is derived from its id, which does not exist

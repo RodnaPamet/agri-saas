@@ -11,6 +11,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { InlineNotice } from '@/components/ui/inline-notice';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { useToastWithUndo } from '@/components/ui/hooks';
@@ -114,8 +115,9 @@ export function GoogleCard() {
 
     return (
         <Card className="space-y-default p-6">
-            <Heading level={2}>{t('googleTitle')}</Heading>
-            <p className="text-sm text-content-muted">{t('googleDescription')}</p>
+            <Explained title={<Heading level={2}>{t('googleTitle')}</Heading>} name={t('googleTitle')}>
+                {t('googleDescription')}
+            </Explained>
 
             {status === 'connected' && (
                 <InlineNotice variant="success">

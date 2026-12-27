@@ -366,6 +366,13 @@ function data(over: Partial<CalculatorData> = {}): CalculatorData {
     };
 }
 
+/** The note is behind the «ⓘ» of the title it explains, and opens there. */
+function expectFolded(note: string | RegExp, title?: string) {
+    expect(screen.getByText(note)).not.toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: title ? `About ${title}` : 'Explanation' }));
+    expect(screen.getByText(note)).toBeVisible();
+}
+
 function renderPage(payload: CalculatorData = data()) {
     return render(<CalculatorClient tenantSlug="acme" data={payload} />);
 }
@@ -407,9 +414,7 @@ describe('grain calculator — on a PHONE (setViewport("mobile"))', () => {
         setViewport('mobile');
         renderPage();
 
-        expect(
-            screen.getByText(/its cost total is meant to be larger than the one shown there/),
-        ).toBeVisible();
+        expectFolded(/its cost total is meant to be larger than the one shown there/, COPY.title);
     });
 
     it('shows the exclusion TOTAL as a visible count', () => {
@@ -479,7 +484,7 @@ describe('grain calculator — on a PHONE (setViewport("mobile"))', () => {
         // ONCE now. There is one cost line, so there is one place to say
         // the payroll inside it was apportioned rather than measured.
         expect(screen.getByText(COPY.payrollAllocatedBadge)).toBeVisible();
-        expect(screen.getByText(COPY.payrollAllocatedNote)).toBeVisible();
+        expectFolded(COPY.payrollAllocatedNote, COPY.payrollAllocatedBadge);
     });
 
     it('shows the certified net worth once, and no per-panel nets', () => {
@@ -650,12 +655,12 @@ describe('grain calculator — on a PHONE (setViewport("mobile"))', () => {
         expect(screen.getByText('0 records excluded')).toBeVisible();
     });
 
-    it('renders ALLOCATED in its one treatment — badge plus sentence', () => {
+    it('renders ALLOCATED in its one treatment — badge in sight, sentence behind it', () => {
         setViewport('mobile');
         renderPage(data({ rows: [wheatRow({ payrollAllocated: true })] }));
 
         expect(screen.getByText(COPY.payrollAllocatedBadge)).toBeVisible();
-        expect(screen.getByText(COPY.payrollAllocatedNote)).toBeVisible();
+        expectFolded(COPY.payrollAllocatedNote, COPY.payrollAllocatedBadge);
     });
 
     it('renders REFUSED in its one treatment — em-dash, named, explained', () => {
@@ -764,7 +769,7 @@ describe('grain calculator — on a PHONE (setViewport("mobile"))', () => {
         // No blended figure anywhere — 22,750 would reconcile against
         // nothing, since this product applies no exchange rate.
         expect(screen.queryByText(/22750/)).not.toBeInTheDocument();
-        expect(screen.getByText(COPY.farmCurrencyNote)).toBeVisible();
+        expectFolded(COPY.farmCurrencyNote, COPY.farmTotalTitle);
     });
 
     it('names the commodities missing from the total, never going silently short', () => {
@@ -1001,7 +1006,7 @@ describe('grain calculator — on a PHONE (setViewport("mobile"))', () => {
         expect(amounts[0]).toContain('30,000');
         expect(amounts[1]).toContain('18,750');
         expect(amounts[2]).toContain('5,000');
-        expect(screen.getByText(COPY.comparisonOrderNote)).toBeVisible();
+        expectFolded(COPY.comparisonOrderNote, COPY.comparisonTitle);
     });
 
     it('gives a single-crop farm neither toggle nor comparison furniture', () => {
@@ -1073,7 +1078,7 @@ describe('grain calculator — on a PHONE (setViewport("mobile"))', () => {
         setViewport('mobile');
         renderPage(data({ rows: [wheatRow()] }));
         expect(screen.queryByText(/150 EUR \/ dca/)).not.toBeInTheDocument();
-        expect(screen.getByText(COPY.marginPerDcaHint)).toBeVisible();
+        expectFolded(COPY.marginPerDcaHint, COPY.marginPerDcaLabel);
     });
 
     it('carries AT_MOST into the per-dca figure when the cost is a floor', () => {
@@ -1341,7 +1346,7 @@ describe('grain calculator — on a PHONE (setViewport("mobile"))', () => {
         // or the page gives two confident answers to one question.
         setViewport('mobile');
         renderPage(data({ rows: [wheatRow(), lossRow()] }));
-        expect(screen.getByText(COPY.marginScaleVsCover)).toBeVisible();
+        expectFolded(COPY.marginScaleVsCover, COPY.marginScaleTitle);
     });
 
     it('announces each crop once — the bar is decorative, the text is the record', () => {
@@ -1602,7 +1607,7 @@ describe('grain calculator — cash out (setViewport("mobile"))', () => {
 
         expect(screen.getByText(COPY.metricGrainCashOut)).toBeVisible();
         // The note is the whole point of the card's separateness.
-        expect(screen.getByText(/would charge the same money twice/)).toBeVisible();
+        expectFolded(/would charge the same money twice/, COPY.metricGrainCashOut);
     });
 
     it('reports ONE ROW PER CURRENCY, never a blended total', () => {
@@ -1735,7 +1740,7 @@ describe('grain calculator — used from the store (setViewport("mobile"))', () 
             }),
         );
         expect(document.body).not.toHaveTextContent('2,520');
-        expect(screen.getByText(COPY.stockUseNote)).toBeVisible();
+        expectFolded(COPY.stockUseNote);
     });
 });
 

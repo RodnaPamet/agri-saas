@@ -163,6 +163,7 @@
  *   }
  *
  * Error messages are bounded to a small enum (`Connection failed`,
+ * `App client failed to load`,
  * `Ping failed`, `head_bucket_failed`, `timeout`, `Not configured`,
  * ...) so we never leak credentials or infrastructure details (e.g.
  * a Postgres connection error often includes the host/port/role in
@@ -272,10 +273,39 @@ function classifyError(err: unknown, defaultCode: string): string {
     return defaultCode;
 }
 
+/**
+ * Whether the shared database client loaded. A module that failed once can come
+ * back empty the next time instead of failing again, so its content is checked.
+ */
+async function appClientLoads(): Promise<boolean> {
+    try {
+        const app = await import('@/lib/prisma');
+        return typeof app.prisma?.$queryRaw === 'function';
+    } catch (err) {
+        logger.error('readyz: the app database client failed to load', {
+            component: 'readyz',
+            error: err instanceof Error ? err.message : String(err),
+        });
+        return false;
+    }
+}
+
 async function checkDatabase(): Promise<CheckResult> {
     const start = Date.now();
     try {
         await withTimeout(prisma.$queryRaw`SELECT 1`, CHECK_TIMEOUT_MS, 'database');
+        // The probe has its own client, so the line above says nothing about
+        // the one every page uses. On 2026-12-27 that one failed to load while
+        // this endpoint said ready (#4017). Loaded here rather than imported at
+        // the top: a client that fails to load must be reported, not take the
+        // probe down with it.
+        if (!(await appClientLoads())) {
+            return {
+                status: 'error',
+                latencyMs: Date.now() - start,
+                error: 'App client failed to load',
+            };
+        }
         return { status: 'ok', latencyMs: Date.now() - start };
     } catch (err) {
         return {

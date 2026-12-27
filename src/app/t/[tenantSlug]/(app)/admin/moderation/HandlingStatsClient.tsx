@@ -45,6 +45,7 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { Heading } from '@/components/ui/typography';
+import { Explained } from '@/components/ui/explained';
 import { apiPost } from '@/lib/api-client';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
@@ -201,13 +202,17 @@ export function HandlingStatsClient() {
             </div>
 
             <div className="rounded-lg border border-border-subtle p-default space-y-default">
-                <Heading level={2}>{t('statements.title')}</Heading>
                 {/*
                   * The heading and this sentence both say EXIST-AND-UNSENT
                   * rather than "unexplained", because nothing answers which
                   * decisions produced no statement at all.
                   */}
-                <p className="text-content-muted">{t('statements.intro')}</p>
+                <Explained
+                    title={<Heading level={2}>{t('statements.title')}</Heading>}
+                    name={t('statements.title')}
+                >
+                    {t('statements.intro')}
+                </Explained>
 
                 {queue.isLoading ? <Skeleton className="h-16" /> : null}
                 {queue.error && rows.length === 0 ? (
@@ -228,8 +233,12 @@ export function HandlingStatsClient() {
                     ))}
                 </div>
 
-                <Heading level={3}>{t('statements.queueTitle')}</Heading>
-                <p className="text-content-muted">{t('statements.queueIntro')}</p>
+                <Explained
+                    title={<Heading level={3}>{t('statements.queueTitle')}</Heading>}
+                    name={t('statements.queueTitle')}
+                >
+                    {t('statements.queueIntro')}
+                </Explained>
                 <FormField label={t('statements.actionIdLabel')} required>
                     <Input value={actionId} onChange={(e) => setActionId(e.target.value)} />
                 </FormField>

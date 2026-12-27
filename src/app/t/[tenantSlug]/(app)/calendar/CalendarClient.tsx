@@ -44,6 +44,7 @@ import type {
     CalendarResponse,
 } from '@/app-layer/schemas/calendar.schemas';
 import { Heading } from '@/components/ui/typography';
+import { Explained } from '@/components/ui/explained';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { useLocale, useTranslations } from 'next-intl';
 import { monthGridRange, startOfUtcMonth } from './range';
@@ -235,13 +236,17 @@ export function CalendarClient({
                         ]}
                         className="mb-1"
                     />
-                    <Heading level={1} className="flex items-center gap-tight">
-                        <CalIcon className="size-6 text-content-muted" aria-hidden="true" />
-                        {t('title')}
-                    </Heading>
-                    <p className="text-sm text-content-muted mt-1">
+                    <Explained
+                        title={
+                            <Heading level={1} className="flex items-center gap-tight">
+                                <CalIcon className="size-6 text-content-muted" aria-hidden="true" />
+                                {t('title')}
+                            </Heading>
+                        }
+                        name={t('title')}
+                    >
                         {t('description')}
-                    </p>
+                    </Explained>
                 </div>
                 <div className="flex items-center gap-tight flex-wrap">
                     {/* The only create affordance used to be an undiscoverable

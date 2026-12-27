@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 
 import { usePushAlerts } from '@/components/pwa/use-push-alerts';
 import { Button } from '@/components/ui/button';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 
 /**
@@ -50,12 +51,16 @@ export function PushAlertsCard({
 
     return (
         <div className="mt-6 space-y-default rounded-lg border border-border-subtle bg-bg-default p-default">
-            <div className="space-y-1">
-                <Heading level={2} className="text-sm">
-                    {t('title')}
-                </Heading>
-                <p className="text-xs text-content-muted">{t('description')}</p>
-            </div>
+            <Explained
+                title={
+                    <Heading level={2} className="text-sm">
+                        {t('title')}
+                    </Heading>
+                }
+                name={t('title')}
+            >
+                {t('description')}
+            </Explained>
             {status && (
                 <p role="status" className="text-sm text-content-default">
                     {status}

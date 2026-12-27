@@ -11,6 +11,7 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { Heading } from '@/components/ui/typography';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { cardVariants } from '@/components/ui/card-variants';
+import { Explained } from '@/components/ui/explained';
 import { cn } from '@/lib/cn';
 
 export const dynamic = 'force-dynamic';
@@ -84,19 +85,8 @@ export default async function RbacPage({
                     ]}
                     className="mb-1"
                 />
-                <Heading level={1}>{t('heading')}</Heading>
-                <p className="text-sm text-content-muted mt-1">
-                    {t.rich('matrixFor', {
-                        name: tenantCtx.tenant.name,
-                        b: (chunks) => <span className="text-content-emphasis font-medium">{chunks}</span>,
-                    })}{' '}
-                    {t('yourRole')} <StatusBadge variant="info">{tenantCtx.role}</StatusBadge>
-                </p>
-            </div>
-
-            {/* Members live at /admin/members — see the note above. */}
-            <section>
-                <p className="text-sm text-content-muted">
+                {/* Members live at /admin/members — see the note above. */}
+                <Explained title={<Heading level={1}>{t('heading')}</Heading>} name={t('heading')}>
                     {t.rich('membersMovedNotice', {
                         link: (chunks) => (
                             <Link
@@ -107,8 +97,15 @@ export default async function RbacPage({
                             </Link>
                         ),
                     })}
+                </Explained>
+                <p className="text-sm text-content-muted mt-1">
+                    {t.rich('matrixFor', {
+                        name: tenantCtx.tenant.name,
+                        b: (chunks) => <span className="text-content-emphasis font-medium">{chunks}</span>,
+                    })}{' '}
+                    {t('yourRole')} <StatusBadge variant="info">{tenantCtx.role}</StatusBadge>
                 </p>
-            </section>
+            </div>
 
             {/* Permission Matrix */}
             <section>

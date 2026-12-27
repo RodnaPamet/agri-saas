@@ -94,7 +94,11 @@ beforeAll(async () => {
             incurredOn: new Date('2026-12-03T00:00:00.000Z'),
         },
     });
-    await prisma.location.create({ data: { tenantId: TENANT, name: `${TAG} block` } });
+    const block = await prisma.location.create({ data: { tenantId: TENANT, name: `${TAG} block` } });
+    const parcel = await prisma.parcel.create({ data: { tenantId: TENANT, locationId: block.id, name: 'Нива 1' } });
+    await prisma.parcelSoilAnalysis.create({
+        data: { tenantId: TENANT, parcelId: parcel.id, sampledOn: new Date('2026-09-14T00:00:00.000Z'), phKcl: '5.6', phosphorus: '8.4', phosphorusUnit: 'P2O5_MG_100G' },
+    });
     const kilo = await prisma.unit.upsert({ where: { key: 'kg' }, update: {}, create: { key: 'kg', symbol: 'kg', name: 'Kilogram', measure: 'WEIGHT' } });
     const item = await prisma.item.create({ data: { tenantId: TENANT, name: 'Карбамид пробен', category: 'FERTILIZER', defaultUnitId: kilo.id, reorderLevel: '20000' } });
     await prisma.inventoryLot.create({
@@ -122,6 +126,7 @@ afterAll(async () => {
     await prisma.logEntry.deleteMany({ where: { tenantId: TENANT } });
     await prisma.inventoryLot.deleteMany({ where: { tenantId: TENANT } });
     await prisma.item.deleteMany({ where: { tenantId: TENANT } });
+    await prisma.parcel.deleteMany({ where: { tenantId: TENANT } });
     await prisma.location.deleteMany({ where: { tenantId: TENANT } });
     await prisma.task.deleteMany({ where: { tenantId: TENANT } });
     await prisma.user.deleteMany({ where: { id: userId } });
@@ -142,7 +147,7 @@ describeFn('assistant list tools see a seeded farm', () => {
         expect(listTools.length).toBeGreaterThanOrEqual(5);
     });
 
-    it.each(['list_farm_tasks', 'list_journal_entries', 'list_cost_entries', 'list_blocks', 'list_exchange_listings', 'list_stock'])(
+    it.each(['list_farm_tasks', 'list_journal_entries', 'list_cost_entries', 'list_blocks', 'list_exchange_listings', 'list_stock', 'list_soil_analyses'])(
         '%s returns at least one row',
         async (name) => {
             const tool = ASSISTANT_TOOLS[name];
@@ -168,6 +173,10 @@ describeFn('assistant list tools see a seeded farm', () => {
         expect(await sent('list_farm_tasks')).toMatchObject({ dueOn: '2026-12-10' });
         expect(await sent('list_cost_entries')).toMatchObject({ amount: 123.45, currency: 'EUR', incurredOn: '2026-12-03' });
         expect(await sent('list_stock')).toMatchObject({ product: 'Карбамид пробен', onHand: 18420.55, belowMinimum: true, lastPriceEur: 0.5, valueEur: 9210.28 });
+        expect(await sent('list_soil_analyses')).toMatchObject({
+            sampledOn: '2026-09-14',
+            measured: [{ what: 'pH в KCl', value: 5.6, unit: null }, { what: 'фосфор', value: 8.4, unit: 'P₂O₅, mg/100 g' }],
+        });
         expect(await sent('list_journal_entries')).toMatchObject({ occurredOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
     });
 
@@ -250,6 +259,7 @@ describeFn('assistant list tools see a seeded farm', () => {
             'list_blocks',
             'list_exchange_listings',
             'list_stock',
+            'list_soil_analyses',
             // Covered by its own case above rather than the `it.each`, because
             // its rows are platform-wide and not the seeded farm's.
             'list_promotions',

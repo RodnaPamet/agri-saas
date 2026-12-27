@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 
 import { Card } from '@/components/ui/card';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { Button } from '@/components/ui/button';
 import { ProgressCircle } from '@/components/ui/progress-circle';
@@ -17,7 +18,6 @@ import {
     useTenantHref,
     useTenantApiUrl,
 } from '@/lib/tenant-context-provider';
-import { cn } from '@/lib/cn';
 import {
     firstRunProgress,
     firstRunDismissKey,
@@ -181,9 +181,6 @@ export default function FirstRunCard({
                             <Heading level={2} className="text-base">
                                 {t('onboardingTitle')}
                             </Heading>
-                            <p className="text-sm text-content-muted">
-                                {t('onboardingDesc')}
-                            </p>
                         </div>
                         <Button
                             variant="ghost"
@@ -209,16 +206,17 @@ export default function FirstRunCard({
                                     />
                                 )}
                                 <div className="min-w-0 flex-1">
-                                    <p
-                                        className={cn(
-                                            'text-sm font-medium',
-                                            done && 'text-content-muted line-through',
-                                        )}
-                                    >
-                                        {t(step.labelKey)}
-                                    </p>
-                                    {!done && (
-                                        <p className="text-xs text-content-muted">{t(step.hintKey)}</p>
+                                    {done ? (
+                                        <p className="text-sm font-medium text-content-muted line-through">
+                                            {t(step.labelKey)}
+                                        </p>
+                                    ) : (
+                                        <Explained
+                                            title={<p className="text-sm font-medium">{t(step.labelKey)}</p>}
+                                            name={t(step.labelKey)}
+                                        >
+                                            {t(step.hintKey)}
+                                        </Explained>
                                     )}
                                 </div>
                                 {!done && (

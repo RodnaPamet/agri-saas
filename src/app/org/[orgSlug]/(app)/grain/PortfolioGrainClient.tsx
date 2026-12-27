@@ -12,6 +12,7 @@ import { DataTable, createColumns, TableEmptyState } from '@/components/ui/table
 import { StatusBreakdown, type StatusBreakdownItem } from '@/components/ui/status-breakdown';
 import { EmptyState } from '@/components/ui/empty-state';
 import KpiCard from '@/components/ui/KpiCard';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { withCurrencySymbol } from '@/lib/number-format';
 import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
@@ -412,10 +413,13 @@ export function PortfolioGrainClient({ summary }: Props) {
                                 className="rounded-lg border border-border-default bg-bg-default p-4"
                                 data-testid="org-grain-per-season"
                             >
-                                <Heading level={3}>{t('seasonCoverage')}</Heading>
-                                <p className="text-xs text-content-muted mt-1 mb-3">
+                                <Explained
+                                    title={<Heading level={3}>{t('seasonCoverage')}</Heading>}
+                                    name={t('seasonCoverage')}
+                                    className="mb-3"
+                                >
                                     {t('seasonCoverageNote')}
-                                </p>
+                                </Explained>
                                 <DataTable<PortfolioGrainSeasonRow>
                                     data={perSeason}
                                     mobileFallback="scroll"

@@ -52,6 +52,7 @@
  */
 import { type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
+import { Explained } from '@/components/ui/explained';
 import { Caption, Eyebrow, Heading } from '@/components/ui/typography';
 
 export interface CardHeaderProps {
@@ -64,6 +65,8 @@ export interface CardHeaderProps {
     titleLevel?: 1 | 2 | 3;
     /** Optional muted helper sentence below the title. */
     description?: ReactNode;
+    /** An explanation, folded behind «ⓘ» beside the title. */
+    explains?: ReactNode;
     /** Right-aligned action cluster (overflow menu, refresh, etc.). */
     actions?: ReactNode;
     /** Layout overrides on the outer wrapper. */
@@ -77,10 +80,20 @@ export function CardHeader({
     title,
     titleLevel = 3,
     description,
+    explains,
     actions,
     className,
     'data-testid': dataTestId,
 }: CardHeaderProps) {
+    const heading = (
+        <Heading
+            level={titleLevel}
+            className={cn('text-content-emphasis', eyebrow && 'mt-1')}
+            data-testid="card-header-title"
+        >
+            {title}
+        </Heading>
+    );
     return (
         <header
             className={cn(
@@ -95,16 +108,13 @@ export function CardHeader({
                         {eyebrow}
                     </Eyebrow>
                 )}
-                <Heading
-                    level={titleLevel}
-                    className={cn(
-                        'text-content-emphasis',
-                        eyebrow && 'mt-1',
-                    )}
-                    data-testid="card-header-title"
-                >
-                    {title}
-                </Heading>
+                {explains ? (
+                    <Explained title={heading} name={typeof title === 'string' ? title : undefined}>
+                        {explains}
+                    </Explained>
+                ) : (
+                    heading
+                )}
                 {description !== undefined && description !== null && (
                     <Caption
                         className="mt-1"

@@ -8,6 +8,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { Explained } from '@/components/ui/explained';
 import { Button } from '@/components/ui/button';
 import { cardVariants } from '@/components/ui/card-variants';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
@@ -85,14 +86,19 @@ export function PropertiesSection({
     return (
         <section className={cn(cardVariants(), 'space-y-tight')} id="land-properties">
             <div className="flex flex-wrap items-center justify-between gap-compact">
-                <Heading level={2}>{t('propertiesTitle')}</Heading>
+                <Explained
+                    title={<Heading level={2}>{t('propertiesTitle')}</Heading>}
+                    name={t('propertiesTitle')}
+                    className="min-w-0 grow basis-48"
+                >
+                    {t('propertiesHint')}
+                </Explained>
                 {canWrite ? (
                     <Button variant="secondary" size="sm" icon={<Plus />} onClick={() => setAdding(true)} id="land-property-new">
                         {t('property')}
                     </Button>
                 ) : null}
             </div>
-            <p className="text-sm text-content-muted">{t('propertiesHint')}</p>
             {error ? <p className="text-content-error">{error}</p> : null}
             {visible.length === 0 ? (
                 <p className="text-sm text-content-muted">{t('propertiesEmpty')}</p>

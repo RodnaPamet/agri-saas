@@ -18,6 +18,7 @@ import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
+import { Explained } from '@/components/ui/explained';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { ActionCluster } from '@/components/ui/ActionCluster';
 import { Button } from '@/components/ui/button';
@@ -189,8 +190,9 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
                             ]}
                             className="mb-1"
                         />
-                        <Heading level={1}>{t('title')}</Heading>
-                        <p className="text-sm text-content-muted">{t('description')}</p>
+                        <Explained title={<Heading level={1}>{t('title')}</Heading>} name={t('title')}>
+                            {t('description')}
+                        </Explained>
                         {roll?.truncated ? (
                             <p className="mt-1 text-sm text-content-warning" id="rent-year-truncated">
                                 {t('truncated', { count: roll.leaseCap })}
@@ -320,7 +322,7 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
                             </div>
                         </dl>
                     ) : null}
-                    {roll && roll.owners.length > 0 ? <p className="shrink-0 text-xs text-content-muted">{t('paidNote')}</p> : null}
+                    {roll && roll.owners.length > 0 ? <Explained className="shrink-0">{t('paidNote')}</Explained> : null}
                     {roll && roll.unresolved.length > 0 ? (
                         <section className="shrink-0 space-y-tight" id="rent-year-unresolved">
                             <Heading level={3}>{t('unresolvedTitle')}</Heading>

@@ -212,7 +212,6 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                     ]}
                 />
                 <Heading level={1}>{t('title')}</Heading>
-                <p className="text-content-muted">{t('subtitle')}</p>
             </ListPageShell.Header>
 
             <ListPageShell.Body>

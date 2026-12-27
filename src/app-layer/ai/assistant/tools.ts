@@ -82,6 +82,7 @@ import {
 } from '@/app-layer/usecases/assistant-conversations-control';
 import { listLogEntriesPaginated } from '@/app-layer/usecases/journal';
 import { listTasks } from '@/app-layer/usecases/task';
+import { unusualDose } from '@/app-layer/usecases/usual-dose';
 import { getSoilSection } from '@/app-layer/usecases/knowledge';
 import { SOIL_SECTION_IDS, soilLanguage } from '@/lib/knowledge/soil-guide';
 import type { RequestContext } from '@/app-layer/types';
@@ -113,6 +114,7 @@ import {
 import { dayKeyInTz, FARM_TIME_ZONE, farmDayRange } from '@/lib/calendar-day-key';
 import { PERSON_NOTE, resolvePerson } from './people';
 import { oneCropProblem, resolveOneParcel, resolvePlace } from './place';
+import { soilAnalysesFor } from './soil';
 import { ON_SCREEN_ARG, type OpenRecord } from './open-record';
 import { openTaskById, resolveOpenTask } from './task-words';
 import { buildDiaryOffers, DiaryDocumentOfferSchema, OfferDiaryDocumentArgs, type DiaryDocumentOffer } from './documents';
@@ -665,6 +667,8 @@ const ProposeStockReceiptToolArgs = ProposeStockReceiptArgs.extend({ newProduct:
 const ListStockArgs = z
     .object({ name: z.string().trim().min(1).max(120).optional(), belowMinimum: z.literal(true).optional() })
     .strict();
+const ListSoilAnalysesArgs = z.object({ place: z.string().trim().min(1).max(120).optional() }).strict();
+
 const ListBlocksArgs = z.object({
     kinds: z.array(z.nativeEnum(LocationKind)).max(3).optional(),
     statuses: z.array(z.nativeEnum(LocationStatus)).max(2).optional(),
@@ -1731,6 +1735,30 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             };
         },
     },
+    list_soil_analyses: {
+        keyScopes: ['agro'],
+        farmData: true,
+        def: {
+            name: 'list_soil_analyses',
+            description:
+                'What the LABORATORY measured in the farm\'s own soil («Почвен анализ»): pH, humus, nitrogen, phosphorus '
+                + 'and potassium by parcel, each with its unit and the day of the sample. Use it for «какво е pH на Юг 1», '
+                + '«къде калият е нисък», «кога съм правил почвен анализ». Without `place`: the newest of every parcel '
+                + 'that has one. With it: all of that field\'s, newest first. Give a figure with its unit as it is here '
+                + 'and never convert it or compare two with different units. No rows means the farm has recorded none: '
+                + 'say so, and do not answer from the soil maps instead. It gives no fertiliser doses; do not work '
+                + 'any out from it.',
+            parameters: {
+                type: 'object',
+                properties: { place: { type: 'string', description: 'A parcel or a block, in the person\'s own words. Omit for the whole farm.' } },
+                additionalProperties: false,
+            },
+        },
+        args: ListSoilAnalysesArgs,
+        isPartial: (r) => (r as { hasMore?: boolean }).hasMore === true,
+        link: { template: '/parcels/[parcelId]', idField: 'parcelId', labelField: 'parcel' },
+        run: (ctx, args) => soilAnalysesFor(ctx, ListSoilAnalysesArgs.parse(args).place),
+    },
     parcel_risk_trend: {
         keyScopes: ['agro'],
         farmData: true,
@@ -2157,7 +2185,9 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'against goes in targetNote when it was said; when it was not, do NOT ask: the form '
                 + 'opens with it empty, the result lists it in `leftEmpty`, and you ask the person in '
                 + 'your one sentence to fill it in before saving. Keep the product '
-                + 'name exactly as the person wrote it, even if it looks misspelt.',
+                + 'name exactly as the person wrote it, even if it looks misspelt. When the result has '
+                + '`doseToConfirm`, the dose is many times away from what this farm uses: ask which is right, '
+                + 'naming both.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -2194,6 +2224,12 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                         description: 'The dose unit as said, e.g. «л/дка», «кг/дка». A dose with no area is '
                             + 'per decare, as Bulgarian farmers mean it: «10 мл» is «мл/дка», «3,5 гр» is «г/дка».',
                     },
+                    doseConfirmed: {
+                        type: 'boolean',
+                        enum: [true],
+                        description: 'Only after the result had `doseToConfirm`, you asked, and the person said that this '
+                            + 'dose is right. Never on your own.',
+                    },
                 },
                 additionalProperties: false,
             },
@@ -2207,11 +2243,12 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             // policy that matters is the one on the route the PERSON posts to.
             // Typed by hand for `TreatmentDraftView`'s reason: the lifted
             // production shape infers as `unknown` per key.
-            const { blockName, parcelNumbers, crop, doseUnit, ...fields } = ProposeTreatmentToolArgs.parse(args) as {
+            const { blockName, parcelNumbers, crop, doseUnit, doseConfirmed, ...fields } = ProposeTreatmentToolArgs.parse(args) as {
                 blockName?: string;
                 parcelNumbers?: string[];
                 crop?: string;
                 doseUnit?: string;
+                doseConfirmed?: boolean;
             } & Record<string, unknown>;
             const place = await resolvePlace(ctx, { block: blockName, parcels: parcelNumbers, crop });
             const cropProblem = oneCropProblem(place.parcels);
@@ -2229,6 +2266,17 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                     prepared: false,
                     missing,
                     unresolved,
+                    understood: { ...fields, fields: place.parcels.map((p) => p.label) },
+                };
+            }
+            const product = fields.productName ?? fields.fertilizerName;
+            const strange = doseConfirmed || typeof product !== 'string' || typeof fields.doseValue !== 'number' || !doseUnit
+                ? null
+                : await unusualDose(ctx, { product, value: fields.doseValue, unit: doseUnit });
+            if (strange) {
+                return {
+                    prepared: false,
+                    doseToConfirm: { said: `${fields.doseValue} ${doseUnit}`, usual: strange.usual, on: strange.on },
                     understood: { ...fields, fields: place.parcels.map((p) => p.label) },
                 };
             }

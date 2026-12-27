@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 
 import { useToast } from '@/components/ui/hooks';
 import { ToggleGroup } from '@/components/ui/toggle-group';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { apiPut } from '@/lib/api-client';
 
@@ -60,12 +61,19 @@ export function NotificationPreferencesCard({
 
     return (
         <div className="mt-6 space-y-default rounded-lg border border-border-subtle bg-bg-default p-default">
-            <div className="space-y-1">
-                <Heading level={2} className="text-sm">
-                    {t('title')}
-                </Heading>
-                <p className="text-xs text-content-muted">{t('description')}</p>
-            </div>
+            <Explained
+                title={
+                    <Heading level={2} className="text-sm">
+                        {t('title')}
+                    </Heading>
+                }
+                name={t('title')}
+            >
+                <div className="space-y-compact">
+                    <p>{t('description')}</p>
+                    <p>{t('emails')}</p>
+                </div>
+            </Explained>
             <ul className="space-y-default">
                 {initial.map((f) => (
                     <li key={f.farmId} className="space-y-tight">
@@ -81,6 +89,7 @@ export function NotificationPreferencesCard({
                     </li>
                 ))}
             </ul>
+            {/* In sight: a choice saves at once, and one of them holds back warnings. */}
             <dl className="space-y-compact text-xs text-content-muted">
                 {CHOICES.map(([value, label, help]) => (
                     <div key={value}>
@@ -89,10 +98,7 @@ export function NotificationPreferencesCard({
                     </div>
                 ))}
             </dl>
-            <div className="space-y-tight text-xs text-content-muted">
-                {initial.length > 1 && <p>{t('severalFarms')}</p>}
-                <p>{t('emails')}</p>
-            </div>
+            {initial.length > 1 && <p className="text-xs text-content-muted">{t('severalFarms')}</p>}
         </div>
     );
 }

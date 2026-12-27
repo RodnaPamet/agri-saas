@@ -193,7 +193,6 @@ export function PromotionImageField({
                     if (f) void pick(f);
                 }}
             />
-            <p className="text-xs text-content-muted">{t('imageHint')}</p>
             {error && (
                 <p role="alert" className="text-xs text-content-error">
                     {error}

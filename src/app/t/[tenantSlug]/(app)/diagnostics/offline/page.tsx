@@ -59,6 +59,7 @@ import {
 import { getOutboxSnapshot, refreshOutboxState, type OutboxSnapshot } from '@/lib/offline/outbox-state';
 import { isIos, isStandalone } from '@/lib/pwa/display-mode';
 import { Button } from '@/components/ui/button';
+import { Explained } from '@/components/ui/explained';
 import { Eyebrow, Heading } from '@/components/ui/typography';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { useParams } from 'next/navigation';
@@ -220,11 +221,29 @@ function mb(n: number | undefined): string {
     return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function Row({ label, value, hint }: { label: string; value: React.ReactNode; hint?: string }) {
+/** `hint` stays in sight; `explains` is what the figure means, behind «ⓘ». */
+function Row({
+    label,
+    value,
+    hint,
+    explains,
+}: {
+    label: string;
+    value: React.ReactNode;
+    hint?: string;
+    explains?: string;
+}) {
+    const name = <span className="font-mono text-sm text-content-default">{label}</span>;
     return (
         <div className="flex flex-col gap-tight border-b border-border-subtle py-compact sm:flex-row sm:items-baseline sm:justify-between">
             <div className="flex flex-col">
-                <span className="font-mono text-sm text-content-default">{label}</span>
+                {explains ? (
+                    <Explained title={name} name={label}>
+                        {explains}
+                    </Explained>
+                ) : (
+                    name
+                )}
                 {hint ? <span className="text-xs text-content-muted">{hint}</span> : null}
             </div>
             <span className="font-mono text-sm text-content-default sm:text-right">{value}</span>
@@ -232,12 +251,29 @@ function Row({ label, value, hint }: { label: string; value: React.ReactNode; hi
     );
 }
 
-function Section({ probe, title, children }: { probe: string; title: string; children: React.ReactNode }) {
+function Section({
+    probe,
+    title,
+    explains,
+    children,
+}: {
+    probe: string;
+    title: string;
+    explains?: string;
+    children: React.ReactNode;
+}) {
+    const heading = <Heading level={2}>{title}</Heading>;
     return (
         <section className="space-y-default rounded-lg border border-border-subtle p-default">
             <header className="space-y-tight">
                 <Eyebrow>{probe}</Eyebrow>
-                <Heading level={2}>{title}</Heading>
+                {explains ? (
+                    <Explained title={heading} name={title}>
+                        {explains}
+                    </Explained>
+                ) : (
+                    heading
+                )}
             </header>
             <div>{children}</div>
         </section>
@@ -324,10 +360,9 @@ export default function OfflineDiagnosticsPage() {
                         { label: t('title') },
                     ]}
                 />
-                <Heading level={1}>{t('title')}</Heading>
-                <p className="text-sm text-content-muted">
+                <Explained title={<Heading level={1}>{t('title')}</Heading>} name={t('title')}>
                     {t('intro')}
-                </p>
+                </Explained>
                 <p className="font-mono text-xs text-content-muted">collected {ranAt || '…'}</p>
             </header>
 
@@ -347,7 +382,7 @@ export default function OfflineDiagnosticsPage() {
                 <Row
                     label="displayMode"
                     value={standalone ? 'standalone (installed PWA)' : 'browser tab'}
-                    hint={t('displayModeHint')}
+                    explains={t('displayModeHint')}
                 />
                 <Row label="iOS" value={String(ios)} />
                 <Row
@@ -360,10 +395,11 @@ export default function OfflineDiagnosticsPage() {
                 />
             </Section>
 
-            <Section probe="probe 6 · storage" title={t('durabilityTitle')}>
-                <p className="pb-compact text-xs text-content-muted">
-                    {t('readsNotMeasures', { key: DURABILITY_STORAGE_KEY })}
-                </p>
+            <Section
+                probe="probe 6 · storage"
+                title={t('durabilityTitle')}
+                explains={t('readsNotMeasures', { key: DURABILITY_STORAGE_KEY })}
+            >
                 {verdict ? (
                     <>
                         <Row label="supported" value={String(verdict.supported)} />
@@ -391,7 +427,7 @@ export default function OfflineDiagnosticsPage() {
                         <Row
                             label="controlled"
                             value={String(sw.controlled)}
-                            hint={t('swControlledHint')}
+                            explains={t('swControlledHint')}
                         />
                         <Row label="scope" value={sw.scope ?? '—'} />
                         <Row label="active.state" value={sw.activeState ?? '—'} />
@@ -429,7 +465,7 @@ export default function OfflineDiagnosticsPage() {
                         <Row
                             label="blocked"
                             value={String(outbox.blocked)}
-                            hint={t('blockedHint')}
+                            explains={t('blockedHint')}
                         />
                         <Row
                             label="blocked · auth"
@@ -448,7 +484,7 @@ export default function OfflineDiagnosticsPage() {
                         <Row
                             label="foreign"
                             value={String(outbox.foreign)}
-                            hint={t('foreignHint')}
+                            explains={t('foreignHint')}
                         />
                         <Row label="conflicts" value={String(outbox.conflicts.length)} />
                         <Row label="queueGrowing" value={String(outbox.queueGrowing)} />

@@ -159,6 +159,10 @@ describeFn('СЕУ export — real PostGIS', () => {
         // The square is 0.004° a side: ~445 m north–south, ~325 m east–west here.
         expect(Number(sq.properties.length_m)).toBeGreaterThan(440);
         expect([0, 180]).toContainEqual(Math.round(Number(sq.properties.heading)) % 360);
-        expect(await z.file('README.txt')!.async('string')).toMatch(/15655-19/);
+        const readme = await z.file('README.txt')!.async('string');
+        expect(readme).toMatch(/15655-19/);
+        // An outline is not a command to the machine, and the file says so (#4021).
+        expect(readme).toContain('не спира машината');
+        expect(readme).not.toMatch(/където машината спира|зони за изключване/);
     });
 });

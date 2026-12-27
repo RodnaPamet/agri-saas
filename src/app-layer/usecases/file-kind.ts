@@ -34,6 +34,7 @@ import {
 } from '@/app-layer/ai/file-kind-reader';
 import { deliveryNoteReaderAvailable } from '@/app-layer/ai/delivery-note-reader';
 import { invoiceReaderAvailable } from '@/app-layer/ai/invoice-reader';
+import { soilReportReaderAvailable } from '@/app-layer/ai/soil-report-reader';
 import { photoHintReaderAvailable } from '@/app-layer/ai/photo-hint-availability';
 import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
 import { recordAiUsage } from '@/app-layer/ai/usage';
@@ -72,6 +73,7 @@ async function formsFor(ctx: RequestContext, mimeType: FileKindMedia): Promise<F
     const forms: FileForm[] = [];
     if (ctx.permissions.canWrite && grain && invoiceReaderAvailable()) forms.push('invoice');
     if (ctx.permissions.canWrite && stock && deliveryNoteReaderAvailable()) forms.push('delivery');
+    if (ctx.permissions.canWrite && soilReportReaderAvailable()) forms.push('soil');
     if (isPhoto(mimeType) && hints && photoHintReaderAvailable() && ctx.appPermissions.knowledge.view) {
         forms.push('plant');
     }

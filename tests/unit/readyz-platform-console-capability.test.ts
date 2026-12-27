@@ -33,6 +33,7 @@ const tenantFindUnique = jest.fn();
  * seam being tested: the capability takes its reader as a parameter so it
  * cannot drag `@/lib/prisma` (and `Prisma.dmmf`) into this module graph.
  */
+jest.mock('@/lib/prisma', () => ({ prisma: { $queryRaw: () => undefined } }));
 jest.mock('@prisma/client', () => ({
     PrismaClient: jest.fn().mockImplementation(() => ({
         $queryRaw: jest.fn().mockResolvedValue([{ '?column?': 1 }]),

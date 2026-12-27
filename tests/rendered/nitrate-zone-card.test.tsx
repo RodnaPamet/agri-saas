@@ -70,7 +70,10 @@ describe('NitrateZoneCard', () => {
         show(coverage());
         expect(screen.getByText(COPY.inside)).toBeTruthy();
         expect(screen.getByText(/Северна Зона/)).toBeTruthy();
-        expect(screen.getByText(/РД-900\/21\.10\.2024/)).toBeTruthy();
+        // The order is a source: behind «ⓘ» beside the title.
+        expect(screen.getByText(/РД-900\/21\.10\.2024/)).not.toBeVisible();
+        fireEvent.click(screen.getByRole('button', { name: `About ${COPY.title}` }));
+        expect(screen.getByText(/РД-900\/21\.10\.2024/)).toBeVisible();
     });
 
     it('outside is not a pass — neutral, and reminds that ДЗЕС still applies', () => {
@@ -116,7 +119,7 @@ describe('NitrateZoneCard', () => {
 
     it('an expired designation is called out', () => {
         show(coverage({ designation: { orderRef: 'РД-900/21.10.2024', validUntil: '2028-10-21T00:00:00.000Z', expired: true } }));
-        expect(screen.getByText(/Check whether a new order exists/)).toBeTruthy();
+        expect(screen.getByText(/Check whether a new order exists/)).toBeVisible();
         // In the page's language, long form — not the fixed English short one.
         expect(screen.getByText(/21 October 2028/)).toBeTruthy();
     });

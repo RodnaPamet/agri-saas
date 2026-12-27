@@ -27,7 +27,6 @@ export default function OnboardingBanner() {
                 </div>
                 <div className="flex-1 min-w-0">
                     <Heading level={3}>{t('bannerTitle')}</Heading>
-                    <p className="text-xs text-content-muted mt-0.5">{t('bannerDesc')}</p>
                 </div>
                 <Link href={tenantHref('/onboarding')} className={buttonVariants({ variant: 'primary', size: 'sm', className: 'flex-shrink-0' })} data-testid="onboarding-cta">
                     <Sparkles className="w-3.5 h-3.5" /> {t('continueSetup')}

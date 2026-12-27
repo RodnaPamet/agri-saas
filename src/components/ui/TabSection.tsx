@@ -36,6 +36,7 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
 
+import { Explained } from "@/components/ui/explained";
 import { Heading } from "./typography";
 
 export interface TabSectionProps {
@@ -50,6 +51,8 @@ export interface TabSectionProps {
      * copy. Ignored when `title` is omitted.
      */
     description?: React.ReactNode;
+    /** An explanation, folded behind «ⓘ» beside the title. */
+    explains?: React.ReactNode;
     /**
      * Right-aligned action cluster on the title row. Typically a
      * single primary action button or 1 secondary + overflow menu.
@@ -66,12 +69,18 @@ export interface TabSectionProps {
 export function TabSection({
     title,
     description,
+    explains,
     actions,
     children,
     className,
     "data-testid": dataTestId,
 }: TabSectionProps) {
     const hasHeader = title || actions;
+    const heading = (
+        <Heading level={2} data-testid="tab-section-title">
+            {title}
+        </Heading>
+    );
     return (
         <section
             className={cn("space-y-section", className)}
@@ -85,12 +94,13 @@ export function TabSection({
                 >
                     {title && (
                         <div className="min-w-0">
-                            <Heading
-                                level={2}
-                                data-testid="tab-section-title"
-                            >
-                                {title}
-                            </Heading>
+                            {explains ? (
+                                <Explained title={heading} name={typeof title === "string" ? title : undefined}>
+                                    {explains}
+                                </Explained>
+                            ) : (
+                                heading
+                            )}
                             {description && (
                                 <p
                                     className="text-sm text-content-muted mt-tight max-w-prose"

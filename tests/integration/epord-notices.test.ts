@@ -65,6 +65,7 @@ describeFn('ЕПОРД notices — real PostGIS', () => {
     const ADMIN_B = makeRequestContext('ADMIN', { tenantId: TENANT_B, userId: USER_ID });
     let fieldId = '';
     let bareId = '';
+    let farId = '';
     const asked: unknown[] = [];
     const deps = {
         now: NOW,
@@ -88,10 +89,17 @@ describeFn('ЕПОРД notices — real PostGIS', () => {
         const loc = await globalPrisma.location.create({ data: { tenantId: TENANT_A, name: 'Loc' } });
         fieldId = randomUUID();
         bareId = randomUUID();
+        farId = randomUUID();
         await globalPrisma.$executeRawUnsafe(
             `INSERT INTO "Parcel" ("id","tenantId","locationId","name","cropType","areaHa","geometry","createdAt","updatedAt")
              VALUES ($1,$2,$3,'Нива 1','Пшеница', 21.6, ST_Multi(ST_MakeEnvelope($4,$5,$6,$7,4326)), NOW(), NOW())`,
             fieldId, TENANT_A, loc.id, W, S, E, N,
+        );
+        // A second field, 8 km east: inside none of the blocks above.
+        await globalPrisma.$executeRawUnsafe(
+            `INSERT INTO "Parcel" ("id","tenantId","locationId","name","cropType","areaHa","geometry","createdAt","updatedAt")
+             VALUES ($1,$2,$3,'Нива 2','Пшеница', 21.6, ST_Multi(ST_MakeEnvelope(24.7,43.4,24.706,43.404,4326)), NOW(), NOW())`,
+            farId, TENANT_A, loc.id,
         );
         await globalPrisma.$executeRawUnsafe(
             `INSERT INTO "Parcel" ("id","tenantId","locationId","name","areaHa","createdAt","updatedAt")
@@ -143,6 +151,36 @@ describeFn('ЕПОРД notices — real PostGIS', () => {
         expect(p.blocks).toEqual([]);
         expect(p.blocksUnavailable).toBe(true);
         await expect(createEpordNotice(ADMIN_A, input(), failing)).rejects.toMatchObject({ code: 'EPORD_BLOCKS_UNAVAILABLE' });
+    });
+
+    it('refuses to keep a notice when МЗХ answered for only some of the parcels', async () => {
+        const before = await globalPrisma.epordNotice.count({ where: { tenantId: TENANT_A } });
+        // The west parcel's lookup fails, the main field's is complete.
+        const partial = {
+            now: NOW,
+            fetchBlocks: async (_ctx: unknown, bbox: { west: number }) => {
+                if (bbox.west > 24.65) throw new Error('upstream 503');
+                return BLOCKS;
+            },
+        } as never;
+        const two = { ...input(), parcelIds: [fieldId, farId] };
+        const p = await previewEpordNotice(ADMIN_A, two, partial);
+        expect(p.blocks).toHaveLength(2);
+        expect(p.blocksUnavailable).toBe(true);
+        // Not read is not the same as "in no block".
+        expect(p.outsideBlocks).toEqual([]);
+        await expect(createEpordNotice(ADMIN_A, two, partial)).rejects.toMatchObject({ code: 'EPORD_BLOCKS_UNAVAILABLE' });
+        const cut = { now: NOW, fetchBlocks: async () => ({ ...BLOCKS, truncated: true }) } as never;
+        await expect(createEpordNotice(ADMIN_A, input(), cut)).rejects.toMatchObject({ code: 'EPORD_BLOCKS_UNAVAILABLE' });
+        expect(await globalPrisma.epordNotice.count({ where: { tenantId: TENANT_A } })).toBe(before);
+        expect(await globalPrisma.auditLog.count({ where: { tenantId: TENANT_A, action: 'EPORD_NOTICE_PREPARED' } })).toBe(0);
+    });
+
+    it('names a parcel that lies in no ФБ when МЗХ answered for all of them', async () => {
+        const p = await previewEpordNotice(ADMIN_A, { ...input(), parcelIds: [fieldId, farId] }, deps);
+        expect(p.blocksUnavailable).toBe(false);
+        expect(p.outsideBlocks).toEqual([{ id: farId, name: 'Нива 2' }]);
+        expect(p.unplaced).toEqual([]);
     });
 
     it('keeps the notice, marks one ФБ submitted and back, and lists it', async () => {

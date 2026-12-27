@@ -60,6 +60,12 @@ const StockUsePreviewSchema = z
         after: z.number().nullable().openapi({ description: 'Below zero when there is not enough. Saving is not refused for it.' }),
         unit: z.object({ key: z.string(), symbol: z.string() }).nullable(),
         cost: z.number().nullable().openapi({ description: 'EUR. Null when a part of it has no price; never 0 for that.' }),
+        earlier: z.object({ used: z.number(), cost: z.number().nullable() }).nullable().openapi({
+            description: 'With `correcting`: what the treatment has taken of this product so far, in `unit`. `before` is the store as it is now, and `after` has this given back.',
+        }),
+        returned: z.array(z.object({ product: z.string(), quantity: z.number(), unit: z.object({ key: z.string(), symbol: z.string() }) })).openapi({
+            description: 'With `correcting`: what goes back and is not replaced, as the product recorded by mistake.',
+        }),
     })
     .openapi('StockUsePreview');
 
@@ -237,7 +243,8 @@ export function registerCatalogPaths(registry: OpenAPIRegistry): void {
         description:
             'For the last step before a treatment is saved: how much of the product it would take, what is on hand '
             + 'before and after, and what it costs. Read and not reserved; saving decides again by the same rule. '
-            + '`DIARY_OFF` and `MODULE_OFF`: this farm does not deduct, so show nothing. For writers.',
+            + '`DIARY_OFF` and `MODULE_OFF`: this farm does not deduct, so show nothing. For writers.\n\n'
+            + 'Before a CORRECTION is saved, send its handle as `correcting`: what the treatment has taken goes back first.',
         tags: ['Catalog'],
         params: ItemParams,
         query: StockUsePreviewQuerySchema,

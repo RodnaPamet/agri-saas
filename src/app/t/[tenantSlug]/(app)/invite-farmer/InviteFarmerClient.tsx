@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { ShareKitPanel } from '@/components/share/ShareKitPanel';
 import { Card } from '@/components/ui/card';
+import { Explained } from '@/components/ui/explained';
 import { FormField } from '@/components/ui/form-field';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { Textarea } from '@/components/ui/textarea';
@@ -84,6 +85,10 @@ export function InviteFarmerClient({
     }, []);
 
     const url = state.kind === 'ready' ? state.referral.url : null;
+    const counts =
+        state.kind === 'ready'
+            ? t('counts', { opened: state.referral.opened, registered: state.referral.registered })
+            : undefined;
     // An emptied message falls back to the default rather than sharing a bare
     // url with no word of explanation.
     const kit = useMemo(
@@ -100,8 +105,9 @@ export function InviteFarmerClient({
                         { label: t('title') },
                     ]}
                 />
-                <Heading level={1}>{t('title')}</Heading>
-                <p className="text-content-muted">{t('lead')}</p>
+                <Explained title={<Heading level={1}>{t('title')}</Heading>} name={t('title')}>
+                    {t('lead')}
+                </Explained>
                 <p className="text-content-muted" id="invite-farmer-own-farm">
                     {t('ownFarm')}
                 </p>
@@ -113,7 +119,7 @@ export function InviteFarmerClient({
 
             {state.kind === 'ready' && kit && (
                 <Card className="space-y-default p-6">
-                    <FormField label={t('messageLabel')} description={t('messageHint')}>
+                    <FormField label={t('messageLabel')} explains={t('messageHint')}>
                         <Textarea
                             id="invite-farmer-message"
                             value={message}
@@ -142,12 +148,16 @@ export function InviteFarmerClient({
                             recordUsageEvent(tenantSlug, SHARE_EVENT_NAMES.referral[channel]);
                         }}
                     />
-                    <p className="text-content-muted" id="invite-farmer-counts">
-                        {t('counts', {
-                            opened: state.referral.opened,
-                            registered: state.referral.registered,
-                        })}
-                    </p>
+                    <Explained
+                        title={
+                            <p className="text-content-muted" id="invite-farmer-counts">
+                                {counts}
+                            </p>
+                        }
+                        name={counts}
+                    >
+                        {t('countsPrivacy')}
+                    </Explained>
                     {state.referral.farms.length > 0 ? (
                         <ul className="space-y-default" id="invite-farmer-farms">
                             {state.referral.farms.map((farm, i) => (
@@ -157,7 +167,6 @@ export function InviteFarmerClient({
                             ))}
                         </ul>
                     ) : null}
-                    <p className="text-sm text-content-muted">{t('countsPrivacy')}</p>
                 </Card>
             )}
 
