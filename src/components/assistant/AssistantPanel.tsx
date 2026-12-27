@@ -11,7 +11,6 @@
 import { useCallback, useEffect, useId, useRef, useState, useTransition } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Menu } from 'lucide-react';
 import { useAiConsentGate } from '@/components/ai/ai-consent';
 import { useVoiceConsentGate } from '@/components/ai/voice-consent';
 import { AssistantTurnView } from '@/components/assistant/AssistantTurnView';
@@ -26,7 +25,7 @@ import { useTypedOnPage } from '@/components/assistant/use-typed-on-page';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useMediaQuery } from '@/components/ui/hooks';
-import { MicrophoneFill, Paperclip, PaperPlane, Plus, Xmark } from '@/components/ui/icons/nucleo';
+import { Menu, MicrophoneFill, Paperclip, PaperPlane, Plus, Xmark } from '@/components/ui/icons/nucleo';
 import { IconAction } from '@/components/ui/icon-action';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { Sheet } from '@/components/ui/sheet';
