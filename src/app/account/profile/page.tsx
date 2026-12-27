@@ -18,7 +18,9 @@ import { ChannelDigestCard } from './ChannelDigestCard';
 import { NotificationPreferencesCard } from './NotificationPreferencesCard';
 import { PushAlertsCard } from './PushAlertsCard';
 import { AiConsentCard } from './AiConsentCard';
+import { VoiceConsentCard } from './VoiceConsentCard';
 import { AI_CONSENT_SELECT, aiConsentState } from '@/lib/legal/ai-consent';
+import { readVoiceConsent, voiceConsentState } from '@/lib/legal/voice-consent';
 
 /**
  * Account → Profile. Avatar roadmap P3 — the first home for the
@@ -67,6 +69,9 @@ export default async function AccountProfilePage() {
         select: AI_CONSENT_SELECT,
     });
     const aiState = aiConsentState(aiConsentRow);
+    // Shown while the voice exists for this person, and always to one who agreed.
+    const voiceState = voiceConsentState(await readVoiceConsent(session.user.id));
+    const voiceShown = voiceState.consentedAt !== null || (await isFeatureEnabled('assistant.voice', session.user.id));
 
     return (
         <div className="w-full max-w-md">
@@ -112,6 +117,9 @@ export default async function AccountProfilePage() {
                     provider={aiState.provider}
                     currentVersion={aiState.currentVersion}
                 />
+                {voiceShown && (
+                    <VoiceConsentCard initialConsentedAt={voiceState.consentedAt} currentVersion={voiceState.currentVersion} />
+                )}
 
                 {/* The way to the deletion screen, so a person looking for it
                     where their name and photo live can find it (owner decision

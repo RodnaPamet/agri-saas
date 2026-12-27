@@ -7363,6 +7363,20 @@
         "recSeedSaving": "Collect seed for sowing.",
         "recWinterPruning": "Winter pruning."
     },
+    "voiceConsent": {
+        "title": "Dictation and voice",
+        "lead": "Your voice is turned into text, which goes to Agrent as your question. Nothing is saved without you.",
+        "recording": "The recording goes to Google and is processed in the European Union.",
+        "names": "If the assistant sees the farm’s data, the names of the blocks, parcels, products, crops and people go with it, so they are heard right.",
+        "answers": "If the farm turns the AI voice on, the text of the answers you hear goes to Google too.",
+        "notKept": "Agrent keeps neither the sound nor those names.",
+        "change": "You can withdraw your agreement at any time in your profile.",
+        "agree": "I agree",
+        "switch": "Voice dictation",
+        "on": "You agreed on {date}.",
+        "off": "Off. Your voice is not sent anywhere.",
+        "saveFailed": "The setting was not saved. Try again."
+    },
     "aiConsent": {
         "dialog": {
             "title": "Use the AI features?",
@@ -7435,7 +7449,7 @@
         "aiIntro": "Some features use artificial intelligence: the Agrent assistant, the knowledge-base answers, the photo hint, telling what an attached file is, invoice and delivery note scanning, warning explanations and the field briefing. Before you use one for the first time we ask whether you agree, with two separate settings that stay off until you turn them on; until you agree, the AI features stay off for you and everything else works.",
         "aiSent": "When you use one, only the following is sent to our AI provider, Anthropic (United States): your current question to the Agrent assistant, your question to the knowledge base together with excerpts from the shared catalogue's articles we search for the answer, the photo (without location data), a file you attached to a question, to tell what it is, the invoice, the delivery note, or — for a warning explanation — the block's crops, the weather of the last few days and the forecast for today and tomorrow, the hours still suitable for spraying, and the warning itself with its reasons. Anthropic processes it on our behalf under a data processing agreement. Nothing is sent until you agree.",
         "aiTraining": "Under Anthropic’s commercial terms, it may not use this data to train its models. It keeps it only for the limited period set out in its data processing terms.",
-        "aiVoice": "Dictation and voice (in the phone app, where it is on): if you choose to speak instead of typing, the recording is sent to Google (Speech-to-Text) to be turned into text, and is processed in the European Union. If you have also turned on the second setting, the names of the farm’s blocks, parcels, products, crops and people go with it, so they are heard right. Agrent keeps neither the recording nor those names, only the number of seconds. If the farm turns the AI voice on (it is off until an owner or administrator turns it on), the text of the answer you hear is also sent to Google (Text-to-Speech) in the European Union to be read aloud. Agrent does not keep the sound. We ask you separately before the first use, and the owner can turn both off for the whole farm. You can withdraw your agreement at any time in your profile.",
+        "aiVoice": "Dictation and voice (where they are on): if you choose to speak instead of typing, the recording is sent to Google (Speech-to-Text) to be turned into text, and is processed in the European Union. If you have also turned on the second setting, the names of the farm’s blocks, parcels, products, crops and people go with it, so they are heard right. Agrent keeps neither the recording nor those names, only the number of seconds. If the farm turns the AI voice on (it is off until an owner or administrator turns it on), the text of the answer you hear is also sent to Google (Text-to-Speech) in the European Union to be read aloud. Agrent does not keep the sound. We ask you separately before the first use, and the owner can turn both off for the whole farm. You can withdraw your agreement at any time in your profile.",
         "aiExtra": "The second setting, “Let the assistant see the farm's data”, lets the Agrent assistant read the farm's records — diary, tasks, costs, blocks and stores, the products in “Inventory” (in the phone app: “Склад”) with their quantities and prices, the names of the machines, documents, contracts and other records it opens or fills in at your request, the “Calculator” figures (the quantity and value of grain in store, the value of standing crops, costs, the break-even price, the prices used and the net result), listings in “Exchange” and field risks — and send Anthropic what it reads, together with your earlier conversations with the assistant, the notes it remembers about you and the screen you are on; to build the notes, the assistant also automatically sends your messages from finished conversations, including ones from before you turned this setting on; with it, the knowledge base also searches your farm's own articles and sends Anthropic excerpts of them with your question, and the field briefing is made automatically when you open “Board” (in the phone app: “Дом”) and sends the names, crops and areas of your blocks, the satellite readings, the yields, the number of tasks and diary entries, and matching knowledge-base articles. While it is off, the assistant receives only your current question, does not remember earlier ones, even in the same conversation, extracts no notes from your conversations, and no field briefing is made. The setting is personal: it applies only to you, and a colleague on the farm can turn it on for themselves.",
         "aiWithdraw": "You can change either setting at any time in your profile, under “Artificial intelligence features”. A change applies from your next request; it does not undo requests already sent.",
         "rightsTitle": "Your rights",
@@ -9622,6 +9636,20 @@
         }
     },
     "assistantPanel": {
+        "voice": {
+            "speak": "Dictate",
+            "listening": "Listening…",
+            "working": "Recognising…",
+            "done": "Done",
+            "cancel": "Discard the recording",
+            "again": "Send again",
+            "failed": {
+                "denied": "The browser has no access to the microphone. Allow it in the settings for this site.",
+                "none": "No microphone was found.",
+                "broken": "The recording did not work. Try again.",
+                "silent": "I did not hear you. Please say it again."
+            }
+        },
         "title": "Agrent",
         "open": "Open Agrent",
         "close": "Close",
