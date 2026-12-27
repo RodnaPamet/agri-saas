@@ -184,8 +184,8 @@ describe('retrieve — hybrid merge', () => {
 
         const out = await retrieve(ctx, { query: 'both', topK: 10 });
         expect(out).toHaveLength(1);
-        // 0.5 (vector) + 0.2 (keyword corroboration floor) = 0.7.
-        expect(out[0].score).toBeCloseTo(0.7, 5);
+        // 0.5 (vector) + 0.05 (every word of the question found) = 0.55.
+        expect(out[0].score).toBeCloseTo(0.55, 5);
     });
 
     it('ranks by score desc and trims to topK', async () => {
@@ -336,7 +336,7 @@ describe('retrieve — degrades to keyword-only when embeddings are unavailable'
         const out = await retrieve(ctx, { query: 'blight' });
 
         expect(out).toEqual([
-            { id: 'k1', source: 'Field journal', sourceType: 'JOURNAL', text: 'blight seen', language: null, score: 0.2 },
+            { id: 'k1', source: 'Field journal', sourceType: 'JOURNAL', text: 'blight seen', language: null, score: 0.05 },
         ]);
         // The vector branch never ran a raw query; the keyword branch did.
         expect(fakeDb.vector).not.toHaveBeenCalled();
@@ -673,8 +673,8 @@ describe('retrieve — tokenised keyword branch', () => {
         ]);
         const out = await retrieve(ctx, { query: 'blight rust', topK: 5, language: null });
         expect(out.map((c) => c.id)).toEqual(['two', 'one']);
-        expect(out[0].score).toBeCloseTo(0.2, 5);
-        expect(out[1].score).toBeCloseTo(0.1, 5);
+        expect(out[0].score).toBeCloseTo(0.05, 5);
+        expect(out[1].score).toBeCloseTo(0.025, 5);
     });
 
     it('bumps a vector hit by the keyword share, not a flat amount', async () => {
@@ -685,7 +685,7 @@ describe('retrieve — tokenised keyword branch', () => {
             { id: 'v', source: 's', sourceType: 'EXTERNAL', text: 'blight', language: null, hits: 1 },
         ]);
         const out = await retrieve(ctx, { query: 'blight rust' });
-        expect(out[0].score).toBeCloseTo(0.6, 5);
+        expect(out[0].score).toBeCloseTo(0.525, 5);
     });
 
     it('a question of stop words reads nothing from the keyword branch — never the whole table', async () => {
