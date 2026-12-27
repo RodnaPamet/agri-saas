@@ -9,6 +9,7 @@ import { BillingEventLog } from './BillingEventLog';
 import { getBillingMode } from '@/lib/billing/entitlements';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { cardVariants } from '@/components/ui/card-variants';
@@ -97,12 +98,6 @@ export default async function BillingPage({
                     className="mb-1"
                 />
                 <Heading level={1}>{t('heading')}</Heading>
-                <p className="text-sm text-content-muted mt-1">
-                    {t.rich('description', {
-                        name: tenantCtx.tenant.name,
-                        b: (chunks) => <span className="text-content-emphasis font-medium">{chunks}</span>,
-                    })}
-                </p>
             </div>
 
             {/* Trial banner */}
@@ -250,11 +245,14 @@ export default async function BillingPage({
             {/* Manage Subscription */}
             {billingMode === 'SAAS' && hasSubscription && (
                 <section>
-                    <Heading level={2} className="mb-4">{t('manageSubscription')}</Heading>
+                    <Explained
+                        title={<Heading level={2}>{t('manageSubscription')}</Heading>}
+                        name={t('manageSubscription')}
+                        className="mb-4"
+                    >
+                        {t('manageSubscriptionBody')}
+                    </Explained>
                     <div className={cardVariants()}>
-                        <p className="text-sm text-content-muted mb-4">
-                            {t('manageSubscriptionBody')}
-                        </p>
                         <BillingActions portal tenantSlug={tenantSlug} />
                     </div>
                 </section>

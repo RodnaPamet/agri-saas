@@ -46,6 +46,7 @@ import { ListPageShell } from '@/components/layout/ListPageShell';
 import { StatusBadge, type StatusBadgeVariant } from '@/components/ui/status-badge';
 import { Heading, Eyebrow } from '@/components/ui/typography';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
+import { Explained } from '@/components/ui/explained';
 import { cn } from '@/lib/cn';
 
 // ─── Types ───
@@ -233,9 +234,17 @@ function RoleForm({
                     />
                 </div>
                 <div>
-                    <label className="text-xs text-content-muted uppercase tracking-wider mb-1 block">
-                        {t('baseRoleLabel')}
-                    </label>
+                    <Explained
+                        className="mb-1"
+                        title={
+                            <label className="text-xs text-content-muted uppercase tracking-wider block">
+                                {t('baseRoleLabel')}
+                            </label>
+                        }
+                        name={t('baseRoleLabel')}
+                    >
+                        {t('baseRoleHint')}
+                    </Explained>
                     <Combobox
                         hideSearch
                         id="role-base-select"
@@ -244,9 +253,6 @@ function RoleForm({
                         options={BASE_ROLE_OPTIONS}
                         matchTriggerWidth
                     />
-                    <p className="text-[10px] text-content-subtle mt-1">
-                        {t('baseRoleHint')}
-                    </p>
                 </div>
             </div>
 

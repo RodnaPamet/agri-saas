@@ -81,6 +81,7 @@
  */
 
 import { useCallback, useMemo } from 'react';
+import { Explained } from '@/components/ui/explained';
 import { useLocalStorage } from '@/components/ui/hooks/use-local-storage';
 import { Combobox } from '@/components/ui/combobox';
 import { cn } from '@/lib/cn';
@@ -375,11 +376,8 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
             // an unnamed money figure is the bug this eyebrow prevents.
             eyebrow={tc(COST_METRIC_LABEL_KEYS[COST_METRICS.GRAIN_NET_WORTH])}
             title={tc('title')}
-            description={
-                data.truncated
-                    ? tc('truncatedWarning')
-                    : `${tc('description')} ${tc('divergenceNote')}`
-            }
+            description={data.truncated ? tc('truncatedWarning') : undefined}
+            explains={`${tc('description')} ${tc('divergenceNote')}`}
             // REPORT-level stamp, so it belongs to the page and not to a
             // commodity: `generatedAt` is identical for every row, whereas
             // `priceObservedAt` below moves with the toggle. Sitting them
@@ -628,7 +626,16 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
                 formatter would render a BGN total with a euro sign. */}
             {showFarmTotal && (
                 <Card as="section" density="compact" className="space-y-default border-border-subtle">
-                    <Heading level={2}>{tc('farmTotalTitle')}</Heading>
+                    {farm.totals.length > 1 ? (
+                        <Explained
+                            title={<Heading level={2}>{tc('farmTotalTitle')}</Heading>}
+                            name={tc('farmTotalTitle')}
+                        >
+                            {tc('farmCurrencyNote')}
+                        </Explained>
+                    ) : (
+                        <Heading level={2}>{tc('farmTotalTitle')}</Heading>
+                    )}
                     <div className="flex flex-wrap gap-section">
                         {farm.totals.map((total) => (
                             <KPIStat
@@ -717,9 +724,6 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
                             )}
                         </dl>
                     ))}
-                    {farm.totals.length > 1 && (
-                        <p className="text-xs text-content-subtle">{tc('farmCurrencyNote')}</p>
-                    )}
                     {farmRefused.length > 0 && (
                         // NEVER silently short. A total missing a commodity
                         // is a different claim from a complete one, and the
@@ -800,11 +804,16 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
                 card, its own metric name, and the note saying so. */}
             {data.cashOut.length > 0 && (
                 <Card as="section" density="compact" className="space-y-default border-border-subtle">
-                    <div className="flex flex-wrap items-baseline gap-default">
-                        <Heading level={3} as="h2" tone="muted">
-                            {tc(COST_METRIC_LABEL_KEYS[COST_METRICS.GRAIN_CASH_OUT])}
-                        </Heading>
-                    </div>
+                    <Explained
+                        title={
+                            <Heading level={3} as="h2" tone="muted">
+                                {tc(COST_METRIC_LABEL_KEYS[COST_METRICS.GRAIN_CASH_OUT])}
+                            </Heading>
+                        }
+                        name={tc(COST_METRIC_LABEL_KEYS[COST_METRICS.GRAIN_CASH_OUT])}
+                    >
+                        {tc('cashOutNote')}
+                    </Explained>
                     <dl className="space-y-tight text-sm">
                         {data.cashOut.map((line) => (
                             // One row PER CURRENCY, never a blended total —
@@ -825,7 +834,6 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
                             </div>
                         ))}
                     </dl>
-                    <p className="text-xs text-content-subtle">{tc('cashOutNote')}</p>
                 </Card>
             )}
 
@@ -1151,16 +1159,18 @@ function CommodityDetailCard({
                     />
                     <CropStockUse byCategory={row.stockUseByCategory} replaced={replaced} />
                     {row.payrollAllocated && (
-                        // An allocation is not a measurement. Said twice —
-                        // badge for the skim, sentence for the reader.
-                        <div className="space-y-tight">
-                            <Badge variant="warning" size="sm">
-                                {tc('payrollAllocatedBadge')}
-                            </Badge>
-                            <p className="text-xs text-content-muted">
-                                {tc('payrollAllocatedNote')}
-                            </p>
-                        </div>
+                        // An allocation is not a measurement. The badge says
+                        // so in sight; the sentence behind it says how.
+                        <Explained
+                            title={
+                                <Badge variant="warning" size="sm">
+                                    {tc('payrollAllocatedBadge')}
+                                </Badge>
+                            }
+                            name={tc('payrollAllocatedBadge')}
+                        >
+                            {tc('payrollAllocatedNote')}
+                        </Explained>
                     )}
                     <UnvaluedNote
                         noUnitCost={row.unvaluedNoUnitCost}
@@ -1206,7 +1216,13 @@ function CommodityDetailCard({
                         decision; showing each figure's own is what makes it
                         legible rather than merely correct. */}
                     <div className="flex flex-wrap items-baseline justify-between gap-tight pb-1 text-sm">
-                        <span className="text-content-muted">{tc('costPerDcaLabel')}</span>
+                        <Explained
+                            title={<span className="text-content-muted">{tc('costPerDcaLabel')}</span>}
+                            name={tc('costPerDcaLabel')}
+                            className="min-w-0 grow basis-48"
+                        >
+                            {tc('costPerDcaHint')}
+                        </Explained>
                         {costPerDcaText == null ? (
                             <span className="text-xs text-content-attention">
                                 {row.perArea.costRefusalCode === 'COST_CURRENCY_MIXED'
@@ -1229,11 +1245,14 @@ function CommodityDetailCard({
                             })}
                         </p>
                     )}
-                    <p className="pb-2 text-xs text-content-subtle">{tc('costPerDcaHint')}</p>
                     <div className="flex flex-wrap items-baseline justify-between gap-tight pb-2 text-sm">
-                        <span className="text-content-muted">
-                            {tc('marginPerDcaLabel')}
-                        </span>
+                        <Explained
+                            title={<span className="text-content-muted">{tc('marginPerDcaLabel')}</span>}
+                            name={tc('marginPerDcaLabel')}
+                            className="min-w-0 grow basis-48"
+                        >
+                            {tc('marginPerDcaHint')}
+                        </Explained>
                         {row.perArea.marginPerDca == null ? (
                             <span className="text-xs text-content-attention">
                                 {tc(marginRefusalCopyKey(row.perArea.marginRefusalCode))}
@@ -1257,9 +1276,6 @@ function CommodityDetailCard({
                             {tc('perAreaPartial')}
                         </p>
                     )}
-                    <p className="pb-2 text-xs text-content-subtle">
-                        {tc('marginPerDcaHint')}
-                    </p>
                     <KPIStat
                         size="md"
                         value={

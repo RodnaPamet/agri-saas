@@ -58,7 +58,7 @@ it('knows boundaries and office files by their type, and asks nobody', async () 
     await act(async () => {
         expect(await at.current.take(new File(['x'], 'poleta.kml'), '')).toBe('boundaries');
     });
-    expect(at.current.attachment?.step).toEqual({ kind: 'blocks', blocks: [{ id: 'loc-1', name: 'Блок 1' }] });
+    expect(at.current.attachment?.step).toEqual({ kind: 'blocks', of: 'boundaries', blocks: [{ id: 'loc-1', name: 'Блок 1' }] });
     // Fields only: a silo and a farmyard are blocks as well.
     expect(calls()).toEqual(['/api/t/acme/locations?kind=FIELD']);
 });
@@ -111,6 +111,24 @@ it('reads a delivery note into goods, with what the paper is missing', async () 
     await act(async () => at.current.choose('delivery'));
     expect(at.current.attachment).toMatchObject({ step: { kind: 'goods', goods: [{ ...goods, inCosts: true }] }, opened: ['delivery:0'] });
     expect(calls().filter((url) => url.endsWith('/note-scan'))).toHaveLength(1);
+});
+
+it('a soil report goes to a parcel the person names, and is not read here', async () => {
+    kind = async () => answers({ kind: 'soil', opens: ['invoice', 'soil', 'document'] });
+    const others = global.fetch;
+    global.fetch = jest.fn(async (url: string) =>
+        url.includes('/parcels?')
+            ? answers({ parcels: [{ id: 'p-1', name: '101', displayName: 'До реката' }, { id: 'p-2', name: '102', displayName: null }] })
+            : others(url),
+    ) as unknown as typeof fetch;
+    const at = hook();
+    await act(async () => void expect(await at.current.take(photo(), '')).toBe('soil'));
+    expect(at.current.attachment?.step).toEqual({ kind: 'blocks', of: 'soil', blocks: [{ id: 'loc-1', name: 'Блок 1' }] });
+    await act(async () => at.current.parcelsOf('loc-1'));
+    expect(at.current.attachment?.step).toEqual({
+        kind: 'parcels', parcels: [{ id: 'p-1', name: 'До реката' }, { id: 'p-2', name: '102' }],
+    });
+    expect(calls().some((url) => url.includes('soil-report-scan'))).toBe(false);
 });
 
 it.each([

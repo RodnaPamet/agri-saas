@@ -29,6 +29,7 @@
 
 import { cn } from "@/lib/cn";
 import * as React from "react";
+import { Explained } from "./explained";
 import { FormDescription } from "./form-description";
 import { InfoTooltip } from "./tooltip";
 
@@ -38,6 +39,8 @@ export interface FieldGroupProps
     title?: React.ReactNode;
     /** Optional muted description below the title. */
     description?: React.ReactNode;
+    /** An explanation, folded behind «ⓘ» beside the title. */
+    explains?: React.ReactNode;
     /**
      * Optional contextual help surfaced via an info icon next to the
      * section heading. Use for non-obvious section semantics (e.g.,
@@ -72,6 +75,7 @@ const FieldGroup = React.forwardRef<HTMLElement, FieldGroupProps>(
         {
             title,
             description,
+            explains,
             hint,
             columns = 1,
             gap = "md",
@@ -86,6 +90,11 @@ const FieldGroup = React.forwardRef<HTMLElement, FieldGroupProps>(
         const hasTitle = Boolean(title);
         const headingId = hasTitle ? `field-group-${autoId}-title` : undefined;
         const Heading = titleAs;
+        const heading = (
+            <Heading id={headingId} className="text-sm font-semibold text-content-emphasis">
+                {title}
+            </Heading>
+        );
 
         return (
             <section
@@ -99,12 +108,13 @@ const FieldGroup = React.forwardRef<HTMLElement, FieldGroupProps>(
                 {hasTitle && (
                     <header className="mb-3">
                         <div className="flex items-center gap-1.5">
-                            <Heading
-                                id={headingId}
-                                className="text-sm font-semibold text-content-emphasis"
-                            >
-                                {title}
-                            </Heading>
+                            {explains ? (
+                                <Explained title={heading} name={typeof title === "string" ? title : undefined}>
+                                    {explains}
+                                </Explained>
+                            ) : (
+                                heading
+                            )}
                             {hint && (
                                 <InfoTooltip
                                     content={hint}

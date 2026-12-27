@@ -43,10 +43,10 @@
  */
 import type { Locale } from '@/lib/i18n/locales';
 import type { RetrievedChunk } from '@/app-layer/ai/rag/retrieve';
-import { isNoSourcesAnswer } from '@/app-layer/ai/rag/build-context';
+import { isNoSourcesAnswer, sayTrailingRefusalAs } from '@/app-layer/ai/rag/build-context';
 import { checkAnswer, type SupportFailure } from './answer-support';
 import { classifyAdvisoryIntent, isHighStakes, type AdvisoryIntent } from './classify-intent';
-import { advisoryDisclaimer, advisoryLocale, safeFallbackAnswer } from './disclaimer';
+import { advisoryDisclaimer, advisoryLocale, notInSourcesAnswer, safeFallbackAnswer } from './disclaimer';
 
 /** The knowledge base's own answer — structurally `AskKnowledgeBaseResult`. */
 export interface KnowledgeAnswer {
@@ -102,8 +102,10 @@ export function guardKnowledgeAnswer(query: string, kb: KnowledgeAnswer): Guarde
     const declined = kb.notInSources === true || (kb.sources.length > 0 && isNoSourcesAnswer(kb.answer));
     if (declined || kb.sources.length === 0) {
         if (highStakes) return refuse(declined ? 'not-in-sources' : 'no-sources');
-        // Passages the model rejected are not sources of anything.
-        return makeGuardedResult({ answer: kb.answer, sources: [], intent, refused: false }, locale);
+        // Passages the model rejected are not sources of anything. The model says it
+        // in English whatever was asked, because code matches that sentence.
+        const answer = isNoSourcesAnswer(kb.answer) ? notInSourcesAnswer(locale) : kb.answer;
+        return makeGuardedResult({ answer, sources: [], intent, refused: false }, locale);
     }
 
     const { stated, failure } = checkAnswer(kb.answer, kb.sources, query);
@@ -111,5 +113,6 @@ export function guardKnowledgeAnswer(query: string, kb: KnowledgeAnswer): Guarde
         return refuse(failure, highStakes ? intent : stated.doses > 0 ? 'dosage' : 'regulatory');
     }
 
-    return makeGuardedResult({ answer: kb.answer, sources: kb.sources, intent, refused: false }, locale);
+    const answer = locale === 'en' ? kb.answer : sayTrailingRefusalAs(kb.answer, notInSourcesAnswer(locale));
+    return makeGuardedResult({ answer, sources: kb.sources, intent, refused: false }, locale);
 }

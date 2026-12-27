@@ -18,6 +18,7 @@ import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { apiPatch, apiDelete } from '@/lib/api-client';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
+import { Explained } from '@/components/ui/explained';
 import { DataTable, createColumns, useColumnsDropdown } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { buttonVariants } from '@/components/ui/button-variants';
@@ -467,8 +468,9 @@ export function RentClient({
                             ]}
                             className="mb-1"
                         />
-                        <Heading level={1}>{t('title')}</Heading>
-                        <p className="text-sm text-content-muted">{t('description')}</p>
+                        <Explained title={<Heading level={1}>{t('title')}</Heading>} name={t('title')}>
+                            {t('description')}
+                        </Explained>
                         {rentRollQ.data?.truncated ? (
                             <p className="mt-1 text-sm text-content-warning" id="rent-truncated-hint">
                                 {t('truncatedHint', { count: rentRollQ.data.leaseCap })}

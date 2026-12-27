@@ -19,6 +19,7 @@ import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter, usePathname } from 'next/navigation';
 import { Heading } from '@/components/ui/typography';
+import { Explained } from '@/components/ui/explained';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -250,8 +251,9 @@ export function ClimateClient({
                 ]}
                 className="mb-1"
             />
-            <Heading level={1}>{t('title')}</Heading>
-            <p className="text-sm text-content-muted">{t('description')}</p>
+            <Explained title={<Heading level={1}>{t('title')}</Heading>} name={t('title')}>
+                {t('description')}
+            </Explained>
         </div>
     );
 

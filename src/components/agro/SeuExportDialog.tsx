@@ -12,6 +12,7 @@ import { useTranslations } from 'next-intl';
 import { useDownloadFanfare } from '@/components/ui/hooks';
 import { Modal } from '@/components/ui/modal';
 import { Heading } from '@/components/ui/typography';
+import { Explained } from '@/components/ui/explained';
 import { MAX_TERMINAL_PACK_PARCELS } from '@/lib/spatial/limits';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
@@ -93,8 +94,12 @@ function SeuExportDialogOpen({ open, setOpen, locationId }: Props) {
                                 large one is fine for a terminal. */}
                             {data.parcels - data.rejected.filter((r) => r.reason === 'invalid-geometry').length > 0 ? (
                                 <section aria-labelledby="seu-export-gps" className="space-y-tight">
-                                    <Heading level={3} id="seu-export-gps" className="text-sm">{t('gpsHeading')}</Heading>
-                                    <p className="text-content-muted">{t('gpsDescription')}</p>
+                                    <Explained
+                                        title={<Heading level={3} id="seu-export-gps" className="text-sm">{t('gpsHeading')}</Heading>}
+                                        name={t('gpsHeading')}
+                                    >
+                                        {t('gpsDescription')}
+                                    </Explained>
                                     {data.parcels > MAX_TERMINAL_PACK_PARCELS ? (
                                         // The server refuses it, and a download link has nowhere to show why.
                                         <p id="terminal-export-too-many" className="text-content-warning">

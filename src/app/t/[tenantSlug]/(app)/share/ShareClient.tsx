@@ -145,7 +145,6 @@ export function ShareClient({
             <div className="space-y-tight">
                 <PageBreadcrumbs items={[{ label: t('title') }]} />
                 <Heading level={1}>{t('title')}</Heading>
-                <p className="text-content-muted">{t('subtitle')}</p>
             </div>
 
             {phase.previewUrl && (

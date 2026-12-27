@@ -9,6 +9,7 @@ import { DataTable, createColumns, TableEmptyState } from '@/components/ui/table
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Button } from '@/components/ui/button';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 
 interface UserRef {
@@ -214,13 +215,17 @@ export function AuditLogTable({ orgSlug, initialRows, initialNextCursor }: Props
             <ListPageShell.Header>
                 <div className="flex items-start justify-between gap-default">
                     <div>
-                        <Heading level={1} className="flex items-center gap-tight">
-                            <ScrollText className="w-5 h-5" aria-hidden="true" />
-                            {t('title')}
-                        </Heading>
-                        <p className="text-sm text-content-muted mt-1">
+                        <Explained
+                            title={
+                                <Heading level={1} className="flex items-center gap-tight">
+                                    <ScrollText className="w-5 h-5" aria-hidden="true" />
+                                    {t('title')}
+                                </Heading>
+                            }
+                            name={t('title')}
+                        >
                             {t('description')}
-                        </p>
+                        </Explained>
                     </div>
                 </div>
             </ListPageShell.Header>

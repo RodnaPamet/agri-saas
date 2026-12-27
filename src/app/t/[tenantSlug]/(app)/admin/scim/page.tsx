@@ -20,6 +20,7 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { Heading } from '@/components/ui/typography';
 import { Card, cardVariants } from '@/components/ui/card';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
+import { Explained } from '@/components/ui/explained';
 
 interface ScimToken {
     id: string;
@@ -132,13 +133,17 @@ export default function ScimAdminPage() {
                         ]}
                         className="mb-1"
                     />
-                    <Heading level={1} className="flex items-center gap-tight">
-                        <CloudCog className="w-6 h-6 text-[var(--brand-default)]" />
-                        {t('heading')}
-                    </Heading>
-                    <p className="text-sm text-content-muted mt-1">
+                    <Explained
+                        title={
+                            <Heading level={1} className="flex items-center gap-tight">
+                                <CloudCog className="w-6 h-6 text-[var(--brand-default)]" />
+                                {t('heading')}
+                            </Heading>
+                        }
+                        name={t('heading')}
+                    >
                         {t('description')}
-                    </p>
+                    </Explained>
                 </div>
                 <div className={`px-3 py-1 rounded-full text-xs font-medium ${
                     activeTokens.length > 0
@@ -152,7 +157,13 @@ export default function ScimAdminPage() {
             {/* Endpoint Info — render the slot eagerly so #scim-endpoint-url
                 is queryable before the GET /admin/scim fetch resolves. */}
             <div className={cardVariants({ density: 'compact' })}>
-                <Heading level={3} className="mb-2">{t('scimEndpoint')}</Heading>
+                <Explained
+                    className="mb-2"
+                    title={<Heading level={3}>{t('scimEndpoint')}</Heading>}
+                    name={t('scimEndpoint')}
+                >
+                    {t('endpointHelp')}
+                </Explained>
                 <div className="flex items-center gap-tight bg-bg-default/50 rounded px-3 py-2">
                     <code
                         className="text-xs text-[var(--brand-muted)] flex-1 select-all min-h-[1.25rem] inline-block"
@@ -169,9 +180,6 @@ export default function ScimAdminPage() {
                     />
                     <ExternalLink className="w-3.5 h-3.5 text-content-subtle" />
                 </div>
-                <p className="text-xs text-content-subtle mt-1">
-                    {t('endpointHelp')}
-                </p>
             </div>
 
             {/* New Token Alert - Only shown once */}
@@ -319,21 +327,25 @@ export default function ScimAdminPage() {
 
             {/* Setup guide */}
             <Card>
-                <Heading level={3} className="mb-3">{t('setupGuide')}</Heading>
-                <ol className="space-y-tight text-xs text-content-muted list-decimal list-inside">
-                    <li>{t('guide1')}</li>
-                    <li>{t('guide2')}</li>
-                    <li>{t.rich('guide3', { strong: (c) => <strong>{c}</strong> })}</li>
-                    <li>{t.rich('guide4', { strong: (c) => <strong>{c}</strong> })}</li>
-                    <li>{t.rich('guide5', { em: (c) => <em>{c}</em> })}</li>
-                    <li>{t('guide6')}</li>
-                </ol>
-                <div className="mt-4 p-3 bg-bg-default/50 rounded text-xs text-content-subtle">
-                    {t.rich('roleMapping', {
-                        strongMuted: (c) => <strong className="text-content-muted">{c}</strong>,
-                        strong: (c) => <strong>{c}</strong>,
-                    })}
-                </div>
+                <Explained
+                    title={<Heading level={3}>{t('setupGuide')}</Heading>}
+                    name={t('setupGuide')}
+                >
+                    <ol className="space-y-tight list-decimal list-inside">
+                        <li>{t('guide1')}</li>
+                        <li>{t('guide2')}</li>
+                        <li>{t.rich('guide3', { strong: (c) => <strong>{c}</strong> })}</li>
+                        <li>{t.rich('guide4', { strong: (c) => <strong>{c}</strong> })}</li>
+                        <li>{t.rich('guide5', { em: (c) => <em>{c}</em> })}</li>
+                        <li>{t('guide6')}</li>
+                    </ol>
+                    <div className="mt-4 p-3 bg-bg-default/50 rounded text-content-subtle">
+                        {t.rich('roleMapping', {
+                            strongMuted: (c) => <strong className="text-content-muted">{c}</strong>,
+                            strong: (c) => <strong>{c}</strong>,
+                        })}
+                    </div>
+                </Explained>
             </Card>
             <ConfirmDialog
                 showModal={tokenIdToRevoke !== null}

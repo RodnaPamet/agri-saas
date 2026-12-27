@@ -449,7 +449,7 @@ function CostsPageInner({
                     { label: t('title') },
                 ],
                 title: t('title'),
-                description: t('description'),
+                explains: t('description'),
                 actions: permissions.canWrite ? (
                     <>
                         <Link href={`/t/${tenantSlug}/tables`} className={buttonVariants({ variant: 'secondary' })}>{tTables('title')}</Link>

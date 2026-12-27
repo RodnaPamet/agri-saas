@@ -15,6 +15,7 @@ import { DataTable, createColumns } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { Heading } from '@/components/ui/typography';
+import { Explained } from '@/components/ui/explained';
 import { Modal } from '@/components/ui/modal';
 import { SeuExportDialog } from '@/components/agro/SeuExportDialog';
 import { StreetSlopeDialog } from '@/components/agro/StreetSlopeCard';
@@ -149,8 +150,9 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
                             ]}
                             className="mb-1"
                         />
-                        <Heading level={1}>{t('title')}</Heading>
-                        <p className="text-sm text-content-muted">{t('description')}</p>
+                        <Explained title={<Heading level={1}>{t('title')}</Heading>} name={t('title')}>
+                            {t('description')}
+                        </Explained>
                     </div>
                     <div className="flex items-center gap-compact">
                         {/* The whole farm's СЕУ pack (#3540); a block's own is in its page's menu. */}

@@ -209,10 +209,7 @@ export function JournalPhotosTab({ entryId, photos, apiUrl, canWrite, onChanged 
             )}
 
             {canWrite && (
-                <div className="flex flex-wrap items-center justify-between gap-default">
-                    <span className="text-sm text-content-muted">
-                        {t('attachHint')}
-                    </span>
+                <div className="flex flex-wrap items-center justify-end gap-default">
                     <div className="flex items-center gap-compact">
                         {/* Camera capture — opens the phone's rear camera on
                             mobile (capture="environment"). Desktop falls back

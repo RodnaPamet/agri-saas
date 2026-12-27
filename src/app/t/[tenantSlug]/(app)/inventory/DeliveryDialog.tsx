@@ -460,7 +460,7 @@ export function DeliveryDialog({
                             <FormField
                                 label={t('unit')}
                                 required
-                                description={mode === 'new' ? t('unitOfNewProduct') : undefined}
+                                explains={mode === 'new' ? t('unitOfNewProduct') : undefined}
                             >
                                 <Combobox
                                     options={unitOptions}

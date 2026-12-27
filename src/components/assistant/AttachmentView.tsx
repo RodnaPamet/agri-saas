@@ -23,13 +23,15 @@ export function AttachmentView({
     onLine,
     onGoods,
     onBlock,
+    onParcel,
     onRemove,
 }: {
     attachment: Attachment;
     onForm: (form: AttachedForm) => void;
     onLine: (line: DailyValues<'cost'>, index: number) => void;
     onGoods: (goods: DailyValues<'stock_receipt'>, index: number) => void;
-    onBlock: (blockId: string) => void;
+    onBlock: (blockId: string, of: 'boundaries' | 'soil') => void;
+    onParcel: (parcelId: string) => void;
     onRemove: () => void;
 }) {
     const t = useTranslations('assistantPanel.attachment');
@@ -70,10 +72,20 @@ export function AttachmentView({
             {step.kind === 'hint' && <HintCard hint={step.hint} />}
             {step.kind === 'blocks' && (
                 <div className="space-y-1">
-                    <p className="text-sm">{step.blocks.length > 0 ? t('whichBlock') : t('blocksMissing')}</p>
+                    <p className="text-sm">{step.blocks.length === 0 ? t('blocksMissing') : t(step.of === 'soil' ? 'whichBlockSoil' : 'whichBlock')}</p>
                     <div className="flex flex-wrap gap-tight">
                         {step.blocks.map((block) => (
-                            <Button key={block.id} variant="secondary" size="sm" text={block.name} onClick={() => onBlock(block.id)} />
+                            <Button key={block.id} variant="secondary" size="sm" text={block.name} onClick={() => onBlock(block.id, step.of)} />
+                        ))}
+                    </div>
+                </div>
+            )}
+            {step.kind === 'parcels' && (
+                <div className="space-y-1">
+                    <p className="text-sm">{t(step.parcels.length === 0 ? 'parcelsMissing' : 'whichParcel')}</p>
+                    <div className="flex flex-wrap gap-tight">
+                        {step.parcels.map((parcel) => (
+                            <Button key={parcel.id} variant="secondary" size="sm" text={parcel.name} onClick={() => onParcel(parcel.id)} />
                         ))}
                     </div>
                 </div>

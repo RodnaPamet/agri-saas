@@ -215,7 +215,7 @@ export function DocumentsClient({
                     { label: t('title') },
                 ],
                 title: t('title'),
-                description: t('description'),
+                explains: t('description'),
                 actions: mayUpload ? (
                     <Button variant="primary" id="upload-document-btn" onClick={() => setUploading(null)}>
                         {t('uploadTitle')}

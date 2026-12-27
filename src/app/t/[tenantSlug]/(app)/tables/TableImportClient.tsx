@@ -134,7 +134,7 @@ export function TableImportClient({ tenantSlug, kinds }: { tenantSlug: string; k
                     breadcrumbs={[{ label: t('breadcrumbDashboard'), href: `/t/${tenantSlug}/dashboard` }, { label: t('title') }]}
                     back={{ smart: true }}
                     title={t('title')}
-                    description={t('description')}
+                    explains={t('description')}
                     actions={read && (
                         <Button
                             variant="primary"

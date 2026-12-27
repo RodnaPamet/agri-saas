@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { IconAction } from '@/components/ui/icon-action';
 import { Trash } from '@/components/ui/icons/nucleo';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 
@@ -72,10 +73,17 @@ export function PastConversations({
 
     return (
         <>
-            <Heading level={3} ref={heading} tabIndex={-1} className="outline-none">
-                {words('title')}
-            </Heading>
-            <p className="pb-2 text-sm text-content-muted">{t('hint')}</p>
+            <Explained
+                title={
+                    <Heading level={3} ref={heading} tabIndex={-1} className="outline-none">
+                        {words('title')}
+                    </Heading>
+                }
+                name={words('title')}
+                className="pb-2"
+            >
+                {t('hint')}
+            </Explained>
             {failed && (
                 <div className="space-y-tight pb-2">
                     <RefusalNotice refused={failed.refused} otherwise={t('openFailed')} />

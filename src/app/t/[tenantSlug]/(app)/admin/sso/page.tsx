@@ -20,6 +20,7 @@ import { InlineNotice } from '@/components/ui/inline-notice';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Heading } from '@/components/ui/typography';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
+import { Explained } from '@/components/ui/explained';
 import { cn } from '@/lib/cn';
 import { SSO_SECRET_MASK } from '@/lib/security/sso-secret-mask';
 
@@ -292,13 +293,17 @@ export default function SsoAdminPage() {
                     ]}
                     className="mb-1"
                 />
-                <Heading level={1} className="flex items-center gap-tight">
-                    <Shield className="w-6 h-6 text-[var(--brand-default)]" />
-                    {t('heading')}
-                </Heading>
-                <p className="text-sm text-content-muted mt-1">
+                <Explained
+                    title={
+                        <Heading level={1} className="flex items-center gap-tight">
+                            <Shield className="w-6 h-6 text-[var(--brand-default)]" />
+                            {t('heading')}
+                        </Heading>
+                    }
+                    name={t('heading')}
+                >
                     {t('description')}
-                </p>
+                </Explained>
             </div>
 
             {/* Protocol tabs — Epic 60 ToggleGroup. `id` on each option
@@ -573,12 +578,16 @@ export default function SsoAdminPage() {
 
             {/* Info card */}
             <div className={cn(cardVariants({ density: 'compact' }), 'border border-border-default/50')}>
-                <Heading level={3} className="mb-2">{t('howItWorks')}</Heading>
-                <ul className="text-xs text-content-muted space-y-1.5">
-                    <li>{t('howItWorks1')}</li>
-                    <li>{t('howItWorks2')}</li>
-                    <li>{t('howItWorks3')}</li>
-                </ul>
+                <Explained
+                    title={<Heading level={3}>{t('howItWorks')}</Heading>}
+                    name={t('howItWorks')}
+                >
+                    <ul className="space-y-1.5">
+                        <li>{t('howItWorks1')}</li>
+                        <li>{t('howItWorks2')}</li>
+                        <li>{t('howItWorks3')}</li>
+                    </ul>
+                </Explained>
             </div>
             <ConfirmDialog
                 showModal={showDeleteConfirm}

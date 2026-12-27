@@ -115,6 +115,7 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     // Keeps the satellite index means it just measured, so the next chart need
     // not fetch them again. A cache of a public image, not a farm's record.
     'parcel-risk#getParcelRiskHistory',
+    'parcel-soil-analysis#listSoilAnalyses',
     'promotion-disclosure#promotionDisclosures',
     'promotion-admin#listAllPromotions', // platform farm only, as the events above
     'promotion-admin#listCompanies',

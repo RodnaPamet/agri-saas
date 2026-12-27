@@ -312,7 +312,7 @@ export default function AdminFarmProfilePage() {
                         <FormField
                             key={key}
                             label={t(`fields.${key}`)}
-                            description={t.has(`fieldHints.${key}`) ? t(`fieldHints.${key}`) : undefined}
+                            explains={t.has(`fieldHints.${key}`) ? t(`fieldHints.${key}`) : undefined}
                         >
                             <Input
                                 value={profile[key]}
@@ -345,7 +345,7 @@ export default function AdminFarmProfilePage() {
                       * Writing this paragraph tripped BOTH ratchets in turn,
                       * which is the most direct demonstration available.)
                       */}
-                    <FormField label={t('fields.sizeHa')} description={t('fieldHints.sizeHa')}>
+                    <FormField label={t('fields.sizeHa')} explains={t('fieldHints.sizeHa')}>
                         <Input
                             inputMode="decimal"
                             value={sizeHa}

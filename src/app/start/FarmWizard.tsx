@@ -767,7 +767,7 @@ export function FarmWizard({
 
                 {step === 'name' && (
                     <>
-                        <FormField label={t('farmNameLabel')} description={t('farmNameHelp')}>
+                        <FormField label={t('farmNameLabel')} explains={t('farmNameHelp')}>
                             <Input id="w-farm-name" value={farmName} onChange={(e) => setFarmName(e.target.value)} />
                         </FormField>
                         {!sendsEik && (

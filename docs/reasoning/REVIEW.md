@@ -136,8 +136,8 @@ Confirmed: two deep calls a night, 100 facts a call, 10-fact minimum, 4,000-fact
   against themselves (all 1.0), no Bulgarian question or source label exists, and the corpus is about 22 Bulgarian
   documents. So an 80-question Bulgarian holdout with recall@k could not be run as written on 13 December. It was built
   afterwards (#3589, #3596): 80 questions, all in Bulgarian. The plan's English questions, and those no source answers,
-  were not in it. Since 25 December 2026 both exist, 20 of each, as drafts the owner has not read; no answer to them
-  has been measured.
+  were not in it. Since 25 December 2026 both exist, 20 of each, as drafts the owner has not read, and
+  both were measured that day (`ROADMAP.md`, A4).
 
 ## What changed in the roadmaps
 

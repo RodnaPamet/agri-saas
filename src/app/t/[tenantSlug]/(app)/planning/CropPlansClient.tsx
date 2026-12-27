@@ -182,7 +182,7 @@ function CropPlansPageInner({
                     { label: tp('bcPlanting') },
                 ],
                 title: t('title'),
-                description: t('description'),
+                explains: t('description'),
                 actions: (
                     <div className="flex items-center gap-tight">
                         <Button

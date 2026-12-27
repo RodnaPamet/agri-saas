@@ -283,7 +283,7 @@ export function PriceOverridesClient() {
             <FilledByAssistant shown={filled} />
 
             <div className={cn(cardVariants(), 'space-y-default')}>
-                <FormField label={t('dayLabel')} description={t('dayHint')}>
+                <FormField label={t('dayLabel')} explains={t('dayHint')}>
                     <DatePicker id="override-day" value={day} onChange={setDay} />
                 </FormField>
             </div>
