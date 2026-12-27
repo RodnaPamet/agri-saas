@@ -7132,6 +7132,84 @@ exports[`API contract — per-schema snapshots schema: CompanyUpdated 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: ConclusionReason 1`] = `
+"{
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "SPRAY"
+          ]
+        },
+        "entryId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The diary record, for \`GET /journal/{id}\`. Null when it has none."
+        },
+        "product": {
+          "type": "string"
+        },
+        "day": {
+          "type": "string"
+        },
+        "periodDays": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "parcels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "entryId",
+        "product",
+        "day",
+        "periodDays",
+        "parcels"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "TASK"
+          ]
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "day": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "taskId",
+        "title",
+        "day"
+      ]
+    }
+  ],
+  "description": "A record the conclusion rests on. Show each as a link to it."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ConfirmAgeRequest 1`] = `
 "{
   "type": "object",
@@ -15277,6 +15355,151 @@ exports[`API contract — per-schema snapshots schema: FieldCadastreResponse 1`]
     "truncated",
     "retryAfterSeconds",
     "ekatte"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: FieldConclusion 1`] = `
+"{
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "HARVEST_WAITS"
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "because": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ConclusionReason"
+          }
+        }
+      },
+      "required": [
+        "code",
+        "from",
+        "because"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "PLAN_TOO_EARLY"
+          ]
+        },
+        "planned": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "because": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ConclusionReason"
+          }
+        }
+      },
+      "required": [
+        "code",
+        "planned",
+        "from",
+        "because"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "PERIOD_NOT_RECORDED"
+          ]
+        },
+        "because": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ConclusionReason"
+          }
+        }
+      },
+      "required": [
+        "code",
+        "because"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "NOT_IN_REGISTER"
+          ]
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RegisterFinding"
+          }
+        },
+        "because": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ConclusionReason"
+          }
+        }
+      },
+      "required": [
+        "code",
+        "findings",
+        "because"
+      ]
+    }
+  ],
+  "description": "\`HARVEST_WAITS\`: not to be harvested on \`day\`, and \`from\` when it may be. \`PLAN_TOO_EARLY\`: a planned harvest falls inside a waiting period. \`PERIOD_NOT_RECORDED\`: sprayed, with no period recorded. \`NOT_IN_REGISTER\`: a recent spraying does not agree with the БАБХ register. Leave out a code you do not know."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: FieldConclusions 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "day": {
+      "type": "string"
+    },
+    "conclusions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/FieldConclusion"
+      }
+    },
+    "cut": {
+      "type": "boolean",
+      "description": "Not everything was worked out, so there may be more: say so."
+    },
+    "registerOf": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The day of the register used. Null: none is loaded, so nothing was compared with it."
+    }
+  },
+  "required": [
+    "day",
+    "conclusions",
+    "cut",
+    "registerOf"
   ]
 }"
 `;

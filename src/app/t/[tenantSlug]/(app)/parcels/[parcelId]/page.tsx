@@ -41,6 +41,7 @@ import { useDailyStart } from '@/lib/hooks/use-form-start';
 import { AddCropSeasonModal } from './AddCropSeasonModal';
 import { AddWeedObservationModal } from './AddWeedObservationModal';
 import { SoilAnalyses } from './SoilAnalyses';
+import { FieldConclusionsCard } from '@/components/ag/field-conclusions-card';
 import { NitrateZoneCard } from './NitrateZoneCard';
 import { WaterStripsCard } from './WaterStripsCard';
 
@@ -224,6 +225,9 @@ export default function ParcelHistoryPage() {
             }
         >
             <div className="space-y-section">
+                {/* ── What the records mean for work here (#4041) ── */}
+                <FieldConclusionsCard parcelIds={[parcelId]} />
+
                 {/* ── Nitrate vulnerable zone (#3525) ── */}
                 <NitrateZoneCard parcelId={parcelId} />
 

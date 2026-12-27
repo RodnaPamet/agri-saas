@@ -68,6 +68,7 @@ const COVERED_BY: Record<string, readonly [string, string]> = {
     // A record the person asks about, read when they ask.
     list_soil_analyses: ['другите записи', 'other records'],
     harvest_waiting_period: ['дневник', 'diary'],
+    field_conclusions: ['дневник', 'diary'],
     grain_calculator: ['„Калкулатор“', '“Calculator”'],
 };
 

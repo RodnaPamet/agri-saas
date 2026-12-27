@@ -117,6 +117,7 @@ import { dayKeyInTz, FARM_TIME_ZONE, farmDayRange } from '@/lib/calendar-day-key
 import { PERSON_NOTE, resolvePerson } from './people';
 import { oneCropProblem, resolveOneParcel, resolvePlace } from './place';
 import { soilAnalysesFor } from './soil';
+import { whatFollows } from './field-conclusions';
 import { mayHarvest } from './waiting';
 import { ON_SCREEN_ARG, type OpenRecord } from './open-record';
 import { openTaskById, resolveOpenTask } from './task-words';
@@ -1804,6 +1805,34 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
         args: HarvestWaitingArgs,
         run: (ctx, args) => mayHarvest(ctx, HarvestWaitingArgs.parse(args)),
+    },
+    field_conclusions: {
+        keyScopes: ['journal'],
+        farmData: true,
+        module: 'JOURNAL',
+        def: {
+            name: 'field_conclusions',
+            description:
+                'What the farm\'s own records mean for work on a field: a waiting period that has not ended, a PLANNED harvest that falls '
+                + 'inside one, a spraying with no period recorded, one that does not agree with the БАБХ register. Each comes with '
+                + '`because`, the records behind it. Use it for «какво пречи на…», «има ли нещо за Юг 1», «проверка на полето», and '
+                + 'before planning a harvest. Say each conclusion with its reason, and add nothing of your own to them. '
+                + '`NOTHING_RECORDED`: say that nothing recorded stands in the way and that only what is recorded was checked, never '
+                + 'that the field is safe. `notAllChecked`: say so. `WHICH_FIELD`: ask which field, naming the candidates.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    block: { type: 'string', description: 'The block, or the village whose land it is, as said: «Север».' },
+                    parcels: { type: 'array', items: { type: 'string' }, description: PARCELS_AS_SAID },
+                    crop: { type: 'string', description: 'A crop, «пшеница»: every parcel growing it.' },
+                    day: { type: 'string', description: 'YYYY-MM-DD. Omit for today.' },
+                },
+                additionalProperties: false,
+            },
+        },
+        args: HarvestWaitingArgs,
+        isPartial: (r) => (r as { notAllChecked?: boolean }).notAllChecked === true,
+        run: (ctx, args) => whatFollows(ctx, HarvestWaitingArgs.parse(args)),
     },
     parcel_risk_trend: {
         keyScopes: ['agro'],

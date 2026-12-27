@@ -1,0 +1,56 @@
+/** What follows for a field, with its reasons (#4041). Every product here is invented. */
+import { fieldConclusions, type PlannedHarvestTask, type SprayRecord } from '@/lib/rules/field-conclusions';
+import { conclude, type Fact } from '@/lib/rules/engine';
+import { FIELD_RULES } from '@/lib/rules/field-rules';
+import { waitingOn } from '@/lib/agriculture/waiting-period';
+
+const spray = (over: Partial<SprayRecord> = {}): SprayRecord => ({
+    id: 's1', entryId: 'e1', parcelId: 'p1', parcel: 'Юг 1', product: 'Препарат А', day: '2026-06-01', periodDays: 21, register: [], ...over,
+});
+const plan = (over: Partial<PlannedHarvestTask> = {}): PlannedHarvestTask => ({ id: 't1', title: 'Жътва', parcelId: 'p1', day: '2026-06-20', ...over });
+
+it('today waits, with the first allowed day and the spraying it rests on', () => {
+    expect(fieldConclusions('2026-06-10', [spray()], []).conclusions).toEqual([{
+        code: 'HARVEST_WAITS', from: '2026-06-22',
+        because: [{ kind: 'SPRAY', entryId: 'e1', product: 'Препарат А', day: '2026-06-01', periodDays: 21, parcels: ['Юг 1'] }],
+    }]);
+    expect(fieldConclusions('2026-06-22', [spray()], []).conclusions).toEqual([]);
+});
+
+it('a plan inside the period is said by its own day, whatever today is', () => {
+    const { conclusions } = fieldConclusions('2026-05-01', [spray()], [plan(), plan({ id: 't2', day: '2026-06-22' }), plan({ id: 't3', parcelId: 'p2' })]);
+    expect(conclusions).toMatchObject([{ code: 'PLAN_TOO_EARLY', planned: '2026-06-20', from: '2026-06-22', because: [{ kind: 'TASK', taskId: 't1' }, { kind: 'SPRAY' }] }]);
+});
+
+it('one spraying on two parcels is one reason, and the longest of two sets the day', () => {
+    const { conclusions } = fieldConclusions('2026-06-10', [spray(), spray({ id: 's2', parcelId: 'p2', parcel: 'Юг 2' }), spray({ id: 's3', product: 'Препарат Б', day: '2026-06-05', periodDays: 30 })], []);
+    expect(conclusions).toMatchObject([{ from: '2026-07-05', because: [{ parcels: ['Юг 1', 'Юг 2'] }, { product: 'Препарат Б' }] }]);
+});
+
+it('no period and the register are said as what they are', () => {
+    const findings = [{ code: 'NOT_ACTIVE' as const }];
+    expect(fieldConclusions('2026-06-10', [spray({ periodDays: null, register: findings })], []).conclusions.map((c) => c.code)).toEqual(['PERIOD_NOT_RECORDED', 'NOT_IN_REGISTER']);
+    expect(fieldConclusions('2026-12-10', [spray({ periodDays: null })], []).conclusions).toEqual([]);
+});
+
+it('says of a day what `waitingOn` says, over many sprayings', () => {
+    const sprays = Array.from({ length: 40 }, (_, i) => spray({ id: `s${i}`, day: `2026-06-${String((i % 28) + 1).padStart(2, '0')}`, periodDays: i % 7 === 0 ? null : (i * 3) % 40 }));
+    for (const day of ['2026-06-01', '2026-06-15', '2026-07-01', '2026-08-20']) {
+        const plain = waitingOn(day, sprays.map((s) => ({ parcelId: s.parcelId, parcel: s.parcel, product: s.product, sprayedOn: s.day, periodDays: s.periodDays })));
+        const found = fieldConclusions(day, sprays, []).conclusions;
+        const from = found.flatMap((c) => (c.code === 'HARVEST_WAITS' ? [c.from] : []))[0] ?? null;
+        expect(from).toBe(plain.harvestFrom);
+        expect(found.some((c) => c.code === 'PERIOD_NOT_RECORDED')).toBe(plain.unknown.length > 0);
+    }
+});
+
+it('grain harvested too early is followed through every blend, with the way there', () => {
+    const f = (is: string, ...of: (string | number)[]): Fact => ({ is, of });
+    const known = conclude([
+        f('spray', 's1', 'p1', '2026-06-01'), f('period', 's1', 21),
+        f('harvested', 'EARLY', 'p1', '2026-06-10'), f('harvested', 'FINE', 'p1', '2026-06-30'),
+        f('blended', 'EARLY', 'B1'), f('blended', 'FINE', 'B1'), f('blended', 'B1', 'B2'), f('blended', 'FINE', 'B3'),
+    ], FIELD_RULES);
+    expect(known.all('holds').map(({ of }) => of[0]).sort()).toEqual(['B1', 'B2', 'EARLY']);
+    expect(known.because(f('holds', 'B2', 's1')).map(({ is, of }) => `${is} ${of[0]}`)).toEqual(['harvested EARLY', 'spray s1', 'period s1', 'blended EARLY', 'blended B1']);
+});

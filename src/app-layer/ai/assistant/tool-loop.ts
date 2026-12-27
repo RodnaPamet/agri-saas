@@ -35,7 +35,10 @@
 import { randomUUID } from 'node:crypto';
 
 import { pageOfAnswer } from './answer-page';
+import { boundByRules } from '../safety/rule-bound-answer';
+import { farmToday } from '@/lib/calendar-day-key';
 import { endingEvent } from './endings';
+import type { HarvestAnswer } from './waiting';
 import { mergeLinks, type AssistantLink } from './links';
 import type { AssistantProposal, PreparedProposal } from './propose';
 import type { ScreenTarget } from './open-screen';
@@ -225,6 +228,8 @@ export async function runToolLoop(
     let choices: readonly ScreenTarget[] = [];
     /** The reads that answered, in the model's order: `pageOfAnswer`. */
     const answeredReads: AiToolCall[] = [];
+    /** What the waiting-period rule answered this turn. */
+    const harvestAnswers: HarvestAnswer[] = [];
     let readStrangersText = false;
     let halt: HaltCode | null = null;
     let text: string | null = null;
@@ -350,6 +355,10 @@ export async function runToolLoop(
             const outcome = outcomes[i] as (typeof outcomes)[number];
             if (outcome.truncated) truncatedAny = true;
             if (outcome.ok) answeredReads.push(call);
+            if (outcome.ok && call.name === 'harvest_waiting_period') {
+                const answer = harvestAnswerOf(outcome.content);
+                if (answer) harvestAnswers.push(answer);
+            }
             if (outcome.partial) partialAny = true;
             if (outcome.links.length > 0) linkGroups.push([...outcome.links]);
             if (outcome.promotions && outcome.promotions.length > 0) {
@@ -415,6 +424,20 @@ export async function runToolLoop(
         providerMs += now() - finalStarted;
         providerCalls += 1;
         text = final.text ?? '';
+    }
+
+    // What it says of harvesting is what the rules concluded (#4042).
+    const bound = boundByRules(text, {
+        question: String(initial.findLast((m) => m.role === 'user')?.content ?? ''),
+        // The talk before this question too: a day named there is known to both.
+        read: messages.flatMap((m) => (m.role === 'system' ? [] : [String(m.content)])),
+        answers: harvestAnswers,
+        today: farmToday(),
+    });
+    if (bound.changed !== null) {
+        // The rule and never the words: they are the person's farm.
+        logger.warn('assistant.answer_bound_by_rules', { component: 'assistant', tenantId: deps.ctx.tenantId, reason: bound.changed });
+        text = bound.text;
     }
 
     // An answer read from a list that has a page of its own offers that page.
@@ -506,6 +529,16 @@ function alreadyPrepared(
 ): boolean {
     const wanted = JSON.stringify([next.kind, next.draft]);
     return prepared.some((p) => JSON.stringify([p.kind, p.draft]) === wanted);
+}
+
+/** The rule's own answer back from what the model was sent. Null when it was cut. */
+function harvestAnswerOf(content: string): HarvestAnswer | null {
+    try {
+        const answer = JSON.parse(content) as Partial<HarvestAnswer> | null;
+        return answer && typeof answer.answer === 'string' ? (answer as HarvestAnswer) : null;
+    } catch {
+        return null;
+    }
 }
 
 /** Emit the halt, if there is one. Separate so the caller controls ordering. */
