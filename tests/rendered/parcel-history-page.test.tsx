@@ -170,7 +170,7 @@ describe('the authoring paths are reachable', () => {
         const user = userEvent.setup();
         mount(EMPTY);
         await user.click(screen.getByRole('button', { name: COPY.weedsAdd }));
-        expect(await screen.findByText(COPY.fieldWeedsHint)).toBeInTheDocument();
+        expect(await screen.findByText(COPY.fieldWeeds)).toBeInTheDocument();
         expect(screen.getByText(COPY.otherWeed)).toBeInTheDocument();
     });
 });

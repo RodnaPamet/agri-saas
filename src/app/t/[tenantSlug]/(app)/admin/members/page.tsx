@@ -1257,7 +1257,7 @@ export default function MembersAdminPage() {
                         <FilledByAssistant shown={certsFilled} />
                         <FormField
                             label={t('certApplicatorLabel')}
-                            description={t('certApplicatorHint')}
+                            explains={t('certApplicatorHint')}
                         >
                             <Input
                                 value={certApplicator}

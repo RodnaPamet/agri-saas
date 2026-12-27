@@ -15,6 +15,7 @@ import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider
 import { apiGet, apiPost, apiPatch } from '@/lib/api-client';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
+import { Explained } from '@/components/ui/explained';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { buttonVariants } from '@/components/ui/button-variants';
@@ -812,8 +813,9 @@ export function InventoryClient({
                             items={[{ label: t('breadcrumbDashboard'), href: `/t/${tenantSlug}/dashboard` }, { label: t('breadcrumbInventory') }]}
                             className="mb-1"
                         />
-                        <Heading level={1}>{t('title')}</Heading>
-                        <p className="text-sm text-content-muted">{t('subtitle')}</p>
+                        <Explained title={<Heading level={1}>{t('title')}</Heading>} name={t('title')}>
+                            {t('subtitle')}
+                        </Explained>
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-compact">
                         {stockCount && (
@@ -932,7 +934,7 @@ export function InventoryClient({
             >
                 <Modal.Header
                     title={editItemId ? t('editProductModalTitle') : t('productModalTitle')}
-                    description={editItemId ? t('editProductModalHeaderDescription') : t('productModalHeaderDescription')}
+                    description={editItemId ? t('editProductModalHeaderDescription') : undefined}
                 />
                 <Modal.Form id="new-product-form" onSubmit={submitProduct}>
                     <Modal.Body>
@@ -941,6 +943,7 @@ export function InventoryClient({
                             <div role="alert" className="mb-4 rounded-lg border border-border-error bg-bg-error px-3 py-2 text-sm text-content-error">{error}</div>
                         )}
                         <div className="space-y-default">
+                            {!editItemId && <Explained>{t('productModalHeaderDescription')}</Explained>}
                             <FormField label={t('name')} required>
                                 <Input value={pName} onChange={(e) => setPName(e.target.value)} placeholder={t('namePlaceholder')} />
                             </FormField>
@@ -973,7 +976,7 @@ export function InventoryClient({
                                 />
                             </FormField>
                             {/* БАБХ farm-record — regulatory fields (optional). */}
-                            <FormField label={t('quarantineDays')} description={t('quarantineDaysHint')}>
+                            <FormField label={t('quarantineDays')} explains={t('quarantineDaysHint')}>
                                 <Input
                                     inputMode="numeric"
                                     pattern="[0-9]*"
@@ -1124,9 +1127,7 @@ export function InventoryClient({
                                 title={t('qrTitle', { code: lotDetail?.lotCode ?? '' })}
                                 className="shrink-0 rounded-md bg-white p-1"
                             />
-                            <p className="text-xs text-content-muted">
-                                {t('qrHint')}
-                            </p>
+                            <Explained>{t('qrHint')}</Explained>
                         </div>
                     )}
                     {lotDetail?.withdrawnAt ? (

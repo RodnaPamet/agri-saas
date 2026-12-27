@@ -23,6 +23,7 @@ import { apiPatch } from '@/lib/api-client';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
@@ -190,8 +191,9 @@ export function CompaniesAdminClient({ tenantSlug }: { tenantSlug: string }) {
                         ]}
                         className="mb-1"
                     />
-                    <Heading level={1}>{t('title')}</Heading>
-                    <p className="text-sm text-content-muted">{t('description')}</p>
+                    <Explained title={<Heading level={1}>{t('title')}</Heading>} name={t('title')}>
+                        {t('description')}
+                    </Explained>
                 </div>
             </ListPageShell.Header>
 

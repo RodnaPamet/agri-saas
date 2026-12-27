@@ -179,7 +179,6 @@
             "sampleClearError": "Couldn't clear sample data",
             "setupProgress": "Farm setup — {completed} of {total} steps done",
             "onboardingTitle": "Get your farm set up",
-            "onboardingDesc": "Two quick steps and your records start working for you.",
             "dismiss": "Dismiss",
             "sampleHint": "Not ready to enter real data? Explore with a sample farm first.",
             "trySample": "Try it with sample data",
@@ -649,7 +648,6 @@
             "body": "An automation rule's {minutes}-minute SLA window was breached."
         },
         "crumbDashboard": "Dashboard",
-        "description": "Recent activity across your farm",
         "evidenceReview": {
             "approved": {
                 "title": "Evidence approved: {title}",
@@ -886,7 +884,6 @@
             "breadcrumbAdmin": "Admin",
             "breadcrumbBilling": "Billing",
             "heading": "Billing",
-            "description": "Manage your workspace plan and billing for <b>{name}</b>.",
             "trialExpiresToday": "Your trial expires today!",
             "trialDaysLeft": "{count, plural, one {# day} other {# days}} left in your trial",
             "trialEndsOn": "Trial ends on {date}. Upgrade to keep access to premium features.",
@@ -1845,6 +1842,10 @@
         }
     },
     "ui": {
+        "explained": {
+            "label": "Explanation",
+            "about": "About {title}"
+        },
         "freshness": {
             "fresh": "Fresh",
             "stale": "Stale",
@@ -2794,7 +2795,6 @@
         },
         "offers": {
             "title": "Promotions",
-            "description": "Promotions and deals from agricultural suppliers.",
             "empty": "No offers available right now. Check back soon.",
             "breadcrumbDashboard": "Dashboard",
             "validUntil": "Valid until {date}",
@@ -3424,7 +3424,6 @@
             "observedNow": "Today",
             "fieldObserved": "Observed on",
             "fieldWeeds": "Weeds",
-            "fieldWeedsHint": "Pick from the list, or type a species it does not carry.",
             "fieldNotes": "Notes",
             "save": "Save",
             "cancel": "Cancel",
@@ -3712,7 +3711,6 @@
     },
     "onboarding": {
         "bannerTitle": "Complete your setup",
-        "bannerDesc": "Finish the setup wizard to get your farm ready.",
         "continueSetup": "Continue Setup",
         "stepCompanyProfile": "Company Profile",
         "stepTeam": "Team",
@@ -3726,13 +3724,11 @@
         "onboardingCompleteBang": "Onboarding Complete!",
         "workspaceReady": "Your workspace is ready. Redirecting to dashboard...",
         "welcome": "Welcome! Let's set up your workspace.",
-        "welcomeDesc": "This wizard will guide you through setting up your farm in just a few steps.",
         "startSetup": "Start Setup",
         "onboardingComplete": "Onboarding Complete",
         "onboardingCompleteDesc": "Your workspace has been configured. You can always update settings from the admin panel.",
         "goToDashboard": "Go to Dashboard",
         "setupWizard": "Setup Wizard",
-        "setupWizardDesc": "Complete these steps to set up your farm.",
         "saveAndExit": "Save & Exit",
         "progress": "Progress",
         "stepXofY": "Step {current} of {total}",
@@ -4187,7 +4183,6 @@
             "saveFailedFallback": "Could not save this entry."
         },
         "photos": {
-            "attachHint": "Attach field photos and documents to this entry.",
             "takePhoto": "Take photo",
             "upload": "Upload",
             "justCaptured": "Just captured",
@@ -5137,7 +5132,6 @@
             "produceRentUnpriced": "Rent in grain could not be priced",
             "exclusionsTitle": "Excluded from these figures",
             "exclusionsCount": "{count, plural, one {# record excluded} other {# records excluded}}",
-            "exclusionsHint": "Open to see which records were left out, and under which heading.",
             "exclusionsNone": "Every planting, lot and lease in scope was included.",
             "exclPlantingsMissingYieldEstimate": "Plantings with no yield estimate",
             "exclPlantingsUnknownCommodity": "Plantings whose crop names no commodity",
@@ -6640,7 +6634,6 @@
     },
     "tenants": {
         "title": "Choose a workspace",
-        "subtitle": "You are a member of multiple workspaces. Select one to continue.",
         "signOut": "Sign out"
     },
     "taskEnums": {
@@ -7066,7 +7059,6 @@
             "unsupported": "This file cannot be used. Share a JPEG, PNG or WebP photo of up to 8 MB.",
             "toDashboard": "To the dashboard",
             "title": "Shared photo",
-            "subtitle": "What should we do with this photo?",
             "previewAlt": "The shared photo",
             "hintIntro": "Get an AI suggestion of what it might be — not a diagnosis.",
             "notStored": "The photo is not kept in Agrent.",
@@ -9112,7 +9104,6 @@
     },
     "moderationQueue": {
         "title": "Notices",
-        "subtitle": "Content notices that have been filed, and the decision on each.",
         "breadcrumbAdmin": "Admin",
         "status": {
             "RECEIVED": "New",

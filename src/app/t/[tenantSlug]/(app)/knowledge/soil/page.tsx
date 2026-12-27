@@ -2,6 +2,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { getTenantCtx } from '@/app-layer/context';
 import { getSoilGuide, getSoilGuideGroups } from '@/app-layer/usecases/knowledge';
 import { soilLanguage } from '@/lib/knowledge/soil-guide';
+import { Explained } from '@/components/ui/explained';
 import { Heading, TextLink } from '@/components/ui/typography';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 
@@ -39,8 +40,9 @@ export default async function SoilGuidePage({ params }: { params: Promise<{ tena
         <div className="mx-auto w-full max-w-3xl space-y-section px-4 py-6">
             <div className="space-y-default">
                 <PageBreadcrumbs items={[{ label: t('breadcrumbParent'), href: knowledgeHref }, { label: t('title') }]} />
-                <Heading level={1}>{t('title')}</Heading>
-                <p className="max-w-prose text-content-muted">{t('intro')}</p>
+                <Explained title={<Heading level={1}>{t('title')}</Heading>} name={t('title')}>
+                    {t('intro')}
+                </Explained>
                 <p className="max-w-prose text-xs text-content-subtle">{t('disclaimer')}</p>
             </div>
 

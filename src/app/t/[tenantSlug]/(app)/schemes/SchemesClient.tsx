@@ -196,7 +196,7 @@ function SupportSchemesInner({ initialSchemes }: Props) {
             className="animate-fadeIn gap-section"
             header={{
                 title: t('title'),
-                description: t('listDescription'),
+                explains: t('listDescription'),
             }}
             filters={{
                 defs: filterDefs as never,

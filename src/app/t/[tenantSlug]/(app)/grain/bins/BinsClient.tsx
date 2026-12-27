@@ -332,7 +332,7 @@ function BinsPageInner({ fetchedAt, initialBins, tenantSlug, permissions }: Bins
                     { label: t('breadcrumbBins') },
                 ],
                 title: t('title'),
-                description: t('description'),
+                explains: t('description'),
                 actions: permissions.canWrite ? (
                     <Button
                         variant="primary"

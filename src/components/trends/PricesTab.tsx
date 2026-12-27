@@ -33,6 +33,7 @@ import { TREND_CHARTABLE, type TrendCommodity } from '@/app-layer/schemas/trends
 
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { CACHE_KEYS } from '@/lib/swr-keys';
+import { Explained } from '@/components/ui/explained';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -486,15 +487,17 @@ export function PricesTab() {
                             className="mt-default rounded-lg border border-border-subtle bg-bg-muted px-4 py-3 text-left"
                             data-testid="trends-operator-hint"
                         >
-                            <p className="text-xs font-semibold text-content-emphasis">
-                                {t('operator.title')}
-                            </p>
-                            <p className="mt-1 text-xs text-content-muted">
-                                {t(`operator.feeds.${OPERATOR_FEED_KEY[feed]}`)}
-                            </p>
-                            <p className="mt-1 text-xs text-content-subtle">
-                                {t('operator.stillEmpty')}
-                            </p>
+                            <Explained
+                                title={
+                                    <p className="text-xs font-semibold text-content-emphasis">
+                                        {t('operator.title')}
+                                    </p>
+                                }
+                                name={t('operator.title')}
+                            >
+                                <p>{t(`operator.feeds.${OPERATOR_FEED_KEY[feed]}`)}</p>
+                                <p className="mt-1">{t('operator.stillEmpty')}</p>
+                            </Explained>
                         </div>
                     )}
                 </EmptyState>

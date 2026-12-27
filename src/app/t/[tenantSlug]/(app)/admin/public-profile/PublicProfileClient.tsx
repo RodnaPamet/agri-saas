@@ -57,6 +57,7 @@ import type { readFarmBrandDraft } from '@/app-layer/usecases/public-farm-profil
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cardVariants } from '@/components/ui/card';
+import { Explained } from '@/components/ui/explained';
 import { shareKit } from '@/lib/public-profile/share-links';
 import { CONSENT_TEXT_VERSION } from '@/lib/public-profile/consent';
 import { cn } from '@/lib/cn';
@@ -537,8 +538,9 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                     ]}
                     className="mb-1"
                 />
-                <Heading level={1}>{t('heading')}</Heading>
-                <p className="text-content-muted">{t('intro')}</p>
+                <Explained title={<Heading level={1}>{t('heading')}</Heading>} name={t('heading')}>
+                    {t('intro')}
+                </Explained>
             </div>
 
             {error && (
@@ -555,14 +557,14 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
             {/* ── content ── */}
             <section className={cn(cardVariants(), 'flex flex-col gap-default')}>
                 <FilledByAssistant shown={filled} />
-                <FormField label={t('displayNameLabel')} description={t('displayNameHelp')}>
+                <FormField label={t('displayNameLabel')} explains={t('displayNameHelp')}>
                     <Input
                         value={displayName}
                         onChange={(e) => setDisplayName(e.target.value)}
                         maxLength={120}
                     />
                 </FormField>
-                <FormField label={t('taglineLabel')} description={t('taglineHelp')}>
+                <FormField label={t('taglineLabel')} explains={t('taglineHelp')}>
                     <Input
                         value={tagline}
                         onChange={(e) => setTagline(e.target.value)}
@@ -671,8 +673,12 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
 
             {/* ── live preview ── */}
             <section className={cn(cardVariants(), 'flex flex-col gap-default')}>
-                <Heading level={2}>{t('previewHeading')}</Heading>
-                <p className="text-content-muted">{t('previewHelp')}</p>
+                <Explained
+                    title={<Heading level={2}>{t('previewHeading')}</Heading>}
+                    name={t('previewHeading')}
+                >
+                    {t('previewHelp')}
+                </Explained>
                 {/* The SAME component `/f/[handle]` renders, so the preview
                     cannot drift from the page. Fed with the LIVE form values
                     rather than the saved draft, so an unsaved edit is visible

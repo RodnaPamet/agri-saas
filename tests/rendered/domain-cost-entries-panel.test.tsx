@@ -16,7 +16,7 @@
 
 import { readCatalogue } from '../helpers/catalogue';
 import * as React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 
 jest.mock('@/lib/tenant-context-provider', () => ({
@@ -96,7 +96,8 @@ describe('DomainCostEntriesPanel — the lease surface', () => {
 
         // Only the register link — no add/new button. Creating from a
         // domain page is how one invoice gets filed under two parents.
-        expect(screen.queryByRole('button')).not.toBeInTheDocument();
+        // The one button is «ⓘ», the note about the two lists.
+        expect(screen.getAllByRole('button')).toEqual([screen.getByRole('button', { name: `About ${COPY.leasePanelTitle}` })]);
         expect(screen.getByText(COPY.panelOpenRegister)).toBeVisible();
     });
 
@@ -105,6 +106,7 @@ describe('DomainCostEntriesPanel — the lease surface', () => {
         renderPanel();
         // The settlement log sits directly above. Without this note a
         // reader could reasonably sum both and double the rent.
+        fireEvent.click(screen.getByRole('button', { name: `About ${COPY.leasePanelTitle}` }));
         expect(screen.getByText(/not added together/)).toBeVisible();
     });
 
@@ -183,5 +185,6 @@ describe('DomainCostEntriesPanel — a second surface', () => {
         mockSWR.mockReturnValue({ data: { rows: [] }, error: undefined, isLoading: false });
         renderPanel({ ...PRODUCT, noteKey: undefined });
         expect(screen.queryByText(/not added together/)).not.toBeInTheDocument();
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
 });

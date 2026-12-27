@@ -176,6 +176,8 @@ it('claims neither on nor off when the server cannot be asked, and asks again on
 });
 
 describe('the same switch on the profile, for every farm', () => {
+    // «ⓘ» beside the title only opens the explanation: it is not an action.
+    const actions = () => screen.queryAllByRole('button').filter((b) => !b.hasAttribute('aria-expanded'));
     const ONE = [{ id: 'farm-1', name: 'North' }];
     const TWO = [...ONE, { id: 'farm-2', name: 'South' }];
     const showCard = (mine = TWO, vapidPublicKey: string | null = 'AAAA') =>
@@ -225,7 +227,7 @@ describe('the same switch on the profile, for every farm', () => {
         Object.assign(window.Notification, { permission: 'denied' });
         showCard();
         expect(await screen.findByText(card.blocked)).toBeInTheDocument();
-        expect(screen.queryByRole('button')).toBeNull();
+        expect(actions()).toEqual([]);
         expect(calls).toEqual([]);
     });
 
@@ -257,7 +259,7 @@ describe('the same switch on the profile, for every farm', () => {
         touchPoints(5);
         showCard();
         expect(await screen.findByText(card.installFirst)).toBeInTheDocument();
-        expect(screen.queryByRole('button')).toBeNull();
+        expect(actions()).toEqual([]);
     });
 
     it('is not there without a server key, or for a person with no farm', async () => {

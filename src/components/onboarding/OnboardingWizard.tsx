@@ -25,6 +25,7 @@ import {
     Sparkles,
 } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { Card, cardVariants } from '@/components/ui/card';
 import { InlineNotice } from '@/components/ui/inline-notice';
@@ -273,8 +274,7 @@ export default function OnboardingWizard() {
                     <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-[var(--brand-default)] flex items-center justify-center">
                         <Sparkles className="w-8 h-8 text-content-inverted" />
                     </div>
-                    <Heading level={2} className="text-content-emphasis mb-2">{t('welcome')}</Heading>
-                    <p className="text-content-muted text-sm mb-6">{t('welcomeDesc')}</p>
+                    <Heading level={2} className="text-content-emphasis mb-6">{t('welcome')}</Heading>
                     <Button variant="primary" size="lg" onClick={handleStart} disabled={saving}>
                         {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                         {t('startSetup')}
@@ -312,7 +312,6 @@ export default function OnboardingWizard() {
             <div className="flex flex-wrap items-center justify-between gap-compact">
                 <div>
                     <Heading level={1}>{t('setupWizard')}</Heading>
-                    <p className="text-content-muted text-sm mt-1">{t('setupWizardDesc')}</p>
                 </div>
                 <Button variant="ghost" size="sm" onClick={handleSaveAndExit}>
                     <Save className="w-3.5 h-3.5" /> {t('saveAndExit')}
@@ -478,7 +477,7 @@ function CompanyProfileStep({ data, onUpdate }: { data: StepData; onUpdate: (d: 
     ];
     return (
         <div className="space-y-default max-w-lg animate-fadeIn">
-            <p className="text-sm text-content-muted mb-4">{t('companyProfileIntro')}</p>
+            <Explained>{t('companyProfileIntro')}</Explained>
             <div>
                 <label className="input-label">{t('companyName')}</label>
                 <input className="input" placeholder={t('companyNamePlaceholder')} value={data.name || ''}

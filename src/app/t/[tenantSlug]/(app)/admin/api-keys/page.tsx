@@ -26,6 +26,7 @@ import { InlineNotice } from '@/components/ui/inline-notice';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useToast } from '@/components/ui/hooks/use-toast';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { cn } from '@/lib/cn';
 
@@ -468,13 +469,17 @@ export default function ApiKeysPage() {
                         ]}
                         className="mb-1"
                     />
-                    <Heading level={1} className="flex items-center gap-tight">
-                        <KeyRound className="w-6 h-6 text-[var(--brand-default)]" />
-                        {t('heading')}
-                    </Heading>
-                    <p className="text-sm text-content-muted mt-1">
+                    <Explained
+                        title={
+                            <Heading level={1} className="flex items-center gap-tight">
+                                <KeyRound className="w-6 h-6 text-[var(--brand-default)]" />
+                                {t('heading')}
+                            </Heading>
+                        }
+                        name={t('heading')}
+                    >
                         {t('description')}
-                    </p>
+                    </Explained>
                 </div>
                 {API_KEY_AUTH_ENABLED && !showCreate && !createdKey && (
                     <Button variant="primary" icon={<Plus />} onClick={() => setShowCreate(true)} id="create-api-key-btn">

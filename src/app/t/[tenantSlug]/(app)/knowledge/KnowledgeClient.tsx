@@ -282,7 +282,7 @@ function KnowledgePageInner({
                     { label: t('bcKnowledge') },
                 ],
                 title: t('title'),
-                description: t('description'),
+                explains: t('description'),
                 actions: (
                     <div className="flex items-center gap-compact">
                         {/* «Почва» (owner, 2026-11-26) — the soil section,

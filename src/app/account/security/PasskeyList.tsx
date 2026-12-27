@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 
@@ -130,10 +131,16 @@ export function PasskeyList() {
 
     return (
         <section className="space-y-default" aria-labelledby="account-passkeys">
-            <Heading level={3} id="account-passkeys">
-                {t('title')}
-            </Heading>
-            <p className="text-xs text-content-muted">{t('intro')}</p>
+            <Explained
+                title={
+                    <Heading level={3} id="account-passkeys">
+                        {t('title')}
+                    </Heading>
+                }
+                name={t('title')}
+            >
+                {t('intro')}
+            </Explained>
 
             {failure ? (
                 <p role="status" aria-live="polite" className="text-xs text-content-error">

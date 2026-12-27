@@ -93,6 +93,8 @@ export interface EntityListPageHeader {
      * `description` wins; when neither is, the line is omitted.
      */
     description?: ReactNode;
+    /** An explanation, folded behind «ⓘ» beside the title. */
+    explains?: ReactNode;
     /** Right-side action area (create button, dashboard nav, etc.). */
     actions?: ReactNode;
 }
@@ -285,6 +287,7 @@ export function EntityListPage<TRow>(props: EntityListPageProps<TRow>) {
                     // keep their current rendering until they
                     // migrate.
                     description={header.description ?? header.count}
+                    explains={header.explains}
                     actions={header.actions}
                     data-testid="entity-list-header"
                 />

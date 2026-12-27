@@ -782,7 +782,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                     { label: t('breadcrumb') },
                 ],
                 title: t('title'),
-                description: t('description'),
+                explains: t('description'),
                 actions: (
                     <>
                         {/* ЕПОРД (owner, 2026-12-19): a spraying is announced
