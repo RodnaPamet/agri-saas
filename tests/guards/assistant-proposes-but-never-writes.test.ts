@@ -129,6 +129,7 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'trends#getPriceTrends',
     'yield-record#listYieldRecords',
     'usual-dose#unusualDose',
+    'waiting-period#waitingPeriods',
 ]);
 
 /**

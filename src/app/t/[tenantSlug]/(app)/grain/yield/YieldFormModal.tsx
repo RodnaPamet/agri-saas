@@ -28,6 +28,7 @@ import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
+import { WaitingPeriodNotice } from '@/components/ag/waiting-period-notice';
 import { DatePicker } from '@/components/ui/date-picker';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
@@ -270,6 +271,7 @@ export function YieldFormModal({
     // every render, so its result is not safe in a dependency array — and
     // the planting list below is derived from this value.
     const watchedLocationId = useWatch({ control, name: 'locationId' });
+    const watchedHarvestedAt = useWatch({ control, name: 'harvestedAt' });
     const watchedPlantingId = useWatch({ control, name: 'plantingId' });
 
     // Commodity is free text, which fragments fast ("Wheat" / "wheat" /
@@ -546,6 +548,8 @@ export function YieldFormModal({
                                 )}
                             />
                         </FormField>
+
+                        <WaitingPeriodNotice locationIds={watchedLocationId ? [watchedLocationId] : []} on={watchedHarvestedAt} />
 
                         <div className="grid grid-cols-1 gap-default sm:grid-cols-2">
                             <FormField

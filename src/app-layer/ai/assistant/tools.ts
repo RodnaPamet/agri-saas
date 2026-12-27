@@ -73,7 +73,7 @@ import { ASSISTANT_SCREENS, type AssistantScreen } from '@/lib/assistant/screens
 import { translateFor } from '@/lib/i18n/server-messages';
 import { INSURANCE_COVER_KEYS } from '@/lib/insurance/cover';
 import { INSURED_CROP_KEYS } from '@/lib/insurance/products';
-import { farmToday } from '@/lib/calendar-day-key';
+import { DAY_KEY_PATTERN, farmToday } from '@/lib/calendar-day-key';
 import { LUNAR_TIME_ZONE, lunarRange } from '@/lib/lunar/lunar-day';
 import { CROP_GROUPS, recommendationKey } from '@/lib/lunar/rules';
 import { neutraliseFence } from '@/app-layer/usecases/assistant-conversation';
@@ -116,6 +116,7 @@ import { dayKeyInTz, FARM_TIME_ZONE, farmDayRange } from '@/lib/calendar-day-key
 import { PERSON_NOTE, resolvePerson } from './people';
 import { oneCropProblem, resolveOneParcel, resolvePlace } from './place';
 import { soilAnalysesFor } from './soil';
+import { mayHarvest } from './waiting';
 import { ON_SCREEN_ARG, type OpenRecord } from './open-record';
 import { openTaskById, resolveOpenTask } from './task-words';
 import { buildDiaryOffers, DiaryDocumentOfferSchema, OfferDiaryDocumentArgs, type DiaryDocumentOffer } from './documents';
@@ -672,6 +673,16 @@ const ListStockArgs = z
 const PARCELS_AS_SAID =
     'Parcel names or cadastral numbers, as said. A number beside a name belongs to it: «Север 30» goes here WHOLE, not '
     + '«Север» as a block, also when it sounds wrong. Never leave a number out: the result says when there is no such parcel.';
+
+const HarvestWaitingArgs = z
+    .object({
+        block: z.string().trim().min(1).max(120).optional(),
+        parcels: z.array(z.string().trim().min(1).max(64)).min(1).max(50).optional(),
+        crop: z.string().trim().min(1).max(60).optional(),
+        day: z.string().regex(DAY_KEY_PATTERN).optional(),
+    })
+    .strict()
+    .refine(({ block, parcels, crop }) => block !== undefined || parcels !== undefined || crop !== undefined, 'Name the field');
 
 const ListSoilAnalysesArgs = z.object({ place: z.string().trim().min(1).max(120).optional() }).strict();
 
@@ -1764,6 +1775,34 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         isPartial: (r) => (r as { hasMore?: boolean }).hasMore === true,
         link: { template: '/parcels/[parcelId]', idField: 'parcelId', labelField: 'parcel' },
         run: (ctx, args) => soilAnalysesFor(ctx, ListSoilAnalysesArgs.parse(args).place),
+    },
+    harvest_waiting_period: {
+        keyScopes: ['journal'],
+        farmData: true,
+        module: 'JOURNAL',
+        def: {
+            name: 'harvest_waiting_period',
+            description:
+                'Whether a field may be HARVESTED on a day, by the waiting period (карантинен срок) of what was sprayed '
+                + 'on it. ALWAYS use it for «мога ли да жъна/бера», «кога мога да прибера», «изтекла ли е карантината»; never '
+                + 'work the days out yourself from the diary. `WAIT`: say no, the first allowed day in `harvestFrom`, and '
+                + 'the spray behind it. `UNKNOWN`: a spray has no period recorded; name it and say to check its label. '
+                + '`NOTHING_RECORDED`: say that no recorded spray stands in the way, and that only what is in the diary was '
+                + 'checked; never that it is safe. `WHICH_FIELD`: ask which field, naming the candidates. It says nothing '
+                + 'of ripeness or weather.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    block: { type: 'string', description: 'The block, or the village whose land it is, as said: «Север».' },
+                    parcels: { type: 'array', items: { type: 'string' }, description: PARCELS_AS_SAID },
+                    crop: { type: 'string', description: 'A crop, «пшеница»: every parcel growing it.' },
+                    day: { type: 'string', description: 'The day of the harvest, YYYY-MM-DD. Omit for today.' },
+                },
+                additionalProperties: false,
+            },
+        },
+        args: HarvestWaitingArgs,
+        run: (ctx, args) => mayHarvest(ctx, HarvestWaitingArgs.parse(args)),
     },
     parcel_risk_trend: {
         keyScopes: ['agro'],

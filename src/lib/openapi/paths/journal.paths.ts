@@ -9,6 +9,7 @@
  * 409 is a conflict to resolve rather than a success (#921/#922).
  */
 import { z } from '@/lib/openapi/zod';
+import { WaitingPeriodQuerySchema } from '@/app-layer/schemas/waiting-period.schemas';
 import { RECORD_STOCK_STATUSES } from '@/lib/inventory/record-stock';
 import { TREATMENT_KINDS } from '@/lib/operations/treatment-kind';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
@@ -675,7 +676,41 @@ const RecordedTreatment = z
     })
     .openapi('RecordedTreatment');
 
+const WaitingSpraySchema = z
+    .object({
+        product: z.string(),
+        sprayedOn: z.string().openapi({ description: '`YYYY-MM-DD` on the farm.' }),
+        periodDays: z.number().int().nullable().openapi({ description: 'The waiting period captured with the treatment. Null: not recorded.' }),
+        harvestFrom: z.string().nullable().openapi({ description: 'The first allowed day. Null when the period is not recorded.' }),
+        parcels: z.array(z.object({ id: z.string(), name: z.string() })),
+    })
+    .openapi('WaitingSpray');
+
+const WaitingPeriodsSchema = z
+    .object({
+        day: z.string(),
+        harvestFrom: z.string().nullable().openapi({ description: 'The first day every parcel asked about may be harvested, as far as is recorded. Null when nothing is waiting.' }),
+        waiting: z.array(WaitingSpraySchema).openapi({ description: 'Still inside their period on that day, the one that lasts longest first.' }),
+        unknown: z.array(WaitingSpraySchema).openapi({ description: 'Sprayed in the last 120 days with no period recorded. Say so; it is not permission.' }),
+    })
+    .openapi('WaitingPeriods');
+
 export function registerJournalPaths(registry: OpenAPIRegistry): void {
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/journal/waiting-period',
+        operationId: 'getWaitingPeriods',
+        summary: 'Which sprays stand in the way of a harvest',
+        description:
+            'For parcels, whole blocks or both, and a day: the recorded treatments whose waiting period (карантинен срок) has not '
+            + 'ended by then. A WARNING to show before a harvest is recorded or planned; no route refuses one. Two empty lists '
+            + 'mean that nothing recorded stands in the way, and only what is in the diary was checked.',
+        tags: ['Journal'],
+        params: TenantParams,
+        query: WaitingPeriodQuerySchema,
+        success: { status: 200, description: 'The sprays, with their first allowed day.', schema: WaitingPeriodsSchema },
+    });
+
     op(registry, {
         method: 'get',
         path: '/api/t/{tenantSlug}/journal',

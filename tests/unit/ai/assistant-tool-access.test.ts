@@ -67,6 +67,7 @@ const COVERED_BY: Record<string, readonly [string, string]> = {
     parcel_risk_trend: ['рисковете за полетата', 'field risks'],
     // A record the person asks about, read when they ask.
     list_soil_analyses: ['другите записи', 'other records'],
+    harvest_waiting_period: ['дневник', 'diary'],
     grain_calculator: ['„Калкулатор“', '“Calculator”'],
 };
 

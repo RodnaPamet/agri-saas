@@ -41117,6 +41117,98 @@ exports[`API contract — per-schema snapshots schema: VoiceTranscript 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: WaitingPeriods 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "day": {
+      "type": "string"
+    },
+    "harvestFrom": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The first day every parcel asked about may be harvested, as far as is recorded. Null when nothing is waiting."
+    },
+    "waiting": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/WaitingSpray"
+      },
+      "description": "Still inside their period on that day, the one that lasts longest first."
+    },
+    "unknown": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/WaitingSpray"
+      },
+      "description": "Sprayed in the last 120 days with no period recorded. Say so; it is not permission."
+    }
+  },
+  "required": [
+    "day",
+    "harvestFrom",
+    "waiting",
+    "unknown"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WaitingSpray 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "product": {
+      "type": "string"
+    },
+    "sprayedOn": {
+      "type": "string",
+      "description": "\`YYYY-MM-DD\` on the farm."
+    },
+    "periodDays": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "The waiting period captured with the treatment. Null: not recorded."
+    },
+    "harvestFrom": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The first allowed day. Null when the period is not recorded."
+    },
+    "parcels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      }
+    }
+  },
+  "required": [
+    "product",
+    "sprayedOn",
+    "periodDays",
+    "harvestFrom",
+    "parcels"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: WarningExplanation 1`] = `
 "{
   "type": "object",
