@@ -35903,6 +35903,63 @@ exports[`API contract — per-schema snapshots schema: StockUsePreview 1`] = `
         "null"
       ],
       "description": "EUR. Null when a part of it has no price; never 0 for that."
+    },
+    "earlier": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "used": {
+          "type": "number"
+        },
+        "cost": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "used",
+        "cost"
+      ],
+      "description": "With \`correcting\`: what the treatment has taken of this product so far, in \`unit\`. \`before\` is the store as it is now, and \`after\` has this given back."
+    },
+    "returned": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "product": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "symbol": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "symbol"
+            ]
+          }
+        },
+        "required": [
+          "product",
+          "quantity",
+          "unit"
+        ]
+      },
+      "description": "With \`correcting\`: what goes back and is not replaced, as the product recorded by mistake."
     }
   },
   "required": [
@@ -35911,7 +35968,9 @@ exports[`API contract — per-schema snapshots schema: StockUsePreview 1`] = `
     "before",
     "after",
     "unit",
-    "cost"
+    "cost",
+    "earlier",
+    "returned"
   ]
 }"
 `;

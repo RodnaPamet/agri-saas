@@ -33991,6 +33991,63 @@
               "null"
             ],
             "description": "EUR. Null when a part of it has no price; never 0 for that."
+          },
+          "earlier": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "used": {
+                "type": "number"
+              },
+              "cost": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "used",
+              "cost"
+            ],
+            "description": "With `correcting`: what the treatment has taken of this product so far, in `unit`. `before` is the store as it is now, and `after` has this given back."
+          },
+          "returned": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "product": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "number"
+                },
+                "unit": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "symbol": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "symbol"
+                  ]
+                }
+              },
+              "required": [
+                "product",
+                "quantity",
+                "unit"
+              ]
+            },
+            "description": "With `correcting`: what goes back and is not replaced, as the product recorded by mistake."
           }
         },
         "required": [
@@ -33999,7 +34056,9 @@
           "before",
           "after",
           "unit",
-          "cost"
+          "cost",
+          "earlier",
+          "returned"
         ]
       },
       "StreetSearchResult": {
@@ -77521,7 +77580,7 @@
       "get": {
         "operationId": "previewStockUse",
         "summary": "What a treatment would take from the store",
-        "description": "For the last step before a treatment is saved: how much of the product it would take, what is on hand before and after, and what it costs. Read and not reserved; saving decides again by the same rule. `DIARY_OFF` and `MODULE_OFF`: this farm does not deduct, so show nothing. For writers.",
+        "description": "For the last step before a treatment is saved: how much of the product it would take, what is on hand before and after, and what it costs. Read and not reserved; saving decides again by the same rule. `DIARY_OFF` and `MODULE_OFF`: this farm does not deduct, so show nothing. For writers.\n\nBefore a CORRECTION is saved, send its handle as `correcting`: what the treatment has taken goes back first.",
         "tags": [
           "Catalog"
         ],
@@ -77588,6 +77647,18 @@
             },
             "required": true,
             "name": "day",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "The `treatmentGroupId` being corrected: what it has taken goes back first. Leave it out for a new treatment."
+            },
+            "required": false,
+            "description": "The `treatmentGroupId` being corrected: what it has taken goes back first. Leave it out for a new treatment.",
+            "name": "correcting",
             "in": "query"
           }
         ],
