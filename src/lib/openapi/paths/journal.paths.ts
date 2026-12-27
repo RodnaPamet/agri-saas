@@ -714,7 +714,27 @@ const RegisterCheckSchema = z
     })
     .openapi('RegisterCheck');
 
+const RegisterProductsSchema = z
+    .object({
+        registerOf: z.string().nullable().openapi({ description: 'The day the register in use was taken over. Null: none was, and the list is empty.' }),
+        products: z.array(z.object({ name: z.string(), number: z.string().openapi({ description: 'The authorisation number, without its day.' }) })),
+    })
+    .openapi('RegisterProducts');
+
 export function registerJournalPaths(registry: OpenAPIRegistry): void {
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/journal/register-products',
+        operationId: 'listRegisterProducts',
+        summary: 'The product names of the БАБХ register',
+        description:
+            'All active products, about 800 names, to be matched on the client while one is typed: keep it and ask again with '
+            + '`If-None-Match`. Names and authorisation numbers only. It gives no dose and no waiting period, so do not present it as advice.',
+        tags: ['Journal'],
+        params: TenantParams,
+        success: { status: 200, description: 'The names, with the day of the register.', schema: RegisterProductsSchema },
+    });
+
     op(registry, {
         method: 'get',
         path: '/api/t/{tenantSlug}/journal/register-check',

@@ -60,7 +60,10 @@ import { useTranslations } from 'next-intl';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { haToDca, trimNumber } from '@/lib/agro/rate-calc';
+import { productKey } from '@/lib/agro/register-check';
+import type { RegisterProduct } from '@/lib/agro/register-names';
 import type { OfflineSync } from '@/lib/offline/use-offline-sync';
+import { RegisterHints } from './RegisterHints';
 import { RegisterRow } from './RegisterRow';
 import { StockUseRows } from './StockUseRows';
 import { Modal } from '@/components/ui/modal';
@@ -173,6 +176,8 @@ interface Draft {
     kind: Kind;
     occurredOn: string;
     productItemId: string | null;
+    /** Taken from the БАБХ register and not one of the farm's yet: saving adds it (#4037). */
+    newProduct: RegisterProduct | null;
     doseValue: string;
     doseUnitId: string | null;
     targetNote: string;
@@ -184,6 +189,7 @@ const EMPTY_DRAFT: Draft = {
     kind: 'SPRAY',
     occurredOn: '',
     productItemId: null,
+    newProduct: null,
     doseValue: '',
     doseUnitId: null,
     targetNote: '',
@@ -375,6 +381,15 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
         [parcels],
     );
 
+    const [productOpen, setProductOpen] = useState(false);
+    const [productSearch, setProductSearch] = useState('');
+    /** A name from the register: the farm's own product when it has it, or a new one with its number. */
+    const takeFromRegister = useCallback((product: RegisterProduct) => {
+        const own = treatmentItems.find((i) => productKey(i.name) === productKey(product.name));
+        setDraft((d) => ({ ...d, productItemId: own?.id ?? null, newProduct: own ? null : product }));
+        setProductOpen(false);
+    }, [treatmentItems]);
+
     /**
      * Changing the crop clears the selection.
      *
@@ -420,7 +435,8 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
 
     const step1Complete =
         draft.occurredOn !== '' &&
-        draft.productItemId !== null &&
+        // The ДНЕВНИК needs the period of a product the farm records for the first time.
+        (draft.productItemId !== null || (draft.newProduct !== null && draft.quarantinePeriodDays.trim() !== '')) &&
         draft.doseValue.trim() !== '' &&
         draft.doseUnitId !== null;
 
@@ -456,6 +472,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
             // one. The server groups by block regardless of order.
             parcelIds: [...selected].sort(),
             ...(draft.productItemId ? { productItemId: draft.productItemId } : {}),
+            ...(draft.newProduct ? { productName: draft.newProduct.name, pppRegistrationNo: draft.newProduct.number } : {}),
             doseValue: Number(draft.doseValue),
             doseUnitId: draft.doseUnitId,
             ...(draft.targetNote.trim() ? { targetNote: draft.targetNote.trim() } : {}),
@@ -479,8 +496,8 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
      * data behind the option and is typed `string`.
      */
     const productName = useMemo(
-        () => treatmentItems.find((i) => i.id === draft.productItemId)?.name ?? null,
-        [treatmentItems, draft.productItemId],
+        () => draft.newProduct?.name ?? treatmentItems.find((i) => i.id === draft.productItemId)?.name ?? null,
+        [treatmentItems, draft.productItemId, draft.newProduct],
     );
 
     /**
@@ -774,13 +791,23 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
                             />
                         </FormField>
 
-                        <FormField label={t('product')} required>
+                        <FormField
+                            label={t('product')}
+                            required
+                            description={draft.newProduct ? t('newFromRegister', { number: draft.newProduct.number }) : undefined}
+                        >
                             <Combobox
                                 selected={
-                                    itemOptions.find((o) => o.value === draft.productItemId) ?? null
+                                    draft.newProduct
+                                        ? { value: draft.newProduct.number, label: draft.newProduct.name }
+                                        : itemOptions.find((o) => o.value === draft.productItemId) ?? null
                                 }
-                                setSelected={(o) => set('productItemId', o?.value ?? null)}
+                                setSelected={(o) => setDraft((d) => ({ ...d, productItemId: o?.value ?? null, newProduct: null }))}
                                 options={itemOptions}
+                                open={productOpen}
+                                onOpenChange={setProductOpen}
+                                onSearchChange={setProductSearch}
+                                belowSearch={draft.kind === 'SPRAY' && <RegisterHints typed={productSearch} onPick={takeFromRegister} />}
                                 placeholder={t('productPlaceholder')}
                                 searchPlaceholder={t('productSearch')}
                                 id="treatment-product"
@@ -824,7 +851,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
                                     onChange={(e) => set('applicationTechnique', e.target.value)}
                                 />
                             </FormField>
-                            <FormField label={t('quarantine')}>
+                            <FormField label={t('quarantine')} required={draft.newProduct !== null}>
                                 <Input
                                     id="treatment-quarantine"
                                     inputMode="numeric"
@@ -928,7 +955,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
                                     spray={{
                                         itemId: draft.productItemId,
                                         product: productName,
-                                        number: null,
+                                        number: draft.newProduct?.number ?? null,
                                         crop,
                                         dose: payload.doseValue,
                                         unitKey: plannedUse.doseUnitKey,

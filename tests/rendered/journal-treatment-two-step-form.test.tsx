@@ -91,6 +91,7 @@ jest.mock('next/dynamic', () => () => {
  */
 const swrData: Record<string, unknown> = {
     '/journal/register-check': { registerOf: null, findings: [], unclear: [] },
+    '/journal/register-products': { products: [{ name: 'НОВОИМЕ 100 ЕК', number: '90001-ПРЗ-1' }, { name: 'ТЕСТ ПРЕПАРАТ', number: '90002-ПРЗ-1' }] },
     // The paths the API actually serves. These were `/catalog/items` and
     // `/catalog/units`, which exist nowhere in the repository — and this
     // double happily answered them, so ten green tests ran against a form
@@ -597,6 +598,47 @@ describe('the three-step treatment form', () => {
         // server is not asked to store a blank it would have to interpret.
         expect(body).not.toHaveProperty('applicationTechnique');
         expect(body).not.toHaveProperty('quarantinePeriodDays');
+    });
+
+    /** The register's row under the product's search (#4037). */
+    async function takeFromRegister(typed: string, name: string) {
+        const u = user();
+        await u.click(screen.getByRole('combobox', { name: 'Product' }));
+        await u.type(await screen.findByPlaceholderText(/Search/), typed);
+        await u.click(await screen.findByRole('button', { name }));
+    }
+
+    it('a name taken from the register is a new product with its number, once its period is given', async () => {
+        const { submit } = mount();
+        await takeFromRegister('ново', 'НОВОИМЕ 100 ЕК');
+        fireEvent.change(screen.getByLabelText(/Application dose/), { target: { value: '2' } });
+        await pickFrom('Unit', /л\/ха/);
+        // The ДНЕВНИК prints a first-time product's period, so it is asked for here.
+        expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+        fireEvent.change(document.querySelector('#treatment-quarantine')!, { target: { value: '21' } });
+        await user().click(screen.getByRole('button', { name: 'Next' }));
+        await pickFrom('Crop', /Пшеница/);
+        await user().click((await screen.findAllByRole('checkbox'))[0]);
+        await confirmReviewAndSave();
+        await waitFor(() => expect(submit).toHaveBeenCalled());
+        const body = submit.mock.calls[0][0].body;
+        expect(body).toMatchObject({ productName: 'НОВОИМЕ 100 ЕК', pppRegistrationNo: '90001-ПРЗ-1', quarantinePeriodDays: 21 });
+        expect(body).not.toHaveProperty('productItemId');
+    });
+
+    it('a register name the farm has already is the farm\'s own product', async () => {
+        const { submit } = mount();
+        await takeFromRegister('тест', 'ТЕСТ ПРЕПАРАТ');
+        fireEvent.change(screen.getByLabelText(/Application dose/), { target: { value: '2' } });
+        await pickFrom('Unit', /л\/ха/);
+        await user().click(screen.getByRole('button', { name: 'Next' }));
+        await pickFrom('Crop', /Пшеница/);
+        await user().click((await screen.findAllByRole('checkbox'))[0]);
+        await confirmReviewAndSave();
+        await waitFor(() => expect(submit).toHaveBeenCalled());
+        const body = submit.mock.calls[0][0].body;
+        expect(body.productItemId).toBe('item-1');
+        expect(body).not.toHaveProperty('productName');
     });
 
     it('sorts the parcel ids, so ticking them in either order is ONE treatment', async () => {

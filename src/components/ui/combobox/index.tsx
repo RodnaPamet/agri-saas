@@ -182,6 +182,8 @@ export type ComboboxProps<
         onSearchChange?: (search: string) => void;
         shouldFilter?: boolean;
         inputRight?: ReactNode;
+        /** Drawn between the search and the options, for what the caller makes of the typed text. */
+        belowSearch?: ReactNode;
         inputClassName?: string;
         optionRight?: (option: ComboboxOption<TMeta>) => ReactNode;
         optionClassName?: string;
@@ -233,6 +235,7 @@ export function Combobox<
     onSearchChange,
     shouldFilter = true,
     inputRight,
+    belowSearch,
     inputClassName,
     optionRight,
     optionClassName,
@@ -596,6 +599,7 @@ export function Combobox<
                                     )}
                                 </div>
                             )}
+                            {belowSearch}
                             <ScrollContainer
                                 className={cn(
                                     "max-h-[min(50svh,250px)]",

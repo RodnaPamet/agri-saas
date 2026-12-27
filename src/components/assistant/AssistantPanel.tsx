@@ -25,7 +25,7 @@ import { useTypedOnPage } from '@/components/assistant/use-typed-on-page';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useMediaQuery } from '@/components/ui/hooks';
-import { MicrophoneFill, Paperclip, PaperPlane, Xmark } from '@/components/ui/icons/nucleo';
+import { Menu, MicrophoneFill, Paperclip, PaperPlane, Plus, Xmark } from '@/components/ui/icons/nucleo';
 import { IconAction } from '@/components/ui/icon-action';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { Sheet } from '@/components/ui/sheet';
@@ -262,31 +262,48 @@ export function AssistantPanel({ farmSlug, open, onClose, memory = false }: Assi
             ))}
         </Conversation>
     );
-    /** What leads out of the list stands where «Минали разговори» was. */
+    /** Out of the list, but not on the second press of the one that opened it. */
     const leaveList = (act?: () => void) => {
         if (listing && Date.now() - listedAt.current < DOUBLE_CLICK_MS) return;
         act?.();
         setListing(false);
     };
-    const controls = (memory || turns.length > 0) && (
-        <div className="flex flex-wrap items-center gap-tight">
-            {!listing && memory && (
-                <Button
+    /** «Минали разговори» opens the list, and closes it again. */
+    const toggleList = () => {
+        if (listing) {
+            if (Date.now() - listedAt.current >= DOUBLE_CLICK_MS) shownAt.current = Date.now();
+            return leaveList();
+        }
+        if (Date.now() - shownAt.current < DOUBLE_CLICK_MS) return;
+        listedAt.current = Date.now();
+        setListing(true);
+    };
+    /** As on the phone (owner, 2026-12-27): the way out and the old ones on the left, a new one on the right. */
+    const bar = (
+        <div className="flex items-center gap-tight">
+            <IconAction
+                variant="ghost"
+                icon={<Xmark className="size-4" />}
+                label={t('close')}
+                onClick={isDesktop ? closeDocked : onClose}
+            />
+            {memory && (
+                <IconAction
                     variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                        listedAt.current = Date.now();
-                        setListing(true);
-                    }}
-                    text={past('title')}
+                    icon={<Menu className="size-4" aria-hidden="true" />}
+                    label={listing && turns.length > 0 ? t('past.back') : past('title')}
+                    aria-expanded={listing}
+                    onClick={toggleList}
                 />
             )}
-            {listing && turns.length > 0 && (
-                <Button variant="ghost" size="sm" onClick={() => leaveList()} text={t('past.back')} />
-            )}
-            {(listing || turns.length > 0) && (
-                <Button variant="ghost" size="sm" onClick={() => leaveList(startAgain)} text={t('newConversation')} />
-            )}
+            <Heading level={3} as="h2" className="min-w-0 flex-1 truncate">{t('title')}</Heading>
+            <IconAction
+                variant="ghost"
+                icon={<Plus className="size-4" />}
+                label={t('newConversation')}
+                disabled={!listing && turns.length === 0}
+                onClick={() => leaveList(startAgain)}
+            />
         </div>
     );
 
@@ -294,11 +311,10 @@ export function AssistantPanel({ farmSlug, open, onClose, memory = false }: Assi
         <>
             {!isDesktop ? (
                 <Sheet open={open} onOpenChange={(next) => !next && onClose()} title={t('title')}>
-                    <Sheet.Header title={t('title')} />
+                    <Sheet.Header showCloseButton={false}>{bar}</Sheet.Header>
                     {/* The answers scroll and the question's field stays. */}
                     <Sheet.Body className="flex min-h-0 flex-col overflow-hidden">
                         <div data-assistant className="flex min-h-0 flex-1 flex-col gap-tight">
-                            {controls}
                             {open && conversation}
                         </div>
                     </Sheet.Body>
@@ -315,13 +331,7 @@ export function AssistantPanel({ farmSlug, open, onClose, memory = false }: Assi
                             if (event.key === 'Escape') closeDocked();
                         }}
                     >
-                        <div className="space-y-tight border-b border-border-subtle px-4 py-3">
-                            <div className="flex items-center justify-between gap-tight">
-                                <Heading level={3} as="h2">{t('title')}</Heading>
-                                <IconAction variant="ghost" icon={<Xmark className="size-4" />} label={t('close')} onClick={closeDocked} />
-                            </div>
-                            {controls}
-                        </div>
+                        <div className="border-b border-border-subtle px-4 py-3">{bar}</div>
                         <div className="flex min-h-0 flex-1 flex-col p-4">{conversation}</div>
                     </aside>
                 )
@@ -400,6 +410,11 @@ function Conversation({
     useEffect(() => {
         if (!isSpeaking) (field.current ?? readOnly.current)?.focus();
     }, [otherFarm, isSpeaking]);
+    // «Нов разговор» is out of reach once it has emptied this: the question is next.
+    const empty = count === 0;
+    useEffect(() => {
+        if (empty) field.current?.focus();
+    }, [empty]);
     // To the new question, so its answer is read from the top, and again once
     // it is whole. Not on every piece: the person may be reading above.
     useEffect(() => {

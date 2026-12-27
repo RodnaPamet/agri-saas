@@ -33388,6 +33388,44 @@ exports[`API contract — per-schema snapshots schema: RegisterFinding 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: RegisterProducts 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "registerOf": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The day the register in use was taken over. Null: none was, and the list is empty."
+    },
+    "products": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string",
+            "description": "The authorisation number, without its day."
+          }
+        },
+        "required": [
+          "name",
+          "number"
+        ]
+      }
+    }
+  },
+  "required": [
+    "registerOf",
+    "products"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: RegisterStartResult 1`] = `
 "{
   "type": "object",
