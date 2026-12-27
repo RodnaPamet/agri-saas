@@ -377,7 +377,7 @@ describeFn('the uses of a lot spread on many harvested fields', () => {
     test.each([['before the planner has seen the farm', false], ['after', true]])(
         'each use and each harvest is read a fixed number of times, %s', async (_when, analysed) => {
         if (analysed) await prisma.$executeRawUnsafe('ANALYZE');
-        interface PlanNode { 'Shared Hit Blocks': number; 'Shared Read Blocks': number; 'Actual Rows': number; 'Actual Loops': number; 'Rows Removed by Join Filter'?: number; 'Rows Removed by Filter'?: number; Plans?: PlanNode[] }
+        interface PlanNode { 'Shared Hit Blocks': number; 'Shared Read Blocks': number; 'Actual Rows': number; 'Actual Loops': number; 'Rows Removed by Join Filter'?: number; 'Rows Removed by Filter'?: number; 'Relation Name'?: string; 'Index Name'?: string; 'Index Cond'?: string; Filter?: string; Plans?: PlanNode[] }
         const ctx = ctxOf(farm);
         // Rows a node handled, including those it read and threw away.
         const handled = (n: PlanNode): number =>
@@ -397,6 +397,16 @@ describeFn('the uses of a lot spread on many harvested fields', () => {
             await InventoryRepository.findUnharvestedUses(explaining as unknown as typeof db, ctx, [lotId], lotId);
             expect(plans).toHaveLength(1);
             const [plan] = plans;
+            const nodes = (n: PlanNode): PlanNode[] => [n, ...(n.Plans ?? []).flatMap(nodes)];
+            // One row looked up by its id, once for each use or harvest: with the farm
+            // compared in the same scan the planner may take the farm's index, and on
+            // figures that fool it reads half the farm's rows each time (#3988: 3.9
+            // million rows). Row security's own comparison has no constant in it.
+            const byFarm = nodes(plan).filter((n) => n['Relation Name'] && n['Actual Loops'] > FIELDS
+                && `${n['Index Cond'] ?? ''} ${n.Filter ?? ''}`.includes(`'${ctx.tenantId}'`));
+            expect(byFarm.map((n) => `${n['Relation Name']} ${n['Index Name'] ?? ''}`)).toEqual([]);
+            const widest = nodes(plan).map((n) => ({ n, rows: handled({ ...n, Plans: [] }) })).sort((a, b) => b.rows - a.rows).slice(0, 4);
+            console.log(`[trace-plan] ${widest.map(({ n, rows }) => `${rows} ${n['Relation Name'] ?? 'join'} ${n['Index Name'] ?? ''} x${n['Actual Loops']}`).join('; ')}`);
             return { rows: handled(plan), pages: plan['Shared Hit Blocks'] + plan['Shared Read Blocks'] };
         });
         const rows = FIELDS * (USES + HARVESTS);
