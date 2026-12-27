@@ -1,11 +1,11 @@
 /**
  * An ISO 11783-10 (ISOXML) TASKDATA.XML writer, version 4 (#3540 step 7;
  * owner 2026-12-19: shapefile AND ISOXML): what an ISOBUS terminal imports
- * from USB as `TASKDATA/TASKDATA.XML` to do section control.
+ * from USB as `TASKDATA/TASKDATA.XML`.
  *
  * Partfields only, no tasks: one PFD per parcel with its boundary
- * (PolygonType 1, PartfieldBoundary), its shut-off zones (PolygonType 11,
- * BufferZone — the boom and the spreader switch off there) and its AB line
+ * (PolygonType 1, PartfieldBoundary), its strips along water (PolygonType 11,
+ * BufferZone — an outline; whether a terminal acts on it is the terminal's) and its AB line
  * as a guidance pattern (GGP › GPN type 1 AB › LSG type 5 with points 6 and
  * 7, GuidanceReferenceA/B).
  *

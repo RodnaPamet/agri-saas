@@ -1,7 +1,7 @@
 /**
  * A parcel's shut-off zones along surface water (#3540 step 7; owner
- * 2026-12-19: water buffers, shapefile + ISOXML): where the sprayer's boom
- * and the spreader must switch off.
+ * 2026-12-19: water buffers, shapefile + ISOXML): where the driver must
+ * switch the boom and the spreader off. An outline, not a command (#4021).
  *
  * The widths are the «Какво важи» card's (`getParcelLandRules`), never a
  * second reading of the orders: the no-fertiliser strip (ДЗЕС 4 or the

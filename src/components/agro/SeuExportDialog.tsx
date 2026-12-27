@@ -100,7 +100,11 @@ function SeuExportDialogOpen({ open, setOpen, locationId }: Props) {
                                         <p id="terminal-export-too-many" className="text-content-warning">
                                             {t('gpsTooMany', { max: MAX_TERMINAL_PACK_PARCELS, count: data.parcels })}
                                         </p>
-                                    ) : (
+                                    ) : null}
+                                    {/* In sight, never behind an «ⓘ»: a driver who trusts the file to stop
+                                        the boom sprays the water (#4021). */}
+                                    <p id="terminal-export-not-automatic" className="text-content-warning">{t('gpsNotAutomatic')}</p>
+                                    {data.parcels > MAX_TERMINAL_PACK_PARCELS ? null : (
                                         <a
                                             id="terminal-export-download"
                                             href={buildUrl(`/agro/exports/terminal${query}`)}
