@@ -9775,6 +9775,9 @@
             "tooLarge": "The file is too large for me to read. Choose one up to {mb} MB.",
             "failed": "The file could not be read. Try again.",
             "whichBlock": "Which block do the boundaries go to?",
+            "whichBlockSoil": "This looks like a soil analysis. Which block is the sample from?",
+            "whichParcel": "Which parcel is the sample from?",
+            "parcelsMissing": "This block has no parcels.",
             "blocksMissing": "The farm has no block yet. Make one and try again.",
             "lines": "The invoice's lines. Open each one, check it and save it.",
             "linesMissing": "I found no expense lines in the invoice.",
@@ -9804,6 +9807,7 @@
                 "table": "From a table",
                 "invoice": "Invoice",
                 "delivery": "Delivery note",
+                "soil": "Soil analysis",
                 "plant": "Sick plant",
                 "document": "Keep in “Documents”",
                 "boundaries": "Field boundaries"

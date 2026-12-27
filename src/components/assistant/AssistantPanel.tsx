@@ -229,9 +229,13 @@ export function AssistantPanel({ farmSlug, open, onClose, memory = false }: Assi
                                 go(page);
                             })
                         }
-                        onBlock={(id) =>
-                            askFirst(() => handOver('boundaries', `/t/${farmSlug}/locations/${id}`, attachment.file))
+                        onBlock={(id, of) =>
+                            of === 'soil'
+                                ? void file.parcelsOf(id)
+                                : askFirst(() => handOver('boundaries', `/t/${farmSlug}/locations/${id}`, attachment.file))
                         }
+                        // The smaller copy: it is only read there, and not kept.
+                        onParcel={(id) => askFirst(() => handOver('soil', `/t/${farmSlug}/parcels/${id}`, attachment.small))}
                         onRemove={file.remove}
                     />
                 )

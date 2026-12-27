@@ -14909,11 +14909,12 @@
             "enum": [
               "invoice",
               "delivery",
+              "soil",
               "plant",
               "document",
               "unsure"
             ],
-            "description": "`invoice` — `POST grain/costs/invoice-scan`. `delivery` — `POST inventory/note-scan`. `plant` — `POST photo-hint`. `document` — `POST documents`. `unsure` — ask the person, with a button for each of `opens`. A client that meets a word it does not know treats it as `unsure`."
+            "description": "`invoice` — `POST grain/costs/invoice-scan`. `delivery` — `POST inventory/note-scan`. `soil` — `POST agro/soil-report-scan`, for a parcel the person chooses. `plant` — `POST photo-hint`. `document` — `POST documents`. `unsure` — ask the person, with a button for each of `opens`. A client that meets a word it does not know treats it as `unsure`."
           },
           "opens": {
             "type": "array",
@@ -14922,6 +14923,7 @@
               "enum": [
                 "invoice",
                 "delivery",
+                "soil",
                 "plant",
                 "document"
               ]

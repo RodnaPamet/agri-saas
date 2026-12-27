@@ -15,8 +15,8 @@ import { apiGet, readRefusal } from '@/lib/api-client';
 import { readDailyForm, type DailyValues } from '@/lib/assistant/daily-forms';
 import { downscalePhoto } from '@/lib/image/downscale-photo';
 
-export type AttachedForm = 'invoice' | 'delivery' | 'plant' | 'document' | 'boundaries' | 'table';
-const ANSWERED: readonly AttachedForm[] = ['invoice', 'delivery', 'plant', 'document'];
+export type AttachedForm = 'invoice' | 'delivery' | 'soil' | 'plant' | 'document' | 'boundaries' | 'table';
+const ANSWERED: readonly AttachedForm[] = ['invoice', 'delivery', 'soil', 'plant', 'document'];
 
 export type AttachmentStep =
     | { readonly kind: 'recognising' }
@@ -32,7 +32,9 @@ export type AttachmentStep =
       }
     | { readonly kind: 'goods'; readonly goods: readonly DailyValues<'stock_receipt'>[]; readonly warnings: readonly PaperWarning[] }
     | { readonly kind: 'hint'; readonly hint: PhotoHintView }
-    | { readonly kind: 'blocks'; readonly blocks: readonly { id: string; name: string }[] }
+    /** `soil` goes on to the block's parcels: a report belongs to one of them. */
+    | { readonly kind: 'blocks'; readonly of: 'boundaries' | 'soil'; readonly blocks: readonly { id: string; name: string }[] }
+    | { readonly kind: 'parcels'; readonly parcels: readonly { id: string; name: string }[] }
     /** Not one of the pictures that can be read. */
     | { readonly kind: 'unreadable' }
     | { readonly kind: 'too-large' }
@@ -75,10 +77,10 @@ export function possibleForms(file: File): readonly AttachedForm[] {
     // «Документи» does not take the first three.
     if (/\.(kml|kmz|geojson)$/i.test(file.name)) return ['boundaries'];
     if (/\.(json|zip)$/i.test(file.name)) return ['boundaries', 'document'];
-    if (/^image\/(jpeg|png|webp)$/.test(file.type)) return ['invoice', 'delivery', 'plant', 'document'];
+    if (/^image\/(jpeg|png|webp)$/.test(file.type)) return ['invoice', 'delivery', 'soil', 'plant', 'document'];
     // An old .xls is not one the table page can read (#3899).
     if (/\.(xlsx|csv)$/i.test(file.name)) return ['table', 'document'];
-    if (file.type === 'application/pdf') return ['invoice', 'delivery', 'document'];
+    if (file.type === 'application/pdf') return ['invoice', 'delivery', 'soil', 'document'];
     return ['document'];
 }
 
@@ -150,11 +152,12 @@ export function useAttachment(
     /** Reads what the form needs. «Документи» and «От таблица» need nothing: their pages take the file. */
     const prepare = useCallback(
         async (id: string, file: File, form: AttachedForm) => {
-            if (form === 'boundaries') {
+            if (form === 'boundaries' || form === 'soil') {
+                if (tooLarge(file)) return step(id, { kind: 'too-large' });
                 step(id, { kind: 'reading' });
                 try {
                     const blocks = await apiGet<{ id: string; name: string }[]>(`${farm}/locations?kind=FIELD`);
-                    step(id, { kind: 'blocks', blocks });
+                    step(id, { kind: 'blocks', of: form, blocks });
                 } catch {
                     step(id, { kind: 'failed', refused: null });
                 }
@@ -266,6 +269,25 @@ export function useAttachment(
         [attachment, prepare],
     );
 
+    /** A soil report's block: which of its parcels. */
+    const parcelsOf = useCallback(
+        async (blockId: string) => {
+            const id = current.current;
+            if (id === null) return;
+            step(id, { kind: 'reading' });
+            try {
+                const { parcels } = await apiGet<{ parcels: { id: string; name: string; displayName?: string | null }[] }>(
+                    // Only the names are used: the outlines as light as they come.
+                    `${farm}/locations/${blockId}/parcels?simplify=0.01`,
+                );
+                step(id, { kind: 'parcels', parcels: parcels.map((p) => ({ id: p.id, name: p.displayName?.trim() || p.name })) });
+            } catch {
+                step(id, { kind: 'failed', refused: null });
+            }
+        },
+        [farm, step],
+    );
+
     /** Not taken where it goes by itself: the person presses the button. */
     const hold = useCallback(() => {
         if (current.current !== null) step(current.current, { kind: 'known', taken: null });
@@ -274,5 +296,5 @@ export function useAttachment(
         setAttachment((now) => (now ? { ...now, opened: [...now.opened, line] } : now));
     }, []);
 
-    return { attachment, take, choose, hold, markOpened, remove };
+    return { attachment, take, choose, parcelsOf, hold, markOpened, remove };
 }
