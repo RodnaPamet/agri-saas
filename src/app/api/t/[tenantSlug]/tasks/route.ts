@@ -1,3 +1,4 @@
+import { TASK_DUE } from '@/lib/tasks/due-window';
 import { NextRequest } from 'next/server';
 import { getTenantCtx } from '@/app-layer/context';
 import { listTasks, listTasksPaginated, createTask } from '@/app-layer/usecases/task';
@@ -18,7 +19,7 @@ const TaskQuerySchema = z.object({
     severity: z.string().optional(),
     priority: z.string().optional(),
     assigneeUserId: z.string().optional(),
-    due: z.enum(['overdue', 'next7d']).optional(),
+    due: z.enum(TASK_DUE).optional(),
     q: z.string().optional().transform(normalizeQ),
     linkedEntityType: z.string().optional(),
     linkedEntityId: z.string().optional(),

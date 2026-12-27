@@ -6685,6 +6685,8 @@
         },
         "due": {
             "overdue": "Overdue",
+            "today": "Due today",
+            "tomorrow": "Due tomorrow",
             "next7d": "Due in 7 days"
         },
         "action": {

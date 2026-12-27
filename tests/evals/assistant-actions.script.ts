@@ -8,8 +8,8 @@ type Step = readonly [tool: string, args: Record<string, unknown>];
 
 export const SCRIPT: Readonly<Record<string, { readonly steps: readonly Step[]; readonly says: string }>> = {
     'open-tasks-tomorrow': {
-        steps: [['open_screen', { screen: 'tasks.open', filters: { due: 'next7d' } }]],
-        says: 'Отворих «Задачи» за следващите 7 дни.',
+        steps: [['open_screen', { screen: 'tasks.open', filters: { due: 'tomorrow' } }]],
+        says: 'Отворих «Задачи» за утре.',
     },
     'open-parcel-on-map': { steps: [['open_screen', { screen: 'map.open-parcel', name: 'Юг 1' }]], says: 'Ето Юг 1 на картата.' },
     'open-journal-month': {

@@ -27,9 +27,10 @@
  */
 import { z } from 'zod';
 
+import { TASK_DUE, type TaskDue } from '@/lib/tasks/due-window';
 import { isIndexLayer, MAP_LAYERS, type MapLayer } from '@/lib/agro/map-address';
 import { farmToday } from '@/lib/calendar-day-key';
-import { opensInApp, type ScreenClient } from '@/app-layer/ai/assistant/openable-screens';
+import { filtersByDay, opensInApp, type ScreenClient } from '@/app-layer/ai/assistant/openable-screens';
 import type { AiToolDef } from '@/app-layer/ai/provider/types';
 import { isWithheld } from '@/app-layer/policies/common';
 import type { RequestContext } from '@/app-layer/types';
@@ -89,7 +90,9 @@ const TASK_STATUSES = [
     'CLOSED',
     'CANCELED',
 ] as const;
-const DUE_WORDS = { overdue: 'просрочени', next7d: 'следващите 7 дни' } as const;
+const DUE_WORDS: Readonly<Record<TaskDue, string>> = {
+    overdue: 'просрочени', today: 'днес', tomorrow: 'утре', next7d: 'следващите 7 дни',
+};
 const SIDE_WORDS = { SELL: 'продажба', BUY: 'покупка' } as const;
 const LAYER_WORDS: Readonly<Partial<Record<MapLayer, string>>> = {
     soil: 'почва', cadastre: 'кадастър', orthophoto: 'ортофото',
@@ -117,7 +120,7 @@ export const OpenScreenArgs = z
                 recordStatus: z.enum(RECORD_STATUSES).optional(),
                 crop: z.string().trim().min(1).max(60).optional(),
                 taskStatus: z.enum(TASK_STATUSES).optional(),
-                due: z.enum(['overdue', 'next7d']).optional(),
+                due: z.enum(TASK_DUE).optional(),
                 side: z.enum(['SELL', 'BUY']).optional(),
                 region: z.string().trim().min(1).max(60).optional(),
                 costCategory: z.enum(COST_CATEGORY_VALUES).optional(),
@@ -453,7 +456,9 @@ async function applyFilters(screen: AssistantScreen, filters: Filters, client: S
     if (status) on('recordStatus', 'status', status, await enumLabel('logStatus', status, LABEL_LOCALE));
     const taskStatus = has('taskStatus');
     if (taskStatus) on('taskStatus', 'status', taskStatus, await enumLabel('taskStatus', taskStatus, LABEL_LOCALE));
-    const due = has('due');
+    // A phone that does not say it knows single days gets the week they are in.
+    const saidDue = has('due');
+    const due = (saidDue === 'today' || saidDue === 'tomorrow') && !filtersByDay(client) ? 'next7d' : saidDue;
     if (due) on('due', 'due', due, DUE_WORDS[due]);
     const side = has('side');
     if (side) on('side', 'side', side, SIDE_WORDS[side]);
@@ -671,7 +676,7 @@ export function openScreenDef(screens: readonly AssistantScreen[]): AiToolDef {
                         recordStatus: { type: 'string', enum: [...RECORD_STATUSES] },
                         crop: { type: 'string', description: "The crop in the person's words." },
                         taskStatus: { type: 'string', enum: [...TASK_STATUSES] },
-                        due: { type: 'string', enum: ['overdue', 'next7d'] },
+                        due: { type: 'string', enum: [...TASK_DUE] },
                         side: { type: 'string', enum: ['SELL', 'BUY'], description: 'Exchange: offers to sell or to buy.' },
                         region: { type: 'string', description: 'An oblast by name.' },
                         costCategory: { type: 'string', enum: [...COST_CATEGORY_VALUES] },

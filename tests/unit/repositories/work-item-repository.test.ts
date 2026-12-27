@@ -26,6 +26,7 @@
  * `7 * 24 * 60 * 60 * 1000` is precisely the kind of break a
  * tolerance-based assertion waves through.
  */
+import { dueWindow } from '@/lib/tasks/due-window';
 import {
     WorkItemRepository,
     TaskLinkRepository,
@@ -304,6 +305,13 @@ describe('WorkItemRepository — filter translation', () => {
 
         const where = whereOf(db.task.findMany);
         expect(where.dueAt).toEqual({ gte: NOW, lte: new Date(NOW.getTime() + 7 * DAY) });
+        expect(where.status).toEqual({ notIn: ['RESOLVED', 'CLOSED', 'CANCELED'] });
+    });
+
+    it.each(['today', 'tomorrow'] as const)('builds «%s» as the farm\'s whole day', async (due) => {
+        await WorkItemRepository.list(asTx(db), ctx, { due });
+        const where = whereOf(db.task.findMany);
+        expect(where.dueAt).toEqual(dueWindow(due, NOW));
         expect(where.status).toEqual({ notIn: ['RESOLVED', 'CLOSED', 'CANCELED'] });
     });
 

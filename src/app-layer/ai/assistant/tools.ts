@@ -34,6 +34,7 @@
  *   longest and most sensitive free text to answer a list-level question. A
  *   later single-task tool can fetch one deliberately.
  */
+import { TASK_DUE } from '@/lib/tasks/due-window';
 import {
     ExchangeKind,
     ExchangeSide,
@@ -564,7 +565,7 @@ const ListPromotionsArgs = z
 const ListFarmTasksArgs = z
     .object({
         status: z.array(z.nativeEnum(WorkItemStatus)).max(STATUS_VALUES.length).optional(),
-        due: z.enum(['overdue', 'next7d']).optional(),
+        due: z.enum(TASK_DUE).optional(),
     })
     .strict();
 
@@ -1111,8 +1112,8 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                     },
                     due: {
                         type: 'string',
-                        enum: ['overdue', 'next7d'],
-                        description: 'Narrow to overdue tasks, or those due within seven days.',
+                        enum: [...TASK_DUE],
+                        description: 'Narrow to overdue tasks, those due today or tomorrow, or within seven days.',
                     },
                 },
                 additionalProperties: false,
