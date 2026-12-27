@@ -136,10 +136,37 @@ describe('guardKnowledgeAnswer', () => {
             refusalReason: 'not-in-sources',
         });
         expect(guardKnowledgeAnswer('Кога да сея пшеницата?', kb)).toMatchObject({
-            answer: kb.answer,
+            answer: 'Нямам това в източниците си.',
             sources: [],
             intent: 'general',
             refused: false,
+        });
+    });
+
+    describe('an explanation that ends in the fixed refusal says it in the language of the question', () => {
+        const q = 'Кога да подхранвам пшеницата?';
+        const guarded = (question: string, answer: string) => guardKnowledgeAnswer(question, { answer, sources: [CHUNK] });
+        it.each([
+            ['on a line of its own', 'Братенето е фаза 21–29 [1].\n\nI don\'t have that in my sources.', 'Братенето е фаза 21–29 [1].\n\nНямам това в източниците си.'],
+            ['quoted, with blank lines after it', 'Братенето е фаза 21–29 [1].\n\n"I don’t have that in my sources."\n\n', 'Братенето е фаза 21–29 [1].\n\nНямам това в източниците си.'],
+            ['after the last sentence', 'Братенето е фаза 21–29 [1]. I don\'t have that in my sources.', 'Братенето е фаза 21–29 [1]. Нямам това в източниците си.'],
+            ['under a heading it answers', 'Сейте през октомври [1].\n\n**Норма:**\nI don\'t have that in my sources.', 'Сейте през октомври [1].\n\n**Норма:**\nНямам това в източниците си.'],
+        ])('%s', (_how, answer, shown) => {
+            const out = guarded(q, answer);
+            expect(out.answer).toBe(shown);
+            expect(out.sources).toEqual([CHUNK]);
+        });
+
+        it('a dose question still says the dose is not known', () => {
+            const out = guarded('Каква е дозата на глифозат на декар?', 'Братенето е фаза 21–29 [1].\n\nI don\'t have that in my sources.');
+            expect(out.answer).toContain('Нямам това в източниците си.');
+        });
+
+        it('an English answer, and an answer that ends in something else, are left as they are', () => {
+            const english = 'Tillering is stage 21-29 [1].\n\nI don\'t have that in my sources.';
+            expect(guarded('When do I feed the wheat?', english).answer).toBe(english);
+            const other = 'I don\'t have that in my sources. Братенето е фаза 21–29 [1].';
+            expect(guarded(q, other).answer).toBe(other);
         });
     });
 
@@ -165,8 +192,12 @@ describe('guardKnowledgeAnswer', () => {
         });
         expect(out.refused).toBe(false);
         expect(out.intent).toBe('general');
-        expect(out.answer).toBe("I don't have that in my sources.");
+        // In the farmer's language: the model says it in English because code matches it.
+        expect(out.answer).toBe('Нямам това в източниците си.');
         expect(out.disclaimer).toBe(ADVISORY_DISCLAIMER_BG);
+
+        const english = guardKnowledgeAnswer('When do I sow wheat?', { answer: "I don't have that in my sources.", sources: [] });
+        expect(english.answer).toBe("I don't have that in my sources.");
     });
 
     it('English questions get English copy', () => {
