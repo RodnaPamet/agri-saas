@@ -61,6 +61,7 @@ import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { haToDca, trimNumber } from '@/lib/agro/rate-calc';
 import type { OfflineSync } from '@/lib/offline/use-offline-sync';
+import { StockUseRows } from './StockUseRows';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
@@ -121,6 +122,7 @@ interface ItemOption {
 
 interface UnitOption {
     id: string;
+    key: string;
     symbol: string;
 }
 
@@ -557,6 +559,23 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
         [payload.parcelIds, parcels],
     );
 
+    /** For what it takes from the store: the whole treated area, or null when a parcel has none. */
+    const plannedUse = useMemo(() => {
+        const areas = payload.parcelIds.map((id) => {
+            const areaHa = parcels.find((x) => x.id === id)?.areaHa;
+            return areaHa == null ? null : Number(areaHa);
+        });
+        return {
+            productItemId: draft.productItemId,
+            doseValue: payload.doseValue,
+            doseUnitKey: unitList.find((u) => u.id === draft.doseUnitId)?.key ?? null,
+            areaHa: areas.some((a) => a === null)
+                ? null
+                : Math.round(areas.reduce<number>((sum, a) => sum + (a ?? 0), 0) * 1e6) / 1e6,
+            day: draft.occurredOn,
+        };
+    }, [payload, parcels, draft.productItemId, draft.doseUnitId, draft.occurredOn, unitList]);
+
     const submit = useCallback(async () => {
         if (submitting || selected.length === 0) return;
         setSubmitting(true);
@@ -903,6 +922,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
                                     <dd className="font-medium">{row.value}</dd>
                                 </div>
                             ))}
+                            <StockUseRows use={plannedUse} />
                         </dl>
 
                         <div className="space-y-compact">

@@ -31,6 +31,7 @@ import {
 import { deleteLogEntry, getLogEntry } from '@/app-layer/usecases/journal';
 import { bulkDeleteTask, deleteTask } from '@/app-layer/usecases/task';
 import { createLot, receiveStock } from '@/app-layer/usecases/inventory';
+import { previewStockUse } from '@/app-layer/usecases/stock-use-preview';
 import { receiveDelivery } from '@/app-layer/usecases/stock-receipt';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
@@ -213,6 +214,73 @@ async function expectLedgerHealthy() {
 
 const correct = (handle: string, input: CorrectDiaryTreatmentInput, version?: number) =>
     correctDiaryTreatment(ctx(), handle, input, version);
+
+describeFn('what it would take, said before it is saved (#4007)', () => {
+    const preview = (itemId: string, over: Partial<Parameters<typeof previewStockUse>[1]> = {}, as = ctx()) =>
+        previewStockUse(as, { itemId, doseValue: 5, doseUnitKey: 'l-per-ha', areaHa: 6, day: DAY, ...over });
+    /** The cost of what the record really took. */
+    const costOf = async (itemId: string) =>
+        -Number(
+            (await prisma.stockTransaction.aggregate({ where: { tenantId, type: 'CONSUMPTION', lot: { itemId } }, _sum: { costAmount: true } }))
+                ._sum.costAmount ?? 0,
+        ) || 0;
+
+    it('is what saving then does: over two lots, prices and parcels', async () => {
+        const item = await newProduct();
+        await lotOf(item, { quantity: 12, price: 2, expiresAt: '2026-06-01T00:00:00.000Z' });
+        await lotOf(item, { quantity: 100, price: 3 });
+        // 5 L/ha on A (4 ha) and C (2 ha): 30 L, 12 of them off the older lot.
+        const said = await preview(item);
+        expect(said).toMatchObject({ status: 'DEDUCTED', used: 30, before: 112, after: 82, unit: { key: 'l' }, cost: 78 });
+        expect(await balance(item)).toBe(112);
+
+        await treat(item, { parcels: [parcelA, parcelC] });
+        expect(await balance(item)).toBe(said.after);
+        expect(Math.abs(await costOf(item))).toBe(said.cost);
+    });
+
+    it('not enough is said and is what the store shows afterwards', async () => {
+        const item = await newProduct();
+        await lotOf(item, { quantity: 10 });
+        const said = await preview(item, { areaHa: 4 });
+        expect(said).toMatchObject({ status: 'SHORT', used: 20, before: 10, after: -10 });
+        await treat(item);
+        expect(await balance(item)).toBe(-10);
+    });
+
+    it('a part without a price has no cost, and never 0', async () => {
+        const item = await newProduct();
+        await lotOf(item, { quantity: 12, price: null, expiresAt: '2026-06-01T00:00:00.000Z' });
+        await lotOf(item, { quantity: 100 });
+        expect(await preview(item)).toMatchObject({ status: 'DEDUCTED', used: 30, cost: null });
+    });
+
+    it.each([
+        ['no lot of it', 'NO_STOCK', async () => undefined, {}],
+        ['a dose in a unit the lot is not kept in', 'UNIT_MISMATCH', lotOf, { doseUnitKey: 'kg-per-ha' }],
+        ['a day before the count', 'BEFORE_START', lotOf, { day: '2025-12-31' }],
+    ] as const)('%s: takes nothing and says why', async (_what, status, stock, over) => {
+        const item = await newProduct();
+        await stock(item);
+        expect(await preview(item, over)).toEqual({ status, used: null, before: null, after: null, unit: null, cost: null });
+    });
+
+    it('a farm that does not deduct is told so, whatever is in the store', async () => {
+        const item = await newProduct();
+        await lotOf(item);
+        await startDay(null);
+        expect((await preview(item)).status).toBe('DIARY_OFF');
+    });
+
+    it('is for writers, and of the farm\'s own products', async () => {
+        const item = await newProduct();
+        const reader = makeRequestContext('READER', { userId, tenantId, tenantSlug: `${TAG}-t` });
+        await expect(preview(item, {}, reader)).rejects.toMatchObject({ status: 403 });
+        const other = makeRequestContext('OWNER', { userId, tenantId: 'another-farm', tenantSlug: 'another' });
+        await expect(preview(item, {}, other)).rejects.toThrow();
+        await expect(preview('no-such-item')).rejects.toMatchObject({ code: 'PRODUCT_NOT_FOUND' });
+    });
+});
 
 describeFn('a diary treatment and the store (DB-backed)', () => {
     it('takes the use off the lot, once per parcel, with its cost', async () => {

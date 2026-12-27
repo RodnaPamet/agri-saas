@@ -42,14 +42,27 @@ import {
     CreateItemSchema,
     UpdateItemSchema,
     UnitQuerySchema,
+    StockUsePreviewQuerySchema,
 } from '@/app-layer/schemas/catalog.schemas';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { op } from './helpers';
+import { RECORD_STOCK_STATUSES } from '@/lib/inventory/record-stock';
 import { ApiErrorResponseSchema } from '@/lib/dto/common';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
 });
+const StockUsePreviewSchema = z
+    .object({
+        status: z.enum(RECORD_STOCK_STATUSES),
+        used: z.number().nullable(),
+        before: z.number().nullable(),
+        after: z.number().nullable().openapi({ description: 'Below zero when there is not enough. Saving is not refused for it.' }),
+        unit: z.object({ key: z.string(), symbol: z.string() }).nullable(),
+        cost: z.number().nullable().openapi({ description: 'EUR. Null when a part of it has no price; never 0 for that.' }),
+    })
+    .openapi('StockUsePreview');
+
 const ItemParams = TenantParams.extend({
     itemId: z.string().openapi({ param: { name: 'itemId', in: 'path' } }),
 });
@@ -214,6 +227,21 @@ export function registerCatalogPaths(registry: OpenAPIRegistry): void {
                 content: { 'application/json': { schema: ItemNameConflictError } },
             },
         },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/items/{itemId}/use-preview',
+        operationId: 'previewStockUse',
+        summary: 'What a treatment would take from the store',
+        description:
+            'For the last step before a treatment is saved: how much of the product it would take, what is on hand '
+            + 'before and after, and what it costs. Read and not reserved; saving decides again by the same rule. '
+            + '`DIARY_OFF` and `MODULE_OFF`: this farm does not deduct, so show nothing. For writers.',
+        tags: ['Catalog'],
+        params: ItemParams,
+        query: StockUsePreviewQuerySchema,
+        success: { status: 200, description: 'What saving would do.', schema: StockUsePreviewSchema },
     });
 
     op(registry, {

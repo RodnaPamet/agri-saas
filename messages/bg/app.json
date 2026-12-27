@@ -4017,6 +4017,10 @@
             "stepThreeTitle": "Нов запис — проверка",
             "reviewIntro": "Проверете данните. След записване вписването в ДНЕВНИКА не може да се редактира.",
             "reviewArea": "{dca} дка",
+            "fromStock": "От склада",
+            "stockChange": "{used, number} {unit}. В склада: {before, number} → {after, number} {unit}",
+            "stockCost": "Струва",
+            "stockNoPrice": "без цена",
             "subtitle": "Записва извършено третиране в ДНЕВНИКА.",
             "targetNote": "Вредител",
             "technique": "Техника за приложение"

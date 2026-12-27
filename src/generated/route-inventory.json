@@ -2405,6 +2405,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/items/{itemId}/use-preview",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/journal",
       "status": "live",
       "documented": true
