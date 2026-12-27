@@ -11,6 +11,18 @@ export const SCRIPT: Readonly<Record<string, { readonly steps: readonly Step[]; 
         steps: [['open_screen', { screen: 'tasks.open', filters: { due: 'tomorrow' } }]],
         says: 'Отворих «Задачи» за утре.',
     },
+    'open-tasks-today': {
+        steps: [['open_screen', { screen: 'tasks.open', filters: { due: 'today' } }]],
+        says: 'Отворих «Задачи» за днес.',
+    },
+    'open-map-index-day': {
+        steps: [['open_screen', { screen: 'map.open-block', name: 'Юг', filters: { mapLayer: 'ndvi', mapDate: '2026-06-14' } }]],
+        says: 'Отворих NDVI на Юг.',
+    },
+    'open-news-subject': {
+        steps: [['open_screen', { screen: 'knowledge.news', filters: { words: 'субсидии' } }]],
+        says: 'Отворих «Новини».',
+    },
     'open-parcel-on-map': { steps: [['open_screen', { screen: 'map.open-parcel', name: 'Юг 1' }]], says: 'Ето Юг 1 на картата.' },
     'open-journal-month': {
         steps: [['open_screen', { screen: 'diary.open', filters: { recordType: 'INPUT_APPLICATION', from: '2026-11-01', to: '2026-11-30' } }]],

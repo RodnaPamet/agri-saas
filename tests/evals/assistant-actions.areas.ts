@@ -232,6 +232,11 @@ const FERTILIZER: AlsoSaid = { oneOf: ['FERTILIZER'] };
 export const ALSO_SAID: Readonly<Record<string, Readonly<Record<string, AlsoSaid>>>> = {
     // The nearest «Задачи» has to «утре», and «Дневник» to «само пръсканията».
     'open-tasks-tomorrow': { due: { oneOf: ['tomorrow'], must: true } },
+    'open-tasks-today': { due: { oneOf: ['today'], must: true } },
+    'open-map-index-day': {
+        mapLayer: { oneOf: ['ndvi'], must: true }, mapDate: { oneOf: ['2026-06-14'], must: true }, tab: { oneOf: ['map'] },
+    },
+    'open-news-subject': { words: { oneOf: ['субсидии', 'субсидия', 'субсиди'], must: true } },
     'open-journal-month': {
         recordType: { oneOf: ['INPUT_APPLICATION'], must: true },
         from: { oneOf: ['2026-11-01'] },

@@ -69,6 +69,13 @@ export const ACTION_CASES: readonly ActionCase[] = [
         expect: [{ outcome: 'open', area: 'exchange', fields: { commodity: 'ечемик' } }] },
     { id: 'open-trends-crop', group: 'open', said: 'как върви цената на рапицата напоследък', then: 'Отваря «Тенденции» на рапица.',
         expect: [{ outcome: 'open', area: 'trends', fields: { commodity: 'рапица' } }] },
+    // Added with the filters they need, 2026-12-27; not the owner's sentences.
+    { id: 'open-tasks-today', group: 'open', said: 'Какво имам да върша днес?', then: 'Отваря «Задачи» за днес.',
+        expect: [{ outcome: 'open', area: 'tasks', fields: { date: '2026-12-09' } }] },
+    { id: 'open-map-index-day', group: 'open', said: 'Покажи ми NDVI на блок Юг от 14 юни', then: 'Отваря картата на блок Юг с NDVI от 14 юни.',
+        expect: [{ outcome: 'open', area: 'map' }] },
+    { id: 'open-news-subject', group: 'open', said: 'Има ли нещо ново за субсидиите?', then: 'Отваря «Новини» за субсидиите.',
+        expect: [{ outcome: 'open', area: 'news' }] },
 
     // Filling a form
     { id: 'stock-owner-example', group: 'fill', said: 'Можеш ли да добавиш в наличности 100 кг Белуре', then: 'Отваря доставка в «Склад»: Белуре, 100 кг. Цената остава празна.',
