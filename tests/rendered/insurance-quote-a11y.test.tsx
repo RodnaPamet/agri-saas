@@ -78,6 +78,8 @@ async function openWizard() {
 async function reachStep3() {
     await openWizard();
     await userEvent.click(nextBtn());
+    await screen.findByText(QUOTE.riskTitle);
+    await userEvent.click(nextBtn());
     await screen.findByText(QUOTE.step2Title);
     await userEvent.type(el('insurance-quote-sum'), '100 000');
     await waitFor(() => expect(nextBtn()).toBeEnabled());
@@ -109,8 +111,18 @@ describe('axe finds no violations on any step', () => {
         expect(await axe(container)).toHaveNoViolations();
     });
 
+    it('the risks, with one that brings another', async () => {
+        await openWizard();
+        await userEvent.click(nextBtn());
+        await screen.findByText(QUOTE.riskTitle);
+        await userEvent.click(el('insurance-quote-cover-frost'));
+        expect(await axe(document.body)).toHaveNoViolations();
+    });
+
     it('step 2 — cover, with a live premium on screen', async () => {
         await openWizard();
+        await userEvent.click(nextBtn());
+        await screen.findByText(QUOTE.riskTitle);
         await userEvent.click(nextBtn());
         await screen.findByText(QUOTE.step2Title);
         await userEvent.type(el('insurance-quote-sum'), '100 000');
@@ -130,6 +142,8 @@ describe('the flow works from the keyboard alone', () => {
     it('advances on Enter pressed in a FIELD, which is what a phone keyboard sends', async () => {
         await openWizard();
         await userEvent.click(nextBtn());
+        await screen.findByText(QUOTE.riskTitle);
+        await userEvent.click(nextBtn());
         await screen.findByText(QUOTE.step2Title);
         await userEvent.type(el('insurance-quote-sum'), '100 000');
         await waitFor(() => expect(nextBtn()).toBeEnabled());
@@ -144,12 +158,14 @@ describe('the flow works from the keyboard alone', () => {
         await openWizard();
         await userEvent.click(nextBtn());
         await waitFor(() => {
-            expect(document.activeElement?.textContent).toBe(QUOTE.step2Title);
+            expect(document.activeElement?.textContent).toBe(QUOTE.riskTitle);
         });
     });
 
     it('reaches every control on step 2 by Tab, in visual order', async () => {
         await openWizard();
+        await userEvent.click(nextBtn());
+        await screen.findByText(QUOTE.riskTitle);
         await userEvent.click(nextBtn());
         await screen.findByText(QUOTE.step2Title);
 
@@ -179,6 +195,8 @@ describe('dismissal, on the Radix path jsdom can actually drive', () => {
 
     it('asks before discarding a started quote', async () => {
         await openWizard();
+        await userEvent.click(nextBtn());
+        await screen.findByText(QUOTE.riskTitle);
         await userEvent.click(nextBtn());
         await screen.findByText(QUOTE.step2Title);
         // Correcting ONLY the area counts as started. This is the case the old
@@ -219,6 +237,8 @@ describe('dismissal, on the Radix path jsdom can actually drive', () => {
         // that had just promised otherwise.
         await openWizard();
         await userEvent.click(nextBtn());
+        await screen.findByText(QUOTE.riskTitle);
+        await userEvent.click(nextBtn());
         await screen.findByText(QUOTE.step2Title);
         await userEvent.type(el('insurance-quote-sum'), '55 555');
         expect(el('insurance-quote-sum')).toHaveValue('55 555');
@@ -230,6 +250,8 @@ describe('dismissal, on the Radix path jsdom can actually drive', () => {
 
         await userEvent.click(trigger());
         await screen.findByText(QUOTE.step1Title);
+        await userEvent.click(nextBtn());
+        await screen.findByText(QUOTE.riskTitle);
         await userEvent.click(nextBtn());
         await screen.findByText(QUOTE.step2Title);
         expect(el('insurance-quote-sum')).toHaveValue('');
@@ -253,6 +275,8 @@ describe('the live premium is announced politely, not per keystroke', () => {
     it('announces through a polite status region', async () => {
         await openWizard();
         await userEvent.click(nextBtn());
+        await screen.findByText(QUOTE.riskTitle);
+        await userEvent.click(nextBtn());
         await screen.findByText(QUOTE.step2Title);
 
         const live = document.querySelector('[aria-live]');
@@ -266,6 +290,8 @@ describe('the live premium is announced politely, not per keystroke', () => {
     it('keeps the visible figure out of the live region, so it is not read twice', async () => {
         await openWizard();
         await userEvent.click(nextBtn());
+        await screen.findByText(QUOTE.riskTitle);
+        await userEvent.click(nextBtn());
         await screen.findByText(QUOTE.step2Title);
         await userEvent.type(el('insurance-quote-sum'), '100 000');
 
@@ -275,6 +301,8 @@ describe('the live premium is announced politely, not per keystroke', () => {
 
     it('the announcement lags the visible figure — it is debounced', async () => {
         await openWizard();
+        await userEvent.click(nextBtn());
+        await screen.findByText(QUOTE.riskTitle);
         await userEvent.click(nextBtn());
         await screen.findByText(QUOTE.step2Title);
         await userEvent.type(el('insurance-quote-sum'), '100 000');

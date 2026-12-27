@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import {
+    DEDUCTIBLES,
+    INSURANCE_COVER_KEYS,
     INSURANCE_PRODUCT_KEYS,
     MAX_AREA_DCA,
     MAX_SUM_INSURED_CENTS,
@@ -52,6 +54,21 @@ export const CreateInsuranceLeadSchema = z
                  * no count tells the operator nothing about what it covers.
                  */
                 coveredParcelCount: z.number().int().positive().max(10_000).optional(),
+                /**
+                 * The three below came with the insurer's own rules. All are
+                 * optional: an installed app sends none of them, and its request
+                 * means what it always did.
+                 */
+                season: z.enum(['autumn', 'spring']).optional().describe('When the crop is sown.'),
+                covers: z
+                    .array(z.enum(INSURANCE_COVER_KEYS))
+                    .max(INSURANCE_COVER_KEYS.length)
+                    .optional()
+                    .describe('The risks chosen besides hail, which is always covered.'),
+                deductiblePct: z
+                    .union([z.literal(DEDUCTIBLES[0]), z.literal(DEDUCTIBLES[1]), z.literal(DEDUCTIBLES[2])])
+                    .optional()
+                    .describe('The part of the insured sum the farm carries itself, in percent.'),
             })
             .strip()
             .optional(),

@@ -13,6 +13,7 @@
 import { z } from '@/lib/openapi/zod';
 import { LOCALES } from '@/lib/i18n/locales';
 import { CreateInsuranceLeadSchema } from '@/app-layer/schemas/insurance.schemas';
+import { INSURANCE_COVER_KEYS } from '@/lib/insurance';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { op } from './helpers';
 
@@ -245,6 +246,8 @@ const HistoryQuery = z.object({
         }),
 });
 
+const NamedCover = z.object({ key: z.string(), name: z.string(), text: z.string() });
+
 /**
  * `?locale=` on the catalogue.
  *
@@ -398,7 +401,10 @@ export function registerFarmRiskPaths(registry: OpenAPIRegistry): void {
             'the answer is English, so a client that wants Bulgarian must say so.\n\n' +
             'The labels here are the SOURCE for native clients; where five of them ' +
             'overlap a client\'s own commodity names, that equality is intentional — ' +
-            'change `insurance.products.<key>.name` in `messages/` and both follow.',
+            'change `insurance.products.<key>.name` in `messages/` and both follow.\n\n' +
+            'Offer the products of kind `crop`, by group. A `peril` is still accepted ' +
+            'from an older app and is not a thing the insurer sells by itself: hail is ' +
+            'in every policy and the other risks are `seasons[].covers` of a crop.',
         tags: ['Farm risk'],
         params: TenantParams,
         // Declared, so a GENERATED client sends it. Omitting it left the
@@ -425,8 +431,45 @@ export function registerFarmRiskPaths(registry: OpenAPIRegistry): void {
                             tariffBp: z.number().int(),
                             name: z.string(),
                             blurb: z.string(),
+                            group: z.string().optional().describe('Absent on a peril.'),
+                            seasons: z
+                                .array(
+                                    z.object({
+                                        key: z.enum(['autumn', 'spring']),
+                                        name: z.string(),
+                                        covers: z.array(
+                                            z.object({
+                                                key: z.enum(INSURANCE_COVER_KEYS),
+                                                includes: z
+                                                    .array(z.enum(INSURANCE_COVER_KEYS))
+                                                    .describe('Taken together with these, always.'),
+                                                lastDay: z
+                                                    .string()
+                                                    .nullable()
+                                                    .describe(
+                                                        'YYYY-MM-DD, the last day to ask for the next harvest. ' +
+                                                            'Null: a month before the harvest.',
+                                                    ),
+                                            }),
+                                        ),
+                                    }),
+                                )
+                                .optional()
+                                .describe('The usual sowing first. Absent on a peril.'),
                         }),
                     ),
+                    groups: z.array(z.object({ key: z.string(), name: z.string() })),
+                    always: NamedCover.describe('Hail: in every policy, and not a choice.'),
+                    covers: z.array(NamedCover),
+                    deductibles: z.array(
+                        z.object({ pct: z.number().int(), name: z.string(), text: z.string() }),
+                    ),
+                    about: z.object({
+                        title: z.string(),
+                        source: z.string(),
+                        facts: z.array(z.object({ key: z.string(), title: z.string(), text: z.string() })),
+                        documents: z.array(z.object({ key: z.string(), title: z.string(), url: z.string() })),
+                    }),
                 })
                 .openapi('InsuranceCatalogue'),
         },
@@ -460,7 +503,10 @@ export function registerFarmRiskPaths(registry: OpenAPIRegistry): void {
             'every lead emails the operator, and the inquiry tier\'s per-minute '  +
             'window allowed 600 of those an hour.\n\n' +
             '`parcelId` and `locationId` must be this farm\'s: 400 `INVALID_PARCEL` or ' +
-            '`INVALID_LOCATION` otherwise. A replay is answered before that is checked.',
+            '`INVALID_LOCATION` otherwise. A replay is answered before that is checked.\n\n' +
+            '`quote.season`, `quote.covers` and `quote.deductiblePct` are optional and come ' +
+            'from `GET /insurance/products`. The server adds what a cover includes. One that ' +
+            'is not offered for the crop and its sowing is 400 `INSURANCE_COVER_NOT_OFFERED`.',
         tags: ['Farm risk'],
         params: TenantParams,
         // The route's OWN schema, not a copy. The inline redeclaration this

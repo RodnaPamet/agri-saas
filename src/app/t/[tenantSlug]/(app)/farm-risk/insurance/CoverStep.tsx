@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Step 2 — how much land, and for how much.
+ * Step 3 — how much land, and for how much.
  *
  * Both fields echo their own interpretation back. That echo is the point, not
  * decoration: "100 000" and "100.000" both mean one hundred thousand here,
@@ -37,7 +37,7 @@ export function CoverStep({
 }: {
     /**
      * The "all your wheat here" aggregate, or null when it does not apply —
-     * a peril product, a single parcel, or a total that equals this parcel's
+     * a single parcel, or a total that equals this parcel's
      * own area. Composed by the wizard; this step only renders it.
      */
     cropChip: { label: string; areaDca: number } | null;
@@ -130,9 +130,11 @@ export function CoverStep({
                         onChange={(e) => onSum(e.target.value)}
                     />
                 </FormField>
+                <p className="text-xs text-content-muted">{t('sumHint')}</p>
             </div>
 
             <PremiumLine text={premiumText} />
+            {premiumText ? <p className="text-xs text-content-muted">{t('disclaimer')}</p> : null}
         </div>
     );
 }

@@ -1,5 +1,6 @@
 import { CANONICAL_COMMODITIES } from '@/lib/market/commodity-vocabulary';
 import {
+    INSURANCE_GROUPS,
     INSURANCE_PRODUCTS,
     INSURANCE_PRODUCT_KEYS,
     getProduct,
@@ -26,10 +27,17 @@ describe('the product catalogue', () => {
         );
     });
 
-    it('every crop product names a canonical commodity', () => {
+    it('a commodity is a canonical one, and one product\'s only', () => {
+        const named = INSURANCE_PRODUCTS.flatMap((p) => p.commodity ?? []);
+        expect(named.length).toBeGreaterThanOrEqual(8);
+        expect(new Set(named).size).toBe(named.length);
+        for (const commodity of named) expect(CANONICAL_COMMODITIES).toContain(commodity);
+    });
+
+    it('every crop has a group and a sowing, or no form can offer it', () => {
         for (const p of INSURANCE_PRODUCTS.filter((x) => x.kind === 'crop')) {
-            expect(p.commodity).toBeDefined();
-            expect(CANONICAL_COMMODITIES).toContain(p.commodity);
+            expect(INSURANCE_GROUPS).toContain(p.group);
+            expect(p.seasons?.length).toBeGreaterThan(0);
         }
     });
 
@@ -60,6 +68,25 @@ describe('productForCrop — normalisation is required, not defensive', () => {
 
     it('reaches the Bulgarian spellings through the shared alias table', () => {
         expect(productForCrop('пшеница')).toBe('wheat');
+    });
+
+    it.each([
+        ['Царевица за силаж', 'maizeSilage'],
+        ['Царевица', 'maize'],
+        ['Захарна царевица', null],
+        ['Лимец', 'einkorn'],
+        ['Полски фасул', 'fieldBeans'],
+        ['Зелен фасул', null],
+        ['Захарно цвекло', 'sugarBeet'],
+        ['Бял трън', 'milkThistle'],
+        ['Картофи', 'potatoes'],
+        // Words that only begin like a crop.
+        ['Лененик', null],
+        ['Макове', null],
+        ['Лозя', null],
+        ['Леща', null],
+    ])('%s is %s', (said, key) => {
+        expect(productForCrop(said)).toBe(key);
     });
 
     it('matches whole tokens, never substrings', () => {

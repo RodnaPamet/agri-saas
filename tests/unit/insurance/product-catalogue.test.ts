@@ -81,6 +81,30 @@ describe('the catalogue cannot disagree with the engine', () => {
     });
 });
 
+describe('the rules of the insurer reach a client that cannot import them', () => {
+    it('every crop carries its risks, and no copy comes back as its key', async () => {
+        for (const locale of ['en', 'bg'] as const) {
+            const answer = await listInsuranceProducts(CTX, locale);
+            const crops = answer.products.filter((p) => p.kind === 'crop');
+            for (const crop of crops) {
+                expect(answer.groups.map((g) => g.key)).toContain(crop.group);
+                for (const season of crop.seasons!) expect(season.covers.length).toBeGreaterThan(2);
+            }
+            // A key path that was not resolved starts with its own namespace.
+            expect(JSON.stringify(answer)).not.toMatch(/"insurance\./);
+            expect(answer.about.documents.every((d) => d.url.startsWith('https://'))).toBe(true);
+        }
+    });
+
+    it('a peril carries none, so a new form has nothing to offer from it', async () => {
+        const { products } = await listInsuranceProducts(CTX, 'bg');
+        for (const p of products.filter((x) => x.kind === 'peril')) {
+            expect(p.seasons).toBeUndefined();
+            expect(p.group).toBeUndefined();
+        }
+    });
+});
+
 describe('copy is resolved server-side, so it cannot drift either', () => {
     it('answers in English when asked', async () => {
         const { products } = await listInsuranceProducts(CTX, 'en');

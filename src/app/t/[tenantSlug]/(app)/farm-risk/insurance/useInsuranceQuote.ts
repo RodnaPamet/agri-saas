@@ -14,23 +14,33 @@
 import { useCallback, useMemo, useReducer, useRef, useState } from 'react';
 import { haToDca, trimNumber } from '@/lib/agro/rate-calc';
 import {
+    coversFor,
     getProduct,
     parseAreaDca,
     parseMoneyToCents,
     productForCrop,
     quotePremium,
+    seasonForCrop,
     sumInsuredFromPerDca,
+    toggleCover,
+    withIncluded,
+    type CoverRule,
+    type DeductiblePct,
     type InstalmentCount,
+    type InsuranceCoverKey,
     type InsuranceProductKey,
+    type InsuranceSeason,
     type QuoteResult,
 } from '@/lib/insurance';
 
-export type ProductKind = 'crop' | 'peril';
 export type SumMode = 'total' | 'perDca';
 
 export interface QuoteState {
-    kind: ProductKind;
     productKey: InsuranceProductKey | null;
+    season: InsuranceSeason | null;
+    /** Besides hail, with everything they bring along. */
+    covers: InsuranceCoverKey[];
+    deductiblePct: DeductiblePct;
     areaRaw: string;
     sumRaw: string;
     sumMode: SumMode;
@@ -39,24 +49,38 @@ export interface QuoteState {
 }
 
 type Action =
-    | { type: 'kind'; kind: ProductKind }
-    | { type: 'product'; productKey: InsuranceProductKey }
+    | { type: 'product'; productKey: InsuranceProductKey; season: InsuranceSeason | null }
+    | { type: 'season'; season: InsuranceSeason }
+    | { type: 'cover'; key: InsuranceCoverKey }
+    | { type: 'deductible'; pct: DeductiblePct }
     | { type: 'area'; raw: string }
     | { type: 'sum'; raw: string }
     | { type: 'sumMode'; mode: SumMode }
     | { type: 'instalments'; n: InstalmentCount }
     | { type: 'note'; note: string };
 
+function rulesOf({ productKey, season }: Pick<QuoteState, 'productKey' | 'season'>): readonly CoverRule[] {
+    const product = productKey ? getProduct(productKey) : undefined;
+    return product && season ? coversFor(product, season) : [];
+}
+
+/** Another crop or sowing keeps the risks it has too, and drops the rest. */
+function keepingCovers(state: QuoteState): QuoteState {
+    const rules = rulesOf(state);
+    const kept = state.covers.filter((key) => rules.some((rule) => rule.key === key));
+    return { ...state, covers: withIncluded(rules, kept) };
+}
+
 function reducer(state: QuoteState, action: Action): QuoteState {
     switch (action.type) {
-        case 'kind':
-            if (action.kind === state.kind) return state;
-            // Switching Crop <-> Weather risk clears the product: the previous
-            // pick belongs to the other group, and silently keeping it would
-            // leave a selected radio the farmer cannot see.
-            return { ...state, kind: action.kind, productKey: null };
         case 'product':
-            return { ...state, productKey: action.productKey };
+            return keepingCovers({ ...state, productKey: action.productKey, season: action.season });
+        case 'season':
+            return keepingCovers({ ...state, season: action.season });
+        case 'cover':
+            return { ...state, covers: toggleCover(rulesOf(state), state.covers, action.key) };
+        case 'deductible':
+            return { ...state, deductiblePct: action.pct };
         case 'area':
             return { ...state, areaRaw: action.raw };
         case 'sum':
@@ -99,7 +123,11 @@ export interface UseInsuranceQuote {
      * discard on Escape would throw it away.
      */
     isDirty: boolean;
-    setKind: (kind: ProductKind) => void;
+    /** What the chosen crop can be insured against, besides hail. */
+    coverRules: readonly CoverRule[];
+    setSeason: (season: InsuranceSeason) => void;
+    pressCover: (key: InsuranceCoverKey) => void;
+    setDeductible: (pct: DeductiblePct) => void;
     setProduct: (key: InsuranceProductKey) => void;
     setArea: (raw: string) => void;
     setSum: (raw: string) => void;
@@ -109,7 +137,7 @@ export interface UseInsuranceQuote {
     /**
      * The key to send with the NEXT request.
      *
-     * Stable while the four quote inputs are unchanged, so a retry after a
+     * Stable while the quote inputs are unchanged, so a retry after a
      * failed send replays the same lead rather than creating a second one.
      * Any change to those inputs mints a NEW key — otherwise the retry would
      * return the ORIGINAL lead and the farmer would believe the corrected
@@ -132,14 +160,15 @@ export function useInsuranceQuote({
      * render" guarantee without the hazard.
      */
     const [initialState] = useState<QuoteState>((): QuoteState => {
-        // `productForCrop` returns the KEY, so look the product up for its kind.
         const preselectedKey = productForCrop(cropType) ?? null;
         const preselected = preselectedKey ? getProduct(preselectedKey) : undefined;
         return {
-            // An unmapped crop ("Grass") preselects nothing and leaves the
-            // group on Crop, so Next stays disabled until the farmer picks.
-            kind: preselected?.kind ?? 'crop',
+            // An unmapped crop ("Grass") preselects nothing, so Next stays
+            // disabled until the farmer picks.
             productKey: preselectedKey,
+            season: preselected ? seasonForCrop(preselected, cropType) : null,
+            covers: [],
+            deductiblePct: 0,
             areaRaw: areaHa == null ? '' : trimNumber(haToDca(areaHa)),
             sumRaw: '',
             sumMode: 'total',
@@ -154,6 +183,9 @@ export function useInsuranceQuote({
         state.sumRaw !== initialState.sumRaw ||
         state.note !== initialState.note ||
         state.productKey !== initialState.productKey ||
+        state.season !== initialState.season ||
+        state.covers.length > 0 ||
+        state.deductiblePct !== initialState.deductiblePct ||
         state.instalments !== initialState.instalments ||
         state.sumMode !== initialState.sumMode;
 
@@ -198,7 +230,15 @@ export function useInsuranceQuote({
     }, [quote, state.sumMode]);
 
     const mintedRef = useRef<{ key: string; signature: string } | null>(null);
-    const signature = `${state.productKey ?? ''}|${areaDca ?? ''}|${sumInsuredCents ?? ''}|${state.instalments}`;
+    const signature = [
+        state.productKey,
+        areaDca,
+        sumInsuredCents,
+        state.instalments,
+        state.season,
+        state.covers.join(),
+        state.deductiblePct,
+    ].join('|');
     const idempotencyKey = useCallback(() => {
         const current = mintedRef.current;
         if (current && current.signature === signature) return current.key;
@@ -215,11 +255,19 @@ export function useInsuranceQuote({
         counterpartCents,
         tariffBp,
         quote,
-        setKind: useCallback((kind: ProductKind) => dispatch({ type: 'kind', kind }), []),
+        coverRules: useMemo(() => rulesOf(state), [state]),
         setProduct: useCallback(
-            (productKey: InsuranceProductKey) => dispatch({ type: 'product', productKey }),
-            [],
+            (productKey: InsuranceProductKey) => {
+                const product = getProduct(productKey);
+                // The parcel's own words say when ITS crop is sown, no other's.
+                const words = productForCrop(cropType) === productKey ? cropType : null;
+                dispatch({ type: 'product', productKey, season: product ? seasonForCrop(product, words) : null });
+            },
+            [cropType],
         ),
+        setSeason: useCallback((season: InsuranceSeason) => dispatch({ type: 'season', season }), []),
+        pressCover: useCallback((key: InsuranceCoverKey) => dispatch({ type: 'cover', key }), []),
+        setDeductible: useCallback((pct: DeductiblePct) => dispatch({ type: 'deductible', pct }), []),
         setArea: useCallback((raw: string) => dispatch({ type: 'area', raw }), []),
         setSum: useCallback((raw: string) => dispatch({ type: 'sum', raw }), []),
         setSumMode: useCallback((mode: SumMode) => dispatch({ type: 'sumMode', mode }), []),

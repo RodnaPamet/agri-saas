@@ -116,7 +116,7 @@ describe('the calculator in Bulgarian', () => {
         expect(ASK.open).toBe('Поискай застрахователна оферта');
     });
 
-    it('walks all three steps in Bulgarian and reaches the same premium', async () => {
+    it('walks all the steps in Bulgarian and reaches the same premium', async () => {
         render(
             <TooltipProvider delayDuration={0}>
                 <AskInsuranceModal
@@ -131,9 +131,11 @@ describe('the calculator in Bulgarian', () => {
         // Step 1 — the Bulgarian crop name preselects wheat through the shared
         // alias table, exactly as the English spelling does.
         expect(await screen.findByText(QUOTE.step1Title)).toBeInTheDocument();
-        expect(screen.getByText(PRODUCTS.wheat.name)).toBeInTheDocument();
-        expect(el('insurance-quote-product-wheat')).toHaveAttribute('data-state', 'checked');
+        expect(el('insurance-quote-product')).toHaveTextContent(PRODUCTS.wheat.name);
 
+        await userEvent.click(screen.getByTestId('wizard-next'));
+        expect(await screen.findByText(QUOTE.riskTitle)).toBeInTheDocument();
+        expect(screen.getByText('Градушка')).toBeInTheDocument();
         await userEvent.click(screen.getByTestId('wizard-next'));
         expect(await screen.findByText(QUOTE.step2Title)).toBeInTheDocument();
         // Декари, not hectares.

@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Step 3 — the premium, how it is paid, and why it is that number.
+ * Step 4 — the premium, how it is paid, and why it is that number.
  *
  * The two formula lines are the explanation, not decoration. A farmer who can
  * see "€100,000.00 × 10 % = €10,000.00" can check the figure against their own
@@ -85,6 +85,7 @@ export function PaymentStep({
                         </li>
                     ))}
                 </ol>
+                <p className="text-xs text-content-muted">{t('instalmentsNote')}</p>
             </div>
 
             <div className="space-y-tight text-xs text-content-muted">

@@ -2892,13 +2892,9 @@
                 "error": "Could not send your request. Please try again."
             },
             "quote": {
-                "step1Title": "What do you want to insure?",
-                "step2Title": "Cover",
+                "step1Title": "Which crop do you want to insure?",
+                "step2Title": "For how much land and money?",
                 "step3Title": "Payment",
-                "kindLabel": "Cover type",
-                "kindCrop": "Crop",
-                "kindPeril": "Weather risk",
-                "productLabel": "Product",
                 "areaLabel": "Area (dca)",
                 "areaPlaceholder": "e.g. 1,000",
                 "areaEcho": "= {dca} dca",
@@ -2921,15 +2917,31 @@
                 "formulaPremium": "{sum} × {tariff} = {premium}",
                 "formulaPerDca": "{premium} ÷ {dca} dca = {perDca}",
                 "tariffPercent": "{percent} %",
-                "disclaimer": "Indicative. The insurer confirms the final offer.",
+                "disclaimer": "An estimate at a provisional rate. The real one depends on the crop, the place, the risks and what you carry yourself, and the insurer sets it.",
                 "noteLabel": "Note (optional)",
                 "notePlaceholder": "Anything the insurer should know…",
                 "offline": "You're offline. The calculation works; sending needs a connection.",
-                "serverPremium": "Quote request sent. The insurer's premium is {premium}.",
+                "serverPremium": "Quote request sent. The indicative premium is {premium}.",
                 "refusalArea": "Enter an area above 0",
                 "refusalSumInsured": "Enter a sum insured above 0",
                 "refusalTariff": "This product has no tariff. Pick another.",
-                "refusalInstalments": "Choose between 1 and 4 instalments"
+                "refusalInstalments": "Choose between 1 and 4 instalments",
+                "riskTitle": "Against what?",
+                "cropLabel": "Crop",
+                "cropPlaceholder": "Choose a crop",
+                "cropSearch": "Search crop…",
+                "seasonLabel": "When it was sown",
+                "coversLabel": "Risks",
+                "alwaysIncluded": "Included",
+                "togetherWith": "Chosen together with: {names}",
+                "lastDay": "Last day: {date}",
+                "lastDayPassed": "The last day for this harvest was {date}",
+                "lastDayHarvest": "Last day: a month before the harvest",
+                "deductibleLabel": "What you carry yourself",
+                "wholeCropNote": "All of the farm's land under this crop is insured, not only this parcel.",
+                "deadlineNote": "By the last day the application must be with the insurer. Your request goes through Agrent first, so send it a few days earlier.",
+                "sumHint": "Enter the value of the harvest you expect. With a lower sum the payment is smaller.",
+                "instalmentsNote": "The insurer confirms the number and dates of the instalments."
             },
             "sizeDca": "{dca} dca"
         },
@@ -7695,7 +7707,10 @@
             "scopeParcelsMany": "{count} {product} parcels",
             "areaScopeCrop": "{area} — all {parcels} at {location}",
             "areaScopeCropNoLocation": "{area} — all {parcels}",
-            "areaScopeCustom": "{area} (entered by hand)"
+            "areaScopeCustom": "{area} (entered by hand)",
+            "coversLabel": "Risks",
+            "deductibleLabel": "Deductible",
+            "seasonLabel": "Sowing"
         },
         "exchangeMessage": {
             "subject": "New message about your {commodity} listing",
@@ -7772,37 +7787,251 @@
         "products": {
             "wheat": {
                 "name": "Wheat",
-                "blurb": "Cover for a wheat crop against the insured risks."
+                "blurb": "Hail is always included. You choose the other risks."
             },
             "barley": {
                 "name": "Barley",
-                "blurb": "Cover for a barley crop against the insured risks."
+                "blurb": "Hail is always included. You choose the other risks."
             },
             "maize": {
                 "name": "Maize",
-                "blurb": "Cover for a maize crop against the insured risks."
+                "blurb": "Maize for grain. Only it can be insured against drought too."
             },
             "sunflower": {
                 "name": "Sunflower",
-                "blurb": "Cover for a sunflower crop against the insured risks."
+                "blurb": "Hail is always included. You choose the other risks."
             },
             "rapeseed": {
                 "name": "Rapeseed",
-                "blurb": "Cover for a rapeseed crop against the insured risks."
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "rye": {
+                "name": "Rye",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "triticale": {
+                "name": "Triticale",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "oats": {
+                "name": "Oats",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "einkorn": {
+                "name": "Einkorn",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "spelt": {
+                "name": "Spelt",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "emmer": {
+                "name": "Emmer",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "sorghum": {
+                "name": "Sorghum",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "millet": {
+                "name": "Millet",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "amaranth": {
+                "name": "Amaranth",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "cerealMix": {
+                "name": "Other cereal mixes",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "maizeSilage": {
+                "name": "Silage maize",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "maizeSeed": {
+                "name": "Seed maize",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "flax": {
+                "name": "Flax",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "poppy": {
+                "name": "Poppy",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "milkThistle": {
+                "name": "Milk thistle",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "mustard": {
+                "name": "Mustard",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "oilRadish": {
+                "name": "Oil radish",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "peas": {
+                "name": "Peas",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "fieldBeans": {
+                "name": "Field beans",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "vetch": {
+                "name": "Vetch",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "lupin": {
+                "name": "Lupin",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "soybean": {
+                "name": "Soybean",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "chickpea": {
+                "name": "Chickpeas",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "sugarBeet": {
+                "name": "Sugar beet",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "fodderBeet": {
+                "name": "Fodder beet",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "potatoes": {
+                "name": "Potatoes",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "oilPumpkin": {
+                "name": "Oil pumpkin",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "horseradish": {
+                "name": "Horseradish",
+                "blurb": "Hail is always included. You choose the other risks."
+            },
+            "caraway": {
+                "name": "Caraway",
+                "blurb": "Hail is always included. You choose the other risks."
             },
             "drought": {
                 "name": "Drought",
-                "blurb": "Pays out when a prolonged dry spell damages the crop."
+                "blurb": "Only for grain maize, together with hail, fire and storm."
             },
             "hail": {
                 "name": "Hail",
-                "blurb": "Pays out for hail damage to the standing crop."
+                "blurb": "The base of every policy."
             },
             "frost": {
-                "name": "Spring frost",
-                "blurb": "Pays out for damage from a late spring frost."
+                "name": "Frost",
+                "blurb": "The resowing of a frozen crop is paid, up to €25 per dca."
             }
-        }
+        },
+        "groups": {
+            "cereals": "Cereals",
+            "maize": "Maize",
+            "oilseeds": "Oilseeds",
+            "legumes": "Legumes",
+            "roots": "Root crops",
+            "other": "Other"
+        },
+        "seasons": {
+            "autumn": "Autumn-sown",
+            "spring": "Spring-sown"
+        },
+        "covers": {
+            "hail": {
+                "name": "Hail",
+                "blurb": "Always included. The lost yield is paid. For a young crop the resowing is paid, 20% of the sum insured and at most €25 per dca. If the destroyed crop is ploughed in by 31 May, 50% is paid, at most €60 per dca."
+            },
+            "fire": {
+                "name": "Fire",
+                "blurb": "The lost yield is paid. Before the fruit forms only the resowing is paid: 20% of the sum insured, at most €25 per dca. Nothing is paid after arson or broken fire-safety rules."
+            },
+            "storm": {
+                "name": "Storm and heavy rain",
+                "blurb": "Wind over 54 km/h, or rain over 5 mm in a minute. Broken and uprooted plants are paid, and shed grain of sunflower and maize. For bent stems at most 29% is paid for cereals and 19% for rapeseed, and nothing at full ripeness. Lodging without bending is not paid."
+            },
+            "frost": {
+                "name": "Frost",
+                "blurb": "For a crop frozen by 31 May. Paid only after it is sown again by 15 June: 20% of the sum insured, at most €25 per dca. At least a tenth of the parcel must be hit, or 10 dca in a parcel over 100 dca."
+            },
+            "lateFrost": {
+                "name": "Late frost",
+                "blurb": "Frost between 1 April and 31 May, after heading or once pods have formed. Missing grains and pods are paid, not flowers, when the field has lost at least 30%. The farm carries 30% itself."
+            },
+            "drought": {
+                "name": "Drought",
+                "blurb": "20% of the sum insured is paid, at most €40 per dca, when the yield is under 300 kg per dca on at least 30% of the insured area. It is paid for the parcels under that yield."
+            },
+            "resowing": {
+                "name": "Resowing package",
+                "blurb": "Also pays for sowing again after wind erosion, crusting, washing out or insects, and for winter rapeseed and winter cereals after a drought at emergence. Paid only once it is sown again by 15 June: 20% of the sum insured, at most €25 per dca."
+            }
+        },
+        "deductibles": {
+            "p0": {
+                "name": "None",
+                "text": "Nothing is taken off, but damage up to 5% is not paid. For late frost it is always 30%."
+            },
+            "p10": {
+                "name": "10%",
+                "text": "10% of the sum insured on the damaged part is taken off. For late frost it is always 30%."
+            },
+            "p15": {
+                "name": "15%",
+                "text": "15% of the sum insured on the damaged part is taken off. For late frost it is always 30%."
+            }
+        },
+        "facts": {
+            "wholeCrop": {
+                "title": "The whole crop",
+                "text": "All of the farm's land under this crop is insured. If a part of it is not declared, the payment is smaller."
+            },
+            "sum": {
+                "title": "Sum insured",
+                "text": "The value of the harvest you expect. With a lower sum the payment is reduced in proportion. With a higher one no more than the loss is paid."
+            },
+            "deductible": {
+                "title": "When it pays",
+                "text": "For hail and fire with nothing carried by the farm, damage over 5% is paid. At 10% or 15% damage over that share is paid, and the share is taken off. For a storm at least a tenth of the parcel must be hit, or 10 dca in a parcel over 100 dca. With nothing carried by the farm the storm damage must be over 5% too."
+            },
+            "notPaid": {
+                "title": "What is not paid",
+                "text": "Lower quality and rot, diseases, floods and standing water, mistakes in growing, a late harvest, damage by birds, game and rodents, and damage from before the policy. Insects are covered only in the resowing package."
+            },
+            "starts": {
+                "title": "Start and payment",
+                "text": "Cover starts the day after the premium or the first instalment reaches the insurer. For storm, frost, late frost, wind erosion and washing out it starts ten days after. With a late payment drought and insects are not covered, and the policy can end without a refund. Unpaid instalments are taken off a payment."
+            },
+            "winter": {
+                "title": "Frost after 15 November",
+                "text": "Paid only for a developed crop: rapeseed with a root collar of at least 8 mm and 25 plants per m², cereals at the third leaf with 200 plants per m²."
+            },
+            "claim": {
+                "title": "After damage",
+                "text": "Tell the insurer through its website at once, within three working days at the latest. For drought and late frost: within three days, and at least 30 days before the harvest. For drought at emergence and insects: rapeseed by 31 October, winter cereals by 30 November. Do not harvest or work the damaged land before it is inspected. After a fire call the fire service too. The payment comes within 15 working days of the assessment and the paperwork."
+            },
+            "subsidy": {
+                "title": "Help with the premium",
+                "text": "The State Fund for Agriculture can pay back up to 70% of the premium, up to a cap for the crop. You apply for it yourself, under Ordinance No 2 of 2025."
+            }
+        },
+        "documents": {
+            "productPage": "Agrar Basis on the insurer's website",
+            "productSheet": "Product information (PDF)",
+            "conditions": "General Conditions (PDF)",
+            "claim": "Report damage"
+        },
+        "title": "About the insurance",
+        "source": "From the General Conditions of Agro Zastrahovane, in force from 1 August 2026. What the policy says applies."
     },
     "theme": {
         "dark": "Dark",
@@ -9156,7 +9385,8 @@
         "YIELD_RECORD_AREA_NEGATIVE": "Area must be zero or positive.",
         "YIELD_RECORD_INVALID_DATE": "{field} must be a valid date.",
         "YIELD_RECORD_NOT_FOUND": "That yield record was not found.",
-        "YIELD_RECORD_TONNES_NEGATIVE": "Gross tonnes must be zero or positive."
+        "YIELD_RECORD_TONNES_NEGATIVE": "Gross tonnes must be zero or positive.",
+        "INSURANCE_COVER_NOT_OFFERED": "This risk cannot be insured for this crop."
     },
     "chat": {
         "awaitingAcceptance": "Waiting for a reply. You can write again once they accept.",
