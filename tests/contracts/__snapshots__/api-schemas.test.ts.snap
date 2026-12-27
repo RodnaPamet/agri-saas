@@ -17446,6 +17446,14 @@ exports[`API contract — per-schema snapshots schema: InsuranceCatalogue 1`] = 
               ]
             },
             "description": "The usual sowing first. Absent on a peril."
+          },
+          "aid": {
+            "type": "string",
+            "enum": [
+              "cereals",
+              "oilseeds"
+            ],
+            "description": "Its group in the ordinance on state aid for the premium. Absent where the ordinance leaves it open: calculate nothing and show \`stateAid.unclear\`."
           }
         },
         "required": [
@@ -17539,6 +17547,87 @@ exports[`API contract — per-schema snapshots schema: InsuranceCatalogue 1`] = 
         ]
       }
     },
+    "stateAid": {
+      "type": "object",
+      "properties": {
+        "rateBp": {
+          "type": "integer"
+        },
+        "capCentsPerHa": {
+          "type": "integer"
+        },
+        "firstDca": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "unclear": {
+          "type": "string"
+        },
+        "withFire": {
+          "type": "string",
+          "description": "Shown while \`fire\` is among the chosen covers."
+        },
+        "overFirst": {
+          "type": "string",
+          "description": "Shown when the area is over \`firstDca\`."
+        },
+        "facts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "title",
+              "text"
+            ]
+          }
+        },
+        "document": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "title",
+            "url"
+          ]
+        }
+      },
+      "required": [
+        "rateBp",
+        "capCentsPerHa",
+        "firstDca",
+        "title",
+        "unclear",
+        "withFire",
+        "overFirst",
+        "facts",
+        "document"
+      ],
+      "description": "What the state gives back of the premium, at most: the smaller of \`rateBp\` of the premium without its 2% tax and \`capCentsPerHa\` for the area, each rounded down. Over \`firstDca\` only that area counts, with its share of the premium."
+    },
     "about": {
       "type": "object",
       "properties": {
@@ -17609,6 +17698,7 @@ exports[`API contract — per-schema snapshots schema: InsuranceCatalogue 1`] = 
     "always",
     "covers",
     "deductibles",
+    "stateAid",
     "about"
   ]
 }"

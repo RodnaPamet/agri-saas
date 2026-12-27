@@ -456,6 +456,13 @@ export function registerFarmRiskPaths(registry: OpenAPIRegistry): void {
                                 )
                                 .optional()
                                 .describe('The usual sowing first. Absent on a peril.'),
+                            aid: z
+                                .enum(['cereals', 'oilseeds'])
+                                .optional()
+                                .describe(
+                                    'Its group in the ordinance on state aid for the premium. Absent where the ' +
+                                        'ordinance leaves it open: calculate nothing and show `stateAid.unclear`.',
+                                ),
                         }),
                     ),
                     groups: z.array(z.object({ key: z.string(), name: z.string() })),
@@ -464,6 +471,23 @@ export function registerFarmRiskPaths(registry: OpenAPIRegistry): void {
                     deductibles: z.array(
                         z.object({ pct: z.number().int(), name: z.string(), text: z.string() }),
                     ),
+                    stateAid: z
+                        .object({
+                            rateBp: z.number().int(),
+                            capCentsPerHa: z.number().int(),
+                            firstDca: z.number().int(),
+                            title: z.string(),
+                            unclear: z.string(),
+                            withFire: z.string().describe('Shown while `fire` is among the chosen covers.'),
+                            overFirst: z.string().describe('Shown when the area is over `firstDca`.'),
+                            facts: z.array(z.object({ key: z.string(), title: z.string(), text: z.string() })),
+                            document: z.object({ key: z.string(), title: z.string(), url: z.string() }),
+                        })
+                        .describe(
+                            'What the state gives back of the premium, at most: the smaller of `rateBp` of the ' +
+                                'premium without its 2% tax and `capCentsPerHa` for the area, each rounded down. ' +
+                                'Over `firstDca` only that area counts, with its share of the premium.',
+                        ),
                     about: z.object({
                         title: z.string(),
                         source: z.string(),

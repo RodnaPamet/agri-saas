@@ -30,11 +30,14 @@ import {
     INSURER_DOCUMENTS,
     lastDayFor,
     quotePremium,
+    STATE_AID,
+    STATE_AID_FACTS,
     withIncluded,
     type DeductiblePct,
     type InsuranceCoverKey,
     type InsuranceProduct,
     type InsuranceSeason,
+    type StateAidGroup,
 } from '@/lib/insurance';
 import { farmToday } from '@/lib/calendar-day-key';
 import { translateFor } from '@/lib/i18n/server-messages';
@@ -171,6 +174,8 @@ export interface InsuranceProductView {
     group?: string;
     /** The usual one first. */
     seasons?: InsuranceSeasonView[];
+    /** Its group in the ordinance on state aid. Absent where that leaves it open. */
+    aid?: StateAidGroup;
 }
 
 export interface InsuranceSeasonView {
@@ -210,6 +215,18 @@ export interface InsuranceCatalogue {
     covers: Named[];
     deductibles: { pct: DeductiblePct; name: string; text: string }[];
     /** «За застраховката»: what to know before asking. */
+    /** What the state gives back of the premium, at most. */
+    stateAid: {
+        rateBp: number;
+        capCentsPerHa: number;
+        firstDca: number;
+        title: string;
+        unclear: string;
+        withFire: string;
+        overFirst: string;
+        facts: { key: string; title: string; text: string }[];
+        document: { key: string; title: string; url: string };
+    };
     about: {
         title: string;
         source: string;
@@ -286,6 +303,7 @@ export async function listInsuranceProducts(
             blurb: await translateFor(locale, `insurance.products.${product.key}.blurb`),
             ...(product.group ? { group: product.group } : {}),
             ...(product.seasons ? { seasons: product.seasons.map((season) => seasonOf(product, season)) } : {}),
+            ...(product.aid ? { aid: product.aid } : {}),
         })),
     );
 
@@ -305,6 +323,23 @@ export async function listInsuranceProducts(
                 text: await t(`deductibles.p${pct}.text`),
             })),
         ),
+        stateAid: {
+            rateBp: STATE_AID.rateBp,
+            capCentsPerHa: STATE_AID.capCentsPerHa,
+            firstDca: STATE_AID.firstDca,
+            title: await t('stateAid.title'),
+            unclear: await t('stateAid.unclear'),
+            withFire: await t('stateAid.withFire'),
+            overFirst: await t('stateAid.overFirst'),
+            facts: await Promise.all(
+                STATE_AID_FACTS.map(async (key) => ({
+                    key,
+                    title: await t(`stateAid.facts.${key}.title`),
+                    text: await t(`stateAid.facts.${key}.text`),
+                })),
+            ),
+            document: { key: 'ordinance', title: await t('stateAid.document'), url: STATE_AID.source },
+        },
         about: {
             title: await t('title'),
             source: await t('source'),

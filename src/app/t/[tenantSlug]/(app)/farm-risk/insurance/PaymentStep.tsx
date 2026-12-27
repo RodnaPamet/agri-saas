@@ -7,6 +7,7 @@
  * see "€100,000.00 × 10 % = €10,000.00" can check the figure against their own
  * arithmetic; one who is only shown the result has to trust it.
  */
+import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { FormField } from '@/components/ui/form-field';
 import { KPIStat } from '@/components/ui/metric';
@@ -16,6 +17,7 @@ import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
 import { formatCents, INSTALMENT_COUNTS, type InstalmentCount } from '@/lib/insurance';
 
 export function PaymentStep({
+    stateAid,
     premiumCents,
     premiumPerDcaCents,
     instalmentsCents,
@@ -29,6 +31,8 @@ export function PaymentStep({
     onInstalments,
     onNote,
 }: {
+    /** What the state gives back of it. */
+    stateAid: ReactNode;
     premiumCents: number;
     premiumPerDcaCents: number;
     instalmentsCents: number[];
@@ -56,6 +60,8 @@ export function PaymentStep({
                 label={t('premiumLabel')}
                 description={t('perDca', { amount: perDca })}
             />
+
+            {stateAid}
 
             <div className="space-y-tight">
                 {/* ToggleGroup takes no `id` of its own — see ProductStep. */}

@@ -44,3 +44,25 @@ The conditions still name late frost for winter cereals and rapeseed alone
 spring crops includes it (clause 1 item 3). The form offers it for every crop and
 tells the farmer to check the policy. Winter frost on a spring crop was not
 asked about and keeps the printed 30 April.
+
+## State aid for the premium, 27 December 2026
+
+Owner: calculate the state subsidy for a given premium and insured sum.
+
+`src/lib/insurance/state-aid.ts` holds the rule of Наредба № 2 от 2025 г.
+(intervention II.E2-1): the smaller of 70% of the premium without its 2% tax and
+€38.65 a hectare for cereals and oilseeds. The phone gets the rule and its texts
+from `GET /insurance/products` (`stateAid`, `products[].aid`).
+
+- **The insured sum is not in the rule.** It counts only through the premium.
+- **It is shown as «до».** The law says so, and a coefficient cuts every payment
+  when the money is not enough. Every step is rounded down.
+- **The premium can be typed in from an offer.** Ours is a 10% benchmark, and the
+  aid follows the one that is paid. It is never sent.
+- **Only crops that are cereals or oilseeds beyond doubt carry a group.** The
+  ordinance names no crops. Legumes, soya, beet, potatoes, silage maize, seed
+  maize and mixtures get a sentence to ask ДФ «Земеделие», and no number.
+- **Fire is warned about.** Чл. 6, ал. 6 takes policies against weather only.
+- **Over 1000 ha** the premium is shared by area. The ordinance does not say how.
+- **Not said to be open for 2027.** No order was found on 27 December 2026. When
+  one comes out, check the rate, the ceiling and `insurance.stateAid.facts.when`.

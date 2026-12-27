@@ -96,8 +96,10 @@ test('the calculator prices a parcel and the request survives a reload @mobile',
 
         // ── Step 4: schedule and send ───────────────────────────────────
         await dialog.getByTestId('wizard-next').tap();
-        await expect(dialog.getByText('Payment')).toBeVisible();
+        await expect(dialog.getByText('Payment', { exact: true })).toBeVisible();
         await expect(dialog.locator('#insurance-quote-premium')).toContainText(EXPECTED_PREMIUM);
+        // The state aid: 100 ha at €38.65, which is less than 70% of the premium.
+        await expect(dialog.locator('#insurance-state-aid-amount')).toContainText('€3,865.00');
 
         await dialog.locator('#insurance-quote-instalments-3').tap();
         for (const amount of EXPECTED_SCHEDULE) {

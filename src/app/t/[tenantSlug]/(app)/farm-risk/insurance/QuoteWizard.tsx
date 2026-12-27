@@ -25,6 +25,7 @@ import { CoverStep } from './CoverStep';
 import { PaymentStep } from './PaymentStep';
 import { CropStep } from './CropStep';
 import { RiskStep } from './RiskStep';
+import { StateAidSection } from './StateAidSection';
 import { useInsuranceQuote } from './useInsuranceQuote';
 
 /** What the route answers with. Validated in dev by `apiPost`. */
@@ -271,6 +272,17 @@ export function QuoteWizard({
             content:
                 ok && tariffBp != null && areaDca != null && sumInsuredCents != null ? (
                     <PaymentStep
+                        stateAid={
+                            <StateAidSection
+                                product={state.productKey ? getProduct(state.productKey) : undefined}
+                                premiumCents={ok.premiumCents}
+                                areaDca={areaDca}
+                                withFire={state.covers.includes('fire')}
+                                offerRaw={state.offerRaw}
+                                symbol={symbol}
+                                onOffer={q.setOffer}
+                            />
+                        }
                         premiumCents={ok.premiumCents}
                         premiumPerDcaCents={ok.premiumPerDcaCents}
                         instalmentsCents={ok.instalmentsCents}

@@ -46,6 +46,8 @@ export interface QuoteState {
     sumMode: SumMode;
     instalments: InstalmentCount;
     note: string;
+    /** The premium of an offer in hand, for the state aid alone. Never sent. */
+    offerRaw: string;
 }
 
 type Action =
@@ -57,7 +59,8 @@ type Action =
     | { type: 'sum'; raw: string }
     | { type: 'sumMode'; mode: SumMode }
     | { type: 'instalments'; n: InstalmentCount }
-    | { type: 'note'; note: string };
+    | { type: 'note'; note: string }
+    | { type: 'offer'; raw: string };
 
 function rulesOf({ productKey, season }: Pick<QuoteState, 'productKey' | 'season'>): readonly CoverRule[] {
     const product = productKey ? getProduct(productKey) : undefined;
@@ -94,6 +97,8 @@ function reducer(state: QuoteState, action: Action): QuoteState {
             return { ...state, instalments: action.n };
         case 'note':
             return { ...state, note: action.note };
+        case 'offer':
+            return { ...state, offerRaw: action.raw };
     }
 }
 
@@ -134,6 +139,7 @@ export interface UseInsuranceQuote {
     setSumMode: (mode: SumMode) => void;
     setInstalments: (n: InstalmentCount) => void;
     setNote: (note: string) => void;
+    setOffer: (raw: string) => void;
     /**
      * The key to send with the NEXT request.
      *
@@ -174,6 +180,7 @@ export function useInsuranceQuote({
             sumMode: 'total',
             instalments: 1,
             note: '',
+            offerRaw: '',
         };
     });
     const [state, dispatch] = useReducer(reducer, initialState);
@@ -182,6 +189,7 @@ export function useInsuranceQuote({
         state.areaRaw !== initialState.areaRaw ||
         state.sumRaw !== initialState.sumRaw ||
         state.note !== initialState.note ||
+        state.offerRaw !== initialState.offerRaw ||
         state.productKey !== initialState.productKey ||
         state.season !== initialState.season ||
         state.covers.length > 0 ||
@@ -273,6 +281,7 @@ export function useInsuranceQuote({
         setSumMode: useCallback((mode: SumMode) => dispatch({ type: 'sumMode', mode }), []),
         setInstalments: useCallback((n: InstalmentCount) => dispatch({ type: 'instalments', n }), []),
         setNote: useCallback((note: string) => dispatch({ type: 'note', note }), []),
+        setOffer: useCallback((raw: string) => dispatch({ type: 'offer', raw }), []),
         idempotencyKey,
     };
 }

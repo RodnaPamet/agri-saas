@@ -8071,7 +8071,41 @@
             "claim": "Report damage"
         },
         "title": "About the insurance",
-        "source": "From the General Conditions of Agro Zastrahovane, in force from 1 August 2026. What the policy says applies."
+        "source": "From the General Conditions of Agro Zastrahovane, in force from 1 August 2026. What the policy says applies.",
+        "stateAid": {
+            "title": "State aid for the premium",
+            "aid": "The state gives back",
+            "upTo": "up to {amount}",
+            "left": "Left for you, without the tax",
+            "offerLabel": "Premium of an offer you have (optional)",
+            "offerHint": "Without the 2% tax. While it is empty, the estimated premium is used.",
+            "offerPlaceholder": "e.g. 850",
+            "offerUnread": "This amount cannot be read. Example: 850.50",
+            "byRate": "{percent}% of {premium} = {amount}",
+            "byCap": "Ceiling: {cap} a hectare × {ha} ha = {amount}. The smaller sum is paid.",
+            "overFirst": "The aid is for the first 1,000 hectares of cereals and oilseeds on the farm.",
+            "unclear": "The ordinance does not say which group this crop is in, so the aid cannot be calculated. Ask the State Fund Agriculture.",
+            "withFire": "The ordinance accepts policies against bad weather only, and fire is chosen too. Ask the State Fund Agriculture whether it will accept such a policy.",
+            "document": "Ordinance No. 2 of 2025 of the Ministry of Agriculture",
+            "facts": {
+                "amount": {
+                    "title": "How much",
+                    "text": "Up to 70% of the premium, without the 2% tax, but no more than €38.65 a hectare of cereals or oilseeds. If the money for the scheme is not enough, every sum is cut by the same share."
+                },
+                "who": {
+                    "title": "Who for",
+                    "text": "For an active farmer with a direct payments application who grows over 5 hectares of cereals or over 0.5 hectares of oilseeds and has no overdue debts to the fund or the state."
+                },
+                "how": {
+                    "title": "How",
+                    "text": "Mark the insurance against each parcel in the direct payments application. Pay the whole premium by bank transfer. By 15 August submit the policy and the payment document in the electronic system of the State Fund Agriculture."
+                },
+                "when": {
+                    "title": "When",
+                    "text": "Applications are opened every year by an order of the minister. They were open in 2025 and 2026. As of December 2026 no order for 2027 was found."
+                }
+            }
+        }
     },
     "theme": {
         "dark": "Dark",
