@@ -264,7 +264,9 @@ const CURRENT_BASELINE = 11;
 //
 // 262 → 235 with #3855: the task form, the machine forms and the farm-task
 // types took their option names from the catalogues.
-const CONFIG_PROP_BASELINE = 235;
+//
+// 235 → 215: the first-login tour took its texts from the catalogues.
+const CONFIG_PROP_BASELINE = 215;
 
 /**
  * A string counts as user-facing copy if — after stripping HTML entities — it

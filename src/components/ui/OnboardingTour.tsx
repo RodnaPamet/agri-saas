@@ -11,9 +11,8 @@
  *     via `useOnboardingTour()` to start / stop the tour.
  *
  *   • `useOnboardingTour()` — small hook returning
- *     `{ start, dismiss, hasCompleted, running }`. The sidebar
- *     "Take the tour" link calls `start()`; the auto-trigger
- *     uses `running` to avoid double-fires.
+ *     `{ start, dismiss, hasCompleted, running }`. Only for the page tree: the
+ *     sidebar is drawn outside this provider.
  *
  * Driver.js loads via `next/dynamic({ ssr: false })`-equivalent
  * lazy import inside `start()` — the lib chunk stays off the
@@ -38,11 +37,13 @@ import {
     useRef,
     useState,
 } from 'react';
-import { buttonVariants } from '@/components/ui/button-variants';
-import { useLocalStorage } from '@/components/ui/hooks';
+import { useTranslations } from 'next-intl';
+
+import { COARSE_POINTER_QUERY, useLocalStorage } from '@/components/ui/hooks';
 import {
     DEFAULT_TOUR_STEPS,
     filterStepsForCurrentPage,
+    visibleAnchor,
     isTourCompleted,
     makeCompletionRecord,
     tourCompletionKey,
@@ -103,6 +104,7 @@ export function OnboardingTourProvider({
     steps = DEFAULT_TOUR_STEPS,
     children,
 }: OnboardingTourProviderProps) {
+    const t = useTranslations('onboardingTour');
     // Per-user completion flag. Anonymous (no userId) gets a
     // sentinel key so we don't auto-trigger before login.
     const completionKey = userId ? tourCompletionKey(userId) : 'inflect:onboarding-tour:anon';
@@ -128,7 +130,10 @@ export function OnboardingTourProvider({
         if (typeof window === 'undefined') return;
         const visibleSteps = filterStepsForCurrentPage(
             steps,
-            (sel) => document.querySelector(sel),
+            visibleAnchor,
+            // Asked at the moment it starts: as a hook's value it would remake `start`,
+            // and the effect below would put its own timer out.
+            window.matchMedia(COARSE_POINTER_QUERY).matches,
         );
         if (visibleSteps.length === 0) return;
 
@@ -146,14 +151,22 @@ export function OnboardingTourProvider({
             showProgress: true,
             allowClose: true,
             popoverClass: 'inflect-onboarding-popover',
-            steps: visibleSteps.map((s) => ({
-                element: s.selector ?? undefined,
-                popover: {
-                    title: s.title,
-                    description: s.description,
-                    side: s.side,
-                },
-            })),
+            nextBtnText: t('next'),
+            prevBtnText: t('previous'),
+            doneBtnText: t('finish'),
+            // driver.js fills in its own `{{current}}` and `{{total}}`.
+            progressText: t('progress', { current: '{{current}}', total: '{{total}}' }),
+            steps: visibleSteps.map((s) => {
+                const anchor = visibleAnchor(s);
+                return {
+                    element: anchor ?? undefined,
+                    popover: {
+                        title: t(`${s.textKey}.title`),
+                        description: t(`${s.textKey}.body`),
+                        side: anchor?.closest('[data-testid="bottom-tab-bar"]') ? 'top' : s.side,
+                    },
+                };
+            }),
             onDestroyStarted: () => {
                 // User clicked Close (X) or hit Escape. Persist as
                 // `skipped` so the auto-trigger doesn't fire again
@@ -174,7 +187,7 @@ export function OnboardingTourProvider({
         driverRef.current = driverObj;
         setRunning(true);
         driverObj.drive();
-    }, [running, setCompletion, steps]);
+    }, [running, setCompletion, steps, t]);
 
     const dismiss = useCallback(() => {
         setCompletion(makeCompletionRecord('skipped'));
@@ -215,42 +228,5 @@ export function OnboardingTourProvider({
         <OnboardingTourContext.Provider value={api}>
             {children}
         </OnboardingTourContext.Provider>
-    );
-}
-
-// ─── Sidebar trigger button ───────────────────────────────────────────
-
-/**
- * Drop-in trigger for the sidebar footer. Renders a compact
- * link-styled button. Hidden when no provider is mounted (the
- * auth-gated app shell mounts the provider; the unauthenticated
- * /login page does not, so this button never renders there).
- */
-export function StartTourButton({
-    className,
-    label = 'Take the tour',
-    id = 'start-tour-btn',
-}: {
-    className?: string;
-    label?: string;
-    id?: string;
-}) {
-    const ctx = useContext(OnboardingTourContext);
-    if (!ctx) return null;
-    return (
-        <button
-            type="button"
-            onClick={() => void ctx.start()}
-            disabled={ctx.running}
-            className={
-                className ??
-                buttonVariants({ variant: 'ghost', size: 'sm', className: 'w-full text-xs justify-start' })
-            }
-            id={id}
-            data-testid="start-tour-btn"
-            data-tour-running={ctx.running ? 'true' : 'false'}
-        >
-            {label}
-        </button>
     );
 }

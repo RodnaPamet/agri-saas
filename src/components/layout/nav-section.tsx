@@ -74,6 +74,8 @@ export interface NavSectionProps {
      * caller renders the plain decorative header as before).
      */
     collapsible?: boolean;
+    /** Names the header for the first-login tour (`nav-group-<id>`). */
+    groupId?: string;
     /**
      * Controlled open state. Only meaningful when `collapsible`.
      * When folded, the section's items are not rendered. Default
@@ -149,6 +151,7 @@ export function NavSection({
     title,
     isFirst = false,
     collapsible = false,
+    groupId,
     open = true,
     onToggleOpen,
     children,
@@ -169,6 +172,7 @@ export function NavSection({
                         type="button"
                         onClick={onToggleOpen}
                         aria-expanded={open}
+                        data-testid={groupId ? `nav-group-${groupId}` : undefined}
                         className={NAV_SECTION_HEADER_BUTTON}
                     >
                         <span className={NAV_SECTION_HEADER}>{title}</span>

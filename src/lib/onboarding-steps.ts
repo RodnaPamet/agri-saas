@@ -17,9 +17,8 @@
  *     not on the current page (e.g. the user opens a tour from
  *     a route that doesn't contain the anchor), the runner
  *     filters the step out before driver.js sees it.
- *   - Order is intentional — the tour walks the sidebar
- *     top-to-bottom, then closes with two productivity-tip
- *     steps (palette + theme toggle).
+ *   - The texts are message keys (`onboardingTour`), so the tour is
+ *     in the reader's language.
  *
  * Tone: short, present-tense, action-oriented. The audience is
  * a tenant operator on their first login — they have ~15
@@ -41,155 +40,51 @@ export interface OnboardingStep {
     id: string;
     /**
      * CSS selector for the highlighted element. `null` means the
-     * step is centred ("welcome" / "tour complete" cards).
+     * step is centred ("welcome" / "tour complete" cards). Give the
+     * sidebar item AND the phone's bottom tab: the one on screen is
+     * the one that is pointed at.
      */
     selector: string | null;
-    /** Step heading rendered by driver.js's popover. */
-    title: string;
-    /** Body text — single sentence, plain text. */
-    description: string;
-    /**
-     * Side of the target the popover should appear on.
-     * Driver.js `Side`: 'top' | 'bottom' | 'left' | 'right'.
-     * (driver.js 1.6.0 dropped the legacy 'over' value; no step used
-     * it, so the union mirrors the library's current `Side` type.)
-     */
+    /** The sidebar group it sits in, pointed at while that group is folded. */
+    group?: 'govern' | 'manage';
+    /** Its texts are `onboardingTour.<textKey>.title` and `.body`. */
+    textKey:
+        | 'welcome'
+        | 'dashboard'
+        | 'journal'
+        | 'map'
+        | 'tasks'
+        | 'inventory'
+        | 'knowledge'
+        | 'search'
+        | 'done';
+    /** Side of the target the popover should appear on. */
     side?: 'top' | 'bottom' | 'left' | 'right';
+    /** Explains a keyboard shortcut, so it is left out on a touch screen. */
+    keyboardOnly?: boolean;
 }
 
 // ─── Default tour ──────────────────────────────────────────────────────
 
+const nav = (slug: string) =>
+    `[data-testid="nav-${slug}"], [data-testid="bottom-tab-${slug}"]`;
+
 /**
- * Single global tour set today. Future expansions (e.g. a
- * per-page "show me how" tour on /practices) plug in as
- * additional named exports without changing the runner.
+ * The first-login tour. A step whose anchor is not on screen (a module that is
+ * off, a sidebar item with no tab on a phone) is left out by
+ * `filterStepsForCurrentPage`.
  */
 export const DEFAULT_TOUR_STEPS: ReadonlyArray<OnboardingStep> = [
-    // Step 1 — welcome card. Centred (no anchor) so the user
-    // sees the explainer regardless of the route they happened
-    // to land on first.
-    {
-        id: 'welcome',
-        selector: null,
-        title: 'Welcome to your farm workspace',
-        description:
-            'A 30-second tour of the workspace. Use the arrow keys to navigate, or click Skip to dismiss for good.',
-    },
-
-    // Step 2 — Dashboard. The sidebar's data-testid slug pattern
-    // is `nav-<href-tail>`; this anchor exists on every layout
-    // that mounts <SidebarNav>.
-    {
-        id: 'sidebar.dashboard',
-        selector: '[data-testid="nav-dashboard"]',
-        title: 'Dashboard',
-        description:
-            'Your daily start point — today\'s field work, low stock, and recent activity at a glance.',
-        side: 'right',
-    },
-
-    // ── Core ag steps (both personas; always present) ──
-
-    // Step 3 — Journal.
-    {
-        id: 'sidebar.journal',
-        selector: '[data-testid="nav-journal"]',
-        title: 'Field Journal',
-        description:
-            'The daily logbook — record activities, observations, inputs, and harvests with photos and quantities.',
-        side: 'right',
-    },
-
-    // Step 4 — Inventory.
-    {
-        id: 'sidebar.inventory',
-        selector: '[data-testid="nav-inventory"]',
-        title: 'Inventory',
-        description:
-            'Track seed, fertiliser, and pesticide stock by lot — spray jobs deduct automatically, harvests create new lots.',
-        side: 'right',
-    },
-
-    // Step 5 — Farm Tasks.
-    {
-        id: 'sidebar.farm-tasks',
-        selector: '[data-testid="nav-farm-tasks"]',
-        title: 'Farm Tasks',
-        description:
-            'Assign field work to operators, tied to places and equipment — and see it on the calendar.',
-        side: 'right',
-    },
-
-    // Step 6 — Knowledge.
-    {
-        id: 'sidebar.knowledge',
-        selector: '[data-testid="nav-knowledge"]',
-        title: 'Knowledge Base',
-        description:
-            'Versioned SOPs and growing guides your team reads and acknowledges.',
-        side: 'right',
-    },
-
-    // ── Enterprise steps. These nav items only appear when the
-    //    matching module is enabled, so `filterStepsForCurrentPage`
-    //    drops them for a simple-mode (startup farmer) tenant — the
-    //    tour adapts to the persona automatically, no branching. ──
-
-    // Step 7 — Suppliers & buyers (enterprise only).
-    {
-        id: 'sidebar.vendors',
-        selector: '[data-testid="nav-vendors"]',
-        title: 'Suppliers & Buyers',
-        description:
-            'Your supplier and buyer register with assessments — appears when the Suppliers module is on.',
-        side: 'right',
-    },
-
-    // Step 9 — Command palette tip. No DOM anchor (the palette is
-    // a portal that only mounts on Cmd+K). Centred card with the
-    // shortcut spelled out.
-    {
-        id: 'tip.command-palette',
-        selector: null,
-        title: 'Command palette',
-        description:
-            'Press ⌘K (or Ctrl+K) anywhere to search journal entries, inventory, tasks, and knowledge — or jump to any page.',
-    },
-
-    // Step 10 — final tour-complete card. Tells the user how to
-    // restart, which is the single most common follow-up question.
-    {
-        id: 'tour-complete',
-        selector: null,
-        title: "You're set",
-        description:
-            'You can restart this tour any time from the "Take the tour" link in the sidebar footer.',
-    },
+    { id: 'welcome', selector: null, textKey: 'welcome' },
+    { id: 'sidebar.dashboard', selector: nav('dashboard'), textKey: 'dashboard', side: 'right' },
+    { id: 'sidebar.journal', selector: nav('journal'), textKey: 'journal', side: 'right', group: 'govern' },
+    { id: 'sidebar.locations', selector: nav('locations'), textKey: 'map', side: 'right', group: 'govern' },
+    { id: 'sidebar.farm-tasks', selector: nav('farm-tasks'), textKey: 'tasks', side: 'right', group: 'govern' },
+    { id: 'sidebar.inventory', selector: nav('inventory'), textKey: 'inventory', side: 'right', group: 'govern' },
+    { id: 'sidebar.knowledge', selector: nav('knowledge'), textKey: 'knowledge', side: 'right', group: 'manage' },
+    { id: 'tip.command-palette', selector: null, textKey: 'search', keyboardOnly: true },
+    { id: 'tour-complete', selector: null, textKey: 'done' },
 ];
-
-// ─── Persona-aware step selection ─────────────────────────────────────
-
-/**
- * The two product personas. `startup` is the simple-mode farmer (core ag
- * modules only); `enterprise` is the large producer / certified operation
- * (the full module surface, often inside an Organization of farms).
- */
-export type OnboardingPersona = 'startup' | 'enterprise';
-
-/** Step ids that are only meaningful for the enterprise persona. */
-const ENTERPRISE_ONLY_STEP_IDS = new Set(['sidebar.practices', 'sidebar.vendors']);
-
-/**
- * Curated step set for a persona. The runtime tour ALSO filters by anchor
- * presence (`filterStepsForCurrentPage`), so a startup farmer never sees a
- * certification step even via `DEFAULT_TOUR_STEPS` — this selector is the
- * explicit, analytics-friendly form (and lets a caller pre-trim before the
- * DOM exists, e.g. SSR or tests).
- */
-export function getTourStepsForPersona(persona: OnboardingPersona): OnboardingStep[] {
-    if (persona === 'enterprise') return [...DEFAULT_TOUR_STEPS];
-    return DEFAULT_TOUR_STEPS.filter((s) => !ENTERPRISE_ONLY_STEP_IDS.has(s.id));
-}
 
 // ─── Persistence — completion / dismissal tracking ────────────────────
 
@@ -239,22 +134,36 @@ export function isTourCompleted(raw: unknown): boolean {
 // ─── Filtering — drop steps whose anchor isn't on the page ────────────
 
 /**
- * Returns the subset of steps whose `selector` exists in the
- * current document (or whose selector is null — "centred"
- * steps always run).
- *
- * Pure / DOM-aware — accepts a `findAnchor` resolver so the
- * helper unit-tests without a DOM. Production callers pass
- * `(s) => document.querySelector(s)`.
+ * The steps that can be shown here: centred ones, and those whose anchor
+ * `findAnchor` returns. On a touch screen the keyboard ones are left out.
  */
 export function filterStepsForCurrentPage(
     steps: ReadonlyArray<OnboardingStep>,
-    findAnchor: (selector: string) => Element | null,
+    findAnchor: (step: OnboardingStep) => Element | null,
+    touch = false,
 ): OnboardingStep[] {
     return steps.filter((step) => {
+        if (touch && step.keyboardOnly) return false;
         if (step.selector === null) return true;
-        return findAnchor(step.selector) !== null;
+        return findAnchor(step) !== null;
     });
+}
+
+/**
+ * The anchor that is on screen. The sidebar stays in the page on a phone,
+ * hidden, and pointing at it lights up an empty corner.
+ */
+export function visibleAnchor(step: OnboardingStep): Element | null {
+    const onScreen = (selector: string) =>
+        [...document.querySelectorAll(selector)].find((el) => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && r.right > 0 && r.left < window.innerWidth;
+        });
+    return (
+        (step.selector && onScreen(step.selector)) ||
+        (step.group && onScreen(`[data-testid="nav-group-${step.group}"]`)) ||
+        null
+    );
 }
 
 // ─── Guided first-run flow (feat/delight-onboarding) ────────────────────

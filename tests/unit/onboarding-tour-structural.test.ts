@@ -4,9 +4,8 @@
  * Two intents to lock:
  *
  *   1. The guided tour exists and is wired correctly:
- *      - <OnboardingTour> + <StartTourButton> are exported
  *      - mounted inside ClientProviders
- *      - sidebar carries the StartTourButton
+ *      - the sidebar carries the anchors it points at
  *      - tenant layout passes the userId to ClientProviders
  *
  *   2. The guided tour is SEPARATE from the existing tenant
@@ -19,6 +18,8 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+
+import { DEFAULT_TOUR_STEPS } from '@/lib/onboarding-steps';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const TOUR_COMPONENT = path.join(REPO_ROOT, 'src/components/ui/OnboardingTour.tsx');
@@ -41,10 +42,9 @@ describe('Driver.js product tour — exists + wired', () => {
     const sidebar = read(SIDEBAR);
     const layout = read(TENANT_LAYOUT);
 
-    it('exports OnboardingTourProvider + useOnboardingTour + StartTourButton', () => {
+    it('exports OnboardingTourProvider + useOnboardingTour', () => {
         expect(tour).toMatch(/export function OnboardingTourProvider\b/);
         expect(tour).toMatch(/export function useOnboardingTour\b/);
-        expect(tour).toMatch(/export function StartTourButton\b/);
     });
 
     it('lazy-loads driver.js + its stylesheet (chunk stays off the critical path)', () => {
@@ -99,9 +99,11 @@ describe('Driver.js product tour — exists + wired', () => {
         expect(layout).toMatch(/userId=\{session\.user\.id/);
     });
 
-    it('Sidebar renders <StartTourButton> in the footer', () => {
-        expect(sidebar).toMatch(/<StartTourButton\b/);
-        expect(sidebar).toMatch(/from\s*['"]@\/components\/ui\/OnboardingTour['"]/);
+    it('every group a step falls back to is a foldable sidebar group', () => {
+        const groups = DEFAULT_TOUR_STEPS.flatMap((s) => (s.group ? [s.group] : []));
+        expect(groups.length).toBeGreaterThan(0);
+        for (const g of groups) expect(sidebar).toContain(`id: '${g}'`);
+        expect(sidebar).toMatch(/groupId=\{id\}/);
     });
 });
 
