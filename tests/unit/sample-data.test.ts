@@ -13,7 +13,7 @@ const db = {
     // it through a raw UPDATE. Mocked here as a bare fn rather than under a
     // model key — the reset loop below handles both shapes.
     $executeRaw: jest.fn(),
-    inventoryLot: { create: jest.fn(), updateMany: jest.fn() },
+    inventoryLot: { findMany: jest.fn(), create: jest.fn(), updateMany: jest.fn() },
     logEntry: { createMany: jest.fn(), updateMany: jest.fn() },
     item: { findFirst: jest.fn(), create: jest.fn() },
     unit: { findFirst: jest.fn() },
@@ -72,6 +72,7 @@ beforeEach(() => {
         Promise.resolve({ id: `p-${data.name}` }),
     );
     logEvent.mockReset();
+    db.inventoryLot.findMany.mockResolvedValue([]);
 });
 
 describe('hasSampleData', () => {

@@ -2,11 +2,11 @@
  * Add test users with different roles to the first tenant.
  * Usage: npx tsx scripts/add-test-user.ts
  */
-import { PrismaClient } from '@prisma/client';
+import { scriptPrisma } from './lib/script-prisma';
 import bcrypt from 'bcryptjs';
 import { hashForLookup } from '@/lib/security/encryption';
 
-const prisma = new PrismaClient();
+const prisma = scriptPrisma();
 
 async function main() {
     const tenant = await prisma.tenant.findFirst();

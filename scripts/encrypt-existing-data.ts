@@ -96,7 +96,7 @@ const {
 } = require('../src/lib/security/encrypted-fields') as typeof import('../src/lib/security/encrypted-fields');
 
 
-import { PrismaClient } from '@prisma/client';
+import { scriptPrisma } from './lib/script-prisma';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -797,7 +797,7 @@ export function printReport(report: BackfillReport): void {
 
 async function main(): Promise<void> {
     const options = parseArgs(process.argv);
-    const prisma = new PrismaClient();
+    const prisma = scriptPrisma();
     try {
         const log: BackfillDeps['log'] = (level, msg, fields) => {
             const payload = { component: 'backfill-epic-b', ...fields };

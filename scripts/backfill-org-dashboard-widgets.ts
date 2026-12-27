@@ -35,7 +35,7 @@
 
 process.env.SKIP_ENV_VALIDATION = '1';
 
-import { PrismaClient } from '@prisma/client';
+import { scriptPrisma } from './lib/script-prisma';
 
 import { seedDefaultOrgDashboard } from '../src/app-layer/usecases/org-dashboard-presets';
 
@@ -54,7 +54,7 @@ async function main(): Promise<void> {
         console.log('  No writes performed. Rerun with --execute to persist.\n');
     }
 
-    const prisma = new PrismaClient();
+    const prisma = scriptPrisma();
     let seeded = 0;
     let skipped = 0;
     let totalCreated = 0;

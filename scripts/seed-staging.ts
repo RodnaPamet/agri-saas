@@ -31,11 +31,11 @@
 // the symbol TYPED; the file's existing `require` calls and `__dirname` are
 // untouched, and ts-node/tsx emit CommonJS here so both forms coexist.
 import { hashForLookup } from '@/lib/security/encryption';
+import { scriptPrisma } from './lib/script-prisma';
 
-const { PrismaClient: StagingPrismaClient } = require('@prisma/client');
 const path = require('path');
 
-const stagingPrisma = new StagingPrismaClient();
+const stagingPrisma = scriptPrisma();
 
 // ── Config (override via env vars) ──
 const STAGING_TENANT_SLUG = process.env.STAGING_TENANT_SLUG || 'acme-corp';
@@ -69,11 +69,11 @@ async function seedStaging() {
 
     // ── Step 3: Create demo tasks ──
     const demoTasks = [
-        { title: 'Complete annual risk assessment', description: 'Perform the ISO 27001 annual risk assessment for all business units.', priority: 'HIGH', status: 'OPEN' },
-        { title: 'Update access control policy', description: 'Review and update the access control policy to reflect new cloud services.', priority: 'MEDIUM', status: 'IN_PROGRESS' },
-        { title: 'Schedule penetration test', description: 'Engage external vendor for Q2 penetration testing of production systems.', priority: 'HIGH', status: 'OPEN' },
-        { title: 'Employee security awareness training', description: 'Deploy phishing simulation and security awareness module to all staff.', priority: 'MEDIUM', status: 'DONE' },
-        { title: 'Review vendor SLAs', description: 'Audit all critical vendor SLAs for security and compliance clauses.', priority: 'LOW', status: 'OPEN' },
+        { title: 'Complete annual risk assessment', description: 'Perform the ISO 27001 annual risk assessment for all business units.', priority: 'P1' as const, status: 'OPEN' as const },
+        { title: 'Update access control policy', description: 'Review and update the access control policy to reflect new cloud services.', priority: 'P2' as const, status: 'IN_PROGRESS' as const },
+        { title: 'Schedule penetration test', description: 'Engage external vendor for Q2 penetration testing of production systems.', priority: 'P1' as const, status: 'OPEN' as const },
+        { title: 'Employee security awareness training', description: 'Deploy phishing simulation and security awareness module to all staff.', priority: 'P2' as const, status: 'RESOLVED' as const },
+        { title: 'Review vendor SLAs', description: 'Audit all critical vendor SLAs for security and compliance clauses.', priority: 'P3' as const, status: 'OPEN' as const },
     ];
     for (const t of demoTasks) {
         const existing = await stagingPrisma.task.findFirst({
@@ -100,10 +100,10 @@ async function seedStaging() {
     // EvidenceStatus. The previous rows used DOCUMENT / CERTIFICATE /
     // SCREENSHOT and CURRENT — none of which are members of either enum.
     const demoEvidence = [
-        { title: 'Spray record — north field', type: 'FILE', status: 'APPROVED' },
-        { title: 'Soil analysis 2026', type: 'FILE', status: 'APPROVED' },
-        { title: 'Seed certificate — winter wheat', type: 'FILE', status: 'SUBMITTED' },
-        { title: 'Supplier delivery note', type: 'LINK', status: 'DRAFT' },
+        { title: 'Spray record — north field', type: 'FILE' as const, status: 'APPROVED' as const },
+        { title: 'Soil analysis 2026', type: 'FILE' as const, status: 'APPROVED' as const },
+        { title: 'Seed certificate — winter wheat', type: 'FILE' as const, status: 'SUBMITTED' as const },
+        { title: 'Supplier delivery note', type: 'LINK' as const, status: 'DRAFT' as const },
     ];
     for (const e of demoEvidence) {
         const existing = await stagingPrisma.evidence.findFirst({

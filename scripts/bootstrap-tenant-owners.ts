@@ -24,7 +24,7 @@
 
 process.env.SKIP_ENV_VALIDATION = '1';
 
-import { PrismaClient } from '@prisma/client';
+import { scriptPrisma } from './lib/script-prisma';
 import { appendAuditEntry } from '../src/lib/audit/audit-writer';
 
 interface TenantRow {
@@ -47,7 +47,7 @@ async function main(): Promise<void> {
         console.log('  No writes performed. Rerun with --execute to persist.\n');
     }
 
-    const prisma = new PrismaClient();
+    const prisma = scriptPrisma();
     let promoted = 0;
     let skipped = 0;
     let errors = 0;

@@ -336,7 +336,10 @@ describeFn('moderationHandlingStats', () => {
         // The control for reporting both. If they always agreed, one of them
         // would be decoration — so this seeds a notice decided quickly and
         // answered slowly and asserts the medians differ.
-        const now = new Date();
+        //
+        // In a period of its own: a median over everybody's notices moves with
+        // what other suites left in the last five days.
+        const now = new Date('2019-06-10T12:00:00Z');
         const receivedAt = new Date(now.getTime() - 4 * 24 * HOUR);
         const reportId = await makeNotice(receivedAt);
         const actionId = await makeAction(reportId, new Date(receivedAt.getTime() + 1 * HOUR));
@@ -344,11 +347,9 @@ describeFn('moderationHandlingStats', () => {
 
         const s = await moderationHandlingStats(5, now);
 
-        expect(s.decision.n).toBeGreaterThanOrEqual(1);
-        expect(s.answer.n).toBeGreaterThanOrEqual(1);
-        expect(s.decision.medianSeconds).not.toBeNull();
-        expect(s.answer.medianSeconds).not.toBeNull();
+        expect([s.decision.n, s.answer.n]).toEqual([1, 1]);
         // Decided in an hour, answered a day and a half later.
-        expect(s.answer.medianSeconds!).toBeGreaterThan(s.decision.medianSeconds!);
+        expect(s.decision.medianSeconds).toBeCloseTo(HOUR / 1000, 0);
+        expect(s.answer.medianSeconds).toBeCloseTo((36 * HOUR) / 1000, 0);
     });
 });
