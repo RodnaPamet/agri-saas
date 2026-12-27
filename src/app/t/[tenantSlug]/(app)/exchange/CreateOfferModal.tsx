@@ -422,7 +422,7 @@ export function OfferModal({
                             </FormField>
                         </div>
 
-                        <FormField label={t('region')} required description={t('regionDescription')}>
+                        <FormField label={t('region')} required explains={t('regionDescription')}>
                             <Combobox
                                 id="exchange-region"
                                 options={regionOptions}

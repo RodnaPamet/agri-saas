@@ -16,6 +16,7 @@ import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/cn';
 import { refusalSentence } from '@/lib/errors/refusal-sentence';
 
+import { Explained } from '@/components/ui/explained';
 import { InitialsAvatar } from '@/components/ui/initials-avatar';
 import { Button } from '@/components/ui/button';
 import { cardVariants } from '@/components/ui/card';
@@ -151,9 +152,7 @@ export function AvatarUploadField({
                 </div>
             </div>
 
-            <p className="text-xs text-content-muted">
-                {t('avatarNote')}
-            </p>
+            <Explained>{t('avatarNote')}</Explained>
 
             <div className="flex gap-tight">
                 <input

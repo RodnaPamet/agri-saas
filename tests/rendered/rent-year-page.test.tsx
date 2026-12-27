@@ -147,7 +147,9 @@ describe('«Рента за година»', () => {
 
     it('says how payments are counted, and lists what could not be counted', () => {
         mount(true);
-        expect(screen.getByText(COPY.paidNote)).toBeInTheDocument();
+        expect(screen.getByText(COPY.paidNote)).not.toBeVisible();
+        fireEvent.click(screen.getByRole('button', { name: 'Explanation' }));
+        expect(screen.getByText(COPY.paidNote)).toBeVisible();
         const unresolved = document.getElementById('rent-year-unresolved')!;
         expect(unresolved.textContent).toContain(COPY.reasonArea.replace('{parcel}', '99871.1.3'));
         expect(unresolved.textContent).toContain(COPY.reasonHeirs.replace('{name}', 'Синт Георгиев'));

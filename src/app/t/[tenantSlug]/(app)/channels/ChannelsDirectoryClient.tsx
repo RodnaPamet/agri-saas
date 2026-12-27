@@ -60,6 +60,7 @@ import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
+import { Explained } from '@/components/ui/explained';
 import { Input } from '@/components/ui/input';
 import { Heading } from '@/components/ui/typography';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -180,8 +181,9 @@ export function ChannelsDirectoryClient({ tenantSlug }: { tenantSlug: string }) 
                     ]}
                     className="mb-1"
                 />
-                <Heading level={1}>{t('title')}</Heading>
-                <p className="text-xs text-content-muted">{t('intro')}</p>
+                <Explained title={<Heading level={1}>{t('title')}</Heading>} name={t('title')}>
+                    {t('intro')}
+                </Explained>
             </ListPageShell.Header>
             <ListPageShell.Filters>
                 <Input

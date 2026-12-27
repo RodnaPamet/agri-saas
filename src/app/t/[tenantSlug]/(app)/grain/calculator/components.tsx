@@ -19,6 +19,7 @@
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 
+import { Explained } from '@/components/ui/explained';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
@@ -399,7 +400,7 @@ export function StockUseCard({
                     {tc('stockUseOtherCurrencies', { currencies: otherCurrencies.join(', ') })}
                 </p>
             )}
-            <p className="text-xs text-content-subtle">{tc('stockUseNote')}</p>
+            <Explained>{tc('stockUseNote')}</Explained>
         </Card>
     );
 }
@@ -451,82 +452,79 @@ export function ExclusionsCard({ count, classes, hrefFor }: ExclusionsCardProps)
             {count === 0 ? (
                 <p className="text-xs text-content-muted">{tc('exclusionsNone')}</p>
             ) : (
-                <>
-                    <p className="text-xs text-content-muted">{tc('exclusionsHint')}</p>
-                    <Accordion type="single" collapsible>
-                        {classes.map((cls) => (
-                            <AccordionItem key={cls.key} value={cls.key} density="compact">
-                                <AccordionTrigger size="sm">
-                                    <span className="text-left">
-                                        {tc(cls.labelKey)} ({cls.entries.length})
-                                    </span>
-                                </AccordionTrigger>
-                                <AccordionContent size="sm">
-                                    <ul className="space-y-tight pt-2 text-xs text-content-muted">
-                                        {cls.entries.map((entry, i) => {
-                                            // Only LOTS support a per-entry
-                                            // deep link: /inventory?lotId
-                                            // opens that lot's detail modal,
-                                            // an affordance built for QR
-                                            // codes. /rent takes a location
-                                            // id and /planning a crop-plan
-                                            // id, neither of which these
-                                            // entries carry — so those get
-                                            // the class destination below
-                                            // rather than a link that would
-                                            // silently ignore its argument.
-                                            //
-                                            // Keyed on the CLASS, not the
-                                            // entry's shape: lotsUnresolvedUnit
-                                            // carries {lotId, unitKey} while
-                                            // lotsUnknownCommodity carries a
-                                            // bare id string, and a bare lot
-                                            // id is indistinguishable from a
-                                            // bare planting id. The class
-                                            // knows what its entries are.
-                                            const lotId = cls.key.startsWith('lots')
-                                                ? entry.id
+                <Accordion type="single" collapsible>
+                    {classes.map((cls) => (
+                        <AccordionItem key={cls.key} value={cls.key} density="compact">
+                            <AccordionTrigger size="sm">
+                                <span className="text-left">
+                                    {tc(cls.labelKey)} ({cls.entries.length})
+                                </span>
+                            </AccordionTrigger>
+                            <AccordionContent size="sm">
+                                <ul className="space-y-tight pt-2 text-xs text-content-muted">
+                                    {cls.entries.map((entry, i) => {
+                                        // Only LOTS support a per-entry
+                                        // deep link: /inventory?lotId
+                                        // opens that lot's detail modal,
+                                        // an affordance built for QR
+                                        // codes. /rent takes a location
+                                        // id and /planning a crop-plan
+                                        // id, neither of which these
+                                        // entries carry — so those get
+                                        // the class destination below
+                                        // rather than a link that would
+                                        // silently ignore its argument.
+                                        //
+                                        // Keyed on the CLASS, not the
+                                        // entry's shape: lotsUnresolvedUnit
+                                        // carries {lotId, unitKey} while
+                                        // lotsUnknownCommodity carries a
+                                        // bare id string, and a bare lot
+                                        // id is indistinguishable from a
+                                        // bare planting id. The class
+                                        // knows what its entries are.
+                                        const lotId = cls.key.startsWith('lots')
+                                            ? entry.id
+                                            : null;
+                                        const lotHref =
+                                            lotId != null
+                                                ? hrefFor(`/inventory?lotId=${lotId}`)
                                                 : null;
-                                            const lotHref =
-                                                lotId != null
-                                                    ? hrefFor(`/inventory?lotId=${lotId}`)
-                                                    : null;
-                                            return (
-                                                <li key={`${cls.key}-${i}`}>
-                                                    {describeEntry(entry)}
-                                                    {lotHref != null && (
-                                                        <>
-                                                            {' '}
-                                                            <TextLink tone="link" href={lotHref}>
-                                                                {tc('exclOpenLot')}
-                                                            </TextLink>
-                                                        </>
-                                                    )}
-                                                </li>
-                                            );
-                                        })}
-                                    </ul>
-                                    {/* The class destination. Present for
-                                        every class — EXCLUSION_CLASSES makes
-                                        it required — so no diagnosis is a
-                                        dead end. It does not soften the
-                                        finding: the count and the class name
-                                        above are unchanged, this only adds
-                                        somewhere to go. */}
-                                    <p className="pt-2">
-                                        <TextLink
-                                            tone="link"
-                                            href={hrefFor(cls.destination.path)}
-                                            className="text-xs"
-                                        >
-                                            {tc(cls.destination.labelKey)}
-                                        </TextLink>
-                                    </p>
-                                </AccordionContent>
-                            </AccordionItem>
-                        ))}
-                    </Accordion>
-                </>
+                                        return (
+                                            <li key={`${cls.key}-${i}`}>
+                                                {describeEntry(entry)}
+                                                {lotHref != null && (
+                                                    <>
+                                                        {' '}
+                                                        <TextLink tone="link" href={lotHref}>
+                                                            {tc('exclOpenLot')}
+                                                        </TextLink>
+                                                    </>
+                                                )}
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                                {/* The class destination. Present for
+                                    every class — EXCLUSION_CLASSES makes
+                                    it required — so no diagnosis is a
+                                    dead end. It does not soften the
+                                    finding: the count and the class name
+                                    above are unchanged, this only adds
+                                    somewhere to go. */}
+                                <p className="pt-2">
+                                    <TextLink
+                                        tone="link"
+                                        href={hrefFor(cls.destination.path)}
+                                        className="text-xs"
+                                    >
+                                        {tc(cls.destination.labelKey)}
+                                    </TextLink>
+                                </p>
+                            </AccordionContent>
+                        </AccordionItem>
+                    ))}
+                </Accordion>
             )}
         </Card>
     );
@@ -587,14 +585,14 @@ export function CommodityStrip({ items, selected, onSelect }: CommodityStripProp
 
     return (
         <Card as="section" density="compact" className="space-y-default border-border-subtle">
-            <div className="flex flex-wrap items-baseline justify-between gap-tight">
-                <Heading level={2}>{tc('comparisonTitle')}</Heading>
-                {/* The order is a claim, so it is stated. CANONICAL_COMMODITIES
-                    order is arbitrary to a farmer; contribution is not. */}
-                <span className="text-xs text-content-subtle">
-                    {tc('comparisonOrderNote')}
-                </span>
-            </div>
+            {/* The order is a claim, so it is stated. CANONICAL_COMMODITIES
+                order is arbitrary to a farmer; contribution is not. */}
+            <Explained
+                title={<Heading level={2}>{tc('comparisonTitle')}</Heading>}
+                name={tc('comparisonTitle')}
+            >
+                {tc('comparisonOrderNote')}
+            </Explained>
             <ul className="space-y-tight" aria-label={tc('comparisonAria')}>
                 {items.map((item) => {
                     const isSelected = item.commodity === selected;
@@ -784,12 +782,14 @@ export function MarginPerDcaCard({
 
     return (
         <Card as="section" density="compact" className="space-y-default border-border-subtle">
-            <div className="space-y-tight">
-                <Heading level={2}>{tc('marginScaleTitle')}</Heading>
-                {/* Two visuals that order the crops differently have to say
-                    why, or they are two confident answers to one question. */}
-                <p className="text-xs text-content-subtle">{tc('marginScaleVsCover')}</p>
-            </div>
+            {/* Two visuals that order the crops differently have to say
+                why, or they are two confident answers to one question. */}
+            <Explained
+                title={<Heading level={2}>{tc('marginScaleTitle')}</Heading>}
+                name={tc('marginScaleTitle')}
+            >
+                {tc('marginScaleVsCover')}
+            </Explained>
 
             {scales.groups.map((group) => (
                 <MarginScaleGroupRows key={group.currency} group={group} labelFor={labelFor} />

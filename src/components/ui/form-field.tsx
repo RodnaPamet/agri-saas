@@ -38,6 +38,7 @@
 import { cn } from "@/lib/cn";
 import * as React from "react";
 import { Label } from "./label";
+import { Explained } from "./explained";
 import { FormDescription } from "./form-description";
 import { FormError } from "./form-error";
 import { InfoTooltip } from "./tooltip";
@@ -48,6 +49,11 @@ export interface FormFieldProps {
     label?: React.ReactNode;
     /** Helper text under the control. Hidden when `error` is present. */
     description?: React.ReactNode;
+    /**
+     * An explanation, folded behind «ⓘ» beside the label. Still read out with
+     * the control. Never the format the field needs: that is `description`.
+     */
+    explains?: React.ReactNode;
     /**
      * Contextual help surfaced via an inline info icon next to the
      * label. Use this for non-obvious semantics (security policies,
@@ -88,6 +94,7 @@ const FormField = React.forwardRef<HTMLDivElement, FormFieldProps>(
         {
             label,
             description,
+            explains,
             hint,
             error,
             required,
@@ -108,6 +115,7 @@ const FormField = React.forwardRef<HTMLDivElement, FormFieldProps>(
 
         const descriptionId =
             description && !hasError ? `${controlId}-description` : undefined;
+        const explainsId = explains && label ? `${controlId}-explains` : undefined;
         const errorId = hasError ? `${controlId}-error` : undefined;
 
         // The visible <Label> carries an id so controls that cannot
@@ -137,7 +145,7 @@ const FormField = React.forwardRef<HTMLDivElement, FormFieldProps>(
         const labelledBy = childProps["aria-labelledby"] ?? labelId;
 
         const describedBy =
-            [childProps["aria-describedby"], descriptionId, errorId]
+            [childProps["aria-describedby"], descriptionId, explainsId, errorId]
                 .filter(Boolean)
                 .join(" ") || undefined;
 
@@ -161,6 +169,12 @@ const FormField = React.forwardRef<HTMLDivElement, FormFieldProps>(
             },
         );
 
+        const labelElement = (
+            <Label id={labelId} htmlFor={controlId}>
+                {label}
+                {required && <RequiredMarker />}
+            </Label>
+        );
         const isHorizontal = orientation === "horizontal";
 
         return (
@@ -181,10 +195,17 @@ const FormField = React.forwardRef<HTMLDivElement, FormFieldProps>(
                             isHorizontal && "shrink-0",
                         )}
                     >
-                        <Label id={labelId} htmlFor={controlId}>
-                            {label}
-                            {required && <RequiredMarker />}
-                        </Label>
+                        {explains ? (
+                            <Explained
+                                title={labelElement}
+                                name={typeof label === "string" ? label : undefined}
+                                id={explainsId}
+                            >
+                                {explains}
+                            </Explained>
+                        ) : (
+                            labelElement
+                        )}
                         {hint && (
                             <InfoTooltip
                                 content={hint}

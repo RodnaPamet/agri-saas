@@ -16,6 +16,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { apiGet } from '@/lib/api-client';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
@@ -42,8 +43,9 @@ export function MyReports() {
 
     return (
         <section className="space-y-default" aria-labelledby="my-reports">
-            <Heading level={3} id="my-reports">{t('title')}</Heading>
-            <p className="text-xs text-content-muted">{t('intro')}</p>
+            <Explained title={<Heading level={3} id="my-reports">{t('title')}</Heading>} name={t('title')}>
+                {t('intro')}
+            </Explained>
 
             {data ? (
                 data.reports.length === 0 ? (

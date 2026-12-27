@@ -155,7 +155,7 @@ export function useLandRuleLines(parcelId: string | null | undefined): LandRuleP
 }
 
 /** A section's rule lines, under its own. */
-export function RuleLines({ lines, footnote }: { lines: RuleLine[]; footnote?: string | null }) {
+export function RuleLines({ lines }: { lines: RuleLine[] }) {
     if (lines.length === 0) return null;
     return (
         <div className="space-y-tight" data-testid="rule-lines">
@@ -164,7 +164,6 @@ export function RuleLines({ lines, footnote }: { lines: RuleLine[]; footnote?: s
                     {l.text}
                 </p>
             ))}
-            {footnote ? <p className="text-xs text-content-subtle">{footnote}</p> : null}
         </div>
     );
 }

@@ -564,7 +564,7 @@ export function UploadEvidenceModal({
                             from existing evidence folders. */}
                         <FormField
                             label={t('upload.folderLabel')}
-                            description={t('upload.folderFieldDescription')}
+                            explains={t('upload.folderFieldDescription')}
                         >
                             <input
                                 id="upload-evidence-folder-input"

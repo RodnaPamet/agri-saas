@@ -203,7 +203,8 @@ function ReferralLeadsConsoleInner({ tenantSlug }: { tenantSlug: string }) {
                     { label: t('breadcrumbCurrent') },
                 ],
                 title: t('title'),
-                description: failed ?? t('description'),
+                explains: t('description'),
+                description: failed ?? undefined,
             }}
             filters={{ defs: [] }}
             table={{

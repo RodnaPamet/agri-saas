@@ -7,6 +7,7 @@ import { haToDca } from '@/lib/agro/rate-calc';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { cropLabel } from '@/lib/agriculture/crop-options';
 import { Heading } from '@/components/ui/typography';
+import { Explained } from '@/components/ui/explained';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -112,8 +113,9 @@ export function FarmRiskClient({
                     ]}
                     className="mb-1"
                 />
-                <Heading level={1}>{t('title')}</Heading>
-                <p className="text-sm text-content-muted">{t('description')}</p>
+                <Explained title={<Heading level={1}>{t('title')}</Heading>} name={t('title')}>
+                    {t('description')}
+                </Explained>
             </div>
 
             {locations.length === 0 ? (

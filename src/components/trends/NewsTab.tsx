@@ -27,6 +27,7 @@ import { useTranslations } from 'next-intl';
 
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { CACHE_KEYS } from '@/lib/swr-keys';
+import { Explained } from '@/components/ui/explained';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -239,12 +240,16 @@ export function NewsTab() {
                             className="mt-default rounded-lg border border-border-subtle bg-bg-muted px-4 py-3 text-left"
                             data-testid="trends-news-operator-hint"
                         >
-                            <p className="text-xs font-semibold text-content-emphasis">
-                                {t('news.operator.title')}
-                            </p>
-                            <p className="mt-1 text-xs text-content-muted">
+                            <Explained
+                                title={
+                                    <p className="text-xs font-semibold text-content-emphasis">
+                                        {t('news.operator.title')}
+                                    </p>
+                                }
+                                name={t('news.operator.title')}
+                            >
                                 {t('news.operator.body', { env: 'MARKET_NEWS_FEEDS' })}
-                            </p>
+                            </Explained>
                         </div>
                     )}
                 </EmptyState>

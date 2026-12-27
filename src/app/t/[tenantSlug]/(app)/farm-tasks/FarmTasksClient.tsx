@@ -510,7 +510,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                     { label: t('breadcrumb') },
                 ],
                 title: t('title'),
-                description: t('description'),
+                explains: t('description'),
                 actions: canCreate ? (
                     <Button
                         variant="primary"

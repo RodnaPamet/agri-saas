@@ -78,7 +78,6 @@ export default function NotificationsPage() {
                     { label: t('title') },
                 ]}
                 title={t('title')}
-                description={t('description')}
             />
             <div className="space-y-tight">
                 {optimisticList.map(n => (

@@ -14,6 +14,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Heading } from '@/components/ui/typography';
+import { Explained } from '@/components/ui/explained';
 import { Modal } from '@/components/ui/modal';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 
@@ -79,10 +80,9 @@ export function StreetSlopeCard() {
 
     return (
         <section id="street-slope" className="space-y-default rounded-lg border border-border-default p-4">
-            <div>
-                <Heading level={2}>{t('title')}</Heading>
-                <p className="text-sm text-content-muted">{t('description')}</p>
-            </div>
+            <Explained title={<Heading level={2}>{t('title')}</Heading>} name={t('title')}>
+                {t('description')}
+            </Explained>
             <form
                 className="flex flex-wrap items-center gap-compact"
                 onSubmit={(e) => {

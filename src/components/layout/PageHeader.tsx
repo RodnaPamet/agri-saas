@@ -58,6 +58,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { Explained } from "@/components/ui/explained";
 import { cn } from "@/lib/cn";
 import {
     Breadcrumbs,
@@ -115,6 +116,8 @@ export interface PageHeaderProps {
      * ≤ 80 chars per the v2 polish copy convention.
      */
     description?: React.ReactNode;
+    /** An explanation, folded behind «ⓘ» beside the title. */
+    explains?: React.ReactNode;
     /**
      * Horizontal row of meta badges / chips below the description
      * (or title if no description).
@@ -135,6 +138,7 @@ export function PageHeader({
     title,
     titleId,
     description,
+    explains,
     meta,
     actions,
     className,
@@ -153,6 +157,12 @@ export function PageHeader({
     // `md:hidden` class on its wrapper so we don't show two
     // breadcrumb trails at once.
     useBreadcrumbs(breadcrumbs);
+
+    const heading = (
+        <Heading level={1} id={titleId} className={cn(back && "mt-1")} data-testid="page-header-title">
+            {title}
+        </Heading>
+    );
 
     return (
         <header
@@ -188,14 +198,13 @@ export function PageHeader({
                         {eyebrow}
                     </Eyebrow>
                 )}
-                <Heading
-                    level={1}
-                    id={titleId}
-                    className={cn(back && "mt-1")}
-                    data-testid="page-header-title"
-                >
-                    {title}
-                </Heading>
+                {explains ? (
+                    <Explained title={heading} name={typeof title === "string" ? title : undefined}>
+                        {explains}
+                    </Explained>
+                ) : (
+                    heading
+                )}
                 {description !== undefined && description !== null && (
                     <Caption data-testid="page-header-description">
                         {description}

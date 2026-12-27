@@ -13,9 +13,9 @@
  *      diff.
  *   2. The seven adopting client files render the description
  *      slot — either via `description:` on `<EntityListPage>`'s
- *      header, or via a `<Caption>` rendered after the
- *      `<Heading>`. The ratchet checks for one of those two
- *      shapes; the page's exact composition stays open.
+ *      header, via a `<Caption>` rendered after the
+ *      `<Heading>`, or folded behind «ⓘ» with `<Explained>`.
+ *      The page's exact composition stays open.
  *
  * Tone — every description is one declarative sentence ≤ 80
  * characters, capability-led ("Track and treat enterprise risk"
@@ -90,7 +90,7 @@ describe('List-page editorial descriptions (Roadmap-2 PR-4)', () => {
         const offenders: string[] = [];
         for (const { entity, file } of CLIENTS) {
             const src = read(file);
-            // Four valid shapes:
+            // Five valid shapes:
             //   (a) EntityListPage `description:` slot — used by
             //       practices + policies.
             //   (a') PageHeader `description=` JSX prop — R9-PR1
@@ -102,6 +102,8 @@ describe('List-page editorial descriptions (Roadmap-2 PR-4)', () => {
             //   (c) Legacy `<Caption>` mount — preserved as a
             //       valid shape for pages that haven't yet
             //       migrated to (b).
+            //   (d) `<Explained>` around the heading: the sentence
+            //       behind «ⓘ» (owner, 2026-12-27).
             const usesEntityListPageDescription =
                 /description[:=]\s*\{?(t\.listDescription|t\(['"]listDescription['"]\)|['"][^'"]+['"])/.test(
                     src,
@@ -114,13 +116,17 @@ describe('List-page editorial descriptions (Roadmap-2 PR-4)', () => {
                 /<Caption[^>]*>\s*\{?\s*(t\.listDescription|t\(['"]listDescription['"]\))/.test(
                     src,
                 );
-            if (!usesEntityListPageDescription && !usesPSubtitle && !usesCaptionMount) {
+            const usesExplained =
+                /<Explained[^\n]*<Heading[^\n]*>\s*\{\s*(t\.listDescription|t\(['"]listDescription['"]\))/.test(
+                    src,
+                );
+            if (!usesEntityListPageDescription && !usesPSubtitle && !usesCaptionMount && !usesExplained) {
                 offenders.push(`${entity} (${file})`);
             }
         }
         if (offenders.length > 0) {
             throw new Error(
-                `These list pages do not render the editorial description slot:\n  ${offenders.join('\n  ')}\n\nAdd either: (a) <EntityListPage header={{ description: ... }}>, (b) a <p className="text-sm text-content-muted mt-1"> below the <Heading> referencing t.listDescription, OR (c) the legacy <Caption> mount.`,
+                `These list pages do not render the editorial description slot:\n  ${offenders.join('\n  ')}\n\nAdd either: (a) <EntityListPage header={{ description: ... }}>, (b) a <p className="text-sm text-content-muted mt-1"> below the <Heading> referencing t.listDescription, (c) the legacy <Caption> mount, OR (d) <Explained title={<Heading …>}> around it.`,
             );
         }
         expect(offenders).toEqual([]);

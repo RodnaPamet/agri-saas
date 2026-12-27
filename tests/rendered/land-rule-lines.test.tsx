@@ -54,7 +54,7 @@ function Parts() {
         <>
             <section aria-label="water"><RuleLines lines={p.water} /></section>
             <section aria-label="slope"><RuleLines lines={[p.tillage, p.nitrateSlope].filter((x) => x !== null)} /></section>
-            <section aria-label="zone"><RuleLines lines={p.nitrate} footnote={p.asOf} /></section>
+            <section aria-label="zone"><RuleLines lines={p.nitrate} /></section>
         </>
     );
 }
