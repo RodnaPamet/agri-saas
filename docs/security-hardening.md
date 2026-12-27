@@ -14,7 +14,7 @@ All responses have production-grade security headers via `src/lib/security/heade
 | X-Frame-Options | `DENY` |
 | X-Content-Type-Options | `nosniff` |
 | Referrer-Policy | `strict-origin-when-cross-origin` |
-| Permissions-Policy | `camera=(), microphone=(), geolocation=(), browsing-topics=()` |
+| Permissions-Policy | `camera=(), microphone=(self), geolocation=(self), browsing-topics=()` |
 | Cross-Origin-Opener-Policy | `same-origin` |
 | Cross-Origin-Resource-Policy | `same-origin` |
 

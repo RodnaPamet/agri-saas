@@ -12,17 +12,20 @@ import { useCallback, useEffect, useId, useRef, useState, useTransition } from '
 import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useAiConsentGate } from '@/components/ai/ai-consent';
+import { useVoiceConsentGate } from '@/components/ai/voice-consent';
 import { AssistantTurnView } from '@/components/assistant/AssistantTurnView';
 import { AttachmentView } from '@/components/assistant/AttachmentView';
+import { DictationBar, DictationFailure } from '@/components/assistant/DictationBar';
 import { DOUBLE_CLICK_MS } from '@/components/assistant/double-click';
 import { PastConversations } from '@/components/assistant/PastConversations';
 import { useAssistant } from '@/components/assistant/use-assistant';
+import { useDictation } from '@/components/assistant/use-dictation';
 import { ACCEPTED, useAttachment, type AttachedForm } from '@/components/assistant/use-attachment';
 import { useTypedOnPage } from '@/components/assistant/use-typed-on-page';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useMediaQuery } from '@/components/ui/hooks';
-import { Paperclip, PaperPlane, Xmark } from '@/components/ui/icons/nucleo';
+import { MicrophoneFill, Paperclip, PaperPlane, Xmark } from '@/components/ui/icons/nucleo';
 import { IconAction } from '@/components/ui/icon-action';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { Sheet } from '@/components/ui/sheet';
@@ -135,17 +138,37 @@ export function AssistantPanel({ farmSlug, open, onClose, memory = false }: Assi
 
     const agreeing = useRef(false);
     const sentAt = useRef(0);
-    const send = async () => {
-        const question = draft.trim();
+    const send = async (question = draft.trim()) => {
         if (question === '' || asking || agreeing.current) return;
         agreeing.current = true;
         const agreed = await ensure().finally(() => (agreeing.current = false));
         if (!agreed) return;
         // What was written meanwhile is the next question.
-        setDraft((now) => (now === draft ? '' : now));
+        setDraft((now) => (now.trim() === question ? '' : now));
         sentAt.current = Date.now();
         if (!(await ask(question))) setDraft((now) => (now === '' ? question : now));
     };
+
+    // Both agreements before the microphone: what is heard goes to the assistant next.
+    const { ensure: ensureVoice, forget: forgetVoice, dialog: voiceDialog } = useVoiceConsentGate();
+    const agreeToVoice = useCallback(async () => (await ensure()) && ensureVoice(), [ensure, ensureVoice]);
+    const dictation = useDictation({
+        farmSlug,
+        active: open && !listing && reopened?.otherFarm === undefined,
+        agree: agreeToVoice,
+        onAgreementLost: forgetVoice,
+        // A spoken question goes by itself (owner, 2026-12-26). Words begun by
+        // hand, or an answer still coming, and it waits in the field instead.
+        onHeard: (text) => {
+            if (draft.trim() === '' && !asking) void send(text.slice(0, MAX_QUESTION));
+            else setDraft((now) => `${now.trimEnd()} ${text}`.trim().slice(0, MAX_QUESTION));
+        },
+    });
+    const { step } = dictation;
+    const speaking =
+        step.kind === 'recording' || step.kind === 'working' ? (
+            <DictationBar step={step} onFinish={dictation.finish} onCancel={dictation.cancel} />
+        ) : null;
 
     const conversation = listing ? (
         <PastConversations
@@ -174,6 +197,13 @@ export function AssistantPanel({ farmSlug, open, onClose, memory = false }: Assi
             last={turns.at(-1)?.state === 'over' ? (turns.at(-1)?.text ?? '') : ''}
             count={turns.length}
             onAttach={(file) => void attach(file)}
+            onSpeak={dictation.offered ? () => void dictation.speak() : undefined}
+            speaking={speaking}
+            notHeard={
+                step.kind === 'failed' && (
+                    <DictationFailure step={step} onAgain={() => void dictation.again()} onCancel={dictation.cancel} />
+                )
+            }
             attached={
                 attachment && (
                     <AttachmentView
@@ -293,6 +323,7 @@ export function AssistantPanel({ farmSlug, open, onClose, memory = false }: Assi
                 )
             )}
             {dialog}
+            {voiceDialog}
             <ConfirmDialog
                 showModal={waiting !== null}
                 setShowModal={(next) => {
@@ -324,6 +355,9 @@ function Conversation({
     last,
     count,
     onAttach,
+    onSpeak,
+    speaking,
+    notHeard,
     attached,
     children,
 }: {
@@ -342,6 +376,11 @@ function Conversation({
     last: string;
     count: number;
     onAttach: (file: File) => void;
+    /** Absent where nobody can be heard: the farm has it off, or the browser cannot. */
+    onSpeak: (() => void) | undefined;
+    /** Stands in the field's place while the person speaks. */
+    speaking: React.ReactNode;
+    notHeard: React.ReactNode;
     attached: React.ReactNode;
     children: React.ReactNode;
 }) {
@@ -352,8 +391,11 @@ function Conversation({
     const fieldId = useId();
     const readOnly = useRef<HTMLDivElement>(null);
 
-    // Again when «Нов разговор» puts the field back.
-    useEffect(() => (field.current ?? readOnly.current)?.focus(), [otherFarm]);
+    // Again when «Нов разговор», or the end of what was said, puts the field back.
+    const isSpeaking = Boolean(speaking);
+    useEffect(() => {
+        if (!isSpeaking) (field.current ?? readOnly.current)?.focus();
+    }, [otherFarm, isSpeaking]);
     // To the new question, so its answer is read from the top, and again once
     // it is whole. Not on every piece: the person may be reading above.
     useEffect(() => {
@@ -393,7 +435,11 @@ function Conversation({
                 <div ref={readOnly} tabIndex={-1} className="pt-3 outline-none">
                     <InlineNotice variant="info">{t('past.otherFarm', { farm: otherFarm })}</InlineNotice>
                 </div>
+            ) : speaking ? (
+                speaking
             ) : (
+                <>
+                {notHeard}
                 <form
                     className="flex items-end gap-tight pt-3"
                     onSubmit={(event) => {
@@ -421,6 +467,15 @@ function Conversation({
                         label={t('attachment.attach')}
                         onClick={() => picker.current?.click()}
                     />
+                    {onSpeak && !asking && (
+                        <IconAction
+                            type="button"
+                            variant="ghost"
+                            icon={<MicrophoneFill className="size-4" />}
+                            label={t('voice.speak')}
+                            onClick={onSpeak}
+                        />
+                    )}
                     <label htmlFor={fieldId} className="sr-only">
                         {t('question')}
                     </label>
@@ -451,6 +506,7 @@ function Conversation({
                         />
                     )}
                 </form>
+                </>
             )}
         </>
     );

@@ -29,7 +29,8 @@ describe('getSecurityHeaders', () => {
 
         test('sets Permissions-Policy to deny sensitive APIs', () => {
             expect(headers['Permissions-Policy']).toContain('camera=()');
-            expect(headers['Permissions-Policy']).toContain('microphone=()');
+            // Our OWN origin only: dictation to the assistant (#3903).
+            expect(headers['Permissions-Policy']).toContain('microphone=(self)');
             // geolocation is allowed for our OWN origin (the operator field
             // map's locate-me / live-tracking); still denied cross-origin.
             expect(headers['Permissions-Policy']).toContain('geolocation=(self)');

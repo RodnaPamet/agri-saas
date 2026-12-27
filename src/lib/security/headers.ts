@@ -45,9 +45,10 @@ export function getSecurityHeaders(isProduction: boolean): Record<string, string
         // geolocation=(self): the operator field map ("locate me" /
         // live-tracking on the parcel map) uses navigator.geolocation, which
         // is gated by this policy — own-origin must be allowed or the call is
-        // silently blocked. camera/microphone stay closed (photo capture uses
-        // a file-input `capture` attribute, not getUserMedia).
-        'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self), browsing-topics=()',
+        // silently blocked. microphone=(self): dictation to the assistant
+        // (#3903), which asks the person first. The camera stays closed (photo
+        // capture uses a file-input `capture` attribute, not getUserMedia).
+        'Permissions-Policy': 'camera=(), microphone=(self), geolocation=(self), browsing-topics=()',
 
         // ── Cross-Origin Isolation ──
         'Cross-Origin-Opener-Policy': 'same-origin',
