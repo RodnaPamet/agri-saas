@@ -74,14 +74,29 @@ describeFn('epord-reminder (integration)', () => {
         await task('closed', { operationType: 'SPRAY', dueAt: inDays(6), assigneeUserId: ids.assignee, status: 'CLOSED' });
         await task('not-spraying', { operationType: 'FERTILIZE', dueAt: inDays(6), assigneeUserId: ids.assignee });
         await task('assigned-to-silent', { operationType: 'SPRAY', dueAt: inDays(8), assigneeUserId: ids.silent });
-        await task('already-noticed', { operationType: 'SPRAY', dueAt: inDays(9), assigneeUserId: ids.assignee });
+        const location = await prisma.location.create({ data: { tenantId, name: 'Блок' } });
+        const field = async (name: string, locationId = location.id) =>
+            (await prisma.parcel.create({ data: { tenantId, locationId, name } })).id;
+        const [north, south, west] = [await field('Север'), await field('Юг'), await field('Запад')];
+        const small = await prisma.location.create({ data: { tenantId, name: 'Малък блок' } });
+        const only = await field('Единствен', small.id);
+        const on = (...parcels: string[]) => ({ operationParcels: { create: parcels.map((parcelId) => ({ tenantId, parcelId })) } });
+        const link = (entityType: 'PARCEL' | 'LOCATION', entityId: string) => ({ links: { create: { tenantId, entityType, entityId } } });
+        const day9 = { operationType: 'SPRAY', dueAt: inDays(9), assigneeUserId: ids.assignee };
+        await task('already-noticed', { ...day9, ...on(north) });
+        await task('noticed-by-link', { ...day9, ...link('PARCEL', north) });
+        await task('noticed-whole-block', { ...day9, ...link('LOCATION', small.id) });
+        // The same day, and the notice does not cover the whole spraying.
+        await task('same-day-other-field', { ...day9, ...on(south) });
+        await task('same-day-half-covered', { ...day9, ...on(north, west) });
+        await task('same-day-no-field-named', day9);
         await prisma.epordNotice.create({
             data: {
                 tenantId,
                 startAt: new Date(Date.UTC(2026, 11, 30, 6, 0, 0)),
                 endAt: new Date(Date.UTC(2026, 11, 30, 10, 0, 0)),
                 products: [],
-                blocks: [],
+                blocks: [north, only].map((id) => ({ blockId: `20898-149-${id.slice(0, 4)}`, areaDka: 10, crops: [], parcels: [{ id, name: 'x' }], submittedAt: null })),
                 createdById: ids.owner,
             },
         });
@@ -91,6 +106,8 @@ describeFn('epord-reminder (integration)', () => {
         await prisma.notification.deleteMany({ where: { tenantId } });
         await prisma.epordNotice.deleteMany({ where: { tenantId } });
         await prisma.task.deleteMany({ where: { tenantId } });
+        await prisma.parcel.deleteMany({ where: { tenantId } });
+        await prisma.location.deleteMany({ where: { tenantId } });
         // Memberships stay: the last-OWNER trigger refuses removing the only
         // owner, and the tenant is unique to this run.
         await prisma.$disconnect();
@@ -106,8 +123,12 @@ describeFn('epord-reminder (integration)', () => {
         expect(told('library-spraying')).toEqual([ids.owner]);
         // The silent assignee turned it off; the owner did not.
         expect(told('assigned-to-silent')).toEqual([ids.owner]);
-        for (const name of ['too-soon', 'too-far', 'closed', 'not-spraying', 'already-noticed']) {
+        for (const name of ['too-soon', 'too-far', 'closed', 'not-spraying', 'already-noticed', 'noticed-by-link', 'noticed-whole-block']) {
             expect({ name, told: told(name) }).toEqual({ name, told: [] });
+        }
+        // A notice for one field says nothing about another sprayed that day.
+        for (const name of ['same-day-other-field', 'same-day-half-covered', 'same-day-no-field-named']) {
+            expect({ name, told: told(name) }).toEqual({ name, told: [ids.assignee, ids.owner].sort() });
         }
         // A READER is never an addressee — only the assignee and OWNER/ADMIN.
         expect(rows.some((r) => r.userId === ids.reader)).toBe(false);
@@ -117,9 +138,9 @@ describeFn('epord-reminder (integration)', () => {
             .toMatch(new RegExp(`/farm-tasks/${tasks['spray-in-window']}$`));
         expect(rows[0].title).toBe('Нужно ли е уведомление в ЕПОРД?');
 
-        expect(result).toMatchObject({ inWindow: 4, skippedNoticed: 1, created: 4, skippedDuplicate: 0 });
+        expect(result).toMatchObject({ inWindow: 9, skippedNoticed: 3, created: 10, skippedDuplicate: 0 });
         // One push per bell row, never carrying the task's title.
-        expect(mockEnqueue).toHaveBeenCalledTimes(4);
+        expect(mockEnqueue).toHaveBeenCalledTimes(10);
         for (const [name, payload] of mockEnqueue.mock.calls) {
             expect(name).toBe('push-send');
             expect(JSON.stringify(payload)).not.toContain('spray-in-window');
@@ -130,7 +151,7 @@ describeFn('epord-reminder (integration)', () => {
         mockEnqueue.mockClear();
         const again = await processEpordReminders(prisma, { tenantId, now: NOW });
         expect(again.created).toBe(0);
-        expect(again.skippedDuplicate).toBe(4);
+        expect(again.skippedDuplicate).toBe(10);
         expect(mockEnqueue).not.toHaveBeenCalled();
     });
 

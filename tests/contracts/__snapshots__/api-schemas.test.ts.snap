@@ -11390,9 +11390,28 @@ exports[`API contract — per-schema snapshots schema: EpordNoticePreview 1`] = 
       },
       "description": "Chosen parcels with no outline: they cannot be placed in a ФБ."
     },
+    "outsideBlocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "description": "Chosen parcels with an outline that lie in no ФБ. Empty while \`blocksUnavailable\`, when nobody can say."
+    },
     "blocksUnavailable": {
       "type": "boolean",
-      "description": "МЗХ did not answer for some parcels; the blocks may be short."
+      "description": "МЗХ did not answer for some parcels: the blocks are not all of them, and creating the notice is refused with EPORD_BLOCKS_UNAVAILABLE."
     },
     "products": {
       "type": "array",
@@ -11436,6 +11455,7 @@ exports[`API contract — per-schema snapshots schema: EpordNoticePreview 1`] = 
     "timeProblem",
     "blocks",
     "unplaced",
+    "outsideBlocks",
     "blocksUnavailable",
     "products",
     "epordUrl"

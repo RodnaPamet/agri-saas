@@ -73,7 +73,9 @@ export interface EpordNoticePreview {
     blocks: EpordBlock[];
     /** Chosen parcels with no outline: they cannot be placed in a block. */
     unplaced: Array<{ id: string; name: string }>;
-    /** МЗХ did not answer for some of the parcels; the blocks may be short. */
+    /** Chosen parcels with an outline that lie in no ФБ; empty while `blocksUnavailable`, when nobody can say. */
+    outsideBlocks: Array<{ id: string; name: string }>;
+    /** МЗХ did not answer for some of the parcels: the blocks are not all of them, and the notice cannot be kept. */
     blocksUnavailable: boolean;
     products: EpordProduct[];
     epordUrl: string;
@@ -215,12 +217,17 @@ export async function previewEpordNotice(
         });
         blocks = epordBlocks(pieces);
     }
+    const inBlocks = new Set(blocks.flatMap((b) => b.parcels.map((p) => p.id)));
+    const outsideBlocks = blocksUnavailable
+        ? []
+        : placed.filter((p) => !inBlocks.has(p.id)).map((p) => ({ id: p.id, name: p.displayName || p.name }));
 
     return {
         window: windowView(startAt, now),
         timeProblem: epordTimeProblem(startAt, endAt),
         blocks,
         unplaced,
+        outsideBlocks,
         blocksUnavailable,
         products,
         epordUrl: EPORD_URL,
@@ -253,7 +260,9 @@ function toView(row: {
 
 /**
  * Prepare the notice and keep it. Refused when ЕПОРД would refuse it — the
- * times, or a start already within 72 hours — or when no block was found;
+ * times, or a start already within 72 hours — when no block was found, or
+ * when МЗХ did not answer for every parcel: a notice short of a block would
+ * read as ready («1 от 1») while one of the fields was never announced;
  * a start more than 15 days out is kept, to be submitted from `opensAt`.
  */
 export async function createEpordNotice(
@@ -287,14 +296,15 @@ export async function createEpordNotice(
             closesAt: preview.window.closesAt,
         });
     }
-    if (preview.blocks.length === 0) {
+    if (preview.blocksUnavailable) {
         throw codedClientError(
             422,
-            preview.blocksUnavailable ? 'EPORD_BLOCKS_UNAVAILABLE' : 'EPORD_NO_BLOCKS',
-            preview.blocksUnavailable
-                ? 'The physical blocks could not be read from МЗХ. Try again shortly.'
-                : 'None of the chosen parcels lies in a physical block.',
+            'EPORD_BLOCKS_UNAVAILABLE',
+            'The physical blocks could not all be read from МЗХ. Try again shortly.',
         );
+    }
+    if (preview.blocks.length === 0) {
+        throw codedClientError(422, 'EPORD_NO_BLOCKS', 'None of the chosen parcels lies in a physical block.');
     }
     const id = randomUUID();
     const blocks: StoredBlock[] = preview.blocks.map((b) => ({ ...b, submittedAt: null }));

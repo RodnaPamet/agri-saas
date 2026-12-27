@@ -27,11 +27,13 @@
  * ## Skipped
  *
  * A person who turned «Напомняне за ЕПОРД» off (`User.epordReminderEnabled`).
- * A farm that already prepared a notice starting on the task's day — the
- * question has been answered. The day is the match, not the parcels: a notice
- * stores its parcels inside per-block JSON and a task links its own, and a
- * second spraying on the same day of the same farm is the rare case where an
- * unasked question costs less than a repeated one.
+ * A task whose fields are ALL in notices starting on its day — the question has
+ * been answered for it. The day alone is not enough: a notice for one field
+ * says nothing about another sprayed the same day, and a beekeeper near the
+ * second is never told. A notice keeps its parcels in its per-block JSON; a
+ * task names its own as operation lines or links, and a linked block stands
+ * for every parcel in it. A task that names no field cannot be matched, so it
+ * is asked about: one question too many costs less than a missed notice.
  *
  * ## The push names the task KEY, never its title
  *
@@ -48,6 +50,7 @@ import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { EXCLUDE_DIARY_CONTAINERS } from '@/lib/operations/diary-container';
 import { dayKeyInTz } from '@/lib/calendar-day-key';
+import type { EpordBlock } from '@/lib/regulatory/epord-notice';
 import { enqueue } from './queue';
 import { RELATED_READ_CAP, scanPerFarm, warnIfReadCapped } from './per-farm-scan';
 
@@ -71,7 +74,7 @@ export interface EpordReminderResult {
     scanned: number;
     /** Tasks whose Sofia due day is 3–15 days ahead. */
     inWindow: number;
-    /** Tasks skipped because the farm already prepared a notice for that day. */
+    /** Tasks skipped because notices for that day already cover all their fields. */
     skippedNoticed: number;
     /** Bell notifications written (a push follows each). */
     created: number;
@@ -81,6 +84,25 @@ export interface EpordReminderResult {
 
 export function buildEpordReminderDedupeKey(taskId: string, userId: string): string {
     return `epord-reminder:${taskId}:${userId}`;
+}
+
+/** The parcels a stored notice covers, from its per-block JSON. */
+function noticeParcelIds(blocks: Prisma.JsonValue): string[] {
+    if (!Array.isArray(blocks)) return [];
+    return (blocks as unknown as Array<Partial<EpordBlock> | null>)
+        .flatMap((b) => b?.parcels ?? [])
+        .map((p) => p.id);
+}
+
+/** The parcels a task names itself, by operation line or by link. */
+function ownParcelIds(task: {
+    operationParcels: Array<{ parcelId: string }>;
+    links: Array<{ entityType: string; entityId: string }>;
+}): string[] {
+    return [
+        ...task.operationParcels.map((p) => p.parcelId),
+        ...task.links.filter((l) => l.entityType === 'PARCEL').map((l) => l.entityId),
+    ];
 }
 
 /** A Sofia day key `YYYY-MM-DD` as `DD.MM.YYYY`. */
@@ -136,6 +158,9 @@ export async function processEpordReminders(
                 // `User` table cannot carry the `if (tenantId)` gate
                 // `job-scope-audit` requires of every job read.
                 assignee: { select: { uiLanguage: true, epordReminderEnabled: true } },
+                // The fields it sprays, to match against the notices.
+                operationParcels: { select: { parcelId: true } },
+                links: { where: { entityType: { in: ['PARCEL', 'LOCATION'] } }, select: { entityType: true, entityId: true } },
                 tenant: { select: { slug: true } },
             },
             orderBy: { dueAt: 'asc' },
@@ -168,11 +193,50 @@ export async function processEpordReminders(
     if (tenantId) noticeWhere.tenantId = tenantId;
     const notices = await db.epordNotice.findMany({
         where: noticeWhere,
-        select: { tenantId: true, startAt: true },
+        select: { tenantId: true, startAt: true, blocks: true },
         take: RELATED_READ_CAP,
     });
     warnIfReadCapped('epord-reminder', 'notices', notices.length);
-    const noticed = new Set(notices.map((n) => `${n.tenantId}:${dayKeyInTz(n.startAt, EPORD_TZ)}`));
+    const noticed = new Map<string, Set<string>>();
+    for (const n of notices) {
+        const key = `${n.tenantId}:${dayKeyInTz(n.startAt, EPORD_TZ)}`;
+        const parcels = noticed.get(key) ?? new Set<string>();
+        for (const id of noticeParcelIds(n.blocks)) parcels.add(id);
+        noticed.set(key, parcels);
+    }
+
+    // A task that names only a block sprays the parcels in it. Read for the
+    // tasks a notice of that day could cover, which is few.
+    const dayOf = (t: { tenantId: string; dueAt: Date | null }) => `${t.tenantId}:${dayKeyInTz(t.dueAt as Date, EPORD_TZ)}`;
+    const blockIds = [...new Set(due
+        .filter((t) => noticed.has(dayOf(t)) && ownParcelIds(t).length === 0)
+        .flatMap((t) => t.links.filter((l) => l.entityType === 'LOCATION').map((l) => l.entityId)))];
+    const parcelsOfBlock = new Map<string, string[]>();
+    if (blockIds.length > 0) {
+        const parcelWhere: Prisma.ParcelWhereInput = { tenantId: { in: tenantIds }, locationId: { in: blockIds }, deletedAt: null };
+        if (tenantId) parcelWhere.tenantId = tenantId;
+        const rows = await db.parcel.findMany({
+            where: parcelWhere,
+            select: { id: true, tenantId: true, locationId: true },
+            take: RELATED_READ_CAP,
+        });
+        warnIfReadCapped('epord-reminder', 'parcels', rows.length);
+        // A list cut short would make a block look covered: match none of it.
+        if (rows.length < RELATED_READ_CAP) {
+            for (const r of rows) {
+                const key = `${r.tenantId}:${r.locationId}`;
+                parcelsOfBlock.set(key, [...(parcelsOfBlock.get(key) ?? []), r.id]);
+            }
+        }
+    }
+    const covered = (t: (typeof due)[number]): boolean => {
+        const parcels = noticed.get(dayOf(t));
+        if (!parcels) return false;
+        const own = ownParcelIds(t);
+        if (own.length > 0) return own.every((id) => parcels.has(id));
+        const blocks = t.links.filter((l) => l.entityType === 'LOCATION').map((l) => parcelsOfBlock.get(`${t.tenantId}:${l.entityId}`) ?? []);
+        return blocks.length > 0 && blocks.every((ids) => ids.length > 0 && ids.every((id) => parcels.has(id)));
+    };
 
     // Each farm's OWNER/ADMIN members, with their language and their switch.
     const memberWhere: Prisma.TenantMembershipWhereInput = {
@@ -205,7 +269,7 @@ export async function processEpordReminders(
     const fresh: { tenantId: string; userId: string; dedupeKey: string }[] = [];
     for (const task of due) {
         const dayKey = dayKeyInTz(task.dueAt as Date, EPORD_TZ);
-        if (noticed.has(`${task.tenantId}:${dayKey}`)) {
+        if (covered(task)) {
             result.skippedNoticed += 1;
             continue;
         }
