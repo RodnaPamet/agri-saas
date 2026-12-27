@@ -33,7 +33,15 @@ function makeTree(pkgs: string[]): string {
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: p }));
     }
+    bundle(root, 'a.exports=require("pg")');
     return root;
+}
+
+/** One bundle of the server build, as Next writes an external into it. */
+function bundle(root: string, code: string): void {
+    const dir = path.join(root, '.next', 'server', 'app', 'api');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'route.js'), code);
 }
 
 function run(root: string): { code: number; out: string } {
@@ -121,5 +129,29 @@ describe('verify-image-deps — what actually shipped in the image', () => {
         const r = run(bad);
         expect(r.code).toBe(1);
         expect(r.out).toContain('@playwright scope is non-empty');
+    });
+
+    describe('how the server bundle loads its packages (#4017)', () => {
+        it('FAILS when one is loaded with import(), and names it', () => {
+            const t = tree(REQUIRED);
+            bundle(t, '1:a=>{a.exports=require("pg")},2:a=>{"use strict";a.exports=import("sharp")}');
+            const { code, out } = run(t);
+            expect(code).toBe(1);
+            expect(out).toContain('loads sharp with import()');
+        });
+
+        it("allows Next's own image renderer", () => {
+            const t = tree(REQUIRED);
+            bundle(t, 'a.exports=require("pg");b.exports=import("next/dist/compiled/@vercel/og/index.node.js")');
+            expect(run(t).code).toBe(0);
+        });
+
+        it('FAILS when it cannot see how pg is loaded, or there is no build', () => {
+            const t = tree(REQUIRED);
+            bundle(t, 'nothing here');
+            expect(run(t).out).toContain('cannot tell how packages are loaded');
+            fs.rmSync(path.join(t, '.next'), { recursive: true });
+            expect(run(t).code).toBe(1);
+        });
     });
 });
