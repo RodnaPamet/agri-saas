@@ -50,6 +50,7 @@ export const SCREEN_FILTERS = [
     'tab',
     'mapLayer',
     'mapDate',
+    'words',
 ] as const;
 export type ScreenFilter = (typeof SCREEN_FILTERS)[number];
 
@@ -185,7 +186,7 @@ export const ASSISTANT_SCREENS: readonly AssistantScreen[] = [
     { key: 'knowledge.open-one', record: { kind: 'article', list: 'knowledge.open' } },
     { key: 'knowledge.library', need: 'library' },
     { key: 'knowledge.library-book', need: 'library', record: { kind: 'book', list: 'knowledge.library' } },
-    { key: 'knowledge.news' },
+    { key: 'knowledge.news', filters: ['words'] },
     { key: 'knowledge.trends', filters: ['crop'] },
     { key: 'knowledge.soil' },
     { key: 'knowledge.satellite' },

@@ -333,6 +333,15 @@ describe('filters', () => {
         expect(phone.note).toContain('mapLayer');
     });
 
+    it('the news open on what was asked about', async () => {
+        const news = await go({ screen: 'knowledge.news', filters: { words: ' субсидии за млади ' } });
+        expect(new URL(news.open!.web!, 'https://x').searchParams.get('q')).toBe('субсидии за млади');
+        expect(news.open).toMatchObject({ label: 'Новини: „субсидии за млади“', params: { words: 'субсидии за млади' } });
+        const elsewhere = await go({ screen: 'tasks.open', filters: { words: 'оран' } });
+        expect(elsewhere.open?.web).toBe('/farm-tasks');
+        expect(elsewhere.note).toContain('words');
+    });
+
     it('«утре» is one day where the list knows days, and the week on an older phone (#4001)', async () => {
         const tasks = (header: string) =>
             go({ screen: 'tasks.open', filters: { due: 'tomorrow' } }, admin, { ...FARM, opens: screenClient(header) ?? undefined });

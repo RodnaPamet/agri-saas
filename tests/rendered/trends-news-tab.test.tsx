@@ -24,6 +24,9 @@ jest.mock('@/components/trends/InterestsModal', () => ({
         open ? <div data-testid="interests-modal" /> : null,
 }));
 
+let mockSearch = '';
+jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(mockSearch) }));
+
 const useTenantSWR = jest.fn();
 // The operator-configuration hint names environment variables, so it is
 // gated on an admin permission. Mocked per the house pattern (see
@@ -109,6 +112,24 @@ describe('NewsTab', () => {
         fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'пшеницата' } });
         expect(screen.getByText('Цената на пшеницата се покачва')).toBeInTheDocument();
         expect(screen.queryByText('Субсидии по ДФЗ')).not.toBeInTheDocument();
+    });
+
+    it('opens on the subject of a link, follows the next one, and leaves the field to the person', () => {
+        useTenantSWR.mockReturnValue(twoItems);
+        mockSearch = 'q=пшеницата';
+        const { rerender } = render(<NewsTab />);
+        expect(screen.getByRole('searchbox')).toHaveValue('пшеницата');
+        expect(screen.queryByText('Субсидии по ДФЗ')).toBeNull();
+
+        mockSearch = 'q=субсидии';
+        rerender(<NewsTab />);
+        expect(screen.getByText('Субсидии по ДФЗ')).toBeInTheDocument();
+        expect(screen.queryByText('Цената на пшеницата се покачва')).toBeNull();
+
+        fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+        rerender(<NewsTab />);
+        expect(screen.getByText('Цената на пшеницата се покачва')).toBeInTheDocument();
+        mockSearch = '';
     });
 
     it('shows a no-matches state when the search matches nothing', () => {

@@ -129,6 +129,7 @@ export const OpenScreenArgs = z
                 tab: z.enum(['overview', 'map', 'operations']).optional(),
                 mapLayer: z.enum(MAP_LAYERS).optional(),
                 mapDate: Day.optional(),
+                words: z.string().trim().min(2).max(60).optional(),
             })
             .strict()
             .optional(),
@@ -509,6 +510,9 @@ async function applyFilters(screen: AssistantScreen, filters: Filters, client: S
         else on('region', 'region', code, localizedRegionName(code, LABEL_LOCALE));
     }
 
+    const said = has('words');
+    if (said) on('words', 'q', said, `„${said}“`);
+
     let from = has('from');
     let to = has('to');
     if (from && to && from > to) [from, to] = [to, from];
@@ -648,7 +652,7 @@ export function openScreenDef(screens: readonly AssistantScreen[]): AiToolDef {
             'OPEN a screen of the app for the person. Use it when they ask to open, show or go to '
             + 'something («отвори…», «покажи ми…», «дай да видя…», «заведи ме…»), or ask a question that '
             + 'one of the lists or charts below answers whole: what is planned for a day (tasks.open), who '
-            + 'sells or buys a crop (market.exchange, with side and crop), how a price moves (knowledge.trends), what was done over a period (diary.open, with '
+            + 'sells or buys a crop (market.exchange, with side and crop), how a price moves (knowledge.trends), what is written about a subject (knowledge.news, with words), what was done over a period (diary.open, with '
             + 'recordType; diary.open-one is for ONE entry). Then call it in the SAME step as the tool that '
             + 'reads the answer, not after it. Send suggestion: true only when a screen would '
             + 'help and none of this is so: it shows a button instead of moving them. One answer opens one '
@@ -687,6 +691,7 @@ export function openScreenDef(screens: readonly AssistantScreen[]): AiToolDef {
                             type: 'string', enum: [...MAP_LAYERS],
                             description: 'What a block\'s map shows: a satellite index, soil, cadastre or orthophoto. Only when said.',
                         },
+                        words: { type: 'string', description: 'News only: the subject in one or two words, as an article would spell it («субсидии»).' },
                         mapDate: { type: 'string', description: 'With a satellite index: the day of the picture, YYYY-MM-DD.' },
                     },
                     additionalProperties: false,
