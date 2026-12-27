@@ -6,13 +6,14 @@
  * this person does not have.
  */
 const reader = jest.fn();
-const available = { invoice: true, plant: true, kind: true, note: true };
+const available = { invoice: true, plant: true, kind: true, note: true, soil: true };
 jest.mock('@/app-layer/ai/delivery-note-reader', () => ({ deliveryNoteReaderAvailable: () => available.note }));
 jest.mock('@/app-layer/ai/file-kind-reader', () => ({
     ...jest.requireActual('@/app-layer/ai/file-kind-reader'),
     readFileKind: (...a: unknown[]) => reader(...a),
     fileKindReaderAvailable: () => available.kind,
 }));
+jest.mock('@/app-layer/ai/soil-report-reader', () => ({ soilReportReaderAvailable: () => available.soil }));
 jest.mock('@/app-layer/ai/invoice-reader', () => ({ invoiceReaderAvailable: () => available.invoice }));
 jest.mock('@/app-layer/ai/photo-hint-availability', () => ({ photoHintReaderAvailable: () => available.plant }));
 
@@ -46,7 +47,7 @@ const ask = (bytes = JPEG, words = '', ctx = owner) => recogniseFile(ctx, { byte
 beforeEach(() => {
     jest.resetAllMocks();
     order.length = 0;
-    Object.assign(available, { invoice: true, plant: true, kind: true, note: true });
+    Object.assign(available, { invoice: true, plant: true, kind: true, note: true, soil: true });
     module_.mockResolvedValue(true);
     flag.mockResolvedValue(true);
     scan.mockImplementation(async () => void order.push('scan'));
@@ -63,19 +64,19 @@ const answers = (kind: string | null) =>
     reader.mockResolvedValue({ kind, usage: { model: 'claude-haiku-4-5', promptTokens: 1, completionTokens: 1, totalTokens: 2 } });
 
 describe('what it is', () => {
-    it.each(['invoice', 'delivery', 'plant', 'document'])('%s is the form it opens', async (kind) => {
+    it.each(['invoice', 'delivery', 'soil', 'plant', 'document'])('%s is the form it opens', async (kind) => {
         answers(kind);
-        expect(await ask()).toEqual({ kind, opens: ['invoice', 'delivery', 'plant', 'document'] });
+        expect(await ask()).toEqual({ kind, opens: ['invoice', 'delivery', 'soil', 'plant', 'document'] });
     });
 
     it.each([['the AI is not sure', 'unsure'], ['the AI gave no usable answer', null]])('%s: the person is asked', async (_w, kind) => {
         answers(kind);
-        expect(await ask()).toEqual({ kind: 'unsure', opens: ['invoice', 'delivery', 'plant', 'document'] });
+        expect(await ask()).toEqual({ kind: 'unsure', opens: ['invoice', 'delivery', 'soil', 'plant', 'document'] });
     });
 
     it('a PDF is never a sick plant', async () => {
         answers('plant');
-        expect(await ask(PDF)).toEqual({ kind: 'unsure', opens: ['invoice', 'delivery', 'document'] });
+        expect(await ask(PDF)).toEqual({ kind: 'unsure', opens: ['invoice', 'delivery', 'soil', 'document'] });
         expect(reader.mock.calls[0][0]).toMatchObject({ mimeType: 'application/pdf' });
     });
 
@@ -83,11 +84,14 @@ describe('what it is', () => {
         module_.mockResolvedValue(false);
         flag.mockResolvedValue(true);
         answers('invoice');
-        expect(await ask()).toEqual({ kind: 'unsure', opens: ['plant', 'document'] });
+        // A soil report needs no module: it belongs to a parcel.
+        expect(await ask()).toEqual({ kind: 'unsure', opens: ['soil', 'plant', 'document'] });
         flag.mockResolvedValue(false);
+        available.soil = false;
         reader.mockClear();
         // One form left: nothing to ask the AI about.
         expect(await ask()).toEqual({ kind: 'document', opens: ['document'] });
+        available.soil = true;
         expect(reader).not.toHaveBeenCalled();
     });
 

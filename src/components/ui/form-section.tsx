@@ -48,6 +48,7 @@
  */
 import { type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
+import { Explained } from '@/components/ui/explained';
 import { Caption, Eyebrow, Heading } from '@/components/ui/typography';
 
 export interface FormSectionProps {
@@ -57,6 +58,8 @@ export interface FormSectionProps {
     title?: ReactNode;
     /** Muted helper sentence below the eyebrow / title. */
     description?: ReactNode;
+    /** An explanation, folded behind «ⓘ» beside the title. */
+    explains?: ReactNode;
     /** The fields themselves. */
     children: ReactNode;
     /** Layout overrides on the outer `<section>` element. */
@@ -69,33 +72,38 @@ export function FormSection({
     eyebrow,
     title,
     description,
+    explains,
     children,
     className,
     'data-testid': dataTestId,
 }: FormSectionProps) {
+    const heading = title ? (
+        <Heading
+            level={3}
+            className={cn('text-content-emphasis', eyebrow && 'mt-1')}
+            data-testid="form-section-title"
+        >
+            {title}
+        </Heading>
+    ) : undefined;
     return (
         <section
             className={className}
             data-testid={dataTestId ?? 'form-section'}
         >
-            {(eyebrow || title || description) && (
+            {(eyebrow || title || description || explains) && (
                 <header className="mb-default">
                     {eyebrow && (
                         <Eyebrow data-testid="form-section-eyebrow">
                             {eyebrow}
                         </Eyebrow>
                     )}
-                    {title && (
-                        <Heading
-                            level={3}
-                            className={cn(
-                                'text-content-emphasis',
-                                eyebrow && 'mt-1',
-                            )}
-                            data-testid="form-section-title"
-                        >
-                            {title}
-                        </Heading>
+                    {explains ? (
+                        <Explained title={heading} name={typeof title === 'string' ? title : undefined}>
+                            {explains}
+                        </Explained>
+                    ) : (
+                        heading
                     )}
                     {description && (
                         <Caption

@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Heading } from '@/components/ui/typography';
+import { Explained } from '@/components/ui/explained';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { RuleLines, useLandRuleLines } from '@/components/agro/land-rule-lines';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
@@ -59,10 +60,19 @@ export function NitrateZoneCard({ parcelId }: { parcelId: string }) {
     const headline = words?.headline ?? null;
     const note = words?.note ?? null;
     const inZone = words?.inZone ?? false;
+    // Where the border and the rules come from. An expired order is a warning
+    // and stays in sight below.
+    const sources = [
+        data?.designation && !data.designation.expired
+            ? t('source', { order: data.designation.orderRef, date: formatDateLong(data.designation.validUntil) })
+            : null,
+        data && rules?.nitrate.length ? rules.asOf : null,
+    ].filter((line) => line !== null);
+    const title = <Heading level={2}>{t('title')}</Heading>;
 
     return (
         <section id="nitrate-zone" className="space-y-default" aria-live="polite">
-            <Heading level={2}>{t('title')}</Heading>
+            {sources.length > 0 ? <Explained title={title} name={t('title')}>{sources.join('\n')}</Explained> : title}
             <div
                 className={`space-y-tight rounded-md border px-3 py-2 ${
                     inZone ? 'border-border-emphasis bg-bg-warning' : 'border-border-subtle'
@@ -116,16 +126,11 @@ export function NitrateZoneCard({ parcelId }: { parcelId: string }) {
                             </div>
                         ) : null}
 
-                        <RuleLines lines={rules?.nitrate ?? []} footnote={rules?.asOf} />
+                        <RuleLines lines={rules?.nitrate ?? []} />
 
-                        {data.designation ? (
+                        {data.designation?.expired ? (
                             <p className="text-xs text-content-subtle">
-                                {data.designation.expired
-                                    ? t('expired', { date: formatDateLong(data.designation.validUntil) })
-                                    : t('source', {
-                                          order: data.designation.orderRef,
-                                          date: formatDateLong(data.designation.validUntil),
-                                      })}
+                                {t('expired', { date: formatDateLong(data.designation.validUntil) })}
                             </p>
                         ) : null}
                     </>

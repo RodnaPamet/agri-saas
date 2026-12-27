@@ -30,6 +30,7 @@
 import { useTranslations } from 'next-intl';
 import { Badge } from '@/components/ui/badge';
 import { Heading } from '@/components/ui/typography';
+import { Explained } from '@/components/ui/explained';
 import { Paperclip } from '@/components/ui/icons/nucleo';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
@@ -64,7 +65,7 @@ export interface DomainCostEntriesPanelProps {
      */
     emptyKey: string;
     /**
-     * Optional footnote under the list. The lease surface needs one (it sits
+     * Optional explanation behind «ⓘ» beside the title. The lease surface needs one (it sits
      * beside `LeasePaymentsPanel` and has to say why the two are not added
      * together); a surface with no neighbouring money list needs none.
      */
@@ -125,12 +126,22 @@ export function DomainCostEntriesPanel({
         );
     }
 
+    const heading = (
+        <Heading level={3} as="h3" tone="muted">
+            {t(titleKey)}
+        </Heading>
+    );
+
     return (
         <section className="space-y-tight border-t border-border-subtle pt-3">
             <div className="flex flex-wrap items-baseline justify-between gap-tight">
-                <Heading level={3} as="h3" tone="muted">
-                    {t(titleKey)}
-                </Heading>
+                {noteKey ? (
+                    <Explained title={heading} name={t(titleKey)} className="min-w-0 grow basis-48">
+                        {t(noteKey)}
+                    </Explained>
+                ) : (
+                    heading
+                )}
                 <a
                     href={tenantHref(registerHref)}
                     className="text-xs text-content-muted underline-offset-2 hover:text-content-emphasis hover:underline"
@@ -174,9 +185,6 @@ export function DomainCostEntriesPanel({
                     ))}
                 </ul>
             )}
-            {noteKey ? (
-                <p className="text-xs text-content-subtle">{t(noteKey)}</p>
-            ) : null}
         </section>
     );
 }

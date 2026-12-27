@@ -63,6 +63,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Heading } from '@/components/ui/typography';
+import { Explained } from '@/components/ui/explained';
 import { Plus, Minus, Crosshairs3, Earth } from '@/components/ui/icons/nucleo';
 import { loadBgMapGeometry } from '@/lib/geo/bg-geometry-client';
 import {
@@ -1043,15 +1044,21 @@ export function ParcelOverviewMap({
     return (
         <section className={cn('space-y-default', className)} aria-labelledby="parcel-overview-map-title">
             <div className="flex flex-wrap items-baseline justify-between gap-tight">
-                <Heading level={3} id="parcel-overview-map-title">
-                    {t('overviewMapTitle')}
-                </Heading>
-                {selection ? (
+                <Explained
+                    title={
+                        <Heading level={3} id="parcel-overview-map-title">
+                            {t('overviewMapTitle')}
+                        </Heading>
+                    }
+                    name={t('overviewMapTitle')}
+                    className="min-w-0 grow basis-48"
+                >
+                    {t('overviewMapHelp')}
+                </Explained>
+                {selection && (
                     <Button variant="secondary" size="sm" onClick={() => onSelect(null)}>
                         {t('clusterClear')}
                     </Button>
-                ) : (
-                    <span className="text-xs text-content-muted">{t('overviewMapHelp')}</span>
                 )}
             </div>
 

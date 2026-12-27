@@ -15737,11 +15737,12 @@ exports[`API contract — per-schema snapshots schema: FileKindAnswer 1`] = `
       "enum": [
         "invoice",
         "delivery",
+        "soil",
         "plant",
         "document",
         "unsure"
       ],
-      "description": "\`invoice\` — \`POST grain/costs/invoice-scan\`. \`delivery\` — \`POST inventory/note-scan\`. \`plant\` — \`POST photo-hint\`. \`document\` — \`POST documents\`. \`unsure\` — ask the person, with a button for each of \`opens\`. A client that meets a word it does not know treats it as \`unsure\`."
+      "description": "\`invoice\` — \`POST grain/costs/invoice-scan\`. \`delivery\` — \`POST inventory/note-scan\`. \`soil\` — \`POST agro/soil-report-scan\`, for a parcel the person chooses. \`plant\` — \`POST photo-hint\`. \`document\` — \`POST documents\`. \`unsure\` — ask the person, with a button for each of \`opens\`. A client that meets a word it does not know treats it as \`unsure\`."
     },
     "opens": {
       "type": "array",
@@ -15750,6 +15751,7 @@ exports[`API contract — per-schema snapshots schema: FileKindAnswer 1`] = `
         "enum": [
           "invoice",
           "delivery",
+          "soil",
           "plant",
           "document"
         ]
@@ -35161,6 +35163,201 @@ exports[`API contract — per-schema snapshots schema: SoilReason 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: SoilReportDraft 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "laboratory": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 400
+    },
+    "depthFromCm": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "depthToCm": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "phWater": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "pH in water."
+    },
+    "phKcl": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "pH in KCl."
+    },
+    "humusPct": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "mineralNitrogen": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Ammonium and nitrate together, mg/kg."
+    },
+    "totalNitrogenPct": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "phosphorus": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "phosphorusUnit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "P2O5_MG_100G",
+        "P2O5_MG_KG",
+        "P_MG_KG",
+        null
+      ]
+    },
+    "potassium": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "potassiumUnit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "K2O_MG_100G",
+        "K2O_MG_KG",
+        "K_MG_KG",
+        null
+      ]
+    },
+    "sampledOn": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "description": "Null when the report does not say it. Ask; do not put today."
+    }
+  },
+  "required": [
+    "laboratory",
+    "depthFromCm",
+    "depthToCm",
+    "phWater",
+    "phKcl",
+    "humusPct",
+    "mineralNitrogen",
+    "totalNitrogenPct",
+    "phosphorus",
+    "phosphorusUnit",
+    "potassium",
+    "potassiumUnit",
+    "sampledOn"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SoilReportRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "format": "binary"
+    }
+  },
+  "required": [
+    "file"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SoilReportResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "samples": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/SoilReportSample"
+      }
+    },
+    "more": {
+      "type": "integer",
+      "description": "Samples in the report beyond the first 30."
+    }
+  },
+  "required": [
+    "samples",
+    "more"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SoilReportSample 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "place": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "What the report calls the sample. Shown to choose by; it is not matched to a parcel."
+    },
+    "analysis": {
+      "$ref": "#/components/schemas/SoilReportDraft"
+    },
+    "leftOut": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "phWater",
+          "phKcl",
+          "humusPct",
+          "mineralNitrogen",
+          "totalNitrogenPct",
+          "phosphorus",
+          "potassium"
+        ]
+      },
+      "description": "Figures that are in the report and were not filled in: without a unit we keep, or outside what a field can have. Say which."
+    }
+  },
+  "required": [
+    "place",
+    "analysis",
+    "leftOut"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: SoilSection 1`] = `
 "{
   "type": "object",
@@ -35726,6 +35923,63 @@ exports[`API contract — per-schema snapshots schema: StockUsePreview 1`] = `
         "null"
       ],
       "description": "EUR. Null when a part of it has no price; never 0 for that."
+    },
+    "earlier": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "used": {
+          "type": "number"
+        },
+        "cost": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "used",
+        "cost"
+      ],
+      "description": "With \`correcting\`: what the treatment has taken of this product so far, in \`unit\`. \`before\` is the store as it is now, and \`after\` has this given back."
+    },
+    "returned": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "product": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "symbol": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "symbol"
+            ]
+          }
+        },
+        "required": [
+          "product",
+          "quantity",
+          "unit"
+        ]
+      },
+      "description": "With \`correcting\`: what goes back and is not replaced, as the product recorded by mistake."
     }
   },
   "required": [
@@ -35734,7 +35988,9 @@ exports[`API contract — per-schema snapshots schema: StockUsePreview 1`] = `
     "before",
     "after",
     "unit",
-    "cost"
+    "cost",
+    "earlier",
+    "returned"
   ]
 }"
 `;

@@ -179,7 +179,6 @@
             "sampleClearError": "Couldn't clear sample data",
             "setupProgress": "Farm setup — {completed} of {total} steps done",
             "onboardingTitle": "Get your farm set up",
-            "onboardingDesc": "Two quick steps and your records start working for you.",
             "dismiss": "Dismiss",
             "sampleHint": "Not ready to enter real data? Explore with a sample farm first.",
             "trySample": "Try it with sample data",
@@ -649,7 +648,6 @@
             "body": "An automation rule's {minutes}-minute SLA window was breached."
         },
         "crumbDashboard": "Dashboard",
-        "description": "Recent activity across your farm",
         "evidenceReview": {
             "approved": {
                 "title": "Evidence approved: {title}",
@@ -886,7 +884,6 @@
             "breadcrumbAdmin": "Admin",
             "breadcrumbBilling": "Billing",
             "heading": "Billing",
-            "description": "Manage your workspace plan and billing for <b>{name}</b>.",
             "trialExpiresToday": "Your trial expires today!",
             "trialDaysLeft": "{count, plural, one {# day} other {# days}} left in your trial",
             "trialEndsOn": "Trial ends on {date}. Upgrade to keep access to premium features.",
@@ -1845,6 +1842,10 @@
         }
     },
     "ui": {
+        "explained": {
+            "label": "Explanation",
+            "about": "About {title}"
+        },
         "freshness": {
             "fresh": "Fresh",
             "stale": "Stale",
@@ -2794,7 +2795,6 @@
         },
         "offers": {
             "title": "Promotions",
-            "description": "Promotions and deals from agricultural suppliers.",
             "empty": "No offers available right now. Check back soon.",
             "breadcrumbDashboard": "Dashboard",
             "validUntil": "Valid until {date}",
@@ -3255,7 +3255,8 @@
             "download": "Download the .zip",
             "seuHeading": "For SEU",
             "gpsHeading": "For the tractor's GPS guidance",
-            "gpsDescription": "The parcel boundaries, AB lines along the edge (and on parcels sloping over 10 % also along the contour, against erosion), and the strips along water where the machine stops fertilising or spraying. As shapefiles for any terminal and as ISOXML (TASKDATA) for ISOBUS.",
+            "gpsDescription": "The parcel boundaries, AB lines along the edge (and on parcels sloping over 10 % also along the contour, against erosion), and the strips along water that must not be fertilised or sprayed. As shapefiles for any terminal and as ISOXML (TASKDATA) for ISOBUS.",
+            "gpsNotAutomatic": "The file shows where the strips are, but it does not stop the machine. Switch the spreader and the sprayer off yourself.",
             "gpsDownload": "Download the GPS .zip",
             "gpsTooMany": "The GPS file holds up to {max} parcels and there are {count} here. Download it one block at a time."
         },
@@ -3326,6 +3327,14 @@
             "cancel": "Cancel",
             "save": "Save",
             "saveFailed": "It was not saved. Try again.",
+            "read": "Read from a photo or PDF",
+            "reading": "Reading the report…",
+            "readFailed": "The report was not read. Try again, or type the values.",
+            "whichSample": "The report has several samples. Which one is of this parcel?",
+            "sampleNumber": "Sample {number}",
+            "moreSamples": "{count} more samples are not shown. Upload only the page with this sample.",
+            "filled": "The values are filled in from the report. Compare them with it before you save.",
+            "leftOut": "Left out: {values}. The unit is missing, or the value looks wrong.",
             "values": {
                 "phKcl": "pH in KCl",
                 "phWater": "pH in water",
@@ -3455,7 +3464,6 @@
             "observedNow": "Today",
             "fieldObserved": "Observed on",
             "fieldWeeds": "Weeds",
-            "fieldWeedsHint": "Pick from the list, or type a species it does not carry.",
             "fieldNotes": "Notes",
             "save": "Save",
             "cancel": "Cancel",
@@ -3743,7 +3751,6 @@
     },
     "onboarding": {
         "bannerTitle": "Complete your setup",
-        "bannerDesc": "Finish the setup wizard to get your farm ready.",
         "continueSetup": "Continue Setup",
         "stepCompanyProfile": "Company Profile",
         "stepTeam": "Team",
@@ -3757,13 +3764,11 @@
         "onboardingCompleteBang": "Onboarding Complete!",
         "workspaceReady": "Your workspace is ready. Redirecting to dashboard...",
         "welcome": "Welcome! Let's set up your workspace.",
-        "welcomeDesc": "This wizard will guide you through setting up your farm in just a few steps.",
         "startSetup": "Start Setup",
         "onboardingComplete": "Onboarding Complete",
         "onboardingCompleteDesc": "Your workspace has been configured. You can always update settings from the admin panel.",
         "goToDashboard": "Go to Dashboard",
         "setupWizard": "Setup Wizard",
-        "setupWizardDesc": "Complete these steps to set up your farm.",
         "saveAndExit": "Save & Exit",
         "progress": "Progress",
         "stepXofY": "Step {current} of {total}",
@@ -4221,7 +4226,6 @@
             "saveFailedFallback": "Could not save this entry."
         },
         "photos": {
-            "attachHint": "Attach field photos and documents to this entry.",
             "takePhoto": "Take photo",
             "upload": "Upload",
             "justCaptured": "Just captured",
@@ -5171,7 +5175,6 @@
             "produceRentUnpriced": "Rent in grain could not be priced",
             "exclusionsTitle": "Excluded from these figures",
             "exclusionsCount": "{count, plural, one {# record excluded} other {# records excluded}}",
-            "exclusionsHint": "Open to see which records were left out, and under which heading.",
             "exclusionsNone": "Every planting, lot and lease in scope was included.",
             "exclPlantingsMissingYieldEstimate": "Plantings with no yield estimate",
             "exclPlantingsUnknownCommodity": "Plantings whose crop names no commodity",
@@ -6674,7 +6677,6 @@
     },
     "tenants": {
         "title": "Choose a workspace",
-        "subtitle": "You are a member of multiple workspaces. Select one to continue.",
         "signOut": "Sign out"
     },
     "taskEnums": {
@@ -7100,7 +7102,6 @@
             "unsupported": "This file cannot be used. Share a JPEG, PNG or WebP photo of up to 8 MB.",
             "toDashboard": "To the dashboard",
             "title": "Shared photo",
-            "subtitle": "What should we do with this photo?",
             "previewAlt": "The shared photo",
             "hintIntro": "Get an AI suggestion of what it might be — not a diagnosis.",
             "notStored": "The photo is not kept in Agrent.",
@@ -8504,6 +8505,9 @@
         "SOIL_ANALYSIS_NOT_FOUND": "That soil analysis was not found.",
         "SOIL_DAY_IN_FUTURE": "The day of the sample has not come yet.",
         "SOIL_DEPTH_INVALID": "The depth is from and to, in centimetres, at most {max}.",
+        "SOIL_REPORT_NOT_RECOGNISED": "No soil values were found. Try a clearer photo of the whole page.",
+        "SOIL_REPORT_TOO_MANY_PAGES": "That PDF has more than {limitPages} pages. Upload only the pages with the results.",
+        "SOIL_REPORT_UNAVAILABLE": "Reading reports is not set up on this installation.",
         "SOIL_UNIT_REQUIRED": "Choose the unit of phosphorus or potassium, as in the report.",
         "SOIL_VALUE_OUT_OF_RANGE": "The value must be between {min} and {max}.",
         "REDIRECT_URI_NOT_ALLOWED": "The app sent an address that is not allowed. Update it and try again.",
@@ -9152,7 +9156,6 @@
     },
     "moderationQueue": {
         "title": "Notices",
-        "subtitle": "Content notices that have been filed, and the decision on each.",
         "breadcrumbAdmin": "Admin",
         "status": {
             "RECEIVED": "New",
@@ -9767,6 +9770,9 @@
             "tooLarge": "The file is too large for me to read. Choose one up to {mb} MB.",
             "failed": "The file could not be read. Try again.",
             "whichBlock": "Which block do the boundaries go to?",
+            "whichBlockSoil": "This looks like a soil analysis. Which block is the sample from?",
+            "whichParcel": "Which parcel is the sample from?",
+            "parcelsMissing": "This block has no parcels.",
             "blocksMissing": "The farm has no block yet. Make one and try again.",
             "lines": "The invoice's lines. Open each one, check it and save it.",
             "linesMissing": "I found no expense lines in the invoice.",
@@ -9796,6 +9802,7 @@
                 "table": "From a table",
                 "invoice": "Invoice",
                 "delivery": "Delivery note",
+                "soil": "Soil analysis",
                 "plant": "Sick plant",
                 "document": "Keep in “Documents”",
                 "boundaries": "Field boundaries"

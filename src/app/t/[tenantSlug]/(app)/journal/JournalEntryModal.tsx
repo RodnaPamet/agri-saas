@@ -20,6 +20,7 @@ import { apiPatch, isOfflineError } from '@/lib/api-client';
 import { useOfflineSync, type OfflineSync } from '@/lib/offline/use-offline-sync';
 import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { HarvestLotError } from '@/lib/offline/harvest-lot-exists';
+import { Explained } from '@/components/ui/explained';
 import { Button } from '@/components/ui/button';
 import { Plus, Trash } from '@/components/ui/icons/nucleo';
 import { Modal } from '@/components/ui/modal';
@@ -910,8 +911,13 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
 
                         {/* Quantities — farmOS measure + value + unit + label lines. */}
                         <div className="space-y-default">
-                            <div className="flex items-center justify-between">
-                                <span className="text-sm font-medium text-content-emphasis">{t('quantities')}</span>
+                            <div className="flex items-center justify-between gap-compact">
+                                <Explained
+                                    title={<span className="text-sm font-medium text-content-emphasis">{t('quantities')}</span>}
+                                    name={t('quantities')}
+                                >
+                                    {t('quantitiesHint')}
+                                </Explained>
                                 <Button
                                     type="button"
                                     variant="secondary"
@@ -923,11 +929,7 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
                                     {t('addQuantity')}
                                 </Button>
                             </div>
-                            {quantities.length === 0 ? (
-                                <p className="text-xs text-content-muted">
-                                    {t('quantitiesHint')}
-                                </p>
-                            ) : (
+                            {quantities.length > 0 && (
                                 <div className="space-y-tight">
                                     {quantities.map((q, i) => (
                                         <div

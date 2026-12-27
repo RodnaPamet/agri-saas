@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/queryKeys';
+import { Explained } from '@/components/ui/explained';
 import { DataTable, createColumns, useColumnsDropdown, useBulkDelete } from '@/components/ui/table';
 import {
     FilterProvider,
@@ -439,10 +440,9 @@ function AssetsPageInner({ initialAssets, initialFilters, tenantSlug, permission
                             ]}
                             className="mb-1"
                         />
-                        <Heading level={1}>{t.title}</Heading>
-                        {t.listDescription && (
-                            <p className="text-sm text-content-muted mt-1">{t.listDescription}</p>
-                        )}
+                        <Explained title={<Heading level={1}>{t.title}</Heading>} name={t.title}>
+                            {t.listDescription}
+                        </Explained>
                     </div>
                     <div className="flex gap-tight">
                         {/* B2 — in-page Trash. ADMIN-only (the includeDeleted

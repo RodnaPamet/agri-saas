@@ -478,7 +478,7 @@ describe('InventoryClient — product modal', () => {
         });
         expect(submit).toBeDisabled(); // quarantine period still missing
 
-        fireEvent.change(screen.getByLabelText(/quarantine/i), { target: { value: '21' } });
+        fireEvent.change(screen.getByLabelText(/^quarantine/i), { target: { value: '21' } });
         await waitFor(() => expect(submit).not.toBeDisabled());
     });
 

@@ -8,6 +8,7 @@ import useSWR from 'swr';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { apiGet } from '@/lib/api-client';
 
@@ -77,9 +78,10 @@ export function LibraryDirectoryClient() {
 
     return (
         <div className="mx-auto w-full max-w-3xl space-y-section p-4 md:p-8">
-            <header className="space-y-tight">
-                <Heading level={1}>{t('title')}</Heading>
-                <p className="text-xs text-content-muted">{t('intro')}</p>
+            <header>
+                <Explained title={<Heading level={1}>{t('title')}</Heading>} name={t('title')}>
+                    {t('intro')}
+                </Explained>
             </header>
 
             {isLoading ? (

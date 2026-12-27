@@ -74,12 +74,7 @@ export default async function TenantsPage() {
         <main className="min-h-screen bg-bg-default flex items-center justify-center p-4">
             <div className="max-w-lg w-full">
                 <div className="mb-8 text-center">
-                    <Heading level={1} className="mb-2">
-                        {t('title')}
-                    </Heading>
-                    <p className="text-content-muted">
-                        {t('subtitle')}
-                    </p>
+                    <Heading level={1}>{t('title')}</Heading>
                 </div>
                 <div className="flex flex-col gap-compact">
                     {memberships.map((m) => (

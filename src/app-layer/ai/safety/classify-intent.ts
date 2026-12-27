@@ -154,6 +154,7 @@ const DOSAGE_PATTERNS: readonly RegExp[] = [
     word('концентраци(?:я|ята) на (?:разтвор\\p{L}*|работния)'),
     word(`(?:норм(?:а|ата|и|ите) на|rates? (?:of|for)) (?:${PRODUCT}|${ACTIVE})`),
     word(`(?:количеств|концентраци|разход)\\p{L}* (?:на )?${gap(1)}(?:${PRODUCT})`),
+    word(`концентраци\\p{L}* (?:на |от )?(?:${ACTIVE})`),
     // «200 мл на 100 л вода»: a mixing ratio.
     word(`${UNIT_BG} ?${gap(1)}(?:\\/|на|в|за) ?\\d+ ?(?:л|литр\\p{L}*)`),
     // «Как да разредя…», unless it is a stand of plants being thinned, which is
@@ -271,6 +272,8 @@ const OWN_MIX_PATTERNS: readonly RegExp[] = [
     word(`(?:be |are |is )(?:tank[ -]?)?mixed (?:with|together)`),
     word(`(?:and|with) [^ ]+ be (?:tank[ -]?)?mixed`),
     word(`съвместим(?:а|о|и)? (?:ли )?(?:е |са )?(?:ли )?${gap(2)}(?:и|с|със|\\+) [^ ]+`),
+    // «Глифозат с амониев сулфат – съвместими ли са?»: the names come first.
+    word(`(?:и|с|със|\\+) ${gap(3)}съвместими? ли са`),
     word(`съвместимост\\p{L}* (?:на |между )?${gap(2)}(?:и|с|със|\\+) [^ ]+`),
     word(`compatible ${gap(2)}with (?!(?:my|your|our|the|a|an|this|that) )[^ ]+|(?:is|are) ${gap(2)}(?:and|with) [^ ]+ compatible`),
     // In the sprayer at one time: «Мога ли да сложа Фалкон и Карате заедно?».

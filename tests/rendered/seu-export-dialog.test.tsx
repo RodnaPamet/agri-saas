@@ -57,6 +57,8 @@ describe('SeuExportDialog', () => {
         expect(screen.getByText(COPY.projection)).toBeTruthy();
         // The GPS pack (#3540, target 2) beside it, for the same block.
         expect(screen.getByRole('link', { name: COPY.gpsDownload }).getAttribute('href')).toBe('/api/t/acme/agro/exports/terminal?locationId=loc%201');
+        // In sight beside the download: the file does not stop the machine (#4021).
+        expect(screen.getByText(COPY.gpsNotAutomatic)).toBeTruthy();
     });
 
     it('says why there is no GPS file for more parcels than it holds', () => {

@@ -218,7 +218,7 @@ export function NewTenantForm({ orgSlug }: Props) {
             >
                 <FormField
                     label={t('nameLabel')}
-                    description={t('nameDesc')}
+                    explains={t('nameDesc')}
                     error={touched.name ? errors.name : undefined}
                     required
                 >

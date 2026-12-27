@@ -14,6 +14,7 @@ import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { cardVariants } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { cn } from '@/lib/cn';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
@@ -85,10 +86,9 @@ export function FarmLogoField() {
 
     return (
         <div className={cn(cardVariants(), 'space-y-default')} data-testid="farm-logo-field">
-            <div className="space-y-1">
-                <Heading level={2}>{t('logoHeading')}</Heading>
-                <p className="text-sm text-content-muted">{t('logoAbout')}</p>
-            </div>
+            <Explained title={<Heading level={2}>{t('logoHeading')}</Heading>} name={t('logoHeading')}>
+                {t('logoAbout')}
+            </Explained>
             <div className="flex items-center gap-default">
                 {/* The phone's ring, in small: the logo in a gold circle. */}
                 <span className="inline-flex h-20 w-20 shrink-0 items-center justify-center rounded-full p-1 bg-[conic-gradient(from_0deg,#f6dd8c,#b98d1c,#e8c35a,#8f6a10,#f6dd8c)]">

@@ -8,6 +8,7 @@ import { USAGE_EVENT_RETENTION_DAYS } from '@/app-layer/telemetry/usage-events';
 import { getDsaRecipientSummary } from '@/app-layer/usecases/dsa-recipients';
 import { Heading } from '@/components/ui/typography';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
+import { Explained } from '@/components/ui/explained';
 import { UsageConsoleClient } from './UsageConsoleClient';
 
 /**
@@ -64,19 +65,22 @@ export default async function UsageAdminPage({
                 ]}
             />
             <header className="space-y-tight">
-                <Heading level={1}>{t('title')}</Heading>
-                <p className="text-sm text-content-muted">{t('subtitle', { days: insights.days })}</p>
-                <p className="text-xs text-content-muted">
+                <Explained title={<Heading level={1}>{t('title')}</Heading>} name={t('title')}>
                     {t('windowNote', { retention: USAGE_EVENT_RETENTION_DAYS })}
-                </p>
+                </Explained>
+                <p className="text-sm text-content-muted">{t('subtitle', { days: insights.days })}</p>
             </header>
             <UsageConsoleClient insights={insights} />
             {/* DSA Art 24(3) (#3703): the recorded monthly figures and, once six
                 exist, their average — the number to give a Digital Services
                 Coordinator who asks. Counts only, like the rest of the page. */}
             <section className="space-y-default" aria-labelledby="dsa-recipients-heading">
-                <Heading level={2} id="dsa-recipients-heading">{t('dsaTitle')}</Heading>
-                <p className="text-sm text-content-muted">{t('dsaIntro')}</p>
+                <Explained
+                    title={<Heading level={2} id="dsa-recipients-heading">{t('dsaTitle')}</Heading>}
+                    name={t('dsaTitle')}
+                >
+                    {t('dsaIntro')}
+                </Explained>
                 {dsa.average !== null ? (
                     <p className="font-[560]">{t('dsaAverage', { average: dsa.average })}</p>
                 ) : (

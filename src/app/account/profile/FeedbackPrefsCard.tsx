@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { Switch } from '@/components/ui/switch';
 import { useLocalStorage } from '@/components/ui/hooks';
@@ -21,14 +22,16 @@ export function FeedbackPrefsCard() {
 
     return (
         <div className="mt-6 space-y-default rounded-lg border border-border-subtle bg-bg-default p-default">
-            <div className="space-y-1">
-                <Heading level={2} className="text-sm">
-                    {t('title')}
-                </Heading>
-                <p className="text-xs text-content-muted">
-                    {t('description')}
-                </p>
-            </div>
+            <Explained
+                title={
+                    <Heading level={2} className="text-sm">
+                        {t('title')}
+                    </Heading>
+                }
+                name={t('title')}
+            >
+                {t('description')}
+            </Explained>
             <div className="flex items-center justify-between gap-default">
                 <span className="text-sm text-content-default">{t('successSound')}</span>
                 <Switch

@@ -53,7 +53,7 @@ export default async function LedgerIntegrityPage({
                     { label: t('breadcrumbLedgerIntegrity') },
                 ]}
                 title={t('title')}
-                description={t('description')}
+                explains={t('description')}
             />
 
             <LedgerIntegrityClient history={JSON.parse(JSON.stringify(history))} />

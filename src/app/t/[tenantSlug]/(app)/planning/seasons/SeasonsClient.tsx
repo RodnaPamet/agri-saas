@@ -203,7 +203,7 @@ export function SeasonsClient({ initialSeasons, tenantSlug, permissions }: Seaso
                     { label: tp('bcSeasons') },
                 ],
                 title: t('title'),
-                description: t('description'),
+                explains: t('description'),
                 actions: permissions.canWrite ? (
                     <Button
                         variant="primary"

@@ -15,6 +15,7 @@ import { NumberStepper } from '@/components/ui/number-stepper';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { ENTRA_MAPPABLE_ROLES } from '@/app-layer/schemas/entra-group-mapping.schemas';
@@ -123,10 +124,9 @@ export function GroupMappingsSection({ apiUrl }: { apiUrl: (path: string) => str
 
     return (
         <Card className="space-y-default p-6">
-            <Heading level={3}>{t('mappingsTitle')}</Heading>
-            <p className="text-sm text-content-muted">
+            <Explained title={<Heading level={3}>{t('mappingsTitle')}</Heading>} name={t('mappingsTitle')}>
                 {t('mappingsDescription')}
-            </p>
+            </Explained>
 
             {error && <InlineNotice variant="error">{error}</InlineNotice>}
 

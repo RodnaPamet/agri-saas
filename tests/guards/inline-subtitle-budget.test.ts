@@ -56,7 +56,8 @@ const EXEMPT_FILE_PATTERNS: RegExp[] = [
 // Compliance uproot (2026-08-07): compliance uproot removed 10 inline-subtitle sites.
 // 24 → 20 (GRC teardown phase 2, T3): the deleted GRC pages took their
 // inline subtitles with them; the budget re-floors so slack stays ≤3.
-const INLINE_SUBTITLE_BUDGET = 20;
+// 20 → 12 (owner, 2026-12-27): the explanations under page titles went behind «ⓘ».
+const INLINE_SUBTITLE_BUDGET = 12;
 
 function isExempt(rel: string): boolean {
     const segments = rel.split(path.sep);

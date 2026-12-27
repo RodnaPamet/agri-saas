@@ -557,7 +557,7 @@ function ContractsPageInner({
                     { label: t('breadcrumbContracts') },
                 ],
                 title: t('title'),
-                description: t('description'),
+                explains: t('description'),
                 actions: permissions.canWrite ? (
                     <Button
                         variant="primary"
