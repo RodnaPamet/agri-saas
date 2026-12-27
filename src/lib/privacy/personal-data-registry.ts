@@ -897,6 +897,7 @@ export const TENANT_SCOPED_PERSONAL_DATA: readonly TenantScopedEntry[] = [
     farmRecord('Parcel', ['deletedByUserId']),
     farmRecord('ParcelComment', ['createdByUserId']),
     farmRecord('ParcelCropSeason', ['createdByUserId', 'deletedByUserId']),
+    farmRecord('ParcelSoilAnalysis', ['createdByUserId', 'deletedByUserId']),
     farmRecord('ParcelWeedObservation', ['createdByUserId', 'deletedByUserId']),
     farmRecord('Planting', ['deletedByUserId']),
     farmRecord('Season', ['deletedByUserId']),

@@ -38,6 +38,8 @@ import { WorkItemRepository } from '../repositories/WorkItemRepository';
 import { taskParcelIds } from './task';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { WEED_VALUES } from '@/lib/agriculture/weed-options';
+import type { SoilAnalysis } from '@/lib/agriculture/soil-analysis';
+import { SOIL_ANALYSIS_SELECT, toSoilAnalysis } from '../repositories/soil-analysis-row';
 
 /** Widest year a record may carry. Back-filling decades is the point. */
 const MIN_YEAR = 1900;
@@ -116,6 +118,8 @@ export interface ParcelHistory {
     cropSeasons: ParcelHistoryCropSeason[];
     operations: ParcelHistoryOperation[];
     weedObservations: ParcelHistoryWeedObservation[];
+    /** «Почвен анализ» (#4012), the newest sample first. */
+    soilAnalyses: SoilAnalysis[];
     /**
      * Opaque position of the next OLDER page, PER LIST, or null at the start of
      * that list. Three cursors because the screen is three sections with three
@@ -124,6 +128,7 @@ export interface ParcelHistory {
     cropSeasonsCursor: string | null;
     operationsCursor: string | null;
     weedObservationsCursor: string | null;
+    soilAnalysesCursor: string | null;
 }
 
 /**
@@ -134,7 +139,7 @@ export interface ParcelHistory {
  * not be stored anyway — but it would fail as a database error rather than a
  * 404, which tells the caller the row exists.
  */
-async function requireParcel(db: PrismaTx, ctx: RequestContext, parcelId: string) {
+export async function requireParcel(db: PrismaTx, ctx: RequestContext, parcelId: string) {
     const parcel = await db.parcel.findFirst({
         where: { id: parcelId, tenantId: ctx.tenantId, deletedAt: null },
         select: { id: true, name: true, displayName: true, cropType: true },
@@ -218,7 +223,7 @@ function partitionWeeds(entries: string[]): { weedKeys: string[]; otherWeeds: st
     return { weedKeys, otherWeeds };
 }
 
-function cleanNotes(notes: string | null | undefined): string | null {
+export function cleanNotes(notes: string | null | undefined): string | null {
     if (notes == null) return null;
     const value = sanitizePlainText(notes).trim();
     if (!value) return null;
@@ -239,6 +244,7 @@ export async function getParcelHistory(
         seasonsBefore?: string | null;
         operationsBefore?: string | null;
         weedsBefore?: string | null;
+        soilBefore?: string | null;
     } = {},
 ): Promise<ParcelHistory> {
     assertCanRead(ctx);
@@ -251,11 +257,12 @@ export async function getParcelHistory(
     const seasonsCur = decodeNumericCursor(options.seasonsBefore);
     const operationsCur = decodeCursor(options.operationsBefore);
     const weedsCur = decodeCursor(options.weedsBefore);
+    const soilCur = decodeCursor(options.soilBefore);
 
     return runInTenantContext(ctx, async (db) => {
         const parcel = await requireParcel(db, ctx, parcelId);
 
-        const [cropSeasons, operationLines, weedObservations] = await Promise.all([
+        const [cropSeasons, operationLines, weedObservations, soilRows] = await Promise.all([
             db.parcelCropSeason.findMany({
                 where: {
                     tenantId: ctx.tenantId, parcelId, deletedAt: null,
@@ -305,6 +312,15 @@ export async function getParcelHistory(
                     weedKeys: true, otherWeeds: true, notes: true,
                 },
             }),
+            db.parcelSoilAnalysis.findMany({
+                where: {
+                    tenantId: ctx.tenantId, parcelId, deletedAt: null,
+                    ...(soilCur ? keysetBefore(soilCur, 'sampledOn') : {}),
+                },
+                orderBy: [{ sampledOn: 'desc' }, { id: 'desc' }],
+                take: limit + 1,
+                select: SOIL_ANALYSIS_SELECT,
+            }),
         ]);
 
         // Trim the over-fetched row and derive each cursor from the OLDEST row
@@ -319,6 +335,8 @@ export async function getParcelHistory(
         const lastSeason = seasonsPage.at(-1);
         const lastOp = opsPage.at(-1);
         const lastWeed = weedsPage.at(-1);
+        const soilPage = soilRows.slice(0, limit);
+        const lastSoil = soilRows.length > limit ? soilPage.at(-1) : undefined;
 
         return {
             parcel,
@@ -372,6 +390,8 @@ export async function getParcelHistory(
                 targetNote: line.targetNote,
             })),
             weedObservations: weedsPage,
+            soilAnalyses: soilPage.map(toSoilAnalysis),
+            soilAnalysesCursor: lastSoil ? encodeCursor({ at: lastSoil.sampledOn, id: lastSoil.id }) : null,
         };
     });
 }

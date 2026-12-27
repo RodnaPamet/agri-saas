@@ -21,6 +21,7 @@
  */
 export {};
 
+jest.mock('@/lib/prisma', () => ({ prisma: { $queryRaw: () => undefined } }));
 jest.mock('@prisma/client', () => ({
     PrismaClient: jest.fn().mockImplementation(() => ({
         $queryRaw: jest.fn().mockResolvedValue([{ '?column?': 1 }]),

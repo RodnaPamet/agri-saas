@@ -418,6 +418,7 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
     Location: ['description'],
     LogEntry: ['notes'],
     ParcelCropSeason: ['notes'],
+    ParcelSoilAnalysis: ['notes'],
     ParcelWeedObservation: ['notes'],
     Planting: ['notes'],
     Season: ['notes'],

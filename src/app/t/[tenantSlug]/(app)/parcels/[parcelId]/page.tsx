@@ -36,9 +36,11 @@ import { apiGet, apiPost, apiDelete } from '@/lib/api-client';
 import { cropLabel, localizedCropOptions } from '@/lib/agriculture/crop-options';
 import { weedLabel, localizedWeedOptions } from '@/lib/agriculture/weed-options';
 import { MetaStrip } from '@/components/ui/meta-strip';
+import type { SoilAnalysis } from '@/lib/agriculture/soil-analysis';
 import { useDailyStart } from '@/lib/hooks/use-form-start';
 import { AddCropSeasonModal } from './AddCropSeasonModal';
 import { AddWeedObservationModal } from './AddWeedObservationModal';
+import { SoilAnalyses } from './SoilAnalyses';
 import { NitrateZoneCard } from './NitrateZoneCard';
 import { WaterStripsCard } from './WaterStripsCard';
 
@@ -73,9 +75,11 @@ interface ParcelHistory {
     cropSeasons: CropSeason[];
     operations: HistoryOperation[];
     weedObservations: WeedObservation[];
+    soilAnalyses: SoilAnalysis[];
     cropSeasonsCursor: string | null;
     operationsCursor: string | null;
     weedObservationsCursor: string | null;
+    soilAnalysesCursor: string | null;
 }
 
 /** Dates arrive as ISO strings; render the day only — no time is meaningful here. */
@@ -95,6 +99,7 @@ const SECTIONS = {
     cropSeasons: { cursor: 'cropSeasonsCursor', param: 'seasonsBefore' },
     operations: { cursor: 'operationsCursor', param: 'operationsBefore' },
     weedObservations: { cursor: 'weedObservationsCursor', param: 'weedsBefore' },
+    soilAnalyses: { cursor: 'soilAnalysesCursor', param: 'soilBefore' },
 } as const;
 type SectionKey = keyof typeof SECTIONS;
 
@@ -111,7 +116,8 @@ export default function ParcelHistoryPage() {
         cropSeasons: CropSeason[];
         operations: HistoryOperation[];
         weedObservations: WeedObservation[];
-    }>({ cropSeasons: [], operations: [], weedObservations: [] });
+        soilAnalyses: SoilAnalysis[];
+    }>({ cropSeasons: [], operations: [], weedObservations: [], soilAnalyses: [] });
     // `undefined` = not walked yet (fall back to the payload's cursor);
     // `null` = this list has reached its start.
     const [walked, setWalked] = useState<Partial<Record<SectionKey, string | null>>>({});
@@ -285,6 +291,15 @@ export default function ParcelHistoryPage() {
                     )}
                     {olderButton('operations')}
                 </section>
+
+                {/* ── «Почвен анализ» (#4012) ── */}
+                <SoilAnalyses
+                    parcelId={parcelId}
+                    // A copy kept from before the field existed has none.
+                    analyses={[...(data.soilAnalyses ?? []), ...older.soilAnalyses]}
+                    older={olderButton('soilAnalyses')}
+                    onChanged={() => void mutate()}
+                />
 
                 {/* ── Weeds ── */}
                 <section className="space-y-default">

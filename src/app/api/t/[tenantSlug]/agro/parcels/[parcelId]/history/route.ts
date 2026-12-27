@@ -47,6 +47,7 @@ export const GET = withApiErrorHandling(
             seasonsBefore: url.searchParams.get('seasonsBefore'),
             operationsBefore: url.searchParams.get('operationsBefore'),
             weedsBefore: url.searchParams.get('weedsBefore'),
+            soilBefore: url.searchParams.get('soilBefore'),
         });
         return jsonWithETag(req, history);
     },
