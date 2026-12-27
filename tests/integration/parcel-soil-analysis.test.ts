@@ -9,6 +9,7 @@ import { randomUUID } from 'crypto';
 import { DB_AVAILABLE, DB_URL } from './db-helper';
 import { makeRequestContext } from '../helpers/make-context';
 import { CreateSoilAnalysisSchema } from '@/app-layer/schemas/parcel-history.schemas';
+import { soilAnalysesFor } from '@/app-layer/ai/assistant/soil';
 import { getParcelHistory } from '@/app-layer/usecases/parcel-history';
 import { createSoilAnalysis, deleteSoilAnalysis, updateSoilAnalysis } from '@/app-layer/usecases/parcel-soil-analysis';
 import { hashForLookup } from '@/lib/security/encryption';
@@ -122,5 +123,24 @@ describeFn('a laboratory\'s soil report on a parcel', () => {
         await expect(deleteSoilAnalysis(ctx(), farm.otherParcelId, id)).rejects.toMatchObject({ code: 'SOIL_ANALYSIS_NOT_FOUND' });
         await expect(createSoilAnalysis(ctx(), 'no-such-parcel', CreateSoilAnalysisSchema.parse(REPORT))).rejects.toMatchObject({ code: 'PARCEL_NOT_FOUND' });
         expect((await getParcelHistory(ctx('READER'), farm.parcelId)).soilAnalyses).toHaveLength(1);
+    });
+});
+
+describeFn('what the assistant reads of them', () => {
+    it('the newest of every parcel, or all of one, each figure with its unit', async () => {
+        await add({ sampledOn: '2023-10-02', phKcl: 5.1 });
+        await add();
+        await createSoilAnalysis(ctx(), farm.otherParcelId, CreateSoilAnalysisSchema.parse({ sampledOn: '2025-04-01', phWater: 6.4 }));
+
+        const farmWide = await soilAnalysesFor(ctx());
+        expect(farmWide.rows.map((r) => r.sampledOn).sort()).toEqual(['2025-04-01', '2026-09-14']);
+        expect(farmWide.hasMore).toBe(false);
+        const ofA = await soilAnalysesFor(ctx(), 'A');
+        expect(ofA.rows.map((r) => r.sampledOn)).toEqual(['2026-09-14', '2023-10-02']);
+        expect(ofA.rows[0]).toMatchObject({ parcel: 'Block · A', depthCm: '0–30' });
+        expect(ofA.rows[0]!.measured).toContainEqual({ what: 'фосфор', value: 8.4, unit: 'P₂O₅, mg/100 g' });
+        // A note is a person's words, and is not for the model.
+        expect(JSON.stringify(ofA)).not.toContain('Проба');
+        expect(await soilAnalysesFor(ctx(), 'Няма такава нива')).toMatchObject({ rows: [], unresolved: [{ said: 'Няма такава нива' }] });
     });
 });

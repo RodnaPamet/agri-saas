@@ -23,6 +23,8 @@ import { parseTypedNumber } from '@/lib/inventory/typed-number';
 import { formatDecimal } from '@/lib/number-format';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 
+import { ReadSoilReport, type ReadSample } from './ReadSoilReport';
+
 const unitOptions = <T extends PhosphorusUnit | PotassiumUnit>(units: readonly T[]) =>
     units.map((value) => ({ value, label: SOIL_UNIT_LABELS[value] }));
 
@@ -54,6 +56,16 @@ export function SoilAnalysisModal({ parcelId, record, onClose, onSaved }: {
     const [notes, setNotes] = useState(record?.notes ?? '');
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
+
+    /** What was read from the paper stands in the place of what was typed; the note is the person's own. */
+    const fill = ({ analysis }: ReadSample) => {
+        setSampledOn(parseYMD(analysis.sampledOn));
+        setLaboratory(analysis.laboratory ?? '');
+        setDepth({ from: String(analysis.depthFromCm ?? ''), to: String(analysis.depthToCm ?? '') });
+        setValues(Object.fromEntries(SOIL_VALUE_NAMES.map((n) => [n, typed(analysis[n])])) as Record<SoilValueName, string>);
+        setPhosphorusUnit(analysis.phosphorusUnit);
+        setPotassiumUnit(analysis.potassiumUnit);
+    };
 
     const numbers = Object.fromEntries(
         SOIL_VALUE_NAMES.map((n) => [n, parseTypedNumber(values[n])]),
@@ -108,6 +120,7 @@ export function SoilAnalysisModal({ parcelId, record, onClose, onSaved }: {
             <Modal.Body>
                 <div className="space-y-default">
                     <p className="text-sm text-content-muted">{t('intro')}</p>
+                    {record === null && <ReadSoilReport onSample={fill} />}
                     <div className="grid gap-default sm:grid-cols-2">
                         <FormField label={t('sampledOn')} required>
                             <DatePicker

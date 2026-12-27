@@ -9,8 +9,10 @@
  *
  * @module usecases/parcel-soil-analysis
  */
+import type { Prisma } from '@prisma/client';
+
 import { logEvent } from '../events/audit';
-import { assertCanWrite } from '../policies/common';
+import { assertCanRead, assertCanWrite } from '../policies/common';
 import type { RequestContext } from '../types';
 import {
     SOIL_LABORATORY_LENGTH, SOIL_MAX_DEPTH_CM, SOIL_VALUES, SOIL_VALUE_NAMES,
@@ -74,6 +76,34 @@ async function findLive(db: PrismaTx, ctx: RequestContext, parcelId: string, id:
     });
     if (!row) throw codedNotFound('SOIL_ANALYSIS_NOT_FOUND', 'That soil analysis was not found.');
     return row;
+}
+
+/**
+ * The farm's analyses for somebody who asks across parcels: the newest of each,
+ * or every one of the parcels named. One more than `limit` when there are more.
+ */
+export async function listSoilAnalyses(
+    ctx: RequestContext,
+    options: { parcelIds?: readonly string[]; limit: number },
+): Promise<(SoilAnalysis & { parcelId: string })[]> {
+    assertCanRead(ctx);
+    const { parcelIds, limit } = options;
+    const newestFirst: Prisma.ParcelSoilAnalysisOrderByWithRelationInput[] = [{ sampledOn: 'desc' }, { id: 'desc' }];
+    return runInTenantContext(ctx, async (db) => {
+        const rows = await db.parcelSoilAnalysis.findMany({
+            where: {
+                tenantId: ctx.tenantId,
+                deletedAt: null,
+                parcel: { deletedAt: null },
+                ...(parcelIds ? { parcelId: { in: [...parcelIds] } } : {}),
+            },
+            distinct: parcelIds ? undefined : ['parcelId'],
+            orderBy: parcelIds ? newestFirst : [{ parcelId: 'asc' }, ...newestFirst],
+            take: limit + 1,
+            select: { ...SOIL_ANALYSIS_SELECT, parcelId: true },
+        });
+        return rows.map((row) => ({ ...toSoilAnalysis(row), parcelId: row.parcelId }));
+    });
 }
 
 export async function createSoilAnalysis(
