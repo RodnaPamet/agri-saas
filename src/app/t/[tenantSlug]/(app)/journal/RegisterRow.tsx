@@ -38,7 +38,8 @@ export function RegisterRow({ spray }: { spray: SprayToCompare }) {
               ...(spray.periodDays === null ? {} : { periodDays: String(spray.periodDays) }),
           }).toString()}`
         : null);
-    if (!data?.registerOf || data.findings.length === 0) return null;
+    // A read that failed says nothing as well: the record is made either way.
+    if (data === undefined || data.registerOf === null || data.findings.length === 0) return null;
 
     const say = (finding: RegisterFinding): string => {
         switch (finding.code) {
