@@ -82,6 +82,7 @@ import {
 } from '@/app-layer/usecases/assistant-conversations-control';
 import { listLogEntriesPaginated } from '@/app-layer/usecases/journal';
 import { listTasks } from '@/app-layer/usecases/task';
+import { unusualDose } from '@/app-layer/usecases/usual-dose';
 import { getSoilSection } from '@/app-layer/usecases/knowledge';
 import { SOIL_SECTION_IDS, soilLanguage } from '@/lib/knowledge/soil-guide';
 import type { RequestContext } from '@/app-layer/types';
@@ -2184,7 +2185,9 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'against goes in targetNote when it was said; when it was not, do NOT ask: the form '
                 + 'opens with it empty, the result lists it in `leftEmpty`, and you ask the person in '
                 + 'your one sentence to fill it in before saving. Keep the product '
-                + 'name exactly as the person wrote it, even if it looks misspelt.',
+                + 'name exactly as the person wrote it, even if it looks misspelt. When the result has '
+                + '`doseToConfirm`, the dose is many times away from what this farm uses: ask which is right, '
+                + 'naming both.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -2221,6 +2224,12 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                         description: 'The dose unit as said, e.g. «л/дка», «кг/дка». A dose with no area is '
                             + 'per decare, as Bulgarian farmers mean it: «10 мл» is «мл/дка», «3,5 гр» is «г/дка».',
                     },
+                    doseConfirmed: {
+                        type: 'boolean',
+                        enum: [true],
+                        description: 'Only after the result had `doseToConfirm`, you asked, and the person said that this '
+                            + 'dose is right. Never on your own.',
+                    },
                 },
                 additionalProperties: false,
             },
@@ -2234,11 +2243,12 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             // policy that matters is the one on the route the PERSON posts to.
             // Typed by hand for `TreatmentDraftView`'s reason: the lifted
             // production shape infers as `unknown` per key.
-            const { blockName, parcelNumbers, crop, doseUnit, ...fields } = ProposeTreatmentToolArgs.parse(args) as {
+            const { blockName, parcelNumbers, crop, doseUnit, doseConfirmed, ...fields } = ProposeTreatmentToolArgs.parse(args) as {
                 blockName?: string;
                 parcelNumbers?: string[];
                 crop?: string;
                 doseUnit?: string;
+                doseConfirmed?: boolean;
             } & Record<string, unknown>;
             const place = await resolvePlace(ctx, { block: blockName, parcels: parcelNumbers, crop });
             const cropProblem = oneCropProblem(place.parcels);
@@ -2256,6 +2266,17 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                     prepared: false,
                     missing,
                     unresolved,
+                    understood: { ...fields, fields: place.parcels.map((p) => p.label) },
+                };
+            }
+            const product = fields.productName ?? fields.fertilizerName;
+            const strange = doseConfirmed || typeof product !== 'string' || typeof fields.doseValue !== 'number' || !doseUnit
+                ? null
+                : await unusualDose(ctx, { product, value: fields.doseValue, unit: doseUnit });
+            if (strange) {
+                return {
+                    prepared: false,
+                    doseToConfirm: { said: `${fields.doseValue} ${doseUnit}`, usual: strange.usual, on: strange.on },
                     understood: { ...fields, fields: place.parcels.map((p) => p.label) },
                 };
             }

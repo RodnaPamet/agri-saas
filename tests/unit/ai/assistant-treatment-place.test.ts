@@ -4,6 +4,8 @@
  */
 const listParcelPlaceOptions = jest.fn<Promise<unknown[]>, unknown[]>();
 const assertModuleEnabled = jest.fn<Promise<void>, unknown[]>();
+const unusualDose = jest.fn();
+jest.mock('@/app-layer/usecases/usual-dose', () => ({ unusualDose: (...a: unknown[]) => unusualDose(...a) }));
 jest.mock('@/app-layer/usecases/parcel', () => ({
     ...(jest.requireActual('@/app-layer/usecases/parcel') as object),
     listParcelPlaceOptions: (...a: unknown[]) => listParcelPlaceOptions(...a),
@@ -128,6 +130,8 @@ describe('resolveAgainst', () => {
 describe('propose_treatment asks until the record is complete', () => {
     const ctx = makeRequestContext('EDITOR');
     beforeEach(() => {
+        unusualDose.mockReset();
+        unusualDose.mockResolvedValue(null);
         listParcelPlaceOptions.mockReset();
         listParcelPlaceOptions.mockResolvedValue(FARM);
         assertModuleEnabled.mockReset();
@@ -191,6 +195,25 @@ describe('propose_treatment asks until the record is complete', () => {
             ctx, 'propose_treatment', JSON.stringify({ ...said, targetNote: 'въшки' }), FULL_TOOL_ACCESS,
         );
         expect(JSON.parse(named.content)).not.toHaveProperty('leftEmpty');
+    });
+
+    it('a dose far from the farm\'s usual one is asked about, and prepared once the person says it is right (#3901)', async () => {
+        const said = {
+            kind: 'SPRAY', productName: 'Децис', doseValue: 200, doseUnit: 'мл/дка', occurredOn: '2026-11-16', crop: 'пшеница',
+        };
+        unusualDose.mockResolvedValue({ usual: '20 мл/дка', on: '2026-05-03' });
+        const asked = await runTool(ctx, 'propose_treatment', JSON.stringify(said), FULL_TOOL_ACCESS);
+        expect(asked.proposal).toBeNull();
+        expect(JSON.parse(asked.content)).toMatchObject({
+            prepared: false, doseToConfirm: { said: '200 мл/дка', usual: '20 мл/дка', on: '2026-05-03' },
+        });
+        expect(unusualDose).toHaveBeenCalledWith(ctx, { product: 'Децис', value: 200, unit: 'мл/дка' });
+
+        unusualDose.mockClear();
+        const right = await runTool(ctx, 'propose_treatment', JSON.stringify({ ...said, doseConfirmed: true }), FULL_TOOL_ACCESS);
+        expect(right.proposal?.draft).toMatchObject({ doseValue: 200 });
+        expect(right.proposal?.draft).not.toHaveProperty('doseConfirmed');
+        expect(unusualDose).not.toHaveBeenCalled();
     });
 
     it('a field spanning two crops is asked about — one record is one crop', async () => {
