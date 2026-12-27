@@ -30,7 +30,7 @@
  * Usage:  node verify-image-deps.mjs [rootDir]
  *         (rootDir defaults to /app, the image's WORKDIR)
  */
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Test tooling that must never reach the runtime image. */
@@ -110,5 +110,39 @@ if (existsSync(join(modules, 'onnxruntime-node'))) {
     );
     process.exit(1);
 }
+
+/**
+ * #4017 — a server bundle that loads a package with `import()` makes every
+ * module above it async, and a request that lands on one while it loads breaks
+ * it until the process restarts: the site answered 500 after a routine publish.
+ * `next.config.js` loads those packages with `require`; a new one shows up here.
+ * `@vercel/og` is Next's own, imported on its own by the image route it serves.
+ */
+const server = join(root, '.next', 'server');
+const bundles = existsSync(server)
+    ? readdirSync(server, { recursive: true }).filter((f) => f.endsWith('.js'))
+    : [];
+const imported = new Set();
+let required = 0;
+for (const file of bundles) {
+    const code = readFileSync(join(server, file), 'utf8');
+    for (const [, name] of code.matchAll(/\.exports\s*=\s*import\("([^"]+)"\)/g)) imported.add(name);
+    if (/\.exports\s*=\s*require\("pg"\)/.test(code)) required += 1;
+}
+for (const name of imported) if (name.startsWith('next/dist/compiled/@vercel/og/')) imported.delete(name);
+if (imported.size > 0) {
+    fail(
+        `the server bundle loads ${[...imported].join(', ')} with import(). ` +
+            'Add it to REQUIRED_ON_THE_SERVER in next.config.js (#4017).',
+    );
+    process.exit(1);
+}
+// The control: `pg` is in every bundle that reads the database, so none found
+// means the wrong directory or a minifier that writes externals another way.
+if (required === 0) {
+    fail(`no server bundle requires pg under ${server} — cannot tell how packages are loaded`);
+    process.exit(1);
+}
+console.log(`[verify-image-deps] OK — ${required} server bundles require pg, none loads a package with import()`);
 
 console.log(`[verify-image-deps] OK — none of [${BANNED.join(', ')}] present`);
