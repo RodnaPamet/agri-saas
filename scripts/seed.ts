@@ -64,12 +64,15 @@ import {
     unpublishLibraryBook,
 } from './library/seed-library';
 import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
+import { parsePppRegisterText } from '../src/lib/agro/ppp-register-parse';
+import { assertPlausible, writePppRegister } from '../src/lib/agro/ppp-register-write';
 import { loadNitrateZones } from '../src/lib/regulatory/nitrate-zone-load';
 import { loadOsmWater } from '../src/lib/regulatory/osm-water-load';
 
 import { syncDemTiles } from '../src/lib/terrain/dem-tiles';
 
-const SUBCOMMANDS = ['knowledge', 'satellite', 'corpus', 'channels', 'library', 'nitrate-zones', 'osm-water', 'dem-tiles', 'all'] as const;
+const SUBCOMMANDS = ['knowledge', 'satellite', 'corpus', 'channels', 'library', 'nitrate-zones', 'osm-water', 'dem-tiles', 'ppp-register', 'all'] as const;
 type Subcommand = (typeof SUBCOMMANDS)[number];
 
 function isSubcommand(v: string | undefined): v is Subcommand {
@@ -111,6 +114,10 @@ function printUsage(): void {
             '              Options: --file <path.zip>. Idempotent. NOT part of `all`.',
             '  dem-tiles   Fetch the Copernicus GLO-30 elevation tiles under every farm\'s fields',
             '              that are not loaded yet (slope, #3521). Idempotent. NOT part of `all`.',
+            '  ppp-register  Load the БАБХ register of authorised products (#4037) from the file',
+            '              `scripts/ppp-register-fetch.ts` writes. Without --live it reads the file, says',
+            '              what is in it and changes nothing.',
+            '              Options: --file <path.csv> [--live]. NOT part of `all`.',
             '  all         Run knowledge, then satellite, then corpus, then channels. Each step is',
             "              reported independently — one step's failure does not skip the others.",
             '              Exits non-zero if any step failed.',
@@ -161,6 +168,38 @@ async function runNitrateZones(prisma: PrismaClient): Promise<StepResult> {
         };
     } catch (err) {
         return { name: 'nitrate-zones', ok: false, detail: describeError(err) };
+    }
+}
+
+/**
+ * The БАБХ register (#4037): supplied, never fetched here, and looked at before it
+ * is live. A file with far fewer uses than the one in use is a cut one.
+ */
+async function runPppRegister(prisma: PrismaClient): Promise<StepResult> {
+    const file = readArg('--file');
+    const name = 'ppp-register' as const;
+    if (!file) return { name, ok: false, detail: 'pass --file <path to the register csv>' };
+    try {
+        const parsed = parsePppRegisterText(readFileSync(file, 'utf8'));
+        assertPlausible(parsed);
+        const { entries } = parsed;
+        const products = new Set(entries.map((e) => e.productName)).size;
+        const withdrawn = entries.filter((e) => e.withdrawn).length;
+        const before = await prisma.pppRegisterImport.findFirst({
+            where: { completedAt: { not: null } }, orderBy: { importedAt: 'desc' }, select: { entryCount: true, importedAt: true },
+        });
+        const said = `${entries.length} uses of ${products} products, ${withdrawn} not active, crops ${entries.every((e) => e.crops) ? 'known' : 'ONLY IN PROSE'}; `
+            + `in use now: ${before ? `${before.entryCount} of ${before.importedAt.toISOString().slice(0, 10)}` : 'none'}`;
+        if (entries.length === 0) return { name, ok: false, detail: 'the file has no uses' };
+        if (before && entries.length < before.entryCount / 2) return { name, ok: false, detail: `${said}. Under half of it: refused.` };
+        if (!process.argv.includes('--live')) return { name, ok: true, detail: `${said}. Nothing changed; add --live to put it in use.` };
+        await prisma.$transaction(
+            (tx) => writePppRegister(tx, { parsed, sourceName: basename(file), importedById: 'operator' }),
+            { timeout: 60_000, maxWait: 10_000 },
+        );
+        return { name, ok: true, detail: `${said}. Now in use.` };
+    } catch (err) {
+        return { name, ok: false, detail: describeError(err) };
     }
 }
 
@@ -376,6 +415,8 @@ async function main(): Promise<number> {
                             ? [await runOsmWater(prisma)]
                           : cmd === 'dem-tiles'
                             ? [await runDemTiles(prisma)]
+                          : cmd === 'ppp-register'
+                            ? [await runPppRegister(prisma)]
                             : [
                               await runKnowledge(prisma),
                               await runSatellite(prisma),
