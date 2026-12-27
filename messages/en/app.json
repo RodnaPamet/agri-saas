@@ -4088,6 +4088,8 @@
     },
     "journal": {
         "register": {
+            "hints": "Products from the БАБХ register",
+            "hintNumber": "Authorisation No. {number}",
             "title": "БАБХ register",
             "NUMBER_NOT_FOUND": "No. {number} is not among the authorised products. Check the number.",
             "NOT_ACTIVE": "The product’s authorisation is not active.",
@@ -4098,6 +4100,7 @@
             "asOf": "By the register of {day}. The record can be saved as it is."
         },
         "treatmentForm": {
+            "newFromRegister": "From the БАБХ register, authorisation No. {number}. It will be added to the farm’s products; fill in the waiting period.",
             "back": "Back",
             "cancel": "Cancel",
             "crop": "Crop",
