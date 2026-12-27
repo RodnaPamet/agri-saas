@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
 import { useAiConsentGate } from '@/components/ai/ai-consent';
@@ -30,7 +30,11 @@ type Step =
  * Neither the paper nor the figures are kept by this. A report of several
  * fields asks which of its samples is this parcel's: it is not guessed.
  */
-export function ReadSoilReport({ onSample }: { onSample: (sample: ReadSample) => void }) {
+export function ReadSoilReport({ paper, onSample }: {
+    /** Attached in the conversation: read without being chosen again. */
+    paper: File | null;
+    onSample: (sample: ReadSample) => void;
+}) {
     const t = useTranslations('ag.soilAnalysis');
     const buildUrl = useTenantApiUrl();
     const { ensure, dialog } = useAiConsentGate();
@@ -53,6 +57,15 @@ export function ReadSoilReport({ onSample }: { onSample: (sample: ReadSample) =>
             setStep({ kind: 'failed', refused: null });
         }
     };
+
+    // Once for the file, though an effect may run twice.
+    const begun = useRef<File | null>(null);
+    useEffect(() => {
+        if (paper === null || begun.current === paper) return;
+        begun.current = paper;
+        void read(paper);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- the paper alone starts it
+    }, [paper]);
 
     const chosen = step.kind === 'read' && step.chosen !== null ? step.samples[step.chosen] : undefined;
     return (

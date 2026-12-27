@@ -28,6 +28,7 @@ jest.mock('@/components/ai/ai-consent', () => ({ useAiConsentGate: () => ({ ensu
 import { setViewport } from './viewport';
 import { SoilAnalyses } from '@/app/t/[tenantSlug]/(app)/parcels/[parcelId]/SoilAnalyses';
 import type { SoilAnalysis } from '@/lib/agriculture/soil-analysis';
+import { leaveFile } from '@/lib/assistant/waiting-file';
 
 const REPORT: SoilAnalysis = {
     id: 's1', sampledOn: '2026-09-14', laboratory: 'Тестова лаборатория', depthFromCm: 0, depthToCm: 30,
@@ -164,6 +165,21 @@ describe.each(['desktop', 'mobile'] as const)('on %s', (device) => {
             expect(screen.getByText(/Не попълних: Калий/)).toBeInTheDocument();
             // The report did not say the day, so the person must.
             expect(screen.getByRole('button', { name: 'Запази' })).toBeDisabled();
+        });
+
+        it('a report attached in the conversation is read as soon as its parcel is opened, once', async () => {
+            const sent = answers({ samples: [{ place: null, analysis, leftOut: [] }], more: 0 });
+            leaveFile('soil', window.location.pathname, PAPER);
+            render(<SoilAnalyses parcelId="p1" analyses={[]} older={null} onChanged={changed} />);
+            await waitFor(() => expect(field('pH в KCl')).toHaveValue('5,6'));
+            expect(sent).toHaveBeenCalledTimes(1);
+            expect((sent.mock.calls[0][1].body as FormData).get('file')).toBeInstanceOf(File);
+            // Put away, and a new one is empty again.
+            fireEvent.click(screen.getByRole('button', { name: 'Отказ' }));
+            fireEvent.click(screen.getByRole('button', { name: /Почвен анализ/ }));
+            fireEvent.click(screen.getByRole('button', { name: 'Добави анализ' }));
+            expect(field('pH в KCl')).toHaveValue('');
+            expect(sent).toHaveBeenCalledTimes(1);
         });
 
         it('sends nothing before the agreement, and says so when it cannot be read', async () => {

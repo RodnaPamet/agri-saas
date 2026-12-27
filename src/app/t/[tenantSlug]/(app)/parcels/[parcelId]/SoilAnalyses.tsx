@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { SOIL_UNIT_LABELS, SOIL_VALUE_NAMES, type SoilAnalysis, type SoilValueName } from '@/lib/agriculture/soil-analysis';
 import { apiDelete } from '@/lib/api-client';
+import { takeFile, WAITING_FILE_EVENT } from '@/lib/assistant/waiting-file';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import type { Locale } from '@/lib/i18n/locales';
 import { formatDecimal } from '@/lib/number-format';
@@ -34,6 +35,19 @@ export function SoilAnalyses({ parcelId, analyses, older, onChanged }: {
     const [form, setForm] = useState<SoilAnalysis | 'new' | null>(null);
     const [removing, setRemoving] = useState<SoilAnalysis | null>(null);
     const [newest] = analyses;
+    // A report attached in the conversation: its form opens here and reads it.
+    const [attached, setAttached] = useState<File | null>(null);
+    useEffect(() => {
+        const take = () => {
+            const file = takeFile('soil');
+            if (!file) return;
+            setAttached(file);
+            setForm('new');
+        };
+        take();
+        window.addEventListener(WAITING_FILE_EVENT, take);
+        return () => window.removeEventListener(WAITING_FILE_EVENT, take);
+    }, []);
 
     return (
         <section data-testid="soil-analyses">
@@ -73,7 +87,11 @@ export function SoilAnalyses({ parcelId, analyses, older, onChanged }: {
                 <SoilAnalysisModal
                     parcelId={parcelId}
                     record={form === 'new' ? null : form}
-                    onClose={() => setForm(null)}
+                    paper={attached}
+                    onClose={() => {
+                        setForm(null);
+                        setAttached(null);
+                    }}
                     onSaved={onChanged}
                 />
             )}

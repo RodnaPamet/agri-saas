@@ -32,10 +32,12 @@ const unitOptions = <T extends PhosphorusUnit | PotassiumUnit>(units: readonly T
  * A laboratory's report, typed as it says it (#4012). Mount a new one for each
  * record: what it opens with is read once.
  */
-export function SoilAnalysisModal({ parcelId, record, onClose, onSaved }: {
+export function SoilAnalysisModal({ parcelId, record, paper = null, onClose, onSaved }: {
     parcelId: string;
     /** The one being corrected; null for a new one. */
     record: SoilAnalysis | null;
+    /** A report to read as soon as it opens. */
+    paper?: File | null;
     onClose: () => void;
     onSaved: () => void;
 }) {
@@ -120,7 +122,7 @@ export function SoilAnalysisModal({ parcelId, record, onClose, onSaved }: {
             <Modal.Body>
                 <div className="space-y-default">
                     <p className="text-sm text-content-muted">{t('intro')}</p>
-                    {record === null && <ReadSoilReport onSample={fill} />}
+                    {record === null && <ReadSoilReport paper={paper} onSample={fill} />}
                     <div className="grid gap-default sm:grid-cols-2">
                         <FormField label={t('sampledOn')} required>
                             <DatePicker
