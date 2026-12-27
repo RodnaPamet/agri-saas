@@ -48,10 +48,8 @@ jest.mock('@/lib/auth/platform-support', () => ({
 import {
     importPppRegister,
     describePppRegister,
-    ENTRY_INSERT_CHUNK,
-    MAX_CELL_LENGTH,
-    MAX_PESTS_PER_ENTRY,
 } from '@/app-layer/usecases/ppp-register-admin';
+import { ENTRY_INSERT_CHUNK, MAX_CELL_LENGTH, MAX_PESTS_PER_ENTRY } from '@/lib/agro/ppp-register-write';
 
 const ctx = makeRequestContext('ADMIN', { userId: 'u_support' });
 
