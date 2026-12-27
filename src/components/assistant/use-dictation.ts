@@ -106,30 +106,33 @@ export function useDictation({
             setStep(next);
         };
         setStep({ kind: 'working' });
-        let res: Response;
-        try {
-            res = await fetch(url, { method: 'POST', headers: { 'content-type': said.type }, body: said });
-        } catch {
-            return over(failed('broken', true));
-        }
-        if (!res.ok) {
-            const refused = await readRefusal(res);
-            if (refused.code === 'VOICE_CONSENT_REQUIRED' && mine === round.current) {
-                onAgreementLost();
-                // Kept: it goes as soon as they agree.
-                if (await agree().catch(() => false)) return mine === round.current ? void send() : undefined;
-                return over(failed('refused', true, refused));
+        // Twice at most: an agreement taken back meanwhile is asked for again,
+        // and the recording goes as soon as it is given.
+        for (let askedAgain = false; ; askedAgain = true) {
+            let res: Response;
+            try {
+                res = await fetch(url, { method: 'POST', headers: { 'content-type': said.type }, body: said });
+            } catch {
+                return over(failed('broken', true));
             }
-            // Not the recording's fault: the signal, or the service.
-            return over(failed('refused', refused.status >= 500 || refused.status === 429, refused));
+            if (res.ok) {
+                const answer = (await res.json().catch(() => null)) as { text?: string; heard?: boolean } | null;
+                const text = answer?.heard ? (answer.text?.trim() ?? '') : '';
+                if (mine !== round.current) return;
+                over(text === '' ? failed('silent') : IDLE);
+                if (text !== '') heard.current(text);
+                return;
+            }
+            const refused = await readRefusal(res);
+            if (mine !== round.current) return;
+            if (refused.code !== 'VOICE_CONSENT_REQUIRED') {
+                // Not the recording's fault: the signal, or the service.
+                return over(failed('refused', refused.status >= 500 || refused.status === 429, refused));
+            }
+            onAgreementLost();
+            if (askedAgain || !(await agree().catch(() => false))) return over(failed('refused', true, refused));
+            if (mine !== round.current) return;
         }
-        const answer = (await res.json().catch(() => null)) as { text?: string; heard?: boolean } | null;
-        const text = answer?.text?.trim() ?? '';
-        if (mine !== round.current) return;
-        over(answer?.heard && text !== '' ? IDLE : failed('silent'));
-        if (answer?.heard && text !== '') heard.current(text);
-        // `send` calls itself once, after a new agreement.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [url, agree, onAgreementLost]);
 
     const speak = useCallback(async () => {
