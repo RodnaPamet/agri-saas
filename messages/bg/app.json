@@ -3210,7 +3210,8 @@
             "credit": "Височина на дърветата: Meta и World Resources Institute, Global Canopy Height Map v1 (CC BY 4.0)",
             "clearedSuspect": "Вероятно изсечен — проверете на място. Миналото лято не е зелен като дървета (Sentinel-2).",
             "satellitePresent": "Зелен през последното лято (Sentinel-2).",
-            "satelliteTooSmall": "Твърде малък за сателитна проверка."
+            "satelliteTooSmall": "Твърде малък за сателитна проверка.",
+            "satelliteNoData": "Няма достатъчно ясни сателитни снимки за проверка."
         },
         "fbSelect": {
             "count": "{count, plural, one {Избран: # ФБ} other {Избрани: # ФБ}}",

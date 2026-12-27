@@ -13,12 +13,18 @@ export type SatelliteCheck = 'PRESENT' | 'CLEARED_SUSPECT' | 'TOO_SMALL' | 'NO_D
 
 export interface FeatureMonth {
     month: string;
+    /** Clear pixels inside the feature that month. */
     pixels: number;
+    /** All 10 m pixels inside it, cloudy or not: its size on the satellite's grid. */
+    gridPixels: number;
     featureMedian: number | null;
     fieldMedian: number | null;
 }
 
-/** Fewer 10 m pixels than this inside a feature cannot be judged from space. */
+/**
+ * Fewer 10 m pixels than this inside a feature cannot be judged from space:
+ * on the grid the feature is too small, in one month that month is unusable.
+ */
 export const MIN_PIXELS = 3;
 /** The field counts as bare (harvested, ploughed) below this NDVI. */
 export const FIELD_BARE = 0.4;
@@ -35,7 +41,7 @@ const median = (xs: number[]) => {
 
 export function checkFeature(months: readonly FeatureMonth[]): { check: SatelliteCheck; months: number } {
     if (months.length === 0) return { check: 'NO_DATA', months: 0 };
-    if (Math.max(...months.map((m) => m.pixels)) < MIN_PIXELS) return { check: 'TOO_SMALL', months: 0 };
+    if (Math.max(...months.map((m) => m.gridPixels)) < MIN_PIXELS) return { check: 'TOO_SMALL', months: 0 };
     const usable = months.filter((m) => m.pixels >= MIN_PIXELS && m.featureMedian !== null && m.fieldMedian !== null);
     if (usable.length === 0) return { check: 'NO_DATA', months: 0 };
 

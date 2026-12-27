@@ -56,7 +56,7 @@ export const LandscapeFeatureSchema = z
             description:
                 'The 12-month Sentinel-2 check: `CLEARED_SUSPECT` — last summer it went bare with the field after '
                 + 'harvest, or never turned green in a field that stayed green, so it may have been cut; say «вероятно изсечен — проверете на място», never a finding. '
-                + '`TOO_SMALL` — under three 10 m pixels. Null until a summer of NDVI is stored.',
+                + '`TOO_SMALL` — under three 10 m pixels on the satellite\'s grid, whatever the weather. `NO_DATA` — large enough, but too few clear pixels in every summer month. Null until a summer of NDVI is stored.',
         }),
         satelliteCheckedAt: z.string().datetime().nullable(),
     })

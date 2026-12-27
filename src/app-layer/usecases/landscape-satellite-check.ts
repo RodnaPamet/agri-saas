@@ -17,7 +17,7 @@ export interface SatelliteCheckRun {
 export async function checkParcelLandscapeFeatures(ctx: RequestContext, parcelId: string): Promise<SatelliteCheckRun> {
     assertCanWrite(ctx);
     return runInTenantContext(ctx, async (db) => {
-        const rows = await db.$queryRaw<Array<{ featureId: string; month: string; pixels: number | bigint; featureMedian: number | null; fieldMedian: number | null }>>(
+        const rows = await db.$queryRaw<Array<{ featureId: string; month: string; pixels: number | bigint; gridPixels: number | bigint; featureMedian: number | null; fieldMedian: number | null }>>(
             featureNdviMonthsSql(ctx.tenantId, parcelId),
         );
         const byFeature = new Map<string, FeatureMonth[]>();
@@ -26,6 +26,7 @@ export async function checkParcelLandscapeFeatures(ctx: RequestContext, parcelId
             list.push({
                 month: r.month,
                 pixels: Number(r.pixels ?? 0),
+                gridPixels: Number(r.gridPixels),
                 featureMedian: r.featureMedian === null ? null : Number(r.featureMedian),
                 fieldMedian: r.fieldMedian === null ? null : Number(r.fieldMedian),
             });

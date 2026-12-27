@@ -3210,7 +3210,8 @@
             "credit": "Tree heights: Meta and World Resources Institute, Global Canopy Height Map v1 (CC BY 4.0)",
             "clearedSuspect": "Probably cut down — check on the ground. Last summer it was not green like trees (Sentinel-2).",
             "satellitePresent": "Still green last summer (Sentinel-2).",
-            "satelliteTooSmall": "Too small to check by satellite."
+            "satelliteTooSmall": "Too small to check by satellite.",
+            "satelliteNoData": "Not enough clear satellite images to check."
         },
         "fbSelect": {
             "count": "{count, plural, one {# ФБ selected} other {# ФБ selected}}",

@@ -1613,6 +1613,10 @@ export function parcelsForNdviSyncSql(limit: number): Prisma.Sql {
  * feature, and the field's median outside every feature (with 10 m kept clear
  * so a crown's edge does not leak into "the field"). The 12-month check for
  * cleared features (#3583) decides from these.
+ *
+ * `pixels` are the CLEAR ones of that month (cloud and shadow are nodata);
+ * `gridPixels` are all whose centres lie inside, the same whatever the
+ * weather, so a cloudy summer is not read as a small feature (#4021).
  */
 export function featureNdviMonthsSql(tenantId: string, parcelId: string): Prisma.Sql {
     return Prisma.sql`
@@ -1640,6 +1644,9 @@ export function featureNdviMonthsSql(tenantId: string, parcelId: string): Prisma
         )
         SELECT f."id" AS "featureId", to_char(m."month", 'YYYY-MM-DD') AS month,
                (ST_SummaryStats(c.r, 1, true)).count AS pixels,
+               coalesce((ST_SummaryStats(ST_Clip(
+                   ST_AddBand(ST_MakeEmptyRaster(m."rast"), 1, '8BUI'::text, 1::float8, 0::float8),
+                   ST_Transform(f.g, m.srid)), 1, true)).count, 0) AS "gridPixels",
                CASE WHEN (ST_SummaryStats(c.r, 1, true)).count > 0 THEN ST_Quantile(c.r, 1, true, 0.5) END AS "featureMedian",
                field.median AS "fieldMedian"
         FROM f CROSS JOIN m
