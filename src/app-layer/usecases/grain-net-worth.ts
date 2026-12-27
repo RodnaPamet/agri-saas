@@ -2369,10 +2369,18 @@ export async function getGrainNetWorth(
     // the yield-covered area and must stay matched to `standingCropExpectedKg`
     // or `standingValuePerDca` stops meaning anything.
     const occupied = occupiedAreaHaByTarget(parcelInfos, knownPlantingsByParcel);
+    /** The same land piece by piece: support has a minimum per parcel. */
+    const landPieces = new Map<CanonicalCommodity, number[]>();
+    const occupy = (commodity: CanonicalCommodity, areaHa: number) => {
+        ensureAcc(acc, commodity).occupiedAreaHa += areaHa;
+        const pieces = landPieces.get(commodity);
+        if (pieces) pieces.push(areaHa);
+        else landPieces.set(commodity, [areaHa]);
+    };
     for (const [plantingId, areaHa] of occupied.byTarget) {
         const info = plantingInfo.get(plantingId);
         if (info?.commodity == null) continue; // known-commodity by construction.
-        ensureAcc(acc, info.commodity).occupiedAreaHa += areaHa;
+        occupy(info.commodity, areaHa);
     }
     for (const [parcelId, areaHa] of occupied.byParcel) {
         const commodity = land.parcelById.get(parcelId)?.commodity;
@@ -2380,7 +2388,7 @@ export async function getGrainNetWorth(
         // land for NO crop. It belongs in no row, and adding it to one would
         // inflate that crop's denominator and depress its rate.
         if (commodity == null) continue;
-        ensureAcc(acc, commodity).occupiedAreaHa += areaHa;
+        occupy(commodity, areaHa);
     }
 
     computePayroll(
@@ -2551,7 +2559,7 @@ export async function getGrainNetWorth(
         unallocatedToCrop: finalizeUnallocated(unallocated),
         imputedLandCharge,
         support: farmSupport(
-            rows.map((r) => ({ commodity: r.commodity, areaHa: r.occupiedAreaHa })),
+            rows.map((r) => ({ commodity: r.commodity, parcelsHa: landPieces.get(r.commodity) ?? [] })),
             parcelInfos.reduce((sum, p) => sum + p.areaHa, 0),
         ),
         truncated: fetched.truncated || costRollup.truncated || stockUse.capped,

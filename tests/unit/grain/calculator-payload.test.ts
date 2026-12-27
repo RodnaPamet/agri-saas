@@ -161,7 +161,7 @@ function result(rows: CommodityNetWorthRow[]): GrainNetWorthResult {
         },
         unallocatedToCrop: { amount: 0, areaHa: 0, parcelIds: [], currencies: [] },
         imputedLandCharge: { perHa: null, areaHa: 0, totalAmount: null, refusalCode: null },
-        support: farmSupport(rows.map((r) => ({ commodity: r.commodity, areaHa: r.occupiedAreaHa })), 40),
+        support: farmSupport(rows.map((r) => ({ commodity: r.commodity, parcelsHa: [r.occupiedAreaHa] })), 40),
         truncated: false,
     } satisfies GrainNetWorthResult;
 }

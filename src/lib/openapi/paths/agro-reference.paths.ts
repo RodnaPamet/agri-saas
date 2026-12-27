@@ -35,7 +35,7 @@ export function registerAgroReferencePaths(registry: OpenAPIRegistry): void {
         description:
             'Bulgarian national average yields per crop (МЗХ Agrostatistics) and coupled-support rates per eligible hectare (the minister\'s order and the ДФЗ notice). **Every figure carries a citation.**' +
             '\n\n**Person-scoped and farm-free**, like `GET /api/agro-calendar`: no `tenantSlug`, identical for every farm. Not behind a feature flag.' +
-            '\n\n**Figures are as printed and never converted.** Yields are kg/ha — divide by 10 for kg/дка, which is exact. Rates are integer minor units of the order\'s own `currency` (стотинки for BGN), untouched: `25474` is 254,74 лв/ha. Beside each, `perDaEurCents` is euro cents per DECARE, derived server-side: from an order in BGN at the fixed peg, so no client holds the rate (owner ruling 2026-11-17, as the vine card\'s costs), and from an order in EUR (Campaign 2025 on) by division alone. Show the euro; mark it as converted ONLY when `currency` is BGN.' +
+            '\n\n**Figures are as printed and never converted.** Yields are kg/ha — divide by 10 for kg/дка, which is exact. Rates are integer minor units of the order\'s own `currency` (стотинки for BGN), untouched: `13190` in EUR is 131,90 €/ha. Beside each, `perDaEurCents` is euro cents per DECARE, derived server-side: from an order in BGN at the fixed peg, so no client holds the rate (owner ruling 2026-11-17, as the vine card\'s costs), and from an order in EUR (Campaign 2025 on) by division alone. Show the euro; mark it as converted ONLY when `currency` is BGN.' +
             '\n\nAn unknown `commodity` is a **400, never an empty list** — an empty list would read as "covered, no figure".',
         tags: ['Agro'],
         query: z.object({
@@ -103,6 +103,22 @@ export function registerAgroReferencePaths(registry: OpenAPIRegistry): void {
                                 example: 600,
                                 description: 'Not paid to a holding larger than this. Absent: no limit.',
                             }),
+                            minHa: z.number().optional().openapi({
+                                example: 0.5,
+                                description: 'Not paid below this much eligible land: the farm\'s, or for a coupled rate all the crops it names together. Absent: no minimum stated.',
+                            }),
+                            minParcelHa: z.number().optional().openapi({
+                                example: 0.1,
+                                description: 'A smaller parcel is not eligible. Absent: no minimum stated.',
+                            }),
+                            landCite: z
+                                .object({
+                                    source: z.string(),
+                                    page: z.union([z.number(), z.string()]).optional(),
+                                    point: z.string().optional(),
+                                })
+                                .optional()
+                                .openapi({ description: 'What sets `minHa` and `minParcelHa`.' }),
                             cite: z.object({
                                 source: z.string(),
                                 page: z.union([z.number(), z.string()]).optional(),

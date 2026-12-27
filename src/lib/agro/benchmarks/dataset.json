@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "compiledAt": "2026-11-17",
+  "compiledAt": "2026-12-27",
   "conventions": [
     "Every figure as printed by its source: yields in kg/ha, support rates per ha in the order's own currency — euro cents for an order in euro, stotinki for one in leva. Nothing converted here.",
     "Yields are national averages for the harvest year; rates are per eligible hectare for the campaign year.",
@@ -13,11 +13,11 @@
       "url": "https://www.mzh.government.bg/media/filer_public/2025/09/16/ra460_publicationcrops2024_en.pdf",
       "published": "2025-09"
     },
-    "dfz-ipk-2024": {
-      "title": "Производителите на протеинови култури получиха 31,7 млн. лева за Кампания 2024 (Заповед РД 09-488/13.05.2025)",
-      "publisher": "ДФЗ",
-      "url": "https://www.dfz.bg/en/-/%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%B4%D0%B8%D1%82%D0%B5%D0%BB%D0%B8%D1%82%D0%B5-%D0%BD%D0%B0-%D0%BF%D1%80%D0%BE%D1%82%D0%B5%D0%B8%D0%BD%D0%BE%D0%B2%D0%B8-%D0%BA%D1%83%D0%BB%D1%82%D1%83%D1%80%D0%B8-%D0%BF%D0%BE%D0%BB%D1%83%D1%87%D0%B8%D1%85",
-      "published": "2025-05"
+    "mzh-ipk-2025": {
+      "title": "Определена е ставката за обвързано подпомагане за протеинови култури за 2025 г. (131,90 евро/ха, заповед на министъра от май 2026)",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/bg/press-center/novini/opredelena-e-stavkata-za-obvrzano-podpomagane-za-2/",
+      "published": "2026-05"
     },
     "mzh-rd09-470-2026": {
       "title": "Заповед № РД 09-470 от 24.04.2026 г. — ставки за обвързано подпомагане за плодове и зеленчуци, Кампания 2025",
@@ -42,6 +42,18 @@
       "publisher": "МЗХ",
       "url": "https://www.mzh.government.bg/bg/press-center/novini/prevedeni-sa-793-mln-evro-na-kandidatite-po-interv/",
       "published": "2026-03"
+    },
+    "naredba-3-2023": {
+      "title": "Наредба № 3 от 10 март 2023 г. за условията и реда за прилагане на интервенциите под формата на директни плащания",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/media/filer_public/2026/01/21/naredba_3_ot_10032023_g_za_usloviqta_i_reda_za_prilagane_na_intervenciite_pod_formata_na_direktni_pl.pdf",
+      "published": "2026-01"
+    },
+    "mzh-guide-2023": {
+      "title": "Наръчник Директни плащания Кампания 2023: поне 0,5 ха допустима площ в стопанството, парцели от поне 0,1 ха",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/media/filer_public/2023/04/18/guide_dp_2023_v1.pdf",
+      "published": "2023-04"
     }
   },
   "yields": [
@@ -209,6 +221,11 @@
       },
       "note": {
         "bg": "За всяка допустима площ, на която стопанинът извършва земеделска дейност."
+      },
+      "minHa": 0.5,
+      "minParcelHa": 0.1,
+      "landCite": {
+        "source": "mzh-guide-2023"
       }
     },
     {
@@ -228,6 +245,11 @@
       },
       "note": {
         "bg": "Само за първите 30 ха (300 дка) на стопанства до 600 ха."
+      },
+      "minHa": 0.5,
+      "minParcelHa": 0.1,
+      "landCite": {
+        "source": "mzh-guide-2023"
       }
     },
     {
@@ -366,11 +388,11 @@
       "label": {
         "bg": "Протеинови култури (фасул, леща, нахут, грах, фъстъци, соя, бакла, люцерна, еспарзета, фий, детелина, вигна, бурчак, лупина, звездан и смески)"
       },
-      "campaign": 2024,
-      "currency": "BGN",
-      "perHaStotinki": 25474,
+      "campaign": 2025,
+      "currency": "EUR",
+      "perHaStotinki": 13190,
       "cite": {
-        "source": "dfz-ipk-2024"
+        "source": "mzh-ipk-2025"
       },
       "commodities": [
         "peas",
@@ -380,7 +402,13 @@
         "soybean"
       ],
       "note": {
-        "bg": "Ставката за Кампания 2025 още не е обявена. Показана е ставката за 2024 г."
+        "bg": "За поне 5 дка протеинови култури общо, в парцели от поне 1 дка."
+      },
+      "minHa": 0.5,
+      "minParcelHa": 0.1,
+      "landCite": {
+        "source": "naredba-3-2023",
+        "point": "чл. 35"
       }
     }
   ]

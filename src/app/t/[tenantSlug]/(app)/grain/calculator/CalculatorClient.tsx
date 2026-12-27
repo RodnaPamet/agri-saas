@@ -1318,11 +1318,7 @@ function CommodityDetailCard({
                 <p className="text-xs text-content-muted">{refusalText}</p>
             )}
             {cropSupport != null && (
-                <CropSupportLine
-                    support={cropSupport}
-                    currency={support.currency}
-                    landDca={costAreaDca}
-                />
+                <CropSupportLine support={cropSupport} currency={support.currency} />
             )}
             <div className="flex flex-wrap gap-default text-xs text-content-subtle">
                 <span className="tabular-nums">

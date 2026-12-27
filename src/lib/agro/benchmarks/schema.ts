@@ -65,6 +65,12 @@ export const SupportRateSchema = z.object({
     firstHa: z.number().int().positive().optional(),
     /** Not paid at all to a holding larger than this. */
     holdingMaxHa: z.number().int().positive().optional(),
+    /** Nothing below this much eligible land: the farm's, or for a coupled rate all the crops it names together. */
+    minHa: z.number().positive().optional(),
+    /** A smaller parcel is not eligible. */
+    minParcelHa: z.number().positive().optional(),
+    /** What says so; the loader requires it with either minimum. */
+    landCite: Citation.optional(),
     cite: Citation,
     /** A caveat shown beside the rate (e.g. "2025 not yet published"). */
     note: Localised.optional(),

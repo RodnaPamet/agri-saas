@@ -495,6 +495,10 @@ export const CalculatorSupportSchema = z
                         amount: z.number(),
                         /** The decares the sum is for: the crop's own, or its share of the farm's first 300. */
                         areaDca: z.number(),
+                        /** The crop has only a share of the farm's first hectares. */
+                        shared: z.boolean(),
+                        /** The crop's land left out: parcels too small for this payment. */
+                        smallParcelsDca: z.number(),
                         perDaEurCents: z.number().int(),
                         /** The published figure was in leva. */
                         converted: z.boolean(),

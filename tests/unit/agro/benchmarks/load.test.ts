@@ -22,9 +22,8 @@ describe('the committed dataset', () => {
         // divided or converted shows up as a number change rather than passing.
         expect(benchmarksFor({ commodity: 'wheat' }).yields[0].kgPerHa).toBe(5731);
         const protein = BENCHMARKS.supportRates.find((r) => r.scheme === 'protein');
-        expect(protein).toMatchObject({ currency: 'BGN', perHaStotinki: 25474 });
-        // Its 2025 rate is not published yet, and the note says so (#3166).
-        expect(protein?.note?.bg).toMatch(/2025/);
+        // МЗХ, 18.05.2026: 131,90 евро/ха for Campaign 2025.
+        expect(protein).toMatchObject({ campaign: 2025, currency: 'EUR', perHaStotinki: 13190, minHa: 0.5, minParcelHa: 0.1 });
     });
 
     it('carries the Campaign 2025 fruit-and-vegetable order in euro, unconverted (#3166)', () => {
@@ -42,9 +41,8 @@ describe('the committed dataset', () => {
         expect(served(opdu).perDaEurCents).toBe(1023);
         const dp = BENCHMARKS.supportRates.find((r) => r.scheme === 'dp-opdu')!;
         expect(served(dp).perDaEurCents).toBe(1207);
-        // Every fruit-and-vegetable scheme moved; only protein stays on 2024.
-        const old = BENCHMARKS.supportRates.filter((r) => r.campaign !== 2025).map((r) => r.scheme);
-        expect(old).toEqual(['protein']);
+        // No rate is left on an older campaign.
+        expect(BENCHMARKS.supportRates.filter((r) => r.campaign !== 2025)).toEqual([]);
     });
 
     it('answers one commodity with its yield and the schemes that list it', () => {
@@ -89,6 +87,12 @@ describe('what the validator refuses', () => {
         expect(() => validateBenchmarks(d)).toThrow(/transposed/);
     });
 
+    it('a minimum area nobody can check', () => {
+        const d = clone();
+        delete d.supportRates.find((r: { scheme: string }) => r.scheme === 'protein').landCite;
+        expect(() => validateBenchmarks(d)).toThrow(/no citation/);
+    });
+
     it('a fractional amount — money is integer minor units', () => {
         const d = clone();
         d.supportRates[0].perHaStotinki = 1836.07;
@@ -116,8 +120,11 @@ describe('commodity slugs', () => {
 describe('the euro figure per decare', () => {
     it('converts a lev rate per hectare at the peg, half up, once', () => {
         // 254,74 лв/ha = 25,474 лв/дка = 13,0247 € → 1302 cents.
-        const protein = benchmarksFor({ commodity: 'peas' }).supportRates.find((r) => r.scheme === 'protein');
-        expect(protein).toMatchObject({ perHaStotinki: 25474, perDaEurCents: 1302, perDaOver30EurCents: null });
+        // The 2024 order's, a fixture since the dataset moved to euro.
+        const protein = BENCHMARKS.supportRates.find((r) => r.scheme === 'protein')!;
+        expect(served({ ...protein, campaign: 2024, currency: 'BGN', perHaStotinki: 25474 })).toMatchObject({
+            perHaStotinki: 25474, perDaEurCents: 1302, perDaOver30EurCents: null,
+        });
     });
 
     it('converts the over-30 rate too, and it stays below the first-30 one', () => {
