@@ -27,6 +27,8 @@
  */
 import { z } from 'zod';
 
+import { isIndexLayer, MAP_LAYERS, type MapLayer } from '@/lib/agro/map-address';
+import { farmToday } from '@/lib/calendar-day-key';
 import { opensInApp, type ScreenClient } from '@/app-layer/ai/assistant/openable-screens';
 import type { AiToolDef } from '@/app-layer/ai/provider/types';
 import { isWithheld } from '@/app-layer/policies/common';
@@ -89,6 +91,9 @@ const TASK_STATUSES = [
 ] as const;
 const DUE_WORDS = { overdue: 'просрочени', next7d: 'следващите 7 дни' } as const;
 const SIDE_WORDS = { SELL: 'продажба', BUY: 'покупка' } as const;
+const LAYER_WORDS: Readonly<Partial<Record<MapLayer, string>>> = {
+    soil: 'почва', cadastre: 'кадастър', orthophoto: 'ортофото',
+};
 const TAB_WORDS = { overview: 'обзор', map: 'карта', operations: 'дейности' } as const;
 
 const Day = z
@@ -119,6 +124,8 @@ export const OpenScreenArgs = z
                 from: Day.optional(),
                 to: Day.optional(),
                 tab: z.enum(['overview', 'map', 'operations']).optional(),
+                mapLayer: z.enum(MAP_LAYERS).optional(),
+                mapDate: Day.optional(),
             })
             .strict()
             .optional(),
@@ -424,7 +431,7 @@ interface AppliedFilters {
     readonly left: string[];
 }
 
-async function applyFilters(screen: AssistantScreen, filters: Filters): Promise<AppliedFilters> {
+async function applyFilters(screen: AssistantScreen, filters: Filters, client: ScreenClient): Promise<AppliedFilters> {
     const params: Record<string, string> = {};
     const query = new URLSearchParams();
     const words: string[] = [];
@@ -456,6 +463,15 @@ async function applyFilters(screen: AssistantScreen, filters: Filters): Promise<
     }
     const tab = has('tab');
     if (tab) on('tab', 'tab', tab, TAB_WORDS[tab]);
+    // The website's map alone has these in its address. A layer is on the map
+    // only, and a day belongs to a satellite one that has passed already.
+    const layer = has('mapLayer');
+    const drawnLayer = layer && client === 'web' && (tab === undefined || tab === 'map') ? layer : undefined;
+    if (drawnLayer) on('mapLayer', 'layer', drawnLayer, LAYER_WORDS[drawnLayer] ?? drawnLayer.toUpperCase());
+    else if (layer) left.push('mapLayer');
+    const mapDate = has('mapDate');
+    if (mapDate && isIndexLayer(drawnLayer) && mapDate <= farmToday()) on('mapDate', 'day', mapDate, bgDay(mapDate));
+    else if (mapDate) left.push('mapDate');
 
     const crop = has('crop');
     if (crop) {
@@ -468,7 +484,7 @@ async function applyFilters(screen: AssistantScreen, filters: Filters): Promise<
         const value = slug === null || !drawn ? '' : bySlug ? slug : cropPickerValueFor(slug);
         // A block opens on its map, and only its overview filters by crop.
         const block = screen.key === 'map.open-block';
-        if (slug === null || value === '' || (block && tab && tab !== 'overview')) left.push('crop');
+        if (slug === null || value === '' || (block && (drawnLayer || (tab && tab !== 'overview')))) left.push('crop');
         else {
             params.crop = slug;
             query.set(bySlug ? 'commodity' : 'crop', value);
@@ -539,7 +555,8 @@ export async function openScreen(
     args: OpenScreenArgsT,
     access: { readonly farmData: boolean; readonly opens?: ScreenClient },
 ): Promise<OpenScreenResult> {
-    const opens = (key: string) => opensInApp(access.opens ?? 'web', key);
+    const client = access.opens ?? 'web';
+    const opens = (key: string) => opensInApp(client, key);
     const screen = screenByKey(args.screen);
     if (!screen) throw new Error('No such screen. Use one of the listed keys.');
     const reason = await whyNot(ctx, screen);
@@ -553,7 +570,7 @@ export async function openScreen(
     const mode = args.suggestion === true ? 'tap' : 'now';
     if (!screen.record) {
         if (!opens(screen.key)) return { note: WEBSITE_ONLY };
-        const applied = await applyFilters(screen, filters);
+        const applied = await applyFilters(screen, filters, client);
         return { open: target(screen, applied, mode), note: LEFT_OUT(applied.left) };
     }
 
@@ -564,7 +581,7 @@ export async function openScreen(
     const openList = async (note: string): Promise<OpenScreenResult> => {
         if (!opens(list.key)) return { note: WEBSITE_ONLY };
         if ((await whyNot(ctx, list)) !== null) return { note };
-        const applied = await applyFilters(list, filters);
+        const applied = await applyFilters(list, filters, client);
         return { open: target(list, applied, mode), note };
     };
 
@@ -597,7 +614,7 @@ export async function openScreen(
     if (found.length === 0) {
         return openList('Nothing with that name was found, so the list opens instead. Say that it was not found.');
     }
-    const applied = () => applyFilters(shown, byFilters ? {} : filters);
+    const applied = () => applyFilters(shown, byFilters ? {} : filters, client);
     const [only] = found;
     if (found.length === 1 && only) {
         const filtered = await applied();
@@ -661,6 +678,11 @@ export function openScreenDef(screens: readonly AssistantScreen[]): AiToolDef {
                         from: day('First'),
                         to: day('Last'),
                         tab: { type: 'string', enum: ['overview', 'map', 'operations'], description: 'Tab of a block.' },
+                        mapLayer: {
+                            type: 'string', enum: [...MAP_LAYERS],
+                            description: 'What a block\'s map shows: a satellite index, soil, cadastre or orthophoto. Only when said.',
+                        },
+                        mapDate: { type: 'string', description: 'With a satellite index: the day of the picture, YYYY-MM-DD.' },
                     },
                     additionalProperties: false,
                 },

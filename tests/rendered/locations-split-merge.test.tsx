@@ -22,12 +22,15 @@ jest.mock('next-intl', () =>
 );
 afterEach(() => setTestLocale('en'));
 
+let mockQuery = new URLSearchParams();
+afterEach(() => { mockQuery = new URLSearchParams(); });
+
 // ─── next/navigation: stable params + router (Modal calls useRouter) ─
 jest.mock('next/navigation', () => ({
     useParams: () => ({ tenantSlug: 'acme', locationId: 'loc1' }),
     useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn(), back: jest.fn(), prefetch: jest.fn() }),
     // The page reads `?parcelId` / `?tab` deep-links (feat/delight-shareables).
-    useSearchParams: () => new URLSearchParams(),
+    useSearchParams: () => mockQuery,
     // The detail page's smart back-affordance (feat/smart-nav) reads the
     // pathname to resolve its destination.
     usePathname: () => '/t/acme/locations/loc1',
@@ -216,5 +219,38 @@ describe('Location detail — the satellite image date', () => {
         const button = screen.getByRole('button', { name: new RegExp(`^${before}`) });
         expect(button.textContent).toMatch(shape);
         expect(button).toHaveAccessibleName(before + button.textContent);
+    });
+});
+
+describe('Location detail — a link that names a map layer (#3903)', () => {
+    const page = () => (
+        <TooltipProvider delayDuration={0}>
+            <LocationDetailPage />
+        </TooltipProvider>
+    );
+    const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+
+    it('opens on it, over another tab, and follows the next link while it is open', () => {
+        mockQuery = new URLSearchParams('tab=overview&layer=ndvi&day=2026-06-14');
+        const { rerender } = render(page());
+        expect(pressed('NDVI')).toBe('true');
+        expect(document.getElementById('imagery-date-input') ?? screen.getByRole('button', { name: /14/ })).toBeInTheDocument();
+
+        mockQuery = new URLSearchParams('layer=evi');
+        rerender(page());
+        expect(pressed('EVI')).toBe('true');
+        expect(pressed('NDVI')).toBe('false');
+    });
+
+    it('stays off once the person turns it off, and an unknown one turns on nothing', () => {
+        mockQuery = new URLSearchParams('layer=ndvi');
+        const { rerender } = render(page());
+        fireEvent.click(screen.getByRole('button', { name: 'NDVI' }));
+        rerender(page());
+        expect(pressed('NDVI')).toBe('false');
+
+        mockQuery = new URLSearchParams('layer=radar');
+        rerender(page());
+        for (const name of ['NDVI', 'NDMI', 'NDRE', 'GNDVI', 'EVI']) expect(pressed(name)).toBe('false');
     });
 });

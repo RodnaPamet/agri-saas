@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useParams, useSearchParams } from 'next/navigation';
+import { isIndexLayer, readMapAddress } from '@/lib/agro/map-address';
 import type { Geometry, MultiPolygon, Polygon } from 'geojson';
 import { EntityDetailLayout } from '@/components/layout/EntityDetailLayout';
 import { DataTable, createColumns } from '@/components/ui/table';
@@ -222,7 +223,10 @@ function LocationDetailBody() {
     // explicit `?tab=` deep-link still wins, resolved synchronously here so
     // there's no overview→map flash on load.
     const linked = searchParams.get('tab');
-    const linkedTab = linked === 'overview' || linked === 'map' || linked === 'operations' ? linked : null;
+    const linkedMap = readMapAddress(searchParams);
+    // A layer is on the map, so a link that names one opens there.
+    const linkedTab =
+        linkedMap.layer !== null ? 'map' : linked === 'overview' || linked === 'map' || linked === 'operations' ? linked : null;
     const [tab, setTab] = useState<Tab>(linkedTab ?? 'map');
     // And a link to this page while it is open (#3903).
     const [lastLinkedTab, setLastLinkedTab] = useState(linkedTab);
@@ -302,19 +306,20 @@ function LocationDetailBody() {
     // mutually exclusive. `null` = off (the default). The single inspection
     // date below drives whichever is active; it sets the 30-day composite
     // window (UTC-midnight DateValue per the picker contract, default today).
-    const [activeIndex, setActiveIndex] = useState<VegetationIndex | null>(null);
+    // `?layer=` and `?day=` say which one a link opens on (#3903).
+    const [activeIndex, setActiveIndex] = useState<VegetationIndex | null>(isIndexLayer(linkedMap.layer) ? linkedMap.layer : null);
     // Soil view — colour parcels by soil class. Mutually exclusive with the
     // vegetation-index overlay (turning one on clears the other) so the map
     // never carries two competing data layers at once.
-    const [soilView, setSoilView] = useState(false);
+    const [soilView, setSoilView] = useState(linkedMap.layer === 'soil');
     // Bulgarian cadastre (КККР / АГКК) overlay toggle. Independent of the
     // soil / vegetation-index layers — it's a reference boundary layer drawn
     // below the tenant's own parcels, so it coexists rather than being mutually
     // exclusive. Online-only (WMS is live, not in the offline pack).
-    const [cadastreOn, setCadastreOn] = useState(false);
+    const [cadastreOn, setCadastreOn] = useState(linkedMap.layer === 'cadastre');
     // «Ортофото» (#3630): МЗХ's orthophoto with the ФБ over it, and the ФБ
     // select mode for a СЕУ pack (#3629) — `fbSelection` null outside it.
-    const [orthoOn, setOrthoOn] = useState(false);
+    const [orthoOn, setOrthoOn] = useState(linkedMap.layer === 'orthophoto');
     const [fbSelection, setFbSelection] = useState<FbBlock[] | null>(null);
     // Map tab: swap the satellite renderer for the 2D parcel-group locator.
     // A view switch, not a layer — the two are different libraries and only
@@ -328,9 +333,26 @@ function LocationDetailBody() {
     // offline primitive is the canonical connectivity source in the operator PWA.
     const { online } = useOfflineSync();
     const [imageryDate, setImageryDate] = useState<DateValue>(() => {
+        if (linkedMap.day) return linkedMap.day;
         const n = new Date();
         return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()));
     });
+    // A link to this page while it is open, as for the tab above: it turns on
+    // what it names and leaves the rest as the person has it.
+    const linkedMapKey = `${linkedMap.layer ?? ''}|${linkedMap.day?.toISOString() ?? ''}`;
+    const [lastLinkedMapKey, setLastLinkedMapKey] = useState(linkedMapKey);
+    if (linkedMapKey !== lastLinkedMapKey) {
+        setLastLinkedMapKey(linkedMapKey);
+        const { layer, day } = linkedMap;
+        if (layer !== null) setShowLocator(false);
+        if (isIndexLayer(layer) || layer === 'soil') {
+            setActiveIndex(isIndexLayer(layer) ? layer : null);
+            setSoilView(layer === 'soil');
+        }
+        if (layer === 'cadastre') setCadastreOn(true);
+        if (layer === 'orthophoto') setOrthoOn(true);
+        if (day) setImageryDate(day);
+    }
     // Merge: name-the-union modal (mirrors the draw → name-parcel flow).
     const [mergeOpen, setMergeOpen] = useState(false);
     const [mergeName, setMergeName] = useState('');
@@ -513,7 +535,7 @@ function LocationDetailBody() {
             setClusterSelection(sel);
             setFilter('cluster', sel ? encodeClusterToken(sel.id, sel.zoomTier) : '');
         },
-        [setFilter],
+        [setClusterSelection, setFilter],
     );
 
     const sheetParcel = useMemo<ParcelSheetData | null>(() => {

@@ -48,6 +48,8 @@ export const SCREEN_FILTERS = [
     'from',
     'to',
     'tab',
+    'mapLayer',
+    'mapDate',
 ] as const;
 export type ScreenFilter = (typeof SCREEN_FILTERS)[number];
 
@@ -125,7 +127,7 @@ export const ASSISTANT_SCREENS: readonly AssistantScreen[] = [
     { key: 'tasks.open-one', need: 'tasks', record: { kind: 'task', list: 'tasks.open' } },
     { key: 'tasks.my-work' },
     { key: 'map.open' },
-    { key: 'map.open-block', record: { kind: 'block', list: 'map.open' }, filters: ['tab', 'crop'] },
+    { key: 'map.open-block', record: { kind: 'block', list: 'map.open' }, filters: ['tab', 'crop', 'mapLayer', 'mapDate'] },
     { key: 'map.open-parcel', record: { kind: 'parcel', list: 'map.open' } },
     { key: 'map.risk' },
     { key: 'map.climate' },
