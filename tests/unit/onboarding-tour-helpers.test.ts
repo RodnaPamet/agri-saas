@@ -8,6 +8,8 @@
  * shape, and the page-anchored step filter.
  */
 
+import { readCatalogue } from '../helpers/catalogue';
+
 import {
     DEFAULT_TOUR_STEPS,
     filterStepsForCurrentPage,
@@ -96,8 +98,7 @@ describe('filterStepsForCurrentPage', () => {
         return {
             id,
             selector,
-            title: id,
-            description: `${id}-body`,
+            textKey: 'welcome',
         };
     }
 
@@ -116,9 +117,15 @@ describe('filterStepsForCurrentPage', () => {
         const present = new Set(['#here']);
         const out = filterStepsForCurrentPage(
             steps,
-            (s) => (present.has(s) ? ({} as Element) : null),
+            (s) => (present.has(s.selector ?? '') ? ({} as Element) : null),
         );
         expect(out.map((s) => s.id)).toEqual(['welcome', 'present']);
+    });
+
+    it('leaves the keyboard steps out on a touch screen', () => {
+        const steps = [step('a', null), { ...step('keys', null), keyboardOnly: true }];
+        expect(filterStepsForCurrentPage(steps, () => null).map((s) => s.id)).toEqual(['a', 'keys']);
+        expect(filterStepsForCurrentPage(steps, () => null, true).map((s) => s.id)).toEqual(['a']);
     });
 
     it('returns an empty array when nothing matches', () => {
@@ -145,10 +152,15 @@ describe('DEFAULT_TOUR_STEPS — shape invariants', () => {
         expect(last.selector).toBeNull();
     });
 
-    it('every step carries a non-empty title + description', () => {
-        for (const s of DEFAULT_TOUR_STEPS) {
-            expect(s.title.length).toBeGreaterThan(0);
-            expect(s.description.length).toBeGreaterThan(0);
+    it('every step has a title and a body in both languages', () => {
+        for (const locale of ['bg', 'en'] as const) {
+            const texts = (readCatalogue(locale) as unknown as {
+                onboardingTour: Record<string, { title: string; body: string }>;
+            }).onboardingTour;
+            for (const s of DEFAULT_TOUR_STEPS) {
+                expect(texts[s.textKey].title.length).toBeGreaterThan(0);
+                expect(texts[s.textKey].body.length).toBeGreaterThan(0);
+            }
         }
     });
 

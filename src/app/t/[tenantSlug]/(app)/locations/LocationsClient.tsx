@@ -141,7 +141,7 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
     return (
         <ListPageShell className="gap-section">
             <ListPageShell.Header>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-default">
                     <div>
                         <PageBreadcrumbs
                             items={[
@@ -154,7 +154,7 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
                             {t('description')}
                         </Explained>
                     </div>
-                    <div className="flex items-center gap-compact">
+                    <div className="flex flex-wrap items-center gap-compact">
                         {/* The whole farm's СЕУ pack (#3540); a block's own is in its page's menu. */}
                         {canExport ? (
                             <Button variant="secondary" size="sm" onClick={() => setShowSeu(true)}>{tSeu('menuItem')}</Button>

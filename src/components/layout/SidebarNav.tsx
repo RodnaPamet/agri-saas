@@ -8,7 +8,6 @@ import { useTenantContext, useTenantHref, usePermissions } from '@/lib/tenant-co
 import { isSwitchedOff } from '@/lib/permissions';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useKeyboardShortcut } from '@/lib/hooks/use-keyboard-shortcut';
-import { StartTourButton } from '@/components/ui/OnboardingTour';
 import { useCommandPalette } from '@/components/command-palette/command-palette-provider';
 import {
     AlertTriangle,
@@ -583,6 +582,7 @@ export function SidebarContent({ user, onLogout, onNavClick, onToggleCollapse }:
                             // sits at idx 0 with no title; the first
                             // titled section is "Govern" at idx 1.
                             isFirst={idx === 0 || sections.findIndex((s) => s.title) === idx}
+                            groupId={id}
                             collapsible={Boolean(id)}
                             open={isOpen}
                             onToggleOpen={
@@ -615,19 +615,6 @@ export function SidebarContent({ user, onLogout, onNavClick, onToggleCollapse }:
                 account menu now (`user-menu.tsx`). The former mobile-drawer
                 language bar was removed per product direction — one home for
                 the setting, reached from the account menu on every viewport. */}
-
-            {/* Driver.js product tour — manual restart entry.
-                Renders only when the OnboardingTourProvider is
-                mounted (i.e. inside the authenticated tenant
-                shell). The auto-trigger handles first-login;
-                this button is for the "I want to see it again"
-                case. Sits above the search bar so the role row
-                in the user block below is the literal last line. */}
-            {!collapsed && (
-                <div className="mx-2">
-                    <StartTourButton />
-                </div>
-            )}
 
             {/* Roadmap-2 PR-3 — inline command-palette opener.
                 Sits below the scrolling nav and above the user
@@ -720,9 +707,7 @@ export function SidebarContent({ user, onLogout, onNavClick, onToggleCollapse }:
             {/* User. Admin + Sign-out sit on a single horizontal
                 row, vertically centred against the three-line
                 identity (name / tenant / role). The role row is
-                the literal last line of the sidebar — the tour
-                opener was moved above the search bar so nothing
-                renders below the identity. Collapsed: identity text is
+                the literal last line of the sidebar. Collapsed: identity text is
                 dropped and the icons stack centred in the rail. */}
             <div className="p-3 border-t border-border-subtle">
                 <div className={cn('flex gap-tight', collapsed ? 'flex-col items-center' : 'items-center justify-between')}>

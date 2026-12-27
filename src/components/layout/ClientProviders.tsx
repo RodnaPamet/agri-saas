@@ -16,8 +16,7 @@ import { UnsyncedWorkBanner } from '@/components/offline/UnsyncedWorkBanner';
  *   - QueryClientProvider (react-query) — required by pages that use
  *     useQuery/useMutation for data fetching
  *   - OnboardingTourProvider (Driver.js-based product tour) — owns the
- *     auto-trigger gate + completion persistence; <StartTourButton>
- *     in the sidebar consumes it via useOnboardingTour()
+ *     auto-trigger gate + completion persistence
  *
  * NOT included here (and why):
  *   - SessionProvider — lives in root layout (src/app/providers.tsx) because
@@ -50,8 +49,7 @@ export function ClientProviders({
     // this, every freshly-seeded test user counts as a first-login
     // candidate (no completion record in localStorage) and the tour
     // overlay covers the page mid-test, blocking Playwright's
-    // selector-visibility checks. The manual "Take the tour" button
-    // in the sidebar still works regardless.
+    // selector-visibility checks.
     //
     // `NEXT_PUBLIC_TEST_MODE` is set by `scripts/e2e-local.mjs` and the
     // playwright.config.ts webServer command. Reading via `process.env`

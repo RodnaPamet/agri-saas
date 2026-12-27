@@ -3834,6 +3834,48 @@
         "reviewIntro": "Review your setup before completing onboarding.",
         "reviewNotice": "Click \"Complete Setup\" below to finish onboarding and go to your dashboard."
     },
+    "onboardingTour": {
+        "next": "Next",
+        "previous": "Previous",
+        "finish": "Done",
+        "progress": "{current} of {total}",
+        "welcome": {
+            "title": "Welcome to Agrent",
+            "body": "A short tour of the main screens. You can close it at any time with “×”."
+        },
+        "dashboard": {
+            "title": "Board",
+            "body": "Your day starts here: today’s work, stock levels and the latest records."
+        },
+        "journal": {
+            "title": "Journal",
+            "body": "Field work is recorded here: activities, observations, inputs and harvests, with photos and quantities."
+        },
+        "map": {
+            "title": "Map",
+            "body": "The farm’s blocks and parcels, with each parcel’s history."
+        },
+        "tasks": {
+            "title": "Tasks",
+            "body": "Assign work to your people, for a particular field and machine."
+        },
+        "inventory": {
+            "title": "Inventory",
+            "body": "Seed, fertiliser and pesticide by lot. A finished spray lowers the stock by itself, and a harvest creates a new lot."
+        },
+        "knowledge": {
+            "title": "Knowledge",
+            "body": "Guides and procedures the people on your farm read and confirm."
+        },
+        "search": {
+            "title": "Quick search",
+            "body": "Press Ctrl+K (⌘K on a Mac) on any page to find a record, a task, a material or a screen."
+        },
+        "done": {
+            "title": "You’re set",
+            "body": "Everything else is in the menu."
+        }
+    },
     "orgSwitcher": {
         "switchContext": "Switch context",
         "portfolioOverview": "Portfolio overview",
