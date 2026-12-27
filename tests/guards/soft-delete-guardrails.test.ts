@@ -210,6 +210,25 @@ describe('Soft-Delete CI Guardrails', () => {
         expect(violations).toEqual([]);
     });
 
+    describe('a soft delete is written on the transaction, never left to the extension (#3911)', () => {
+        const names = [...SOFT_DELETE_MODELS].map((m) => m.charAt(0).toLowerCase() + m.slice(1));
+        const CALL = new RegExp(`\\.\\s*(?:${names.join('|')})\\s*\\.\\s*(?:delete|deleteMany)\\s*\\(`, 'g');
+
+        test('no app code calls delete on a soft-delete model', () => {
+            const violations = allFiles.flatMap((file) => {
+                const found = blankNonCode(fs.readFileSync(file, 'utf-8')).match(CALL) ?? [];
+                return found.map((call) => `${path.relative(SRC_DIR, file)}: ${call.replace(/\s+/g, '')} — use updateMany with markDeleted()`);
+            });
+            expect(violations).toEqual([]);
+        });
+
+        test('CONTROL: the scan sees such a call, over lines too, and lets the others be', () => {
+            expect('await db.evidence.delete({ where })'.match(CALL)).toHaveLength(1);
+            expect('await tx\n    .fileRecord\n    .deleteMany({ where })'.match(CALL)).toHaveLength(1);
+            expect('db.logEntry.deleteMany({}); storage.delete(key); db.asset.updateMany({})'.match(CALL)).toBeNull();
+        });
+    });
+
     test('soft-delete extension wraps audit extension (composition order)', () => {
         // Prisma 7 — the v5 registration-order check was replaced by an
         // outer/inner composition check. The chain in prisma.ts is:

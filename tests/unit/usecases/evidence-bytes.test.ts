@@ -18,7 +18,7 @@
 
 const mockDb = {
     evidence: { findMany: jest.fn() },
-    fileRecord: { findMany: jest.fn(), updateMany: jest.fn(), deleteMany: jest.fn() },
+    fileRecord: { findMany: jest.fn(), updateMany: jest.fn() },
 } as any;
 
 const mockStorage: any = { name: 'local', delete: jest.fn() };
@@ -48,7 +48,7 @@ function givenEvidence(purged: Array<{ fileRecordId: string | null }>, survivors
 
 function givenRecords(records: Array<{ id: string; pathKey: string }>) {
     mockDb.fileRecord.findMany.mockResolvedValue(records);
-    mockDb.fileRecord.deleteMany.mockResolvedValue({ count: records.length });
+    mockDb.fileRecord.updateMany.mockResolvedValue({ count: records.length });
 }
 
 beforeEach(() => {
@@ -65,12 +65,10 @@ describe('purgeEvidenceBytes — the happy path', () => {
 
         expect(mockStorage.delete).toHaveBeenCalledWith(`tenants/${TENANT}/general/a.pdf`);
         // The status is what stops the row counting against the storage quota.
+        expect(mockDb.fileRecord.updateMany).toHaveBeenCalledTimes(1);
         expect(mockDb.fileRecord.updateMany).toHaveBeenCalledWith({
             where: { id: { in: ['f1'] }, tenantId: TENANT },
-            data: { status: 'DELETED' },
-        });
-        expect(mockDb.fileRecord.deleteMany).toHaveBeenCalledWith({
-            where: { id: { in: ['f1'] }, tenantId: TENANT },
+            data: { status: 'DELETED', deletedAt: expect.any(Date), deletedByUserId: null },
         });
         expect(res).toMatchObject({ objectsDeleted: 1, recordsDeleted: 1, failed: 0 });
     });
@@ -105,7 +103,7 @@ describe('purgeEvidenceBytes — the refusals', () => {
         const res = await purgeEvidenceBytes(mockDb, TENANT, ['e1']);
 
         expect(mockStorage.delete).not.toHaveBeenCalled();
-        expect(mockDb.fileRecord.deleteMany).not.toHaveBeenCalled();
+        expect(mockDb.fileRecord.updateMany).not.toHaveBeenCalled();
         expect(res).toMatchObject({ stillReferenced: 1, objectsDeleted: 0 });
     });
 
@@ -119,6 +117,8 @@ describe('purgeEvidenceBytes — the refusals', () => {
         await purgeEvidenceBytes(mockDb, TENANT, ['e1']);
 
         expect(mockDb.evidence.findMany).toHaveBeenNthCalledWith(2, {
+            // Without it the client hides every deleted row, the ones being purged first.
+            __includeDeleted: true,
             where: { tenantId: TENANT, fileRecordId: { in: ['f1'] }, id: { notIn: ['e1'] } },
             select: { fileRecordId: true },
         });
@@ -131,7 +131,7 @@ describe('purgeEvidenceBytes — the refusals', () => {
 
         const res = await purgeEvidenceBytes(mockDb, TENANT, ['e1']);
 
-        expect(mockDb.fileRecord.deleteMany).not.toHaveBeenCalled();
+        expect(mockDb.fileRecord.updateMany).not.toHaveBeenCalled();
         expect(res).toMatchObject({ failed: 1, objectsDeleted: 0, recordsDeleted: 0 });
     });
 
@@ -141,15 +141,16 @@ describe('purgeEvidenceBytes — the refusals', () => {
             { id: 'f1', pathKey: `tenants/${TENANT}/general/a.pdf` },
             { id: 'f2', pathKey: `tenants/${TENANT}/general/b.pdf` },
         ]);
-        mockDb.fileRecord.deleteMany.mockResolvedValue({ count: 1 });
+        mockDb.fileRecord.updateMany.mockResolvedValue({ count: 1 });
         mockStorage.delete.mockRejectedValueOnce(new Error('EACCES')).mockResolvedValueOnce(undefined);
 
         const res = await purgeEvidenceBytes(mockDb, TENANT, ['e1', 'e2']);
 
         // f1 failed and kept its pointer; f2 still went.
         expect(res).toMatchObject({ failed: 1, objectsDeleted: 1, recordsDeleted: 1 });
-        expect(mockDb.fileRecord.deleteMany).toHaveBeenCalledWith({
+        expect(mockDb.fileRecord.updateMany).toHaveBeenCalledWith({
             where: { id: { in: ['f2'] }, tenantId: TENANT },
+            data: expect.objectContaining({ status: 'DELETED' }),
         });
     });
 
@@ -203,6 +204,6 @@ describe('purgeEvidenceBytes — query shape', () => {
             expect(call[0].where.tenantId).toBe(TENANT);
         }
         expect(mockDb.fileRecord.findMany.mock.calls[0][0].where.tenantId).toBe(TENANT);
-        expect(mockDb.fileRecord.deleteMany.mock.calls[0][0].where.tenantId).toBe(TENANT);
+        expect(mockDb.fileRecord.updateMany.mock.calls[0][0].where.tenantId).toBe(TENANT);
     });
 });

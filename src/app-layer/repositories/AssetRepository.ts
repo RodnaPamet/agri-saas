@@ -4,7 +4,7 @@ import { Prisma, AssetType, AssetStatus, Criticality } from '@prisma/client';
 import { buildCursorWhere, CURSOR_ORDER_BY, computePageInfo, clampLimit } from '@/lib/pagination';
 import type { PaginatedResponse } from '@/lib/dto/pagination';
 import { MACHINE_ASSET_WHERE } from '@/lib/agriculture/machine-asset-types';
-import { withDeleted } from '@/lib/soft-delete';
+import { markDeleted, withDeleted } from '@/lib/soft-delete';
 
 export interface AssetFilters {
     // ARRAYS, not `string` plus a cast. These facets are `multiple: true`
@@ -179,8 +179,11 @@ export class AssetRepository {
         const existing = await this.getById(db, ctx, id);
         if (!existing) return false;
 
-        await db.asset.delete({ where: { id } });
-        return true;
+        const { count } = await db.asset.updateMany({
+            where: { id, tenantId: ctx.tenantId, deletedAt: null },
+            data: markDeleted(ctx.userId),
+        });
+        return count > 0;
     }
 
     /**

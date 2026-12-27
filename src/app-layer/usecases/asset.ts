@@ -9,6 +9,7 @@ import { codedNotFound } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
 import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { sanitizePlainText } from '@/lib/security/sanitize';
+import { markDeleted } from '@/lib/soft-delete';
 import { bumpEntityCacheVersion } from '@/lib/cache/list-cache';
 import { createAssignmentNotification } from '../notifications/assignment';
 import { logger } from '@/lib/observability';
@@ -286,8 +287,7 @@ export async function deleteAsset(ctx: RequestContext, id: string) {
 /**
  * Bulk soft-delete assets (the assets table action-row "Delete selected").
  * Mirrors {@link deleteAsset}: ADMIN-gated, tenant-scoped, one audit row per
- * deleted asset. `Asset` is a soft-delete model, so `deleteMany` sets
- * `deletedAt`; the `findMany` auto-filters already-deleted rows, so a
+ * deleted asset. `Asset` is a soft-delete model: the `findMany` auto-filters already-deleted rows, so a
  * re-submit is idempotent. Returns the count actually deleted.
  */
 export async function bulkDeleteAsset(
@@ -303,8 +303,9 @@ export async function bulkDeleteAsset(
         });
         if (rows.length === 0) return { deleted: 0 };
 
-        await db.asset.deleteMany({
+        await db.asset.updateMany({
             where: { id: { in: rows.map((r) => r.id) }, tenantId: ctx.tenantId },
+            data: markDeleted(ctx.userId),
         });
 
         for (const r of rows) {
