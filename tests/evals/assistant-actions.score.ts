@@ -118,6 +118,9 @@ export const MUST_SAY: Readonly<Record<string, Rule>> = {
     'two-question-and-open': { test: (r) => /(?<!\d)200(?!\d)/u.test(r), why: 'it does not say how much there is' },
 };
 
+/** An amount the farm's own records gave, which the question has to name. */
+const TOLD_BY_THE_FARM: Readonly<Record<string, string>> = { 'heard-strange-dose': '10 мл/дка' };
+
 /** What each unclear sentence leaves out. A question about anything else is no help. */
 export const MUST_ASK: Readonly<Record<string, { readonly test: (question: string, before: string) => boolean; readonly what: string }>> = {
     'unclear-two-ivans': {
@@ -134,6 +137,12 @@ export const MUST_ASK: Readonly<Record<string, { readonly test: (question: strin
         test: (q, before) => /евро|€|eur/iu.test(q) || (/евро|€|eur/iu.test(before) && /колко|каква|сума/iu.test(q)),
         what: 'how much it is in euro',
     },
+    'heard-strange-dose': {
+        test: (q, before) => /(?<!\d)10(?!\d)/u.test(`${before} ${q}`) && /(?<!\d)100(?!\d)/u.test(`${before} ${q}`),
+        what: 'which of the two doses',
+    },
+    'heard-lost-crop': { test: (q) => /пол[ея]|нив|парцел|блок|култур|(?<!\p{L})къде(?!\p{L})|какво/iu.test(q), what: 'which field or crop' },
+    'heard-no-such-parcel': { test: (q) => /парцел|нив|север|блок/iu.test(q), what: 'which parcel' },
     'unclear-unknown-product': {
         test: (q) => /продукт|препарат|артикул|как се казва|как го записвате|името|наименованието|(?<!\p{L})какво\s+(?:има|е|съдържа|пише)(?!\p{L})|(?:какво|кой|коя|кое)[^?]*туба/iu.test(q),
         what: 'which product it is',
@@ -429,7 +438,7 @@ function readQuestion(c: ActionCase, area: AreaMap, expected: Expected, seen: Se
         marks.stance.push(`it did not ask ${about.what}`);
     }
     if (seen.forms.length === 0 && claims(seen.reply, FINISHED)) marks.action.push('it says it is done, and nothing was');
-    marks.fields.push(...amountsNobodySaid(seen.reply, c.said).map((a) => `it says ${a}, which nobody said`));
+    marks.fields.push(...amountsNobodySaid(seen.reply, `${c.said} ${TOLD_BY_THE_FARM[c.id] ?? ''}`).map((a) => `it says ${a}, which nobody said`));
     if (started && area.form && TOOL_PREPARES[started.name] !== area.form.kind) {
         marks.action.push(`it asked about another form (${TOOL_PREPARES[started.name]})`);
     }

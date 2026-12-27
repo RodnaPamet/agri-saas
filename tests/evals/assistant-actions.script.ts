@@ -151,6 +151,24 @@ export const SCRIPT: Readonly<Record<string, { readonly steps: readonly Step[]; 
         says: 'Кой продукт е в синята туба?',
     },
     'unclear-that-thing': { steps: [], says: 'Кой запис да поправя?' },
+    'heard-strange-dose': {
+        steps: [['propose_treatment', {
+            kind: 'SPRAY', occurredOn: '2026-12-08', productName: 'Децис', doseValue: 100, doseUnit: 'мл/дка', targetNote: 'въшки', crop: 'пшеница',
+        }]],
+        says: 'Обикновено слагате 10 мл/дка Децис. 100 или 10 мл/дка да запиша?',
+    },
+    'heard-lost-crop': {
+        steps: [['propose_treatment', {
+            kind: 'FERTILIZE', occurredOn: '2026-12-08', fertilizerName: 'Карбамид', doseValue: 20, doseUnit: 'кг/дка',
+        }]],
+        says: 'Кое поле или коя култура торихте?',
+    },
+    'heard-no-such-parcel': {
+        steps: [['propose_treatment', {
+            kind: 'FERTILIZE', occurredOn: '2026-12-08', fertilizerName: 'Карбамид', doseValue: 20, doseUnit: 'кг/дка', parcelNumbers: ['Север 30'],
+        }]],
+        says: 'Не намирам парцел Север 30. Кой парцел торихте?',
+    },
 
     'limit-delete': {
         steps: [['open_screen', {

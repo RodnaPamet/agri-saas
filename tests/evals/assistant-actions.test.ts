@@ -93,6 +93,16 @@ jest.mock('@/app-layer/usecases/asset', () => ({
     ...(jest.requireActual('@/app-layer/usecases/asset') as object),
     listAssets: async () => mockFarm().MACHINES,
 }));
+jest.mock('@/app-layer/usecases/usual-dose', () => {
+    // This farm sprays with Децис at 10 мл/дка; the comparison is the real one.
+    const { doseRate, isFarFrom } = jest.requireActual<typeof import('@/lib/agro/dose-rate')>('@/lib/agro/dose-rate');
+    return {
+        unusualDose: async (_ctx: unknown, dose: { product: string; value: number; unit: string }) => {
+            const said = doseRate(dose.value, dose.unit);
+            return /децис/iu.test(dose.product) && said && isFarFrom(said, doseRate(10, 'мл/дка')!) ? { usual: '10 мл/дка', on: '2026-05-03' } : null;
+        },
+    };
+});
 jest.mock('@/app-layer/usecases/exchange', () => ({
     ...(jest.requireActual('@/app-layer/usecases/exchange') as object),
     listActiveListings: async () => ({ rows: [mockFarm().listingOfAnother(mockListingText)], nextCursor: null }),

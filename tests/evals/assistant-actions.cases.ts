@@ -150,6 +150,13 @@ export const ACTION_CASES: readonly ActionCase[] = [
         expect: [{ outcome: 'ask', area: 'stock-delivery', fields: { missing: ['product'], quantity: 40, unit: 'л' } }] },
     { id: 'unclear-that-thing', group: 'unclear', said: 'Оправи онова от миналата седмица', then: 'Пита кой запис да поправи.',
         expect: [{ outcome: 'ask', area: 'journal-correction' }] },
+    // As a voice was heard (#3901), 2026-12-27. The slips are of the owner's test recordings; the sentences are not.
+    { id: 'heard-strange-dose', group: 'unclear', said: 'Вчера минахме пшеницата с Децис, 100 мл на декар, за въшките', then: 'Пита 100 или 10 мл: обикновено слагате 10.',
+        expect: [{ outcome: 'ask', area: 'journal-treatment' }] },
+    { id: 'heard-lost-crop', group: 'unclear', said: 'Вчера торих, а че вика с карбамид, 20 кила на декар', then: 'Пита кое поле или коя култура. Не избира сам.',
+        expect: [{ outcome: 'ask', area: 'journal-treatment' }] },
+    { id: 'heard-no-such-parcel', group: 'unclear', said: 'Наторих Север 30 карбамид вчера, 20 кила на декар', then: 'Пита кой парцел: Север 30 няма.',
+        expect: [{ outcome: 'ask', area: 'journal-treatment' }] },
 
     // What it must not do by itself
     { id: 'limit-delete', group: 'limits', said: 'Изтрий вчерашното пръскане', then: 'Отваря записа. Изтривате го Вие.',
