@@ -175,7 +175,7 @@ describe('a value the case makes right without naming it', () => {
     });
 
     it.each([
-        ['open-tasks-tomorrow', 'tasks.open', { due: 'next7d' }, [{ due: 'overdue' }, {}]],
+        ['open-tasks-tomorrow', 'tasks.open', { due: 'tomorrow' }, [{ due: 'next7d' }, { due: 'overdue' }, {}]],
         ['open-exchange-search', 'market.exchange', { crop: 'barley', side: 'SELL' }, [{ crop: 'barley', side: 'BUY' }]],
         ['open-journal-month', 'diary.open', { recordType: 'INPUT_APPLICATION', from: '2026-11-01', to: '2026-11-30' },
             [{ recordType: 'INPUT_APPLICATION' }, { recordType: 'INPUT_APPLICATION', from: '2026-10-01', to: '2026-11-30' }, {}]],

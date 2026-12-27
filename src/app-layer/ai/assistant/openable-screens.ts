@@ -22,6 +22,9 @@ export const OPENABLE_SCREENS_HEADER = 'X-Agrent-Actions';
 /** `web` for every screen, or the keys the app listed. */
 export type ScreenClient = 'web' | ReadonlySet<string>;
 
+/** Not a screen: the app's «Задачи» can show «днес» and «утре» alone (#4001). */
+const TASKS_BY_DAY = 'tasks.by-day';
+
 const KNOWN: ReadonlySet<string> = new Set(ASSISTANT_SCREENS.map((screen) => screen.key));
 
 /** Null when the app named no screen this server has. An unknown key is ignored. */
@@ -32,9 +35,13 @@ export function screenClient(header: string | null): ScreenClient | null {
         .filter(Boolean);
     if (named.length === 1 && named[0] === 'web') return 'web';
     const keys = new Set(named.filter((key) => KNOWN.has(key)));
-    return keys.size === 0 ? null : keys;
+    if (keys.size === 0) return null;
+    if (named.includes(TASKS_BY_DAY)) keys.add(TASKS_BY_DAY);
+    return keys;
 }
 
 export function opensInApp(client: ScreenClient, key: string): boolean {
     return client === 'web' || client.has(key);
 }
+
+export const filtersByDay = (client: ScreenClient): boolean => client === 'web' || client.has(TASKS_BY_DAY);

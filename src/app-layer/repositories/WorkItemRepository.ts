@@ -1,3 +1,4 @@
+import { dueWindow, type TaskDue } from '@/lib/tasks/due-window';
 import { PrismaTx } from '@/lib/db-context';
 import { RequestContext } from '../types';
 import { Prisma, WorkItemStatus, WorkItemType, WorkItemSeverity, WorkItemPriority, WorkItemSource, TaskLinkEntityType, TaskLinkRelation } from '@prisma/client';
@@ -19,7 +20,7 @@ export interface TaskFilters {
     severity?: string;
     priority?: string;
     assigneeUserId?: string[];
-    due?: 'overdue' | 'next7d';
+    due?: TaskDue;
     q?: string;
     linkedEntityType?: string;
     linkedEntityId?: string;
@@ -281,13 +282,8 @@ export class WorkItemRepository {
         if (filters.severity) where.severity = filters.severity as WorkItemSeverity;
         if (filters.priority) where.priority = filters.priority as WorkItemPriority;
         if (filters.assigneeUserId?.length) where.assigneeUserId = { in: filters.assigneeUserId };
-        if (filters.due === 'overdue') {
-            where.dueAt = { lt: new Date() };
-            if (!filters.status?.length) where.status = { notIn: [...TERMINAL_WORK_ITEM_STATUSES] as WorkItemStatus[] };
-        } else if (filters.due === 'next7d') {
-            const now = new Date();
-            const in7 = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-            where.dueAt = { gte: now, lte: in7 };
+        if (filters.due) {
+            where.dueAt = dueWindow(filters.due);
             if (!filters.status?.length) where.status = { notIn: [...TERMINAL_WORK_ITEM_STATUSES] as WorkItemStatus[] };
         }
         if (filters.q) {

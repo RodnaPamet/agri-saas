@@ -85,7 +85,7 @@ export const AREAS = {
     tasks: {
         screens: ['tasks.open'],
         fields: {
-            date: { notYet: '«Задачи» can show the overdue ones or the next 7 days, not one chosen day.' },
+            date: { notYet: '«Задачи» shows today or tomorrow by name: `due` in `ALSO_SAID`.' },
         },
     },
     map: {
@@ -231,7 +231,7 @@ const FERTILIZER: AlsoSaid = { oneOf: ['FERTILIZER'] };
  */
 export const ALSO_SAID: Readonly<Record<string, Readonly<Record<string, AlsoSaid>>>> = {
     // The nearest «Задачи» has to «утре», and «Дневник» to «само пръсканията».
-    'open-tasks-tomorrow': { due: { oneOf: ['next7d'], must: true } },
+    'open-tasks-tomorrow': { due: { oneOf: ['tomorrow'], must: true } },
     'open-journal-month': {
         recordType: { oneOf: ['INPUT_APPLICATION'], must: true },
         from: { oneOf: ['2026-11-01'] },

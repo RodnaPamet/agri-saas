@@ -333,6 +333,18 @@ describe('filters', () => {
         expect(phone.note).toContain('mapLayer');
     });
 
+    it('«утре» is one day where the list knows days, and the week on an older phone (#4001)', async () => {
+        const tasks = (header: string) =>
+            go({ screen: 'tasks.open', filters: { due: 'tomorrow' } }, admin, { ...FARM, opens: screenClient(header) ?? undefined });
+        expect((await tasks('web')).open).toMatchObject({ web: '/farm-tasks?due=tomorrow', params: { due: 'tomorrow' } });
+        expect((await tasks('web')).open?.label).toContain('утре');
+        expect((await tasks('tasks.open, tasks.by-day')).open?.params).toEqual({ due: 'tomorrow' });
+        const older = await tasks('tasks.open');
+        expect(older.open?.params).toEqual({ due: 'next7d' });
+        expect(older.open?.label).toContain('следващите 7 дни');
+        expect(screenClient('tasks.by-day')).toBeNull();
+    });
+
     it('refuses a day the calendar does not have, a path and an unknown field', () => {
         for (const bad of [
             { screen: 'grain.costs', filters: { from: '2026-02-31' } },

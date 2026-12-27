@@ -12,6 +12,7 @@
  * `useFilters()` state to narrow the loaded rows.
  */
 
+import type { TaskDue } from '@/lib/tasks/due-window';
 import type { FilterDefInput } from '@/components/ui/filter/filter-definitions';
 import {
     createTypedFilterDefs,
@@ -39,8 +40,10 @@ export const FARM_STATUS_LABELS = {
 
 export const FARM_DUE_LABELS = {
     overdue: 'Overdue',
+    today: 'Due today',
+    tomorrow: 'Due tomorrow',
     next7d: 'Due in 7 days',
-} as const;
+} as const satisfies Record<TaskDue, string>;
 
 const STATIC_DEFS = {
     status: {

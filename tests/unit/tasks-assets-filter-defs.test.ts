@@ -51,7 +51,7 @@ describe('Farm tasks filter config', () => {
     it('due is single-select with the documented chip values', () => {
         const due = farmTaskFilterDefs.getFilter('due');
         expect(due.multiple).toBe(false);
-        expect((due.options ?? []).map((o) => o.value).sort()).toEqual(['next7d', 'overdue']);
+        expect((due.options ?? []).map((o) => o.value).sort()).toEqual(['next7d', 'overdue', 'today', 'tomorrow']);
     });
 
     it('assigneeOptionsFromFarmTasks dedupes + sorts by label', () => {

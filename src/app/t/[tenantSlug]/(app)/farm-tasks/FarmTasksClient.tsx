@@ -25,6 +25,7 @@
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { isDueIn, TASK_DUE, type TaskDue } from '@/lib/tasks/due-window';
 import { useToast } from '@/components/ui/hooks';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useThresholdLoadMore, PullToRefresh } from '@/components/ui/hooks';
@@ -183,9 +184,11 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
             const due = state.due ?? [];
             if (due.length) {
                 const dueDate = row.dueAt ? new Date(row.dueAt) : null;
-                const overdue = !!(now && dueDate && dueDate < now && !(TERMINAL_WORK_ITEM_STATUSES as readonly string[]).includes(row.status));
-                const next7 = !!(now && dueDate && dueDate >= now && dueDate <= new Date(now.getTime() + 7 * 86_400_000));
-                if (!((due.includes('overdue') && overdue) || (due.includes('next7d') && next7))) return false;
+                if (!now || !dueDate) return false;
+                const finished = (TERMINAL_WORK_ITEM_STATUSES as readonly string[]).includes(row.status);
+                const isIn = (window: TaskDue) =>
+                    due.includes(window) && isDueIn(window, dueDate, now) && !(window === 'overdue' && finished);
+                if (!TASK_DUE.some(isIn)) return false;
             }
             if (q) {
                 const hay = `${row.title} ${resolveTaskTypeName(row, typeLabel, farmTypeLabel)} ${row.assignee?.name ?? ''} ${row.assignee?.email ?? ''}`.toLowerCase();
