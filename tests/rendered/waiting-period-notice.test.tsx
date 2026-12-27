@@ -33,7 +33,7 @@ it('names the spray, its period and the first allowed day, and that saving is no
     render(<WaitingPeriodNotice parcelIds={['p2', 'p1']} on={ON} />);
     expect(asked).toHaveBeenLastCalledWith('/journal/waiting-period?parcelIds=p1%2Cp2&day=2026-06-10');
     expect(notice()).toMatch(/Карантинният срок не е изтекъл\. Прибиране от 22/);
-    expect(notice()).toMatch(/Препарат А, пръскано на 1.*21 дни карантинен срок.*Парцели: Юг 1\./);
+    expect(notice()).toMatch(/Препарат А, пръскано на 01\.06\.2026: 21 дни карантинен срок.*Парцели: Юг 1\./);
     expect(notice()).toContain('Записът може да се направи и сега.');
     expect(screen.getByRole('status')).toBeInTheDocument();
 });
