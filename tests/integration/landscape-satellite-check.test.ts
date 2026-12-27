@@ -32,6 +32,8 @@ const rect = (x: number, y: number, w: number, h: number) =>
     `POLYGON((${x} ${y}, ${x + w} ${y}, ${x + w} ${y + h}, ${x} ${y + h}, ${x} ${y}))`;
 const GROUP = { x: X0 + 100, y: Y0 + 100, w: 40, h: 40 };
 const CUT = { x: X0 + 250, y: Y0 + 100, w: 40, h: 40 };
+/** As large as the group, under cloud in every month but for its first two pixels. */
+const CLOUDED = { x: X0 + 100, y: Y0 + 200, w: 40, h: 40 };
 const SPECK = { x: X0 + 200, y: Y0 + 220, w: 8, h: 8 };
 const inside = (r: typeof GROUP, x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
@@ -63,7 +65,8 @@ describeFn('landscape satellite check — real PostGIS', () => {
         const ndvi = new Float32Array(width * height);
         for (let r = 0; r < height; r++) for (let c = 0; c < width; c++) {
             const x = X0 + c * 10 + 5, y = Y0 + 300 - r * 10 - 5;
-            ndvi[r * width + c] = inside(GROUP, x, y) ? 0.8 : field;
+            const clouded = inside(CLOUDED, x, y) && !(y > CLOUDED.y + 30 && x < CLOUDED.x + 20);
+            ndvi[r * width + c] = clouded ? NaN : inside(GROUP, x, y) ? 0.8 : field;
         }
         const hex = ndviRasterHex({ sceneId: `S2_${first}`, acquiredOn: first, epsg: 32635, originX: X0, originY: Y0 + 300, pixelM: 10, width, height, ndvi, clearShare: 1 });
         await globalPrisma.$executeRawUnsafe(
@@ -86,6 +89,7 @@ describeFn('landscape satellite check — real PostGIS', () => {
         );
         await feature('group', GROUP, 'TREE_GROUP');
         await feature('cut', CUT, 'TREE_GROUP');
+        await feature('clouded', CLOUDED, 'TREE_GROUP');
         await feature('speck', SPECK, 'SINGLE_TREE');
         await month('2026-06-01', 0.7); // crop green
         await month('2026-08-01', 0.22); // harvested
@@ -103,14 +107,15 @@ describeFn('landscape satellite check — real PostGIS', () => {
         await globalPrisma.$disconnect();
     });
 
-    it('the group stays, the cut patch looks cleared, the speck is too small', async () => {
+    it('the group stays, the cut patch looks cleared, the speck is too small, the clouded one has no data', async () => {
         const r = await checkParcelLandscapeFeatures(ADMIN, parcelId);
-        expect(r).toEqual({ features: 3, clearedSuspect: 1 });
+        expect(r).toEqual({ features: 4, clearedSuspect: 1 });
         const got = await getParcelLandscapeFeatures(ADMIN, parcelId);
         const by = Object.fromEntries(got.features.map((f) => [f.id, f.satelliteCheck]));
         expect(by[ids.group!]).toBe('PRESENT');
         expect(by[ids.cut!]).toBe('CLEARED_SUSPECT');
         expect(by[ids.speck!]).toBe('TOO_SMALL');
+        expect(by[ids.clouded!]).toBe('NO_DATA');
         expect(got.features.every((f) => f.satelliteCheckedAt !== null)).toBe(true);
     });
 });

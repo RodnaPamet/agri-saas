@@ -183,6 +183,8 @@ export function LandscapeFeaturesSection({
                                         <p className="text-content-muted">{t('satellitePresent')}</p>
                                     ) : f.satelliteCheck === 'TOO_SMALL' ? (
                                         <p className="text-content-muted">{t('satelliteTooSmall')}</p>
+                                    ) : f.satelliteCheck === 'NO_DATA' ? (
+                                        <p className="text-content-muted">{t('satelliteNoData')}</p>
                                     ) : null}
                                     {redrawing ? (
                                         <div className="space-y-tight">
