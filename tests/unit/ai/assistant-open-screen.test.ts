@@ -63,7 +63,7 @@ const admin = makeRequestContext('ADMIN', { userId: 'u1', tenantId: 't1' });
 const editor = makeRequestContext('EDITOR', { userId: 'u2', tenantId: 't1' });
 const FARM = { farmData: true };
 
-const go = (args: Record<string, unknown>, ctx = admin, access = FARM) =>
+const go = (args: Record<string, unknown>, ctx = admin, access: Parameters<typeof openScreen>[2] = FARM) =>
     openScreen(ctx, OpenScreenArgs.parse(args), access);
 
 const entry = (id: string, over: Record<string, unknown> = {}) => ({
@@ -306,6 +306,31 @@ describe('filters', () => {
         const map = await block({ crop: 'пшеница', tab: 'map' });
         expect(map.open?.web).toBe('/locations/loc1?tab=map');
         expect(map.note).toContain('crop');
+    });
+
+    it('a layer and its day are in the address of a block on the website (#3903)', async () => {
+        const block = (filters: object, opens?: ReadonlySet<string>) =>
+            go({ screen: 'map.open-block', name: 'Север', filters }, admin, opens ? { ...FARM, opens } : FARM);
+        const ndvi = await block({ mapLayer: 'ndvi', mapDate: '2026-06-14' });
+        expect(ndvi.open?.web).toBe('/locations/loc1?layer=ndvi&day=2026-06-14');
+        expect(ndvi.open?.label).toContain('NDVI');
+        expect(ndvi.note).toBeUndefined();
+        // The soil has no day, one that has not come has no picture, and the
+        // overview has no layers: each is said to be left out.
+        const soil = await block({ mapLayer: 'soil', mapDate: '2026-06-14' });
+        expect(soil.open?.web).toBe('/locations/loc1?layer=soil');
+        expect(soil.note).toContain('mapDate');
+        expect((await block({ mapLayer: 'evi', mapDate: '2999-01-01' })).note).toContain('mapDate');
+        const overview = await block({ mapLayer: 'ndvi', tab: 'overview' });
+        expect(overview.open?.web).toBe('/locations/loc1?tab=overview');
+        expect(overview.note).toContain('mapLayer');
+        const crop = await block({ mapLayer: 'ndvi', crop: 'пшеница' });
+        expect(crop.open?.web).toBe('/locations/loc1?layer=ndvi');
+        expect(crop.note).toContain('crop');
+        // The phone opens the block and has no layer to be told of.
+        const phone = await block({ mapLayer: 'ndvi' }, new Set(['map.open-block', 'map.open']));
+        expect(phone.open?.params).not.toHaveProperty('mapLayer');
+        expect(phone.note).toContain('mapLayer');
     });
 
     it('refuses a day the calendar does not have, a path and an unknown field', () => {
