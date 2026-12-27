@@ -7982,7 +7982,7 @@
             },
             "lateFrost": {
                 "name": "Late frost",
-                "blurb": "Frost between 1 April and 31 May, after heading or once pods have formed. Missing grains and pods are paid, not flowers, when the field has lost at least 30%. The farm carries 30% itself."
+                "blurb": "Frost between 1 April and 31 May, after heading or once pods have formed. Missing grains and pods are paid, not flowers, when the field has lost at least 30%. The farm carries 30% itself. The General Conditions describe it for winter cereals and rapeseed, so for another crop check the policy."
             },
             "drought": {
                 "name": "Drought",
@@ -8000,11 +8000,11 @@
             },
             "p10": {
                 "name": "10%",
-                "text": "10% of the sum insured on the damaged part is taken off. For late frost it is always 30%."
+                "text": "Damage up to 10% is not paid. Over it, 10% of the sum insured on the damaged part is taken off. For late frost it is always 30%."
             },
             "p15": {
                 "name": "15%",
-                "text": "15% of the sum insured on the damaged part is taken off. For late frost it is always 30%."
+                "text": "Damage up to 15% is not paid. Over it, 15% of the sum insured on the damaged part is taken off. For late frost it is always 30%."
             }
         },
         "facts": {
@@ -8018,7 +8018,7 @@
             },
             "deductible": {
                 "title": "When it pays",
-                "text": "For hail and fire with nothing carried by the farm, damage over 5% is paid. At 10% or 15% damage over that share is paid, and the share is taken off. For a storm at least a tenth of the parcel must be hit, or 10 dca in a parcel over 100 dca. With nothing carried by the farm the storm damage must be over 5% too."
+                "text": "For hail, fire and storm the smallest damage that is paid depends on what the farm carries: 5% when it carries nothing, 10% at 10% and 15% at 15%. That share is taken off. For a storm at least a tenth of the parcel must be hit too, or 10 dca in a parcel over 100 dca."
             },
             "notPaid": {
                 "title": "What is not paid",

@@ -216,11 +216,12 @@ describe('the risks', () => {
         expect(ticked()).toEqual(['hail']);
     });
 
-    it('grain maize: drought brings the storm and the fire, and there is no late frost', async () => {
+    it('grain maize: drought brings the storm and the fire, and late frost goes by itself', async () => {
         await openToRisks({ cropType: 'maize' });
-        expect(screen.queryByText(COVERS.lateFrost.name)).not.toBeInTheDocument();
+        await userEvent.click(cover('lateFrost'));
+        expect(ticked()).toEqual(['hail', 'lateFrost']);
         await userEvent.click(cover('drought'));
-        expect(ticked()).toEqual(['hail', 'fire', 'storm', 'drought']);
+        expect(ticked()).toEqual(['hail', 'fire', 'storm', 'lateFrost', 'drought']);
     });
 
     it('sends what was chosen', async () => {

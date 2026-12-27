@@ -6,6 +6,10 @@
  * clause 3 item 3 (the last day to ask). The website, the request and the phone
  * all read them from here; the phone through `GET /insurance/products`.
  *
+ * Two are the insurer's answers of 27 December 2026, and not its print: late
+ * frost is for every crop, and its last day is 15 March for a spring crop and
+ * 30 November for an autumn one. Clause 2 names it for winter crops alone.
+ *
  * Hail is not a choice: it is the base of every policy.
  */
 import type { InsuranceProduct, InsuranceSeason } from './products';
@@ -28,19 +32,19 @@ export interface CoverRule {
 export function coversFor(product: InsuranceProduct, season: InsuranceSeason): readonly CoverRule[] {
     if (product.kind !== 'crop') return [];
     const autumn = season === 'autumn';
-    const lateFrost = autumn && product.lateFrost === true;
+    const together = autumn && product.winterCrop === true;
     const rules: CoverRule[] = [
         { key: 'fire', includes: [], lastDay: null },
         { key: 'storm', includes: [], lastDay: '04-30' },
-        { key: 'frost', includes: lateFrost ? ['lateFrost'] : [], lastDay: autumn ? '11-30' : '04-30' },
+        { key: 'frost', includes: together ? ['lateFrost'] : [], lastDay: autumn ? '11-30' : '04-30' },
+        { key: 'lateFrost', includes: together ? ['frost'] : [], lastDay: autumn ? '11-30' : '03-15' },
     ];
-    if (lateFrost) rules.push({ key: 'lateFrost', includes: ['frost'], lastDay: '03-15' });
     if (product.drought) rules.push({ key: 'drought', includes: ['storm', 'fire'], lastDay: '04-15' });
     // Autumn: only winter rape and the winter cereals.
-    if (!autumn || lateFrost) {
+    if (!autumn || together) {
         rules.push({
             key: 'resowing',
-            includes: lateFrost ? ['frost', 'lateFrost', 'storm', 'fire'] : ['frost', 'storm', 'fire'],
+            includes: ['frost', 'lateFrost', 'storm', 'fire'],
             lastDay: !autumn ? '03-31' : product.key === 'rapeseed' ? '08-31' : '09-30',
         });
     }
