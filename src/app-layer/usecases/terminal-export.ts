@@ -7,9 +7,11 @@
  * The AB line runs along the parcel's longest straight edge (`ab-line.ts`).
  *
  * Step 7's rest (owner 2026-12-19: water buffers, shapefile + ISOXML): the
- * shut-off zones along surface water (`shutoff-zones.ts`, the «Какво важи»
+ * no-fertiliser and no-spray strips along surface water (`shutoff-zones.ts`, the «Какво важи»
  * widths) as `shutoff_zones`, and everything again as an ISOBUS
- * `TASKDATA/TASKDATA.XML` (`isoxml.ts`) for section control.
+ * `TASKDATA/TASKDATA.XML` (`isoxml.ts`). They are OUTLINES. No terminal has
+ * been tested with them, so nothing here may say that the machine stops by
+ * itself (#4021): a driver who believes it sprays the water.
  * A parcel whose outline PostGIS calls invalid is left out and named in the
  * README, as in the СЕУ pack: a terminal fed a self-crossing boundary draws
  * nonsense, and a silent repair would move the field's edge.
@@ -186,11 +188,15 @@ export async function buildTerminalExport(ctx: RequestContext, locationId: strin
         'ab_lines — AB линии: «AB по ръба» по най-дългия прав ръб на всяка нива, и на',
         '  нивите с наклон над 10 % още «AB по хоризонтала» — напряко на склона, срещу ерозия.',
         '  length_m е дължината в метри, heading — посоката от A към B в градуси от север.',
-        'shutoff_zones — ивиците покрай реки, канали и водоеми, където машината спира:',
+        'shutoff_zones — очертания на ивиците покрай реки, канали и водоеми, в които не се',
+        '  тори или пръска:',
         '  «Без торене», «Без препарати» или и двете, с ширината в метри (width_m).',
         '  Ширините са тези от «Какво важи» за всеки парцел (ДЗЕС 4 и нитратната програма).',
         'TASKDATA/TASKDATA.XML — същото за ISOBUS терминали (ISO 11783-10): граници,',
-        '  зони за изключване и AB линии. Копирайте папката TASKDATA в корена на флашката.',
+        '  ивиците покрай водата и AB линии. Копирайте папката TASKDATA в корена на флашката.',
+        '',
+        'ВАЖНО: файлът показва къде са ивиците, но не спира машината. Спирайте торенето и',
+        'пръскането сами, дори ако терминалът показва ивиците на екрана.',
         '',
         'Как: копирайте файловете на USB флашка и ги импортирайте от терминала като',
         'shapefile (граници и линии за насочване). Координатна система: WGS 84.',
@@ -200,7 +206,7 @@ export async function buildTerminalExport(ctx: RequestContext, locationId: strin
         text.push('', 'За някои парцели не знаем дали са в нитратно уязвима зона — ширината приема, че са.');
     }
     if (zonesPending.length) {
-        text.push('', 'Без зони, защото ширината още не е ясна:');
+        text.push('', 'Без ивици във файла, защото ширината още не е ясна. Това не значи, че няма ограничение:');
         for (const z of zonesPending) {
             const why = z.pending.map((x) => (x === 'slope' ? 'няма наклон' : 'водата не е проверена')).join(', ');
             text.push(`  - ${z.name}${why ? ` (${why})` : ''}`);
