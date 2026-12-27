@@ -32,7 +32,7 @@ import { PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { runTool, TOOL_RESULT_MAX_CHARS } from '@/app-layer/ai/assistant/tools';
 /** The second AI switch on: these suites test what the tools do once allowed. */
 const FULL_TOOL_ACCESS = { farmData: true } as const;
-import { INSURANCE_PRODUCTS } from '@/lib/insurance/products';
+import { INSURANCE_COVER_KEYS } from '@/lib/insurance/cover';
 import { readCatalogue } from '../../helpers/catalogue';
 import { makeRequestContext } from '../../helpers/make-context';
 
@@ -78,17 +78,18 @@ describe('the guide matches the app', () => {
         expect(all.length).toBeLessThanOrEqual(TOOL_RESULT_MAX_CHARS);
     });
 
-    it('insurance names every product the premium engine prices, and says Agrent is not an insurer', () => {
+    it('insurance names every risk that can be chosen, and says Agrent is not an insurer', () => {
         const insurance = AGRENT_SERVICES.find((s) => s.name === 'Застраховка на посев');
         expect(insurance).toBeDefined();
         const bg = readCatalogue('bg') as unknown as {
-            insurance: { products: Record<string, { name: string }> };
+            insurance: { covers: Record<string, { name: string }> };
             ag: { risk: { ask: { open: string } } };
         };
-        const names = INSURANCE_PRODUCTS.map((p) => String(bg.insurance.products[p.key].name));
-        expect(names.length).toBeGreaterThanOrEqual(8);
+        const names = ['hail', ...INSURANCE_COVER_KEYS].map((key) => String(bg.insurance.covers[key].name));
+        expect(names.length).toBeGreaterThanOrEqual(7);
         for (const name of names) {
-            expect(insurance!.what.toLocaleLowerCase('bg')).toContain(name.toLocaleLowerCase('bg'));
+            // «Градушка» is «градушката» in a sentence.
+            expect(insurance!.what.toLocaleLowerCase('bg')).toContain(name.toLocaleLowerCase('bg').slice(0, -1));
         }
         expect(insurance!.what).toMatch(/не е\s+застраховател/);
         // The partner (owner, 2026-11-19), named AS Agrent's partner.

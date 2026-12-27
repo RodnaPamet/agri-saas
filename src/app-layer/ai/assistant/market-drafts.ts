@@ -29,7 +29,8 @@ import { listActivePromotions } from '@/app-layer/usecases/promotions';
 import { toPublicListing } from '@/lib/exchange/public-listing';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { localizedRegionName, regionCodesMatchingName } from '@/lib/geo/bulgaria-regions';
-import { productForCrop } from '@/lib/insurance/products';
+import { coversFor } from '@/lib/insurance/cover';
+import { getProduct, productForCrop, seasonForCrop } from '@/lib/insurance/products';
 import type { z } from 'zod';
 
 import { matching } from './open-screen';
@@ -96,15 +97,24 @@ export async function prepareInsurance(
 ): Promise<PrepareResult> {
     const { blockName, parcelNumber, ...fields } = said;
     const { parcel, unresolved } = await resolveOneParcel(ctx, { block: blockName, parcel: parcelNumber });
-    // With neither a product nor a question said, the crop on the parcel names
-    // the product, as it does when the form is opened from the parcel itself.
-    const byCrop = fields.productKey || fields.message || !parcel ? null : productForCrop(parcel.crop);
+    // With neither a crop nor a question said, or with a risk that was, the
+    // parcel's own crop is meant, as when the form is opened from the parcel.
+    const asksOnly = fields.message !== undefined && fields.covers === undefined;
+    const byCrop = fields.productKey || asksOnly || !parcel ? null : productForCrop(parcel.crop);
     const draft = {
         ...fields,
         ...(byCrop ? { productKey: byCrop } : {}),
         ...(parcel ? { chosenParcel: { id: parcel.id, label: parcel.label } } : {}),
     };
     const missing = missingInsuranceItems(draft);
+    const product = draft.productKey ? getProduct(draft.productKey) : undefined;
+    if (product && draft.covers) {
+        const season = seasonForCrop(product, parcel?.crop);
+        const offered = season ? coversFor(product, season).map((rule) => rule.key) : [];
+        if (draft.covers.some((key) => !offered.includes(key))) {
+            missing.push(`risks that this crop is insured against, which are hail always and: ${offered.join(', ')}`);
+        }
+    }
     if (missing.length > 0) {
         const { chosenParcel, ...rest } = draft;
         return {

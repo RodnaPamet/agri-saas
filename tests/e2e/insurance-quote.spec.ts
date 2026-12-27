@@ -73,16 +73,19 @@ test('the calculator prices a parcel and the request survives a reload @mobile',
         await trigger.tap();
         const dialog = page.getByRole('dialog');
         // ONE tap reaches step 1 — no message box, no confirmation between.
-        await expect(dialog.getByText('What do you want to insure?')).toBeVisible();
+        await expect(dialog.getByText('Which crop do you want to insure?')).toBeVisible();
         // "Winter Wheat" normalises to the wheat product.
-        await expect(dialog.locator('#insurance-quote-product-wheat')).toHaveAttribute(
-            'data-state',
-            'checked',
-        );
+        await expect(dialog.locator('#insurance-quote-product')).toContainText('Wheat');
 
-        // ── Step 2: cover ───────────────────────────────────────────────
+        // ── Step 2: the risks, hail always among them ────────────────────
         await dialog.getByTestId('wizard-next').tap();
-        await expect(dialog.getByText('Cover')).toBeVisible();
+        await expect(dialog.getByText('Against what?')).toBeVisible();
+        await expect(dialog.locator('#insurance-quote-cover-hail')).toBeDisabled();
+        await dialog.locator('#insurance-quote-cover-frost').tap();
+
+        // ── Step 3: area and sum ───────────────────────────────────────────────
+        await dialog.getByTestId('wizard-next').tap();
+        await expect(dialog.getByText('For how much land and money?')).toBeVisible();
         // 100 ha prefilled as DECARES. Hectares are converted and never shown.
         await expect(dialog.locator('#insurance-quote-area')).toHaveValue('1000');
 
@@ -91,7 +94,7 @@ test('the calculator prices a parcel and the request survives a reload @mobile',
         await expect(dialog.locator('#insurance-quote-premium')).toContainText(EXPECTED_PREMIUM);
         await expect(dialog.locator('#insurance-quote-premium')).toContainText(EXPECTED_PER_DCA);
 
-        // ── Step 3: schedule and send ───────────────────────────────────
+        // ── Step 4: schedule and send ───────────────────────────────────
         await dialog.getByTestId('wizard-next').tap();
         await expect(dialog.getByText('Payment')).toBeVisible();
         await expect(dialog.locator('#insurance-quote-premium')).toContainText(EXPECTED_PREMIUM);
@@ -130,6 +133,8 @@ test('the calculator prices a parcel and the request survives a reload @mobile',
         expect(quote!.tariffBp).toBe(1000);
         expect(quote!.instalmentsCents).toEqual([333_334, 333_333, 333_333]);
         expect(quote!.areaScope).toBe('parcel');
+        // The two frosts are insured only together: the server says so too.
+        expect(quote!.covers).toEqual(['frost', 'lateFrost']);
     } finally {
         await prisma.$disconnect();
     }

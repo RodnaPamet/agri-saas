@@ -78,7 +78,7 @@ import {
 } from './draft-fields';
 import { PageFormDraftSchema } from './page-form-draft';
 import { FARM_TASK_TYPE_KEYS } from '@/lib/agriculture/farm-task-types';
-import { INSURANCE_PRODUCT_KEYS, MAX_AREA_DCA, MAX_SUM_INSURED_CENTS } from '@/lib/insurance';
+import { INSURANCE_COVER_KEYS, INSURED_CROP_KEYS, MAX_AREA_DCA, MAX_SUM_INSURED_CENTS } from '@/lib/insurance';
 import { CANONICAL_COMMODITIES } from '@/lib/market/commodity-vocabulary';
 
 /**
@@ -478,7 +478,8 @@ export const ListingDraftSchema = z
 const INSURANCE_SAID = {
     ...saidFieldsFrom(CreateInsuranceLeadSchema, ['message'], 'CreateInsuranceLeadSchema'),
     message: z.string().min(1).max(NOTE_LIMIT),
-    productKey: z.enum(INSURANCE_PRODUCT_KEYS),
+    productKey: z.enum(INSURED_CROP_KEYS),
+    covers: z.array(z.enum(INSURANCE_COVER_KEYS)).min(1).max(INSURANCE_COVER_KEYS.length),
     areaDca: z.number().finite().positive().max(MAX_AREA_DCA),
     sumInsured: z.number().finite().positive().max(MAX_SUM_INSURED_CENTS / 100),
     instalments: z.number().int().min(1).max(4),
@@ -541,10 +542,10 @@ export function missingListingItems(draft: { side?: unknown; commodity?: unknown
 }
 
 /** What a request for an insurance offer still LACKS: the rest is on the form. */
-export function missingInsuranceItems(draft: { chosenParcel?: unknown; message?: unknown; productKey?: unknown }): string[] {
+export function missingInsuranceItems(draft: { chosenParcel?: unknown; message?: unknown; productKey?: unknown; covers?: unknown }): string[] {
     const missing: string[] = [];
     if (!draft.chosenParcel) missing.push('one parcel (its name or cadastral number)');
-    if (!draft.message && !draft.productKey) missing.push('what to insure against, or a question to the insurer');
+    if (!draft.productKey && (!draft.message || draft.covers)) missing.push('the crop to insure, or a question to the insurer');
     return missing;
 }
 
@@ -639,6 +640,7 @@ export const DRAFT_STAND_INS: Readonly<Record<string, string>> = {
     // product, area and sum the body's quote.
     expiresOn: 'expiresAt',
     productKey: 'quote',
+    covers: 'quote',
     areaDca: 'quote',
     sumInsured: 'quote',
     instalments: 'quote',

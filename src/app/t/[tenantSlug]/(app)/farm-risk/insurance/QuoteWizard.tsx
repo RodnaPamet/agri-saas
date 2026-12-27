@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The three-step insurance calculator, opened straight from the per-parcel
+ * The four-step insurance calculator, opened straight from the per-parcel
  * button on Farm risk. No page, no nav entry, nothing between the tap and
  * step 1.
  *
@@ -23,7 +23,8 @@ import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
 import { formatCents, getProduct, sumCropArea, type CropAreaParcel } from '@/lib/insurance';
 import { CoverStep } from './CoverStep';
 import { PaymentStep } from './PaymentStep';
-import { ProductStep } from './ProductStep';
+import { CropStep } from './CropStep';
+import { RiskStep } from './RiskStep';
 import { useInsuranceQuote } from './useInsuranceQuote';
 
 /** What the route answers with. Validated in dev by `apiPost`. */
@@ -114,9 +115,6 @@ export function QuoteWizard({
 
     const cropTotal = useMemo(() => {
         if (!state.productKey || !locationParcels?.length) return null;
-        // Peril products match no crop, so the aggregate is empty for them and
-        // the chip never appears — no separate kind check needed.
-        if (getProduct(state.productKey)?.kind !== 'crop') return null;
         const total = sumCropArea(locationParcels, state.productKey);
         // Two or more parcels, and a figure that actually differs from this
         // parcel's own — otherwise the chip offers what the field already holds.
@@ -168,6 +166,9 @@ export function QuoteWizard({
                     risk,
                     quote: {
                         productKey: state.productKey,
+                        season: state.season ?? undefined,
+                        covers: state.covers,
+                        deductiblePct: state.deductiblePct,
                         areaDca,
                         sumInsuredCents,
                         instalments: state.instalments,
@@ -201,7 +202,7 @@ export function QuoteWizard({
         } catch (err) {
             setError(err instanceof Error ? err.message : tAsk('error'));
             // Rejecting is the wizard's "failed, keep open" signal: it stays on
-            // step 3 with every input intact so the farmer can retry. The retry
+            // the last step with every input intact so the farmer can retry. The retry
             // reuses this same key, because the inputs have not changed.
             throw err;
         }
@@ -213,13 +214,28 @@ export function QuoteWizard({
             title: t('step1Title'),
             canAdvance: state.productKey !== null,
             content: (
-                <ProductStep
-                    kind={state.kind}
-                    productKey={state.productKey}
-                    onKind={q.setKind}
+                <CropStep
+                    product={(state.productKey && getProduct(state.productKey)) || null}
+                    season={state.season}
                     onProduct={q.setProduct}
+                    onSeason={q.setSeason}
                 />
             ),
+        },
+        {
+            id: 'risks',
+            title: t('riskTitle'),
+            canAdvance: state.productKey !== null,
+            content: state.season ? (
+                <RiskStep
+                    rules={q.coverRules}
+                    season={state.season}
+                    covers={state.covers}
+                    deductiblePct={state.deductiblePct}
+                    onCover={q.pressCover}
+                    onDeductible={q.setDeductible}
+                />
+            ) : null,
         },
         {
             id: 'cover',

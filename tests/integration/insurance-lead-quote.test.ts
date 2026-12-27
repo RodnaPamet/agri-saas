@@ -99,6 +99,25 @@ describeFn('the lead carries a server-computed quote', () => {
         expect(q.currencySymbol).toBe('€');
     });
 
+    it('stores the risks with what they bring, and refuses one the insurer does not take', async () => {
+        const ctx = makeRequestContext('OWNER', { tenantId: TENANT_A, tenantSlug: `${TAG}-a`, userId: ownerA });
+        const lead = await createInsuranceLead(ctx, {
+            parcelId: `${TAG}-p1`,
+            quote: { ...QUOTE, season: 'autumn', covers: ['lateFrost'], deductiblePct: 10 },
+        });
+        const stored = await prisma.insuranceLead.findUnique({ where: { id: lead.id } });
+        expect(stored?.quoteJson).toMatchObject({ season: 'autumn', covers: ['frost', 'lateFrost'], deductiblePct: 10 });
+
+        for (const wrong of [
+            { covers: ['drought' as const] },
+            { season: 'spring' as const, covers: ['lateFrost' as const] },
+        ]) {
+            await expect(
+                createInsuranceLead(ctx, { parcelId: `${TAG}-p1`, quote: { ...QUOTE, ...wrong } }),
+            ).rejects.toMatchObject({ status: 400, code: 'INSURANCE_COVER_NOT_OFFERED' });
+        }
+    });
+
     it('stores an empty message when the body carried only a quote', async () => {
         const ctx = makeRequestContext('OWNER', { tenantId: TENANT_A, tenantSlug: `${TAG}-a`, userId: ownerA });
         const lead = await createInsuranceLead(ctx, { parcelId: `${TAG}-p2`, quote: QUOTE });

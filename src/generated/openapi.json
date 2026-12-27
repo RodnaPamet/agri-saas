@@ -8341,6 +8341,35 @@
                   "maize",
                   "sunflower",
                   "rapeseed",
+                  "rye",
+                  "triticale",
+                  "oats",
+                  "einkorn",
+                  "spelt",
+                  "emmer",
+                  "sorghum",
+                  "millet",
+                  "amaranth",
+                  "cerealMix",
+                  "maizeSilage",
+                  "maizeSeed",
+                  "flax",
+                  "poppy",
+                  "milkThistle",
+                  "mustard",
+                  "oilRadish",
+                  "peas",
+                  "fieldBeans",
+                  "vetch",
+                  "lupin",
+                  "soybean",
+                  "chickpea",
+                  "sugarBeet",
+                  "fodderBeet",
+                  "potatoes",
+                  "oilPumpkin",
+                  "horseradish",
+                  "caraway",
                   "drought",
                   "hail",
                   "frost"
@@ -8397,6 +8426,53 @@
                 "type": "integer",
                 "exclusiveMinimum": 0,
                 "maximum": 10000
+              },
+              "season": {
+                "type": "string",
+                "enum": [
+                  "autumn",
+                  "spring"
+                ],
+                "description": "When the crop is sown."
+              },
+              "covers": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "fire",
+                    "storm",
+                    "frost",
+                    "lateFrost",
+                    "drought",
+                    "resowing"
+                  ]
+                },
+                "maxItems": 6,
+                "description": "The risks chosen besides hail, which is always covered."
+              },
+              "deductiblePct": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "enum": [
+                      0
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "enum": [
+                      10
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "enum": [
+                      15
+                    ]
+                  }
+                ],
+                "description": "The part of the insured sum the farm carries itself, in percent."
               }
             },
             "required": [
@@ -16163,6 +16239,80 @@
                 },
                 "blurb": {
                   "type": "string"
+                },
+                "group": {
+                  "type": "string",
+                  "description": "Absent on a peril."
+                },
+                "seasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "enum": [
+                          "autumn",
+                          "spring"
+                        ]
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "covers": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "key": {
+                              "type": "string",
+                              "enum": [
+                                "fire",
+                                "storm",
+                                "frost",
+                                "lateFrost",
+                                "drought",
+                                "resowing"
+                              ]
+                            },
+                            "includes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "fire",
+                                  "storm",
+                                  "frost",
+                                  "lateFrost",
+                                  "drought",
+                                  "resowing"
+                                ]
+                              },
+                              "description": "Taken together with these, always."
+                            },
+                            "lastDay": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "YYYY-MM-DD, the last day to ask for the next harvest. Null: a month before the harvest."
+                            }
+                          },
+                          "required": [
+                            "key",
+                            "includes",
+                            "lastDay"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "name",
+                      "covers"
+                    ]
+                  },
+                  "description": "The usual sowing first. Absent on a peril."
                 }
               },
               "required": [
@@ -16173,12 +16323,160 @@
                 "blurb"
               ]
             }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "name"
+              ]
+            }
+          },
+          "always": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "name",
+              "text"
+            ],
+            "description": "Hail: in every policy, and not a choice."
+          },
+          "covers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "text"
+              ]
+            }
+          },
+          "deductibles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pct": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "pct",
+                "name",
+                "text"
+              ]
+            }
+          },
+          "about": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "facts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "title",
+                    "text"
+                  ]
+                }
+              },
+              "documents": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "title",
+                    "url"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "title",
+              "source",
+              "facts",
+              "documents"
+            ]
           }
         },
         "required": [
           "engineVersion",
           "currencySymbol",
-          "products"
+          "products",
+          "groups",
+          "always",
+          "covers",
+          "deductibles",
+          "about"
         ]
       },
       "IntegrationConnection": {
@@ -66689,7 +66987,7 @@
       "post": {
         "operationId": "createInsuranceLead",
         "summary": "Ask an insurer for an offer on a parcel",
-        "description": "**Irreversible, and now repeatable.** There is still no DELETE and no withdraw — a lead persists once written. What changed on 2026-09-24 is that the unique on (parcel, tenant) was dropped, so a parcel may carry SEVERAL leads: the form collects the farmer's own land size, and a figure they got wrong the first time could not otherwise be corrected.\n\nConsequences for a client:\n- A second POST no longer returns 409. It creates another lead and emails the operator again.\n- **Do not disable the control** because `GET /insurance/leads` lists the parcel. That endpoint is now INFORMATIONAL — suppressing the trigger makes the re-ask this change exists to allow unreachable.\n- Still do not fire it against a real parcel to test wiring: every lead is an email to the platform operator, who has to reconcile duplicates by hand.\n\nLead-gen only: the row is stored, a confirmation notification is written for the REQUESTER and a copy is sent to the operator. No insurer API is called and no other tenant is contacted, which is what separates this from an exchange inquiry. Opened by the three-step calculator on Farm risk, which previews the premium and posts only the four quote INPUTS. Rate-limited on its OWN tier (INSURANCE_LEAD_LIMIT, 20 per hour): every lead emails the operator, and the inquiry tier's per-minute window allowed 600 of those an hour.\n\n`parcelId` and `locationId` must be this farm's: 400 `INVALID_PARCEL` or `INVALID_LOCATION` otherwise. A replay is answered before that is checked.",
+        "description": "**Irreversible, and now repeatable.** There is still no DELETE and no withdraw — a lead persists once written. What changed on 2026-09-24 is that the unique on (parcel, tenant) was dropped, so a parcel may carry SEVERAL leads: the form collects the farmer's own land size, and a figure they got wrong the first time could not otherwise be corrected.\n\nConsequences for a client:\n- A second POST no longer returns 409. It creates another lead and emails the operator again.\n- **Do not disable the control** because `GET /insurance/leads` lists the parcel. That endpoint is now INFORMATIONAL — suppressing the trigger makes the re-ask this change exists to allow unreachable.\n- Still do not fire it against a real parcel to test wiring: every lead is an email to the platform operator, who has to reconcile duplicates by hand.\n\nLead-gen only: the row is stored, a confirmation notification is written for the REQUESTER and a copy is sent to the operator. No insurer API is called and no other tenant is contacted, which is what separates this from an exchange inquiry. Opened by the three-step calculator on Farm risk, which previews the premium and posts only the four quote INPUTS. Rate-limited on its OWN tier (INSURANCE_LEAD_LIMIT, 20 per hour): every lead emails the operator, and the inquiry tier's per-minute window allowed 600 of those an hour.\n\n`parcelId` and `locationId` must be this farm's: 400 `INVALID_PARCEL` or `INVALID_LOCATION` otherwise. A replay is answered before that is checked.\n\n`quote.season`, `quote.covers` and `quote.deductiblePct` are optional and come from `GET /insurance/products`. The server adds what a cover includes. One that is not offered for the crop and its sowing is 400 `INSURANCE_COVER_NOT_OFFERED`.",
         "tags": [
           "Farm risk"
         ],
@@ -66836,7 +67134,7 @@
       "get": {
         "operationId": "listInsuranceProducts",
         "summary": "The insurance product catalogue and its tariffs",
-        "description": "For clients that cannot import the pricing engine. The web app does not need this — it imports the same constant the engine uses — so it exists for a SEPARATE codebase, where a compiled-in tariff is a second description of one thing.\n\nThat duplication is worse than most, because it is asymmetric: the SERVER recompute is what gets stored and emailed, so a stale local tariff shows the farmer one figure and the operator another, with nothing on either side saying so. Fetch this rather than hardcoding `tariffBp`.\n\n`engineVersion` is the rounding rules the tariffs belong to. Do not send it anywhere — compare it, so a preview built against version N notices the server has moved to N+1.\n\nLanguage is DECLARED, not negotiated: pass `?locale=bg` (or rely on the `NEXT_LOCALE` cookie). `Accept-Language` is deliberately ignored — a device set to English-language/Bulgarian-region would otherwise pull English product names onto an entirely Bulgarian screen. Absent both, the answer is English, so a client that wants Bulgarian must say so.\n\nThe labels here are the SOURCE for native clients; where five of them overlap a client's own commodity names, that equality is intentional — change `insurance.products.<key>.name` in `messages/` and both follow.",
+        "description": "For clients that cannot import the pricing engine. The web app does not need this — it imports the same constant the engine uses — so it exists for a SEPARATE codebase, where a compiled-in tariff is a second description of one thing.\n\nThat duplication is worse than most, because it is asymmetric: the SERVER recompute is what gets stored and emailed, so a stale local tariff shows the farmer one figure and the operator another, with nothing on either side saying so. Fetch this rather than hardcoding `tariffBp`.\n\n`engineVersion` is the rounding rules the tariffs belong to. Do not send it anywhere — compare it, so a preview built against version N notices the server has moved to N+1.\n\nLanguage is DECLARED, not negotiated: pass `?locale=bg` (or rely on the `NEXT_LOCALE` cookie). `Accept-Language` is deliberately ignored — a device set to English-language/Bulgarian-region would otherwise pull English product names onto an entirely Bulgarian screen. Absent both, the answer is English, so a client that wants Bulgarian must say so.\n\nThe labels here are the SOURCE for native clients; where five of them overlap a client's own commodity names, that equality is intentional — change `insurance.products.<key>.name` in `messages/` and both follow.\n\nOffer the products of kind `crop`, by group. A `peril` is still accepted from an older app and is not a thing the insurer sells by itself: hail is in every policy and the other risks are `seasons[].covers` of a crop.",
         "tags": [
           "Farm risk"
         ],

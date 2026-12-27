@@ -114,6 +114,16 @@ describe('insurance and offers', () => {
         expect(proposal?.draft).toMatchObject({ chosenParcel: { id: 'p1' }, productKey: expect.any(String) });
     });
 
+    it('a risk that was said goes on the crop of the field, or is asked about', async () => {
+        const { proposal } = await ask('propose_insurance_request', { blockName: 'Север', parcelNumber: '1', covers: ['storm'] });
+        expect(proposal?.draft).toMatchObject({ productKey: expect.any(String), covers: ['storm'] });
+        const dry = await ask('propose_insurance_request', {
+            blockName: 'Север', parcelNumber: '1', productKey: 'sunflower', covers: ['drought'],
+        });
+        expect(dry.proposal).toBeNull();
+        expect(dry.content).toMatch(/hail always/);
+    });
+
     it('a field that is not there is asked about', async () => {
         const out = await ask('propose_insurance_request', { parcelNumber: '99', message: 'Колко струва?' });
         expect(out.proposal).toBeNull();

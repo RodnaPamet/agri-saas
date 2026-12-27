@@ -1635,6 +1635,7 @@ describe('#1918 batch 13 — the last fourteen, and the backlog reaches zero', (
         ['ACCOUNT_ALREADY_ERASED', 'This account has already been erased.'],
         ['ACCOUNT_HAS_NO_EMAIL', 'Your account has no email address.'],
         ['IMPORT_JOB_NOT_FOUND', 'No such import job.'],
+        ['INSURANCE_COVER_NOT_OFFERED', 'This risk cannot be insured for this crop.'],
         ['INSURANCE_PRODUCT_UNKNOWN', 'Unknown insurance product.'],
         ['INSURANCE_QUOTE_INVALID', 'That quote cannot be calculated.'],
         ['INVALID_ASSET', 'Asset not found or belongs to a different tenant'],
@@ -1648,7 +1649,7 @@ describe('#1918 batch 13 — the last fourteen, and the backlog reaches zero', (
 
     it('ranges over the batch — the denominator', () => {
         console.log(`[refusal-bg] batch 13 added ${BATCH_13.length} entries; backlog now 0, 5 deliberate`);
-        expect(BATCH_13.length).toBe(12);
+        expect(BATCH_13.length).toBe(13);
     });
 
     it.each(BATCH_13.map(([c, e, pr]) => [c, e, pr] as const))(

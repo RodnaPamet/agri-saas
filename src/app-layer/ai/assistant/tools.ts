@@ -71,7 +71,8 @@ import { enumLabel } from '@/lib/assistant/enum-labels';
 import { PAGE_FORMS, type PageFormName } from '@/lib/assistant/page-forms';
 import { ASSISTANT_SCREENS, type AssistantScreen } from '@/lib/assistant/screens';
 import { translateFor } from '@/lib/i18n/server-messages';
-import { INSURANCE_PRODUCT_KEYS } from '@/lib/insurance/products';
+import { INSURANCE_COVER_KEYS } from '@/lib/insurance/cover';
+import { INSURED_CROP_KEYS } from '@/lib/insurance/products';
 import { farmToday } from '@/lib/calendar-day-key';
 import { LUNAR_TIME_ZONE, lunarRange } from '@/lib/lunar/lunar-day';
 import { CROP_GROUPS, recommendationKey } from '@/lib/lunar/rules';
@@ -2810,8 +2811,15 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                     ...ONE_PARCEL_PROPERTIES,
                     productKey: {
                         type: 'string',
-                        enum: [...INSURANCE_PRODUCT_KEYS],
-                        description: 'A crop, or the one danger to insure against. Leave out when not said.',
+                        enum: [...INSURED_CROP_KEYS],
+                        description: 'The crop. Leave out when not said: the parcel\'s own is used.',
+                    },
+                    covers: {
+                        type: 'array',
+                        items: { type: 'string', enum: [...INSURANCE_COVER_KEYS] },
+                        description:
+                            'The risks said besides hail, which is always covered. `frost` is a killed crop sown '
+                            + 'again, `lateFrost` a frost in April or May, `resowing` the package for sowing again.',
                     },
                     areaDca: { type: 'number', description: 'Decares, only when less than the whole parcel. Hectares times 10.' },
                     sumInsured: { type: 'number', description: 'The sum insured in EUR, only when said.' },

@@ -100,6 +100,10 @@ export interface InsuranceLeadPayload {
         areaScope?: 'parcel' | 'crop-at-location' | 'custom';
         /** Only set for 'crop-at-location'. */
         coveredParcelCount?: number;
+        /** Absent on a request that did not choose them. */
+        season?: 'autumn' | 'spring';
+        covers?: readonly string[];
+        deductiblePct?: number;
     } | null;
 }
 
@@ -329,10 +333,29 @@ export async function buildInsuranceLeadEmail(
                       .map((c) => formatCents(c, sym, locale))
                       .join(', ')}`;
 
+        const chosen: string[] = [];
+        if (quote.season) {
+            const seasonLabel = await t('seasonLabel');
+            const season = await translateFor(locale, `insurance.seasons.${quote.season}`);
+            chosen.push(`${seasonLabel}: ${season}`);
+        }
+        if (quote.covers) {
+            const names = await Promise.all(
+                ['hail', ...quote.covers].map((key) => translateFor(locale, `insurance.covers.${key}.name`)),
+            );
+            const coversLabel = await t('coversLabel');
+            chosen.push(`${coversLabel}: ${names.join('; ')}`);
+        }
+        if (quote.deductiblePct !== undefined) {
+            const deductibleLabel = await t('deductibleLabel');
+            chosen.push(`${deductibleLabel}: ${quote.deductiblePct}%`);
+        }
+
         quoteBlock = {
             label: quoteLabel,
             lines: [
                 `${productLabel}: ${productName}`,
+                ...chosen,
                 `${areaLabel}: ${areaText}`,
                 `${sumInsuredLabel}: ${formatCents(quote.sumInsuredCents, sym, locale)}`,
                 `${tariffLabel}: ${formatDecimal(quote.tariffBp / 100, locale)} %`,

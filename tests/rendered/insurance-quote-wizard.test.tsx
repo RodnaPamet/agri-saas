@@ -60,6 +60,7 @@ const enMessages = readCatalogue('en');
 const ASK = enMessages.ag.risk.ask;
 const QUOTE = enMessages.ag.risk.quote;
 const PRODUCTS = enMessages.insurance.products;
+const COVERS = enMessages.insurance.covers;
 const RISK = { overall: 'MEDIUM', ndvi: 0.42, ndmi: 0.31 };
 
 type Overrides = Partial<{
@@ -97,15 +98,34 @@ const sumInput = () => el('insurance-quote-sum') as HTMLInputElement;
 const nextBtn = () => screen.getByTestId('wizard-next');
 const finishBtn = () => screen.getByTestId('wizard-finish');
 
-/** Open the calculator and walk to step 2. */
-async function openToCover(overrides: Overrides = {}) {
+/** Open the calculator and walk to the risks. */
+async function openToRisks(overrides: Overrides = {}) {
     const m = mount(overrides);
     await userEvent.click(screen.getByRole('button', { name: ASK.open }));
     await screen.findByText(QUOTE.step1Title);
     await userEvent.click(nextBtn());
+    await screen.findByText(QUOTE.riskTitle);
+    return m;
+}
+
+/** …and on to the area and the sum. */
+async function openToCover(overrides: Overrides = {}) {
+    const m = await openToRisks(overrides);
+    await userEvent.click(nextBtn());
     await screen.findByText(QUOTE.step2Title);
     return m;
 }
+
+const cropField = () => el('insurance-quote-product');
+async function pickCrop(name: string) {
+    await userEvent.click(cropField());
+    await userEvent.click(await screen.findByRole('option', { name }));
+}
+const cover = (key: string) => el(`insurance-quote-cover-${key}`);
+const ticked = () =>
+    Array.from(document.querySelectorAll('[id^="insurance-quote-cover-"][data-state="checked"]')).map((n) =>
+        n.id.replace('insurance-quote-cover-', ''),
+    );
 
 beforeEach(() => {
     online = true;
@@ -119,7 +139,7 @@ afterEach(() => {
     jest.clearAllMocks();
 });
 
-describe('step 1 — the product', () => {
+describe('step 1 — the crop', () => {
     it('opens on step 1 in ONE click, with the crop preselected', async () => {
         mount();
         await userEvent.click(screen.getByRole('button', { name: ASK.open }));
@@ -127,7 +147,7 @@ describe('step 1 — the product', () => {
         expect(await screen.findByText(QUOTE.step1Title)).toBeInTheDocument();
         // "Winter Wheat" is free text from seed data — normalisation is what
         // makes this preselect work at all.
-        expect(el('insurance-quote-product-wheat')).toHaveAttribute('data-state', 'checked');
+        expect(cropField()).toHaveTextContent(PRODUCTS.wheat.name);
         // …and Next is therefore already available.
         expect(nextBtn()).toBeEnabled();
     });
@@ -137,27 +157,106 @@ describe('step 1 — the product', () => {
         await userEvent.click(screen.getByRole('button', { name: ASK.open }));
         await screen.findByText(QUOTE.step1Title);
 
-        expect(el('insurance-quote-product-wheat')).toHaveAttribute('data-state', 'unchecked');
+        expect(cropField()).toHaveTextContent(QUOTE.cropPlaceholder);
         expect(nextBtn()).toBeDisabled();
 
-        await userEvent.click(el('insurance-quote-product-barley'));
+        await pickCrop(PRODUCTS.barley.name);
         await waitFor(() => expect(nextBtn()).toBeEnabled());
     });
 
-    it('swaps the product list when the cover type changes', async () => {
+    it('offers crops only: a danger is not a thing the insurer sells by itself', async () => {
         mount({ cropType: null });
         await userEvent.click(screen.getByRole('button', { name: ASK.open }));
         await screen.findByText(QUOTE.step1Title);
+        await userEvent.click(cropField());
 
-        expect(screen.getByText(PRODUCTS.wheat.name)).toBeInTheDocument();
-        await userEvent.click(el('insurance-quote-kind-peril'));
+        expect(await screen.findByRole('option', { name: PRODUCTS.potatoes.name })).toBeInTheDocument();
+        expect(screen.queryByRole('option', { name: PRODUCTS.drought.name })).not.toBeInTheDocument();
+        expect(screen.queryByRole('option', { name: PRODUCTS.hail.name })).not.toBeInTheDocument();
+    });
 
-        expect(await screen.findByText(PRODUCTS.hail.name)).toBeInTheDocument();
-        expect(screen.queryByText(PRODUCTS.wheat.name)).not.toBeInTheDocument();
+    it('asks when it is sown only where the insurer takes both', async () => {
+        mount();
+        await userEvent.click(screen.getByRole('button', { name: ASK.open }));
+        await screen.findByText(QUOTE.step1Title);
+        // «Winter Wheat» says it itself.
+        expect(el('insurance-quote-season-autumn')).toHaveAttribute('aria-checked', 'true');
+
+        await pickCrop(PRODUCTS.sunflower.name);
+        await waitFor(() => expect(el('insurance-quote-season-autumn')).toBeNull());
+    });
+
+    it('says that the whole crop is insured, and links the insurer\'s own pages', async () => {
+        mount();
+        await userEvent.click(screen.getByRole('button', { name: ASK.open }));
+        await screen.findByText(QUOTE.step1Title);
+        expect(screen.getByText(QUOTE.wholeCropNote)).toBeInTheDocument();
+
+        const about = enMessages.insurance.title;
+        await userEvent.click(screen.getByRole('button', { name: new RegExp(about) }));
+        const link = await screen.findByRole('link', { name: enMessages.insurance.documents.conditions });
+        expect(link).toHaveAttribute('href', expect.stringMatching(/^https:\/\//));
     });
 });
 
-describe('step 2 — cover and the live premium', () => {
+describe('the risks', () => {
+    it('hail is in every request and cannot be taken out', async () => {
+        await openToRisks();
+        expect(cover('hail')).toBeDisabled();
+        expect(ticked()).toEqual(['hail']);
+    });
+
+    it('winter wheat: both frosts go together, and taking one out takes both', async () => {
+        await openToRisks();
+        expect(screen.queryByText(COVERS.drought.name)).not.toBeInTheDocument();
+
+        await userEvent.click(cover('lateFrost'));
+        expect(ticked()).toEqual(['hail', 'frost', 'lateFrost']);
+        await userEvent.click(cover('frost'));
+        expect(ticked()).toEqual(['hail']);
+    });
+
+    it('grain maize: drought brings the storm and the fire, and there is no late frost', async () => {
+        await openToRisks({ cropType: 'maize' });
+        expect(screen.queryByText(COVERS.lateFrost.name)).not.toBeInTheDocument();
+        await userEvent.click(cover('drought'));
+        expect(ticked()).toEqual(['hail', 'fire', 'storm', 'drought']);
+    });
+
+    it('sends what was chosen', async () => {
+        await openToRisks();
+        await userEvent.click(cover('frost'));
+        await userEvent.click(el('insurance-quote-deductible-10'));
+        await userEvent.click(nextBtn());
+        await screen.findByText(QUOTE.step2Title);
+        await userEvent.type(sumInput(), '100 000');
+        await waitFor(() => expect(nextBtn()).toBeEnabled());
+        await userEvent.click(nextBtn());
+        await screen.findByText(QUOTE.step3Title);
+        await userEvent.click(finishBtn());
+
+        await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(1));
+        expect(apiPost.mock.calls[0][1].quote).toMatchObject({
+            season: 'autumn',
+            covers: ['frost', 'lateFrost'],
+            deductiblePct: 10,
+        });
+    });
+
+    it('another crop drops the risks it cannot be insured against', async () => {
+        await openToRisks({ cropType: 'maize' });
+        await userEvent.click(cover('drought'));
+        await userEvent.click(screen.getByTestId('wizard-back'));
+        await screen.findByText(QUOTE.step1Title);
+        await pickCrop(PRODUCTS.sunflower.name);
+        await userEvent.click(nextBtn());
+        await screen.findByText(QUOTE.riskTitle);
+        expect(cover('drought')).toBeNull();
+        expect(ticked()).toEqual(['hail', 'fire', 'storm']);
+    });
+});
+
+describe('step 3 — area, sum and the live premium', () => {
     it('prefills the area in DECARES from hectares', async () => {
         await openToCover();
         // 100 ha is 1,000 dca. Hectares are converted on prefill and never shown.
@@ -206,7 +305,7 @@ describe('step 2 — cover and the live premium', () => {
     });
 });
 
-describe('step 3 — schedule, and sending', () => {
+describe('step 4 — schedule, and sending', () => {
     async function openToPayment(overrides = {}) {
         const m = await openToCover(overrides);
         await userEvent.type(sumInput(), '100 000');
@@ -242,6 +341,9 @@ describe('step 3 — schedule, and sending', () => {
                 areaDca: 1000,
                 sumInsuredCents: 10_000_000,
                 instalments: 1,
+                season: 'autumn',
+                covers: [],
+                deductiblePct: 0,
                 // The prefilled area was left alone, so the scope derives as
                 // 'parcel' and carries no parcel count (#1121).
                 areaScope: 'parcel',
@@ -289,7 +391,7 @@ describe('step 3 — schedule, and sending', () => {
         await openToPayment();
         await userEvent.click(finishBtn());
 
-        // Still on step 3, reason shown, inputs intact.
+        // Still on the last step, reason shown, inputs intact.
         expect(await screen.findByTestId('wizard-error')).toHaveTextContent('Network unreachable');
         expect(screen.getByText(QUOTE.step3Title)).toBeInTheDocument();
         const firstKey = apiPost.mock.calls[0][3].headers['Idempotency-Key'];
@@ -298,7 +400,7 @@ describe('step 3 — schedule, and sending', () => {
         await userEvent.click(finishBtn());
         await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(2));
 
-        // The four quote inputs are unchanged, so this is the SAME request —
+        // The quote inputs are unchanged, so this is the SAME request —
         // replaying it must return the original lead, not make a second one.
         expect(apiPost.mock.calls[1][3].headers['Idempotency-Key']).toBe(firstKey);
     });
@@ -384,19 +486,6 @@ describe('the crop-aggregate chip', () => {
         expect(chip()).toBeNull();
     });
 
-    it('is hidden for a peril product, which aggregates no crop', async () => {
-        const m = mount({ cropType: null, locationParcels: THREE_WHEAT });
-        await userEvent.click(screen.getByRole('button', { name: ASK.open }));
-        await screen.findByText(QUOTE.step1Title);
-        await userEvent.click(el('insurance-quote-kind-peril'));
-        await userEvent.click(await screen.findByText(PRODUCTS.hail.name));
-        await userEvent.click(nextBtn());
-        await screen.findByText(QUOTE.step2Title);
-
-        expect(chip()).toBeNull();
-        expect(m).toBeTruthy();
-    });
-
     it('is hidden when the aggregate equals this parcel\'s own area', async () => {
         // One other parcel, but of a different crop — so the wheat total is
         // just this parcel and the chip would offer what the field already has.
@@ -464,6 +553,8 @@ describe('on a desktop', () => {
         mount();
         await userEvent.click(screen.getByRole('button', { name: ASK.open }));
         await screen.findByText(QUOTE.step1Title);
+        await userEvent.click(nextBtn());
+        await screen.findByText(QUOTE.riskTitle);
         await userEvent.click(nextBtn());
         await screen.findByText(QUOTE.step2Title);
         await userEvent.type(sumInput(), '100 000');

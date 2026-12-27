@@ -8729,6 +8729,35 @@ exports[`API contract — per-schema snapshots schema: CreateInsuranceLeadReques
             "maize",
             "sunflower",
             "rapeseed",
+            "rye",
+            "triticale",
+            "oats",
+            "einkorn",
+            "spelt",
+            "emmer",
+            "sorghum",
+            "millet",
+            "amaranth",
+            "cerealMix",
+            "maizeSilage",
+            "maizeSeed",
+            "flax",
+            "poppy",
+            "milkThistle",
+            "mustard",
+            "oilRadish",
+            "peas",
+            "fieldBeans",
+            "vetch",
+            "lupin",
+            "soybean",
+            "chickpea",
+            "sugarBeet",
+            "fodderBeet",
+            "potatoes",
+            "oilPumpkin",
+            "horseradish",
+            "caraway",
             "drought",
             "hail",
             "frost"
@@ -8785,6 +8814,53 @@ exports[`API contract — per-schema snapshots schema: CreateInsuranceLeadReques
           "type": "integer",
           "exclusiveMinimum": 0,
           "maximum": 10000
+        },
+        "season": {
+          "type": "string",
+          "enum": [
+            "autumn",
+            "spring"
+          ],
+          "description": "When the crop is sown."
+        },
+        "covers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "fire",
+              "storm",
+              "frost",
+              "lateFrost",
+              "drought",
+              "resowing"
+            ]
+          },
+          "maxItems": 6,
+          "description": "The risks chosen besides hail, which is always covered."
+        },
+        "deductiblePct": {
+          "anyOf": [
+            {
+              "type": "number",
+              "enum": [
+                0
+              ]
+            },
+            {
+              "type": "number",
+              "enum": [
+                10
+              ]
+            },
+            {
+              "type": "number",
+              "enum": [
+                15
+              ]
+            }
+          ],
+          "description": "The part of the insured sum the farm carries itself, in percent."
         }
       },
       "required": [
@@ -17073,6 +17149,80 @@ exports[`API contract — per-schema snapshots schema: InsuranceCatalogue 1`] = 
           },
           "blurb": {
             "type": "string"
+          },
+          "group": {
+            "type": "string",
+            "description": "Absent on a peril."
+          },
+          "seasons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "enum": [
+                    "autumn",
+                    "spring"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "covers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "enum": [
+                          "fire",
+                          "storm",
+                          "frost",
+                          "lateFrost",
+                          "drought",
+                          "resowing"
+                        ]
+                      },
+                      "includes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "fire",
+                            "storm",
+                            "frost",
+                            "lateFrost",
+                            "drought",
+                            "resowing"
+                          ]
+                        },
+                        "description": "Taken together with these, always."
+                      },
+                      "lastDay": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "YYYY-MM-DD, the last day to ask for the next harvest. Null: a month before the harvest."
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "includes",
+                      "lastDay"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "covers"
+              ]
+            },
+            "description": "The usual sowing first. Absent on a peril."
           }
         },
         "required": [
@@ -17083,12 +17233,160 @@ exports[`API contract — per-schema snapshots schema: InsuranceCatalogue 1`] = 
           "blurb"
         ]
       }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ]
+      }
+    },
+    "always": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "text"
+      ],
+      "description": "Hail: in every policy, and not a choice."
+    },
+    "covers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "text"
+        ]
+      }
+    },
+    "deductibles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "pct": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pct",
+          "name",
+          "text"
+        ]
+      }
+    },
+    "about": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "facts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "title",
+              "text"
+            ]
+          }
+        },
+        "documents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "title",
+              "url"
+            ]
+          }
+        }
+      },
+      "required": [
+        "title",
+        "source",
+        "facts",
+        "documents"
+      ]
     }
   },
   "required": [
     "engineVersion",
     "currencySymbol",
-    "products"
+    "products",
+    "groups",
+    "always",
+    "covers",
+    "deductibles",
+    "about"
   ]
 }"
 `;

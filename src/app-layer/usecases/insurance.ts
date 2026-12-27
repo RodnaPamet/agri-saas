@@ -19,11 +19,24 @@ import { sanitizePlainText } from '@/lib/security/sanitize';
 import { isUniqueViolation } from '@/lib/errors/prisma';
 import { codedBadRequest } from '@/lib/errors/types';
 import {
+    coversFor,
+    DEDUCTIBLES,
     getProduct,
+    INSURANCE_COVER_KEYS,
     INSURANCE_ENGINE_VERSION,
+    INSURANCE_FACTS,
+    INSURANCE_GROUPS,
     INSURANCE_PRODUCTS,
+    INSURER_DOCUMENTS,
+    lastDayFor,
     quotePremium,
+    withIncluded,
+    type DeductiblePct,
+    type InsuranceCoverKey,
+    type InsuranceProduct,
+    type InsuranceSeason,
 } from '@/lib/insurance';
+import { farmToday } from '@/lib/calendar-day-key';
 import { translateFor } from '@/lib/i18n/server-messages';
 import type { Locale } from '@/lib/i18n/locales';
 import { logger } from '@/lib/observability/logger';
@@ -128,6 +141,11 @@ export interface InsuranceQuoteSnapshot {
     areaScope: 'parcel' | 'crop-at-location' | 'custom';
     /** Only set for 'crop-at-location'; the operator email reads it. */
     coveredParcelCount?: number;
+    /** The next three are absent on a request that did not say them. */
+    season?: InsuranceSeason;
+    /** Besides hail, with everything they bring along. */
+    covers?: InsuranceCoverKey[];
+    deductiblePct?: DeductiblePct;
     computedAt: string;
 }
 
@@ -149,6 +167,29 @@ export interface InsuranceProductView {
     tariffBp: number;
     name: string;
     blurb: string;
+    /** Absent on a peril, which no form should offer any more. */
+    group?: string;
+    /** The usual one first. */
+    seasons?: InsuranceSeasonView[];
+}
+
+export interface InsuranceSeasonView {
+    key: InsuranceSeason;
+    name: string;
+    /** Besides hail. */
+    covers: {
+        key: InsuranceCoverKey;
+        /** Taken together with these, always. */
+        includes: InsuranceCoverKey[];
+        /** The last day to ask, for the next harvest. Null: a month before the harvest. */
+        lastDay: string | null;
+    }[];
+}
+
+interface Named {
+    key: string;
+    name: string;
+    text: string;
 }
 
 export interface InsuranceCatalogue {
@@ -162,6 +203,19 @@ export interface InsuranceCatalogue {
     /** The tenant's display symbol, so a client need not fetch it separately. */
     currencySymbol: string;
     products: InsuranceProductView[];
+    /** The crops' groups, in the order to show them. */
+    groups: { key: string; name: string }[];
+    /** Hail: in every policy, and not a choice. */
+    always: Named;
+    covers: Named[];
+    deductibles: { pct: DeductiblePct; name: string; text: string }[];
+    /** «За застраховката»: what to know before asking. */
+    about: {
+        title: string;
+        source: string;
+        facts: { key: string; title: string; text: string }[];
+        documents: { key: string; title: string; url: string }[];
+    };
 }
 
 /**
@@ -204,6 +258,24 @@ export async function listInsuranceProducts(
         currencySymbolFor(db, ctx.tenantId),
     );
 
+    const t = (key: string) => translateFor(locale, `insurance.${key}`);
+    const cover = async (key: string): Promise<Named> => ({
+        key,
+        name: await t(`covers.${key}.name`),
+        text: await t(`covers.${key}.blurb`),
+    });
+    const today = farmToday();
+    const seasonNames = { autumn: await t('seasons.autumn'), spring: await t('seasons.spring') };
+    const seasonOf = (product: InsuranceProduct, season: InsuranceSeason): InsuranceSeasonView => ({
+        key: season,
+        name: seasonNames[season],
+        covers: coversFor(product, season).map((rule, _, rules) => ({
+            key: rule.key,
+            includes: [...rule.includes],
+            lastDay: lastDayFor(rules, rule.key, season, today),
+        })),
+    });
+
     const products = await Promise.all(
         INSURANCE_PRODUCTS.map(async (product): Promise<InsuranceProductView> => ({
             key: product.key,
@@ -212,10 +284,69 @@ export async function listInsuranceProducts(
             tariffBp: product.tariffBp,
             name: await translateFor(locale, `insurance.products.${product.key}.name`),
             blurb: await translateFor(locale, `insurance.products.${product.key}.blurb`),
+            ...(product.group ? { group: product.group } : {}),
+            ...(product.seasons ? { seasons: product.seasons.map((season) => seasonOf(product, season)) } : {}),
         })),
     );
 
-    return { engineVersion: INSURANCE_ENGINE_VERSION, currencySymbol, products };
+    return {
+        engineVersion: INSURANCE_ENGINE_VERSION,
+        currencySymbol,
+        products,
+        groups: await Promise.all(
+            INSURANCE_GROUPS.map(async (key) => ({ key, name: await t(`groups.${key}`) })),
+        ),
+        always: await cover('hail'),
+        covers: await Promise.all(INSURANCE_COVER_KEYS.map(cover)),
+        deductibles: await Promise.all(
+            DEDUCTIBLES.map(async (pct) => ({
+                pct,
+                name: await t(`deductibles.p${pct}.name`),
+                text: await t(`deductibles.p${pct}.text`),
+            })),
+        ),
+        about: {
+            title: await t('title'),
+            source: await t('source'),
+            facts: await Promise.all(
+                INSURANCE_FACTS.map(async (key) => ({
+                    key,
+                    title: await t(`facts.${key}.title`),
+                    text: await t(`facts.${key}.text`),
+                })),
+            ),
+            documents: await Promise.all(
+                INSURER_DOCUMENTS.map(async ({ key, url }) => ({ key, title: await t(`documents.${key}`), url })),
+            ),
+        },
+    };
+}
+
+type ChosenCover = Pick<InsuranceQuoteSnapshot, 'season' | 'covers' | 'deductiblePct'>;
+
+/**
+ * The risks as they will be insured: with what goes only together filled in,
+ * and refused when the insurer does not offer one for this crop and sowing.
+ */
+function chosenCover(
+    product: InsuranceProduct,
+    quote: NonNullable<CreateInsuranceLeadInput['quote']>,
+): ChosenCover {
+    const { season: said, covers, deductiblePct } = quote;
+    if (said === undefined && covers === undefined && deductiblePct === undefined) return {};
+    const season = said ?? product.seasons?.[0];
+    const rules = season && product.seasons?.includes(season) ? coversFor(product, season) : null;
+    if (!season || !rules || covers?.some((key) => !rules.some((rule) => rule.key === key))) {
+        throw codedBadRequest('INSURANCE_COVER_NOT_OFFERED', 'This risk cannot be insured for this crop.', {
+            productKey: product.key,
+            season: season ?? '',
+        });
+    }
+    return {
+        season,
+        covers: withIncluded(rules, covers ?? []),
+        ...(deductiblePct === undefined ? {} : { deductiblePct }),
+    };
 }
 
 /**
@@ -267,6 +398,7 @@ function buildQuoteSnapshot(
         ...(quote.coveredParcelCount !== undefined
             ? { coveredParcelCount: quote.coveredParcelCount }
             : {}),
+        ...chosenCover(product, quote),
         currencySymbol,
         computedAt: new Date().toISOString(),
     };
