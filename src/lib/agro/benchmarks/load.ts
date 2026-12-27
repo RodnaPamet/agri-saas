@@ -46,6 +46,10 @@ export function validateBenchmarks(input: unknown): BenchmarksDataset {
     const schemes = new Set<string>();
     for (const r of data.supportRates) {
         check(`rate ${r.scheme}`, r.cite.source);
+        if (r.landCite) check(`rate ${r.scheme} land`, r.landCite.source);
+        else if (r.minHa !== undefined || r.minParcelHa !== undefined) {
+            throw new Error(`agro-benchmarks: ${r.scheme} has a minimum area and no citation for it`);
+        }
         if (schemes.has(r.scheme)) {
             throw new Error(`agro-benchmarks: support scheme ${r.scheme} is listed twice`);
         }

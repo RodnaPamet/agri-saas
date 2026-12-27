@@ -5241,6 +5241,7 @@
             "supportBasis": "{area} dca at {rate} per dca, Ministry of Agriculture ({year}).",
             "supportBasisConverted": "{area} dca at {rate} per dca, Ministry of Agriculture ({year}), converted to euro.",
             "supportShared": "The first 300 dca are for the whole farm, and the crops share them by area.",
+            "supportSmallParcels": "Without {area} dca in parcels under 1 dca.",
             "supportEstimate": "An estimate, by the area of your boundaries. Not in the value or the margin."
         },
         "nav": {

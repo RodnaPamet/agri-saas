@@ -1502,6 +1502,41 @@ exports[`API contract — per-schema snapshots schema: AgroBenchmarks 1`] = `
             "example": 600,
             "description": "Not paid to a holding larger than this. Absent: no limit."
           },
+          "minHa": {
+            "type": "number",
+            "example": 0.5,
+            "description": "Not paid below this much eligible land: the farm's, or for a coupled rate all the crops it names together. Absent: no minimum stated."
+          },
+          "minParcelHa": {
+            "type": "number",
+            "example": 0.1,
+            "description": "A smaller parcel is not eligible. Absent: no minimum stated."
+          },
+          "landCite": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "page": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "point": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "description": "What sets \`minHa\` and \`minParcelHa\`."
+          },
           "cite": {
             "type": "object",
             "properties": {
@@ -6527,6 +6562,12 @@ exports[`API contract — per-schema snapshots schema: CalculatorSupport 1`] = `
                 "areaDca": {
                   "type": "number"
                 },
+                "shared": {
+                  "type": "boolean"
+                },
+                "smallParcelsDca": {
+                  "type": "number"
+                },
                 "perDaEurCents": {
                   "type": "integer"
                 },
@@ -6557,6 +6598,8 @@ exports[`API contract — per-schema snapshots schema: CalculatorSupport 1`] = `
                 "campaign",
                 "amount",
                 "areaDca",
+                "shared",
+                "smallParcelsDca",
                 "perDaEurCents",
                 "converted",
                 "note"

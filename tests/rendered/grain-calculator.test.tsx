@@ -2063,8 +2063,8 @@ describe('the farm block carries per-decare figures (#2249)', () => {
 describe('GrainCalculator — the subsidies on a crop’s land', () => {
     const support = farmSupport(
         [
-            { commodity: 'wheat', areaHa: 60 },
-            { commodity: 'maize', areaHa: 40 },
+            { commodity: 'wheat', parcelsHa: [60] },
+            { commodity: 'maize', parcelsHa: [40] },
         ],
         100,
     );
@@ -2087,6 +2087,15 @@ describe('GrainCalculator — the subsidies on a crop’s land', () => {
         // 180 of its 600 decares, so the line says why.
         expect(screen.getAllByText(new RegExp(COPY.supportShared))).toHaveLength(1);
         expect(screen.getByText(/180 dca at 12\.07 EUR per dca/)).toBeVisible();
+    });
+
+    it('says small parcels were left out, and not that the 300 decares are shared', () => {
+        setViewport('mobile');
+        const small = farmSupport([{ commodity: 'wheat', parcelsHa: [10, 0.05] }], 10.05);
+        renderPage(data({ rows: [wheatRow({ occupiedAreaHa: 10.05 })], support: small }));
+        fireEvent.click(screen.getByRole('button', { name: new RegExp(COPY.supportLabel) }));
+        expect(screen.getAllByText(/Without 0\.5 dca in parcels under 1 dca\./)).toHaveLength(2);
+        expect(screen.queryByText(new RegExp(COPY.supportShared))).not.toBeInTheDocument();
     });
 
     it('is absent for a crop the server gave none', () => {

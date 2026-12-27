@@ -226,12 +226,9 @@ function StockUseLine({
 export function CropSupportLine({
     support,
     currency,
-    landDca,
 }: {
     support: CalculatorData['support']['crops'][number];
     currency: string;
-    /** The crop's land. A payment for less of it says why. */
-    landDca: number;
 }) {
     const tc = useTranslations('grain.calculator');
     const { formatDecimal } = useNumberFormat();
@@ -263,7 +260,9 @@ export function CropSupportLine({
                                         year: String(line.campaign),
                                     })}{' '}
                                     {line.note?.bg && <span lang="bg">{line.note.bg}</span>}{' '}
-                                    {line.areaDca < landDca - 0.01 && tc('supportShared')}
+                                    {line.shared && tc('supportShared')}{' '}
+                                    {line.smallParcelsDca > 0 &&
+                                        tc('supportSmallParcels', { area: formatDecimal(line.smallParcelsDca, 2) })}
                                 </p>
                             </div>
                         ))}
