@@ -16,11 +16,69 @@
  * session is refused everywhere else by design — so the gate predicates are
  * asserted directly rather than trusted to a path convention.
  */
+const mockAuth = jest.fn();
+const mockFindUnique = jest.fn();
+jest.mock('@/auth', () => ({ auth: () => mockAuth() }));
+jest.mock('@/lib/auth/suspension', () => ({ isAccountSuspended: async () => true }));
+jest.mock('@/lib/prisma', () => ({
+    __esModule: true,
+    default: { user: { findUnique: (...a: unknown[]) => mockFindUnique(...a) } },
+}));
+// Nothing is retired today, so the first draft is retired here, as after the launch move.
+jest.mock('@/lib/legal/terms', () => {
+    const actual = jest.requireActual('@/lib/legal/terms');
+    return { ...actual, isTermsChange: (row: unknown) => actual.isTermsChange(row, ['2026-10-07-draft']) };
+});
+
 import { TERMS_VERSION } from '@/lib/legal/terms';
 import { isTermsAllowedPath, isPublicPath } from '@/lib/auth/guard';
 import { NextRequest } from 'next/server';
 
 const PATH = '/api/auth/terms';
+
+async function read(): Promise<{ status: number; body: { version: string; url: string; changed: boolean } }> {
+    const { GET } = await import('@/app/api/auth/terms/route');
+    const res = await GET(new NextRequest('http://localhost' + PATH) as never, {} as never);
+    return { status: res.status, body: await res.json() };
+}
+
+beforeEach(() => {
+    mockAuth.mockReset().mockResolvedValue(null);
+    mockFindUnique.mockReset();
+});
+
+/** agrent-ios#904: why the terms are asked for again. */
+describe('GET /api/auth/terms says whether the terms changed for the caller', () => {
+    const signedIn = (acceptedTermsAt: Date | null, acceptedTermsVersion: string | null) => {
+        mockAuth.mockResolvedValue({ user: { id: 'u1' } });
+        mockFindUnique.mockResolvedValue({ acceptedTermsAt, acceptedTermsVersion });
+    };
+    const day = new Date('2026-11-01T00:00:00Z');
+
+    // The caller is suspended in every case here, and is answered all the same.
+    it.each([
+        ['accepted a retired version', () => signedIn(day, '2026-10-07-draft'), true],
+        ['accepted before versions were kept', () => signedIn(day, null), true],
+        ['accepted the current one', () => signedIn(day, TERMS_VERSION), false],
+        ['never accepted', () => signedIn(null, null), false],
+    ])('%s', async (_who, given, changed) => {
+        given();
+        expect(await read()).toEqual({ status: 200, body: { version: TERMS_VERSION, url: '/terms', changed } });
+    });
+
+    it('an anonymous reader and a session that cannot be read still get the version', async () => {
+        expect((await read()).body).toMatchObject({ version: TERMS_VERSION, changed: false });
+        expect(mockFindUnique).not.toHaveBeenCalled();
+        mockAuth.mockRejectedValue(new Error('broken token'));
+        expect(await read()).toMatchObject({ status: 200, body: { version: TERMS_VERSION, changed: false } });
+    });
+
+    it('a failed read says nothing of a change', async () => {
+        mockAuth.mockResolvedValue({ user: { id: 'u1' } });
+        mockFindUnique.mockRejectedValue(new Error('db down'));
+        expect(await read()).toMatchObject({ status: 200, body: { changed: false } });
+    });
+});
 
 describe('GET /api/auth/terms', () => {
     it('serves the same constant the acceptance gate compares against', async () => {
