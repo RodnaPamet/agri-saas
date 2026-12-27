@@ -35,16 +35,12 @@
  * capability endpoint exists so that question has a current answer — a comment
  * repeating a nine-day-old probe is not one.
  *
- * ── NOTHING READS THE REGISTER, and that is the decision (2026-10-21) ────
+ * ── What reads the register ─────────────────────────────────────────────
  *
- * The crop × product suggestion this loader was built for was RETIRED by the
- * owner — asked directly, confirmed 2026-10-21 — who chose to keep the loader
- * and drop the suggestions. #2077 is closed as not planned.
- *
- * So this module is the only writer and there is no reader. Stated plainly
- * because "a register exists but nothing reads it" is the state a later reader
- * tries to be helpful about: if you are about to add that reader, the decision
- * is the thing to reopen, not the gap to close.
+ * One thing: `register-check.ts`, which warns of what in a spraying does not agree
+ * with it (#4037; owner, 2026-12-27: "Warnings only in an elegant way"). The crop ×
+ * product SUGGESTION this loader was built for was retired by the owner on
+ * 2026-10-21 and stays so: nothing here proposes a product or a dose.
  *
  * `describePppRegister` below is NOT that reader. It answers "what did I just
  * upload" for the operator who uploaded it, which is why it lives behind the
@@ -85,6 +81,8 @@ export const ENTRY_INSERT_CHUNK = 1000;
  * whose product names are paragraphs.
  */
 export const MAX_CELL_LENGTH = 300;
+/** The crop's cell of БАБХ's own export is prose by design. */
+export const MAX_CROP_PROSE_LENGTH = 6000;
 
 /** Most pests one row may list before the cell is more likely prose. */
 export const MAX_PESTS_PER_ENTRY = 60;
@@ -135,7 +133,7 @@ function dose(value: number | null): Prisma.Decimal | null {
 function assertPlausible(parsed: ParsedPppRegister): void {
     for (const e of parsed.entries) {
         const longest = Math.max(
-            e.crop.length,
+            parsed.cropIsProse && e.crop.length <= MAX_CROP_PROSE_LENGTH ? 0 : e.crop.length,
             e.productName.length,
             e.pppRegistrationNo?.length ?? 0,
             e.doseUnit?.length ?? 0,
@@ -194,6 +192,7 @@ export async function importPppRegister(
                     importedById: ctx.userId,
                     sourceName,
                     entryCount: parsed.entries.length,
+                    cropsKnown: parsed.entries.every((e) => Array.isArray(e.crops)),
                     // completedAt stays NULL until every entry is in. See the
                     // schema comment: this is what keeps a half-written import
                     // from becoming the live register.
@@ -207,6 +206,7 @@ export async function importPppRegister(
                     data: chunk.map((e) => ({
                         importId: created.id,
                         crop: e.crop,
+                        crops: e.crops ?? [],
                         productName: e.productName,
                         pppRegistrationNo: e.pppRegistrationNo,
                         pests: e.pests,

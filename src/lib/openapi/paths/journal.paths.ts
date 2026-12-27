@@ -9,6 +9,7 @@
  * 409 is a conflict to resolve rather than a success (#921/#922).
  */
 import { z } from '@/lib/openapi/zod';
+import { RegisterCheckQuerySchema } from '@/app-layer/schemas/register-check.schemas';
 import { WaitingPeriodQuerySchema } from '@/app-layer/schemas/waiting-period.schemas';
 import { RECORD_STOCK_STATUSES } from '@/lib/inventory/record-stock';
 import { TREATMENT_KINDS } from '@/lib/operations/treatment-kind';
@@ -695,7 +696,40 @@ const WaitingPeriodsSchema = z
     })
     .openapi('WaitingPeriods');
 
+const RegisterFindingSchema = z
+    .discriminatedUnion('code', [
+        z.object({ code: z.literal('NUMBER_NOT_FOUND'), number: z.string() }),
+        z.object({ code: z.literal('NOT_ACTIVE') }),
+        z.object({ code: z.literal('OTHER_CROPS'), crop: z.string(), crops: z.array(z.string()) }),
+        z.object({ code: z.enum(['DOSE_ABOVE', 'DOSE_BELOW']), limit: z.number(), unit: z.string() }),
+        z.object({ code: z.literal('PERIOD_SHORTER'), days: z.number().int() }),
+    ])
+    .openapi('RegisterFinding', { description: 'What does not agree. `limit` is in the unit that was sent. Crops are in Bulgarian, as the register names them.' });
+
+const RegisterCheckSchema = z
+    .object({
+        registerOf: z.string().nullable().openapi({ description: 'The day the register in use was taken over, `YYYY-MM-DD`: say it beside a finding. Null: nothing was checked.' }),
+        findings: z.array(RegisterFindingSchema),
+        unclear: z.array(z.enum(['PRODUCT', 'CROP', 'DOSE', 'PERIOD'])).openapi({ description: 'What the register does not say clearly. Say nothing of it on a form; it is not agreement.' }),
+    })
+    .openapi('RegisterCheck');
+
 export function registerJournalPaths(registry: OpenAPIRegistry): void {
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/journal/register-check',
+        operationId: 'checkSprayInRegister',
+        summary: 'What of a spraying does not agree with the БАБХ register',
+        description:
+            'A product of the farm (`itemId`) or one being typed (`product`, `number`), with the crop, the dose and the waiting period, '
+            + 'beside the register of authorised products. A WARNING for the last step before saving; no route refuses a treatment for it. '
+            + 'It never suggests a product or a dose. No findings is not a statement that all is in order: read `unclear` and `registerOf`.',
+        tags: ['Journal'],
+        params: TenantParams,
+        query: RegisterCheckQuerySchema,
+        success: { status: 200, description: 'The findings, with the day of the register.', schema: RegisterCheckSchema },
+    });
+
     op(registry, {
         method: 'get',
         path: '/api/t/{tenantSlug}/journal/waiting-period',

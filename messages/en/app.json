@@ -4087,6 +4087,16 @@
         "loadingLabel": "Loading issues"
     },
     "journal": {
+        "register": {
+            "title": "БАБХ register",
+            "NUMBER_NOT_FOUND": "No. {number} is not among the authorised products. Check the number.",
+            "NOT_ACTIVE": "The product’s authorisation is not active.",
+            "OTHER_CROPS": "The product is authorised for: {crops}. “{crop}” is not among them.",
+            "DOSE_ABOVE": "The highest authorised dose for this crop is {limit} {unit}.",
+            "DOSE_BELOW": "The lowest authorised dose for this crop is {limit} {unit}.",
+            "PERIOD_SHORTER": "The waiting period for this crop is {days, plural, one {# day} other {# days}}.",
+            "asOf": "By the register of {day}. The record can be saved as it is."
+        },
         "treatmentForm": {
             "back": "Back",
             "cancel": "Cancel",

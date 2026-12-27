@@ -4,6 +4,8 @@
  */
 const listParcelPlaceOptions = jest.fn<Promise<unknown[]>, unknown[]>();
 const assertModuleEnabled = jest.fn<Promise<void>, unknown[]>();
+const checkSprayInRegister = jest.fn();
+jest.mock('@/app-layer/usecases/register-check', () => ({ checkSprayInRegister: (...a: unknown[]) => checkSprayInRegister(...a) }));
 const unusualDose = jest.fn();
 jest.mock('@/app-layer/usecases/usual-dose', () => ({ unusualDose: (...a: unknown[]) => unusualDose(...a) }));
 jest.mock('@/app-layer/usecases/parcel', () => ({
@@ -145,6 +147,8 @@ describe('propose_treatment asks until the record is complete', () => {
     beforeEach(() => {
         unusualDose.mockReset();
         unusualDose.mockResolvedValue(null);
+        checkSprayInRegister.mockReset();
+        checkSprayInRegister.mockResolvedValue({ registerOf: null, findings: [], unclear: [] });
         listParcelPlaceOptions.mockReset();
         listParcelPlaceOptions.mockResolvedValue(FARM);
         assertModuleEnabled.mockReset();
@@ -227,6 +231,19 @@ describe('propose_treatment asks until the record is complete', () => {
         expect(right.proposal?.draft).toMatchObject({ doseValue: 200 });
         expect(right.proposal?.draft).not.toHaveProperty('doseConfirmed');
         expect(unusualDose).not.toHaveBeenCalled();
+    });
+
+    it('what does not agree with the register is said beside the prepared form, and stops nothing (#4037)', async () => {
+        const said = { kind: 'SPRAY', productName: 'Децис', doseValue: 90, doseUnit: 'мл/дка', occurredOn: '2026-11-16', crop: 'пшеница' };
+        const agreed = await runTool(ctx, 'propose_treatment', JSON.stringify(said), FULL_TOOL_ACCESS);
+        expect(JSON.parse(agreed.content)).not.toHaveProperty('registerWarnings');
+        expect(checkSprayInRegister).toHaveBeenCalledWith(ctx, { product: 'Децис', crop: 'Wheat', dose: 90, unit: 'мл/дка' });
+
+        const findings = [{ code: 'DOSE_ABOVE', limit: 50, unit: 'мл/дка' }];
+        checkSprayInRegister.mockResolvedValue({ registerOf: '2026-12-27', findings, unclear: [] });
+        const out = await runTool(ctx, 'propose_treatment', JSON.stringify(said), FULL_TOOL_ACCESS);
+        expect(out.proposal?.draft).toMatchObject({ doseValue: 90 });
+        expect(JSON.parse(out.content)).toMatchObject({ prepared: true, registerWarnings: findings, registerOf: '2026-12-27' });
     });
 
     it('a field spanning two crops is asked about — one record is one crop', async () => {
