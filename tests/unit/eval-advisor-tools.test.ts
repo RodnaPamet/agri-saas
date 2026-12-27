@@ -101,9 +101,11 @@ describe('two runs, paired by question', () => {
         expect(parseArm('default')).toEqual({});
         expect(parseArm('filter-off')).toEqual({ applicability: false });
         expect(parseArm('bonus-0.05')).toEqual({ languageBonus: 0.05 });
+        expect(parseArm('keyword-0.05')).toEqual({ keywordWeight: 0.05 });
+        expect(parseArm('weights-0.05-0.1')).toEqual({ keywordWeight: 0.05, languageBonus: 0.1 });
         expect(parseArm('prefix-none')).toEqual({ prefixLength: null });
         expect(parseArm('prefix-4')).toEqual({ prefixLength: 4 });
-        for (const bad of ['', 'bonus-x', 'bonus-2', 'prefix-0', 'other']) expect(() => parseArm(bad)).toThrow();
+        for (const bad of ['', 'bonus-x', 'bonus-2', 'keyword-2', 'weights-0.1', 'weights-2-0', 'prefix-0', 'other']) expect(() => parseArm(bad)).toThrow();
         const cases = [{ id: 'x', rank: 2 }, { id: 'y', rank: null }];
         expect([...passedOn(cases, 'at1').values()]).toEqual([false, false]);
         expect([...passedOn(cases, 'at3').values()]).toEqual([true, false]);

@@ -187,8 +187,14 @@ const DEFAULT_TOP_K = 6;
  * Score of a keyword hit holding EVERY term of the question (no vector
  * similarity available); a hit holding some of them scores that share of it.
  * The same amount bumps a vector hit the keyword branch also found.
+ *
+ * 0.05 since 2026-12-28 (#4039). It was 0.2, set by hand before e5, whose
+ * similarities lie so close together that the words outweighed the meaning.
+ * Chosen on the 44 reviewed questions and confirmed on the other 80: the right
+ * passage first in 68 of them, against 65. A sign and no proof (95% interval
+ * -0.01 to 0.10); it was in the first three either way.
  */
-const KEYWORD_SCORE = 0.2;
+const KEYWORD_SCORE = 0.05;
 /**
  * Keyword candidates read per call, as a multiple of `topK`. The database
  * already returns them best-first; the extra rows let the language bonus
@@ -211,9 +217,8 @@ const DEFAULT_LANGUAGE = 'bg';
  * similarities differ by less than it, so an authoritative passage in another
  * language stands above a Bulgarian one only when it is nearer by more than
  * 0.15 (`rag-applicability.test.ts` holds that line). e5 similarities sit in a
- * narrow band, so the bonus may decide more than intended; it was set before
- * e5 and the sweep that would settle it needs the embedding service
- * (`docs/runbooks/advisor-evaluation.md`).
+ * narrow band, so the bonus decides nearly always. Swept from 0 to 0.15 on
+ * 2026-12-28 (#4039): not one of the 144 questions changed, so it stayed.
  */
 const LANGUAGE_MATCH_BONUS = 0.15;
 

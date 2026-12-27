@@ -1,0 +1,51 @@
+{
+  "format": "advisor-eval-run/1",
+  "kind": "conflicts",
+  "startedAt": "2026-12-27T23:23:05.555Z",
+  "appRevision": "bfc1c3d6748c27a16f68ca8dd47752813dd614da",
+  "uncommittedChanges": true,
+  "embedding": {
+    "backend": "tei",
+    "model": "intfloat/multilingual-e5-base",
+    "revision": "d128750597153bb5987e10b1c3493a34e5a4502a",
+    "queryPrefix": "query: ",
+    "passagePrefix": "passage: "
+  },
+  "finishedAt": "2026-12-27T23:23:06.410Z",
+  "spend": null,
+  "results": [
+    {
+      "arm": "bonus-0.15",
+      "dataset": "language-conflict.json",
+      "reviewed": false,
+      "englishFirst": 0,
+      "pairs": 6,
+      "cases": [
+        {
+          "id": "wheat-moisture",
+          "englishFirst": false
+        },
+        {
+          "id": "maize-water",
+          "englishFirst": false
+        },
+        {
+          "id": "sunflower-rotation",
+          "englishFirst": false
+        },
+        {
+          "id": "barley-net-blotch",
+          "englishFirst": false
+        },
+        {
+          "id": "aphids",
+          "englishFirst": false
+        },
+        {
+          "id": "ndmi",
+          "englishFirst": false
+        }
+      ]
+    }
+  ]
+}

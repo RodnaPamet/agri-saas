@@ -29,6 +29,11 @@ for whom.
 - **Search** is by meaning and by words, on a self-hosted embedding service. If the service is slow or down, a question is
   answered by words alone. A passage tagged for another crop, growth stage or oblast, or from an article that is not
   published, is left out. `ai.keyword-only-retrieval` turns the search by meaning off within 30 seconds.
+- **Its two weights were measured on 28 December 2026** (#4039), by a rule written down before the run: chosen on the 44
+  questions, confirmed on the 80. A match in words counts 0.05 now and not 0.2. The right passage comes first in 42 of 44, 68 of
+  80 and 20 of 20 English questions, against 41, 65 and 19; it was among the first three before as well, so no change in answers
+  is claimed. The 80 won four and lost one (95% interval -0.01 to 0.10): a sign, no proof. The language weight changed nothing
+  between 0 and 0.15 and stays. By words alone, and with a farm's own articles, the figures are the same.
 - **Measuring.** `npm run eval:advisor` ([runbook](../runbooks/advisor-evaluation.md)). The CI tests hold the search by
   words to fixed floors over the real corpus. 124 reviewed Bulgarian questions exist, and 84 more are drafts: 44
   Bulgarian ones, 20 in English and 20 with no answer in the corpus. The 44 were written as a holdout and were run once,
@@ -239,7 +244,7 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   claim its sources do not carry: 40 and 71 supported, against 42 and 73) and agreement. So on answers five is
   ahead where recall@3 had four ahead by three questions; both are single runs over 44 passages. The owner
   kept five letters on 2026-12-19. That choice used the holdout, so the 80 questions stopped being one. The search's fixed
-  weights (0.2 for a keyword match, 0.15 for the question's language) were set by hand and tuned on nothing. See
+  weights (0.2 for a keyword match, 0.15 for the question's language) were set by hand and tuned on nothing until 28 December 2026. See
   `docs/implementation-notes/2026-12-18-answer-grading.md`.
   With vectors on (2026-12-22), prefix 5, the same scratch setup plus a scratch TEI serving production's e5 at its
   digest and revision, two runs, with a second keyword-only run beside them as the noise check. Answers passing all
