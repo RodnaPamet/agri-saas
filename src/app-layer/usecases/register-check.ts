@@ -8,9 +8,9 @@
  *
  * @module usecases/register-check
  */
-import { checkAgainstRegister, registrationNumber, type RegisterCheck } from '@/lib/agro/register-check';
+import { checkAgainstRegister, registrationNumber, type RegisterCheck, type SprayToCheck } from '@/lib/agro/register-check';
 import { dayKeyInTz, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
-import { runInTenantContext } from '@/lib/db-context';
+import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { codedNotFound } from '@/lib/errors/types';
 
 import { assertCanRead } from '../policies/common';
@@ -21,6 +21,43 @@ export interface SprayInRegister {
     registerOf: string | null;
     findings: RegisterCheck['findings'];
     unclear: RegisterCheck['unclear'];
+}
+
+interface Named {
+    productName: string;
+    pppRegistrationNo: string | null;
+}
+
+/**
+ * The newest complete import, with the uses of these products and of those whose
+ * names begin alike: `checkAgainstRegister` narrows them. Null: none was loaded.
+ */
+export async function registerFor(db: PrismaTx, products: readonly Named[]): Promise<{ of: string; check: (spray: SprayToCheck) => RegisterCheck } | null> {
+    const register = await db.pppRegisterImport.findFirst({
+        where: { completedAt: { not: null } },
+        orderBy: { importedAt: 'desc' },
+        select: { id: true, importedAt: true, cropsKnown: true },
+    });
+    if (!register) return null;
+    const OR = products.flatMap(({ productName, pppRegistrationNo }) => {
+        const number = registrationNumber(pppRegistrationNo);
+        const firstWord = productName.split(/[^\p{L}\p{N}]+/u).find((word) => word.length >= 3);
+        return [
+            ...(number ? [{ pppRegistrationNo: { contains: number } }] : []),
+            ...(firstWord ? [{ productName: { contains: firstWord, mode: 'insensitive' as const } }] : []),
+        ];
+    });
+    const rows = OR.length === 0 ? [] : await db.pppRegisterEntry.findMany({
+        where: { importId: register.id, OR },
+        // guardrail-allow: unbounded — the uses of the products asked about, and the few whose name starts alike.
+    });
+    const uses = rows.map((use) => ({
+        ...use,
+        crops: register.cropsKnown ? use.crops : null,
+        doseMin: use.doseMin === null ? null : Number(use.doseMin),
+        doseMax: use.doseMax === null ? null : Number(use.doseMax),
+    }));
+    return { of: dayKeyInTz(register.importedAt, FARM_TIME_ZONE), check: (spray) => checkAgainstRegister(spray, uses) };
 }
 
 export async function checkSprayInRegister(
@@ -34,42 +71,16 @@ export async function checkSprayInRegister(
             select: { name: true, pppRegistrationNo: true, category: true },
         });
         if (spray.itemId !== undefined && !item) throw codedNotFound('PRODUCT_NOT_FOUND', 'That product was not found.');
-        const register = await db.pppRegisterImport.findFirst({
-            where: { completedAt: { not: null } },
-            orderBy: { importedAt: 'desc' },
-            select: { id: true, importedAt: true, cropsKnown: true },
-        });
+        const product = { productName: item?.name ?? spray.product ?? '', pppRegistrationNo: item ? item.pppRegistrationNo : spray.number ?? null };
         // A fertiliser and a seed are not in it.
-        if (!register || (item && item.category !== 'PESTICIDE')) return { registerOf: null, findings: [], unclear: [] };
-
-        const productName = item?.name ?? spray.product ?? '';
-        const pppRegistrationNo = item ? item.pppRegistrationNo : spray.number ?? null;
-        const number = registrationNumber(pppRegistrationNo);
-        // Wider than the answer, which `checkAgainstRegister` narrows: names are written in many ways.
-        const firstWord = productName.split(/[^\p{L}\p{N}]+/u).find((word) => word.length >= 3);
-        const candidates = await db.pppRegisterEntry.findMany({
-            where: {
-                importId: register.id,
-                OR: [
-                    ...(number ? [{ pppRegistrationNo: { contains: number } }] : []),
-                    ...(firstWord ? [{ productName: { contains: firstWord, mode: 'insensitive' as const } }] : []),
-                ],
-            },
-            // guardrail-allow: unbounded — one product's uses, and the few whose name starts alike.
-        });
-        const check = checkAgainstRegister(
-            {
-                productName, pppRegistrationNo, crop: spray.crop ?? null, periodDays: spray.periodDays ?? null,
+        const register = item && item.category !== 'PESTICIDE' ? null : await registerFor(db, [product]);
+        if (!register) return { registerOf: null, findings: [], unclear: [] };
+        return {
+            registerOf: register.of,
+            ...register.check({
+                ...product, crop: spray.crop ?? null, periodDays: spray.periodDays ?? null,
                 dose: spray.dose !== undefined && spray.unit !== undefined ? { value: spray.dose, unit: spray.unit } : null,
-            },
-            number || firstWord ? candidates.map((use) => ({
-                ...use,
-                crops: register.cropsKnown ? use.crops : null,
-                doseMin: use.doseMin === null ? null : Number(use.doseMin),
-                doseMax: use.doseMax === null ? null : Number(use.doseMax),
-            })) : [],
-        );
-        return { registerOf: dayKeyInTz(register.importedAt, FARM_TIME_ZONE), ...check };
+            }),
+        };
     });
 }
-

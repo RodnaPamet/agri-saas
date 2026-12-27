@@ -2504,6 +2504,19 @@
         }
     },
     "ag": {
+        "conclusions": {
+            "title": "What follows from the records",
+            "why": "Why?",
+            "HARVEST_WAITS": "Harvest from {from}: the waiting period has not ended.",
+            "PLAN_TOO_EARLY": "The harvest planned for {planned} is before the waiting period ends. It is possible from {from}.",
+            "PERIOD_NOT_RECORDED": "It was sprayed, and no waiting period is recorded. Check the label.",
+            "NOT_IN_REGISTER": "A recorded spraying does not agree with the БАБХ register of {day}.",
+            "SPRAY": "{product}, sprayed on {day}, a waiting period of {days, plural, one {# day} other {# days}}. Parcels: {parcels}.",
+            "SPRAY_NO_PERIOD": "{product}, sprayed on {day}, no waiting period recorded. Parcels: {parcels}.",
+            "TASK": "Task “{title}” for {day}.",
+            "checked": "The recorded sprayings, the planned tasks and the БАБХ register were checked. What is not recorded is not known.",
+            "cut": "There are many records and not everything was checked."
+        },
         "waitingPeriod": {
             "title": "The waiting period has not ended. Harvest from {from}.",
             "titleUnknown": "No waiting period is recorded",

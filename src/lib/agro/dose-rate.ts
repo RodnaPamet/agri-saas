@@ -36,3 +36,9 @@ export function isFarFrom(said: DoseRate, usual: DoseRate): boolean | null {
     const times = said.perDecare / usual.perDecare;
     return times >= FAR_FROM_USUAL || times <= 1 / FAR_FROM_USUAL;
 }
+
+/** How the units a dose is chosen in are written (`scripts/import-units.ts`). */
+export const RATE_UNIT_SYMBOLS: Readonly<Record<string, string>> = {
+    'l-per-ha': 'л/ха', 'ml-per-ha': 'мл/ха', 'kg-per-ha': 'кг/ха', 'g-per-ha': 'г/ха',
+    'l-per-dca': 'л/дка', 'ml-per-dca': 'мл/дка', 'kg-per-dca': 'кг/дка', 'g-per-dca': 'г/дка',
+};

@@ -13,6 +13,8 @@ jest.mock('@/app-layer/usecases/parcel-risk', () => ({
 }));
 
 const listPromotionsForAssistant = jest.fn<Promise<unknown[]>, unknown[]>();
+const mayHarvest = jest.fn();
+jest.mock('@/app-layer/ai/assistant/waiting', () => ({ mayHarvest: (...a: unknown[]) => mayHarvest(...a) }));
 jest.mock('@/app-layer/usecases/promotions', () => ({
     listPromotionsForAssistant: (...a: unknown[]) => listPromotionsForAssistant(...a),
 }));
@@ -50,6 +52,7 @@ jest.mock('@/app-layer/ai/assistant/stage-timing-store', () => ({
     recordStageTiming: (...a: unknown[]) => recordStageTiming(...a),
 }));
 
+import type { AiMessage } from '@/app-layer/ai/provider/types';
 import {
     emitHalt,
     MAX_TOOL_CALLS,
@@ -80,6 +83,35 @@ const harness = () => {
 };
 
 const call = (name: string, args = '{}') => ({ id: `c-${name}`, name, arguments: args });
+
+describe('what is said of harvesting is what the rule concluded (#4042)', () => {
+    const WAIT = {
+        answer: 'WAIT', day: '2026-06-10', fields: ['Юг · Юг 1'], harvestFrom: '2026-06-22',
+        because: [{ product: 'Препарат А', sprayedOn: '2026-06-01', periodDays: 21, harvestFrom: '2026-06-22', parcels: ['Юг 1'] }],
+    };
+    const ask = (text: string, calls: ReturnType<typeof call>[] = [call('harvest_waiting_period', '{"parcels":["Юг 1"]}')], before: AiMessage[] = []) => {
+        const left = [...calls];
+        return runToolLoop(
+            { ctx, access: { farmData: true }, send: () => undefined, complete: async () => (left.length > 0 ? { text: '', toolCalls: [left.shift()!] } : { text }) },
+            [...before, { role: 'user', content: 'Мога ли да жъна Юг 1?' }],
+        );
+    };
+    beforeEach(() => mayHarvest.mockReset().mockResolvedValue(WAIT));
+
+    it('a yes the rule did not give is replaced with the rule', async () => {
+        expect((await ask('Да, можете да жънете спокойно.')).text)
+            .toBe('Още не за Юг · Юг 1. Може да се прибира от 22.06.2026: Препарат А, пръскано на 01.06.2026, е с карантинен срок 21 дни.');
+    });
+
+    it('its own words stay when they agree, with a day from earlier in the talk', async () => {
+        const own = 'Още не. За 18 юни, както питахте, е рано: може да прибирате от 22 юни.';
+        expect((await ask(own, undefined, [{ role: 'user', content: 'Планирам жътва на 18 юни' }, { role: 'assistant', content: 'Добре.' }])).text).toBe(own);
+    });
+
+    it('a yes from nothing is not shown', async () => {
+        expect((await ask('Да, можете да жънете.', [])).text).toBe('Не мога да кажа, без да проверя записаните пръскания. За кое поле питате?');
+    });
+});
 
 describe('the page an answer was read from (#4001)', () => {
     const access = {

@@ -721,7 +721,54 @@ const RegisterProductsSchema = z
     })
     .openapi('RegisterProducts');
 
+const ReasonSchema = z
+    .discriminatedUnion('kind', [
+        z.object({
+            kind: z.literal('SPRAY'),
+            entryId: z.string().nullable().openapi({ description: 'The diary record, for `GET /journal/{id}`. Null when it has none.' }),
+            product: z.string(), day: z.string(), periodDays: z.number().int().nullable(), parcels: z.array(z.string()),
+        }),
+        z.object({ kind: z.literal('TASK'), taskId: z.string(), title: z.string(), day: z.string() }),
+    ])
+    .openapi('ConclusionReason', { description: 'A record the conclusion rests on. Show each as a link to it.' });
+
+const FieldConclusionSchema = z
+    .discriminatedUnion('code', [
+        z.object({ code: z.literal('HARVEST_WAITS'), from: z.string(), because: z.array(ReasonSchema) }),
+        z.object({ code: z.literal('PLAN_TOO_EARLY'), planned: z.string(), from: z.string(), because: z.array(ReasonSchema) }),
+        z.object({ code: z.literal('PERIOD_NOT_RECORDED'), because: z.array(ReasonSchema) }),
+        z.object({ code: z.literal('NOT_IN_REGISTER'), findings: z.array(RegisterFindingSchema), because: z.array(ReasonSchema) }),
+    ])
+    .openapi('FieldConclusion', {
+        description:
+            '`HARVEST_WAITS`: not to be harvested on `day`, and `from` when it may be. `PLAN_TOO_EARLY`: a planned harvest falls inside a waiting period. '
+            + '`PERIOD_NOT_RECORDED`: sprayed, with no period recorded. `NOT_IN_REGISTER`: a recent spraying does not agree with the БАБХ register. Leave out a code you do not know.',
+    });
+
+const FieldConclusionsSchema = z
+    .object({
+        day: z.string(),
+        conclusions: z.array(FieldConclusionSchema),
+        cut: z.boolean().openapi({ description: 'Not everything was worked out, so there may be more: say so.' }),
+        registerOf: z.string().nullable().openapi({ description: 'The day of the register used. Null: none is loaded, so nothing was compared with it.' }),
+    })
+    .openapi('FieldConclusions');
+
 export function registerJournalPaths(registry: OpenAPIRegistry): void {
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/journal/conclusions',
+        operationId: 'getFieldConclusions',
+        summary: 'What follows for some fields on a day, with the reasons',
+        description:
+            'Rules over the recorded sprayings, the planned harvests and the БАБХ register, for parcels, whole blocks or both. Each conclusion names '
+            + 'the records it rests on. An empty list means that nothing recorded stands in the way, and only what is recorded was checked: never say that a field is safe.',
+        tags: ['Journal'],
+        params: TenantParams,
+        query: WaitingPeriodQuerySchema,
+        success: { status: 200, description: 'The conclusions, with their reasons.', schema: FieldConclusionsSchema },
+    });
+
     op(registry, {
         method: 'get',
         path: '/api/t/{tenantSlug}/journal/register-products',
