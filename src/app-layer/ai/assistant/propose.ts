@@ -604,6 +604,8 @@ export const ProposeTreatmentToolArgs = ProposeTreatmentArgs.extend({
     crop: z.string().min(1).max(60).optional(),
     /** The dose unit as said, «л/дка». The form matches it to its catalogue. */
     doseUnit: z.string().min(1).max(20).optional(),
+    /** The person was asked about a dose far from the farm's usual one, and it is right. */
+    doseConfirmed: z.literal(true).optional(),
 }).strict();
 
 /**

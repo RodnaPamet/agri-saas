@@ -128,6 +128,7 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'tenant-admin#listAssignableUsers',
     'trends#getPriceTrends',
     'yield-record#listYieldRecords',
+    'usual-dose#unusualDose',
 ]);
 
 /**
