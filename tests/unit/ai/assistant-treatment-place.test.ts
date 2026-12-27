@@ -122,6 +122,19 @@ describe('resolveAgainst', () => {
         expect(resolveAgainst(farm as never, { parcels: ['Парцел 3'] }).parcels[0]?.label).toBe('Юг · Парцел 3');
     });
 
+    it('a parcel that is nowhere is asked about, with the ones like it, and its block is not taken for it (#3901)', () => {
+        const north = ['Север · Парцел 1', 'Север · Парцел 2'];
+        const inBlock = resolveAgainst(FARM as never, { block: 'Север', parcels: ['30'] });
+        expect(inBlock.parcels).toEqual([]);
+        expect(inBlock.unresolved).toEqual([{ said: '30', candidates: expect.arrayContaining(north) }]);
+        const alone = resolveAgainst(FARM as never, { parcels: ['Север 30'] });
+        expect(alone.unresolved).toEqual([{ said: 'Север 30', candidates: expect.arrayContaining(north) }]);
+        // One that is in another block stands beside the whole of the first, as before.
+        const both = resolveAgainst(FARM as never, { block: 'Север', parcels: ['Парцел 3'] });
+        expect(both.unresolved).toEqual([]);
+        expect(both.parcels.length).toBeGreaterThan(2);
+    });
+
     it('fold drops the noun, the case and the quotes', () => {
         expect(fold('  Нивата  «До Реката» ')).toBe('до реката');
     });

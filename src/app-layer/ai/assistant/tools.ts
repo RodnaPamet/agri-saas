@@ -667,6 +667,11 @@ const ProposeStockReceiptToolArgs = ProposeStockReceiptArgs.extend({ newProduct:
 const ListStockArgs = z
     .object({ name: z.string().trim().min(1).max(120).optional(), belowMinimum: z.literal(true).optional() })
     .strict();
+/** The model dropped a number it did not know, and asked about the block instead (#3901). */
+const PARCELS_AS_SAID =
+    'Parcel names or cadastral numbers, as said. A number beside a name belongs to it: «Север 30» goes here WHOLE, not '
+    + '«Север» as a block, also when it sounds wrong. Never leave a number out: the result says when there is no such parcel.';
+
 const ListSoilAnalysesArgs = z.object({ place: z.string().trim().min(1).max(120).optional() }).strict();
 
 const ListBlocksArgs = z.object({
@@ -2216,7 +2221,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                     parcelNumbers: {
                         type: 'array',
                         items: { type: 'string' },
-                        description: 'Parcel names or cadastral numbers, as said.',
+                        description: PARCELS_AS_SAID,
                     },
                     crop: { type: 'string', description: 'A crop, «пшеница»: every parcel growing it.' },
                     doseUnit: {

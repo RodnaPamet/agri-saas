@@ -132,6 +132,12 @@ export function parcelsCalled(among: readonly Option[], raw: string): readonly O
     return [];
 }
 
+/** Parcels that share a word with one that does not exist: «Север 1» for «Север 30». */
+function parcelsLike(among: readonly Option[], raw: string): readonly Option[] {
+    const words = fold(raw).split(' ').filter((word) => /\p{L}{3}/u.test(word));
+    return among.filter((o) => words.some((word) => fold(`${o.locationName} ${o.name} ${o.displayName ?? ''}`).includes(word)));
+}
+
 /** «Дерманци» of «Дерманци (20688)», as the diary prints the землище. */
 export const landName = (district: string | null | undefined): string | null =>
     district?.replace(/\s*\(\d{5}\)\s*$/, '').trim() || null;
@@ -171,15 +177,22 @@ export function resolveAgainst(options: readonly Option[], words: PlaceWords): P
     }
 
     // «Парцел 2 в Север» is one parcel, never the whole block and that parcel.
-    // A block with none of the parcels said is a place of its own beside them.
-    const within = (words.parcels ?? []).map((raw) => parcelsCalled(inBlock, raw));
-    if (within.every((hits) => hits.length === 0)) inBlock.forEach(take);
+    // A block with none of the parcels said is a place of its own beside them,
+    // when they are somewhere else. One that is nowhere was misheard («Север 30»
+    // for «Север 3 с 200»): the whole block is not what was said, and taking it
+    // had the person asked about its crops and never about the parcel (#3901).
+    const said = (words.parcels ?? []).map((raw) => {
+        const here = parcelsCalled(inBlock, raw);
+        return { raw, here, hits: here.length > 0 ? here : parcelsCalled(options, raw) };
+    });
+    if (said.every(({ here, hits }) => here.length === 0 && hits.length > 0)) inBlock.forEach(take);
 
-    for (const [i, raw] of (words.parcels ?? []).entries()) {
-        const here = within[i] ?? [];
-        const hits = here.length > 0 ? here : parcelsCalled(options, raw);
+    for (const { raw, hits } of said) {
         if (hits.length === 1) take(hits[0] as Option);
-        else unresolved.push({ said: raw, candidates: hits.slice(0, 5).map(label) });
+        else {
+            const like = hits.length > 0 ? hits : inBlock.length > 0 ? inBlock : parcelsLike(options, raw);
+            unresolved.push({ said: raw, candidates: like.slice(0, 5).map(label) });
+        }
     }
 
     if (words.crop !== undefined) {
