@@ -28,6 +28,7 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { Checkbox } from '@/components/ui/checkbox';
+import { WaitingPeriodNotice } from '@/components/ag/waiting-period-notice';
 import { DatePicker } from '@/components/ui/date-picker';
 import { SkeletonCard } from '@/components/ui/skeleton';
 import {
@@ -765,6 +766,15 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
                                 placeholder={t('costPlaceholder')}
                             />
                         </FormField>
+
+                        {type === 'HARVEST' && (
+                            <WaitingPeriodNotice
+                                // The field when one is named: its block has others with sprays of their own.
+                                parcelIds={harvestParcelId ? [harvestParcelId] : []}
+                                locationIds={harvestParcelId ? [] : locationIds}
+                                on={occurredAt}
+                            />
+                        )}
 
                         {/* Harvest output — a finished HARVEST with no lot yet. Optional: leave
                             the item blank and the entry submits with no lot minted. */}
