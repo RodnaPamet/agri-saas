@@ -807,6 +807,27 @@ const lineById = (tenantId: string, id: Prisma.Sql) => Prisma.sql`(
         ) found WHERE found."tenantId" = ${tenantId})`;
 
 /**
+ * One journal entry, lot or task by its id, for the same reason in the same
+ * shape. On a table whose figures were of other farms' rows, the entries of a
+ * farm just added were read through the farm's index, half of them for each use
+ * and each harvest (#3988).
+ */
+const entryById = (tenantId: string, id: Prisma.Sql) => Prisma.sql`(
+        SELECT found."occurredAt", found."type", found."status", found."operationParcelId" FROM (
+            SELECT o."tenantId", o."occurredAt", o."type", o."status", o."operationParcelId"
+            FROM "LogEntry" o WHERE o."id" = ${id} LIMIT 1
+        ) found WHERE found."tenantId" = ${tenantId})`;
+const lotById = (tenantId: string, id: Prisma.Sql) => Prisma.sql`(
+        SELECT found."itemId", found."attributesJson", found."withdrawnAt", found."deletedAt" FROM (
+            SELECT o."tenantId", o."itemId", o."attributesJson", o."withdrawnAt", o."deletedAt"
+            FROM "InventoryLot" o WHERE o."id" = ${id} LIMIT 1
+        ) found WHERE found."tenantId" = ${tenantId})`;
+const taskById = (tenantId: string, id: Prisma.Sql) => Prisma.sql`(
+        SELECT found."deletedAt" FROM (
+            SELECT o."tenantId", o."deletedAt" FROM "Task" o WHERE o."id" = ${id} LIMIT 1
+        ) found WHERE found."tenantId" = ${tenantId})`;
+
+/**
  * The farm's harvests that are in stock: each HARVEST_IN with its lot, its
  * journal entry and the field it came from. Withdrawn and archived lots are out.
  */
@@ -816,15 +837,11 @@ const harvestsInStock = (tenantId: string) => Prisma.sql`
            COALESCE(l."attributesJson"->>'harvestedFromParcelId', op."parcelId") AS "parcelId"
     FROM "StockTransaction" st
     JOIN LATERAL (
-        SELECT x."itemId", x."attributesJson" FROM "InventoryLot" x
-        WHERE x."id" = st."lotId" AND x."tenantId" = ${tenantId}
-          AND x."withdrawnAt" IS NULL AND x."deletedAt" IS NULL
-        LIMIT 1
+        SELECT x."itemId", x."attributesJson" FROM ${lotById(tenantId, Prisma.sql`st."lotId"`)} x
+        WHERE x."withdrawnAt" IS NULL AND x."deletedAt" IS NULL
     ) l ON TRUE
     JOIN LATERAL (
-        SELECT x."occurredAt", x."type", x."status", x."operationParcelId" FROM "LogEntry" x
-        WHERE x."id" = st."logEntryId" AND x."tenantId" = ${tenantId}
-        LIMIT 1
+        SELECT x.* FROM ${entryById(tenantId, Prisma.sql`st."logEntryId"`)} x
     ) le ON TRUE
     LEFT JOIN LATERAL (
         SELECT x."parcelId" FROM ${lineById(tenantId, Prisma.sql`le."operationParcelId"`)} x
@@ -851,9 +868,7 @@ const fieldHarvests = (tenantId: string, parcelIds: Prisma.Sql) => Prisma.sql`
         WHERE x."status" = 'DONE'
     ) op ON op."parcelId" = ANY(${parcelIds})
     JOIN LATERAL (
-        SELECT TRUE FROM "Task" x
-        WHERE x."id" = op."taskId" AND x."tenantId" = ${tenantId} AND x."deletedAt" IS NULL
-        LIMIT 1
+        SELECT TRUE FROM ${taskById(tenantId, Prisma.sql`op."taskId"`)} x WHERE x."deletedAt" IS NULL
     ) t ON TRUE
     WHERE le."tenantId" = ${tenantId}
       AND le."type" = 'HARVEST' AND le."status" = 'DONE'
@@ -877,9 +892,7 @@ const standingUses = (tenantId: string, lotIds?: string[]) => {
                              THEN split_part(st."idempotencyKey", ':', 2) END) AS "lineId"
         FROM "StockTransaction" st
         LEFT JOIN LATERAL (
-            SELECT x."occurredAt", x."operationParcelId" FROM "LogEntry" x
-            WHERE x."id" = st."logEntryId" AND x."tenantId" = ${tenantId}
-            LIMIT 1
+            SELECT x."occurredAt", x."operationParcelId" FROM ${entryById(tenantId, Prisma.sql`st."logEntryId"`)} x
         ) le ON TRUE
         WHERE st."tenantId" = ${tenantId}
           AND st."type" = 'CONSUMPTION' AND st."quantityDelta" < 0 ${ofLots(Prisma.sql`st."lotId"`)}
