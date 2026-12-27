@@ -36551,11 +36551,16 @@
             "type": "string",
             "description": "The page to show. RELATIVE by design — this product is served on more than one hostname, so an absolute URL would bake in an origin that is right for only one of them. Resolve it against the origin you called.",
             "example": "/terms"
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "The signed-in caller accepted a version that is no longer valid: say that the terms have CHANGED and why you ask again. False for a first acceptance, and for a caller with no session."
           }
         },
         "required": [
           "version",
-          "url"
+          "url",
+          "changed"
         ],
         "description": "Carries no body text: open `url` to show the document, so its own draft banner travels with it rather than being restated as a field here."
       },

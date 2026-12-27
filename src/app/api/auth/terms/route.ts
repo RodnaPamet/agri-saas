@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { authWithSuspension } from '@/lib/auth/session-gate';
 import { TERMS_VERSION } from '@/lib/legal/terms';
+import { termsChangedFor } from '@/lib/legal/terms-change';
 
 /**
  * `GET /api/auth/terms` — the terms version a client must send back, and
@@ -57,12 +59,19 @@ import { TERMS_VERSION } from '@/lib/legal/terms';
  * show the document, so the page's own draft banner travels with it — a
  * second copy of that decision here would be a field to keep in step with no
  * reader, and a field in a response is a contract that cannot be withdrawn.
+ *
+ * `changed` is about the CALLER, when there is one: they accepted a version since
+ * retired, so a client says that the terms have changed and not only that they
+ * must be accepted (agrent-ios#904). False for an anonymous reader. The document
+ * is public, so no session, a suspended one or a broken one refuses nothing here.
  */
 export const dynamic = 'force-dynamic';
 
 export const GET = withApiErrorHandling(async () => {
+    const userId = await authWithSuspension().then(({ session }) => session?.user?.id, () => undefined);
     return NextResponse.json({
         version: TERMS_VERSION,
         url: '/terms',
+        changed: userId ? await termsChangedFor(userId) : false,
     });
 });
