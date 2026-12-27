@@ -7,6 +7,7 @@ import { DB_AVAILABLE, DB_URL } from './db-helper';
 import { catalogUnitId } from '../helpers/catalog-units';
 import { makeRequestContext } from '../helpers/make-context';
 import { checkSprayInRegister } from '@/app-layer/usecases/register-check';
+import { listRegisterProducts } from '@/app-layer/usecases/register-products';
 import { hashForLookup } from '@/lib/security/encryption';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
@@ -60,6 +61,17 @@ describeFn('a spraying beside the register', () => {
         expect((await checkSprayInRegister(ctx(), { itemId, crop: 'Sunflower' })).findings).toEqual([{ code: 'OTHER_CROPS', crop: 'слънчоглед', crops: ['пшеница'] }]);
         const unknown = await item('PESTICIDE', null);
         expect(await checkSprayInRegister(ctx(), { itemId: unknown, crop: 'Wheat' })).toMatchObject({ findings: [], unclear: ['PRODUCT'] });
+    });
+
+    it('the names to type from are of the newest finished import, active, each under its own name', async () => {
+        const { registerOf, products } = await listRegisterProducts(ctx());
+        expect(registerOf).toBe('2099-02-01');
+        expect(products).toEqual([{ name: 'ПРОБНИК 100 ЕК', number: `0${NUMBER}-ПРЗ-1` }]);
+        await prisma.pppRegisterEntry.createMany({ data: [
+            { importId: imports[1]!, crop: 'Лозя', productName: 'ДВЕ ИМЕНА/ВТОРОТО', pppRegistrationNo: '77-ПРЗ-1/01.01.2020' },
+            { importId: imports[1]!, crop: 'Лозя', productName: 'ОТТЕГЛЕН', pppRegistrationNo: '78-ПРЗ-1/01.01.2020', withdrawn: true },
+        ] });
+        expect((await listRegisterProducts(ctx())).products.map((p) => p.name).sort()).toEqual(['ВТОРОТО', 'ДВЕ ИМЕНА', 'ПРОБНИК 100 ЕК']);
     });
 
     it('a fertiliser is not looked for, and another farm\'s product is not found', async () => {
