@@ -143,6 +143,8 @@ which names no person, and the rows are stored as SYSTEM with no user.
 
 ## After deploying
 
+All three were done on 2026-12-27. The corpus run changed nothing.
+
 1. `deploy/apply.sh`, so the app and worker get `AI_EMBED_REVISION`.
 2. `node dist/seed.mjs corpus` once, to apply corrections to the shared
    passages already stored.
