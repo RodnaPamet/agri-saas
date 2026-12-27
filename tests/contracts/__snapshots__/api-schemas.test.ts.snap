@@ -33153,6 +33153,151 @@ exports[`API contract — per-schema snapshots schema: ReferralLead 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: RegisterCheck 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "registerOf": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The day the register in use was taken over, \`YYYY-MM-DD\`: say it beside a finding. Null: nothing was checked."
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/RegisterFinding"
+      }
+    },
+    "unclear": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "PRODUCT",
+          "CROP",
+          "DOSE",
+          "PERIOD"
+        ]
+      },
+      "description": "What the register does not say clearly. Say nothing of it on a form; it is not agreement."
+    }
+  },
+  "required": [
+    "registerOf",
+    "findings",
+    "unclear"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: RegisterFinding 1`] = `
+"{
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "NUMBER_NOT_FOUND"
+          ]
+        },
+        "number": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "number"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "NOT_ACTIVE"
+          ]
+        }
+      },
+      "required": [
+        "code"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "OTHER_CROPS"
+          ]
+        },
+        "crop": {
+          "type": "string"
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "code",
+        "crop",
+        "crops"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "DOSE_ABOVE",
+            "DOSE_BELOW"
+          ]
+        },
+        "limit": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "limit",
+        "unit"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "PERIOD_SHORTER"
+          ]
+        },
+        "days": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "code",
+        "days"
+      ]
+    }
+  ],
+  "description": "What does not agree. \`limit\` is in the unit that was sent. Crops are in Bulgarian, as the register names them."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: RegisterStartResult 1`] = `
 "{
   "type": "object",

@@ -61,6 +61,7 @@ import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { haToDca, trimNumber } from '@/lib/agro/rate-calc';
 import type { OfflineSync } from '@/lib/offline/use-offline-sync';
+import { RegisterRow } from './RegisterRow';
 import { StockUseRows } from './StockUseRows';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
@@ -922,6 +923,20 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
                                     <dd className="font-medium">{row.value}</dd>
                                 </div>
                             ))}
+                            {draft.kind === 'SPRAY' && (
+                                <RegisterRow
+                                    spray={{
+                                        itemId: draft.productItemId,
+                                        product: productName,
+                                        number: null,
+                                        crop,
+                                        dose: payload.doseValue,
+                                        unitKey: plannedUse.doseUnitKey,
+                                        unitLabel: unitList.find((u) => u.id === draft.doseUnitId)?.symbol ?? null,
+                                        periodDays: payload.quarantinePeriodDays ?? null,
+                                    }}
+                                />
+                            )}
                             <StockUseRows use={plannedUse} />
                         </dl>
 

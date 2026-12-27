@@ -90,6 +90,7 @@ jest.mock('next/dynamic', () => () => {
  * combobox too, so a step-2 assertion could pass with step 2 never reached.
  */
 const swrData: Record<string, unknown> = {
+    '/journal/register-check': { registerOf: null, findings: [], unclear: [] },
     // The paths the API actually serves. These were `/catalog/items` and
     // `/catalog/units`, which exist nowhere in the repository — and this
     // double happily answered them, so ten green tests ran against a form
@@ -136,7 +137,9 @@ const swrData: Record<string, unknown> = {
  * a claim that the API serves it, and an unrecognised one fails loudly.
  */
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({
-    useTenantSWR: (key: string | null) => {
+    useTenantSWR: (asked: string | null) => {
+        // What does not agree with the register has a test of its own (`register-row`).
+        const key = asked?.startsWith('/journal/register-check?') ? '/journal/register-check' : asked;
         if (key != null && !(key in swrData)) {
             throw new Error(
                 `useTenantSWR('${key}') is not a path this double serves. ` +

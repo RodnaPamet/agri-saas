@@ -1593,6 +1593,8 @@ model PppRegisterImport {
   /// rows — and a miss returns nothing, which is indistinguishable from "no
   /// product is approved for this crop".
   completedAt  DateTime?
+  /// The file says which crops each use is for, and not only in prose (#4037).
+  cropsKnown   Boolean   @default(false)
 
   entries PppRegisterEntry[]
 
@@ -1610,6 +1612,10 @@ model PppRegisterEntry {
   /// read's problem, not the import's — storing a normalised guess here would
   /// bake one matching rule into the data.
   crop                 String
+  /// The same in our own words (`lib/agro/register-crops.ts`), from the
+  /// register's crop filter, which reads past the export's cut (#4037). Means
+  /// something only when the import's `cropsKnown` is true.
+  crops                String[] @default([])
   productName          String
   /// ЗЗР рег. № — the RELIABLE key. A product name differs by spelling,
   /// transliteration and trade dress; a registration number does not, which

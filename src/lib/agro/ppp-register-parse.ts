@@ -38,6 +38,7 @@
  * @module lib/agro/ppp-register-parse
  */
 import { readXlsxSheet, textCell, numericCell, type XlsxRow } from '@/lib/market/xlsx';
+import { isBfsaExport, readBfsaExport } from './ppp-register-bfsa';
 
 /** Refuse a register with more rows than this. The real list is ~4000 rows. */
 export const MAX_REGISTER_ROWS = 50_000;
@@ -55,6 +56,8 @@ export class PppRegisterParseError extends Error {
 /** One parsed row, shaped for `PppRegisterEntry`. */
 export interface ParsedPppEntry {
     crop: string;
+    /** In our own words (`register-crops.ts`), when the register's filter was asked. Null: only `crop` is known. */
+    crops?: string[] | null;
     productName: string;
     pppRegistrationNo: string | null;
     pests: string[];
@@ -83,6 +86,8 @@ export interface ParsedPppRegister {
     unparsedDoses: number;
     /** Headers as found, in order. Echoed on refusal and on success. */
     headers: string[];
+    /** БАБХ's own export keeps crop, pest and growth stage in one cell (`ppp-register-bfsa.ts`). */
+    cropIsProse?: boolean;
 }
 
 /**
@@ -499,6 +504,7 @@ export function parsePppRegisterText(text: string): ParsedPppRegister {
             `The file has ${nonEmpty.length - 1} data rows; the limit is ${MAX_REGISTER_ROWS}.`,
         );
     }
+    if (isBfsaExport(nonEmpty)) return readBfsaExport(nonEmpty);
     return readRows(toRows(nonEmpty));
 }
 

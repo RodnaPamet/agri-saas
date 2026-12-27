@@ -83,6 +83,7 @@ import {
 } from '@/app-layer/usecases/assistant-conversations-control';
 import { listLogEntriesPaginated } from '@/app-layer/usecases/journal';
 import { listTasks } from '@/app-layer/usecases/task';
+import { checkSprayInRegister } from '@/app-layer/usecases/register-check';
 import { unusualDose } from '@/app-layer/usecases/usual-dose';
 import { getSoilSection } from '@/app-layer/usecases/knowledge';
 import { SOIL_SECTION_IDS, soilLanguage } from '@/lib/knowledge/soil-guide';
@@ -2232,7 +2233,8 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'your one sentence to fill it in before saving. Keep the product '
                 + 'name exactly as the person wrote it, even if it looks misspelt. When the result has '
                 + '`doseToConfirm`, the dose is many times away from what this farm uses: ask which is right, '
-                + 'naming both.',
+                + 'naming both. When it has `registerWarnings`, say in one short sentence what does not agree with the '
+                + 'БАБХ register of that day, and leave the decision to the person; propose no other product or dose.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -2328,11 +2330,22 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             const outcome = proposeDraft('treatment', draft);
             if (!outcome.ok) throw new Error(outcome.message);
             const leftEmpty = emptyTreatmentItems(draft);
+            // What does not agree with the БАБХ register (#4037). The form says it too.
+            const register = fields.kind === 'SPRAY' && typeof product === 'string'
+                ? await checkSprayInRegister(ctx, {
+                    product,
+                    ...(typeof fields.pppRegistrationNo === 'string' ? { number: fields.pppRegistrationNo } : {}),
+                    ...(place.parcels[0]?.crop ? { crop: place.parcels[0].crop } : {}),
+                    ...(typeof fields.doseValue === 'number' && doseUnit ? { dose: fields.doseValue, unit: doseUnit } : {}),
+                    ...(typeof fields.quarantinePeriodDays === 'number' ? { periodDays: fields.quarantinePeriodDays } : {}),
+                })
+                : null;
             return {
                 prepared: true,
                 kind: outcome.proposal?.kind,
                 draft: outcome.proposal?.draft,
                 ...(leftEmpty.length > 0 ? { leftEmpty } : {}),
+                ...(register && register.findings.length > 0 ? { registerWarnings: register.findings, registerOf: register.registerOf } : {}),
             };
         },
         proposes: 'treatment',
