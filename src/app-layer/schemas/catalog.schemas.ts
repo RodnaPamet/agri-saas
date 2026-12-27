@@ -97,3 +97,16 @@ export const UpdateItemSchema = z
 
 /** `GET /units` query — `measure` narrows to one dimension. */
 export const UnitQuerySchema = z.object({ measure: z.string().optional() }).strip();
+
+/**
+ * `GET /items/{itemId}/use-preview`. The unit by its KEY: an address is kept in
+ * logs and histories, so no second record's id goes in it.
+ */
+export const StockUsePreviewQuerySchema = z
+    .object({
+        dose: z.coerce.number().finite().positive().max(1_000_000),
+        unit: z.string().min(1).max(40),
+        areaHa: z.coerce.number().finite().positive().max(200_000),
+        day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    })
+    .strict();

@@ -408,7 +408,7 @@ async function harvestsGoneWithTheirTask(
 }
 
 /** The lots of every product in play, and the ones earlier uses came off. */
-async function lotsFor(
+export async function lotsFor(
     db: PrismaTx,
     ctx: RequestContext,
     lines: Array<{ productItemId: string | null }>,
@@ -424,7 +424,7 @@ async function lotsFor(
             id: true,
             itemId: true,
             unitId: true,
-            unit: { select: { key: true } },
+            unit: { select: { key: true, symbol: true } },
             quantityOnHand: true,
             unitCostAmount: true,
             unitCostCurrency: true,

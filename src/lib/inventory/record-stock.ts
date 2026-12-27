@@ -41,3 +41,16 @@ export interface RecordStock {
     /** With `SHORT`: how far below zero the product is now, in the unit of `used`. */
     shortBy: number | null;
 }
+
+/** What saving a treatment would take, said before it is saved (#4007). */
+export interface StockUsePreview {
+    status: RecordStockStatus;
+    /** The four below are null when nothing would be taken; `status` says why. */
+    used: number | null;
+    /** On hand over all of the product's lots, now and after. Below zero: it is not enough. */
+    before: number | null;
+    after: number | null;
+    unit: UnitRef | null;
+    /** EUR. Null when any part of it has no price: «без цена», never 0. */
+    cost: number | null;
+}

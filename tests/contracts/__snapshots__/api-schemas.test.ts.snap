@@ -35351,6 +35351,80 @@ exports[`API contract — per-schema snapshots schema: StandardTask 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: StockUsePreview 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "FAILED",
+        "UNIT_MISMATCH",
+        "NO_STOCK",
+        "NO_QUANTITY",
+        "SHORT",
+        "DEDUCTED",
+        "BEFORE_START",
+        "MODULE_OFF",
+        "DIARY_OFF"
+      ]
+    },
+    "used": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "before": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "after": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Below zero when there is not enough. Saving is not refused for it."
+    },
+    "unit": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "symbol": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "symbol"
+      ]
+    },
+    "cost": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "EUR. Null when a part of it has no price; never 0 for that."
+    }
+  },
+  "required": [
+    "status",
+    "used",
+    "before",
+    "after",
+    "unit",
+    "cost"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: StreetSearchResult 1`] = `
 "{
   "type": "object",

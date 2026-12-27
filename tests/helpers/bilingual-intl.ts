@@ -36,12 +36,13 @@ export function message(locale: TestLocale, path: string): string {
     return found;
 }
 
-/** `{var}` interpolation plus the `other` branch of a plural — enough here. */
+/** `{var}` interpolation, `{var, number}` and the `other` branch of a plural — enough here. */
 function interpolate(msg: string, values: Values): string {
     return msg
         .replace(/\{(\w+),\s*plural,[^]*?other\s*\{([^{}]*)\}\s*\}/g, (_m, v: string, branch: string) =>
             branch.replace(/#/g, String(values[v])),
         )
+        .replace(/\{(\w+),\s*number\}/g, (_m, k: string) => new Intl.NumberFormat(current).format(Number(values[k])))
         .replace(/\{(\w+)\}/g, (_m, k: string) => (values[k] != null ? String(values[k]) : `{${k}}`));
 }
 

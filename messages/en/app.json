@@ -4017,6 +4017,10 @@
             "stepThreeTitle": "New entry — review",
             "reviewIntro": "Check the details. Once saved, the register entry cannot be edited.",
             "reviewArea": "{dca} dca",
+            "fromStock": "From the store",
+            "stockChange": "{used, number} {unit}. In the store: {before, number} → {after, number} {unit}",
+            "stockCost": "Costs",
+            "stockNoPrice": "no price",
             "subtitle": "Records a treatment already carried out, in the ДНЕВНИК.",
             "targetNote": "Pest",
             "technique": "Application technique"
