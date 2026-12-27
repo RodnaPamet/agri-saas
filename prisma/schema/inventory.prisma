@@ -187,6 +187,9 @@ model LotLink {
   parentLotId String
   childLotId  String
   type        LotLinkType @default(DERIVATION)
+  /// What went over a MERGE link, in the unit its lots share (#4038). Null for
+  /// a DERIVATION, which is no part by weight, and for links from before it.
+  quantity    Decimal?    @db.Decimal(16, 4)
   /// The HARVEST journal entry that recorded this derivation (provenance).
   /// No relation, for the reason on `StockTransaction.logEntryId`: the edge
   /// is append-only and outlives the entry.

@@ -354,6 +354,19 @@ const TraceNodeSchema = z
             description:
                 'Levels from the traced lot at first visit, counted in this node’s own direction: the root is 0, a direct parent or child 1. Where two paths reach one lot it is the shorter. Absent from servers that predate it.',
         }),
+        amount: z
+            .object({
+                share: z.number().min(0).max(1).nullable(),
+                overHarvest: z.boolean(),
+                atLeast: z.boolean(),
+            })
+            .optional()
+            .openapi({
+                description:
+                    'How much, over EVERY path. On an ancestor: the share of the traced lot that is from it. On a descendant: the share of THAT lot that has the traced one in it, so `share × quantityOnHand` is what of it to hold. '
+                    + '`share` is null when it is not known (a blend from before its amounts were kept): say so, never 0. `overHarvest`: some path runs over a harvest, so the share was GROWN WITH the upper lot (a seed, a spray) and is not made of it. '
+                    + '`atLeast`: that direction was cut, so there may be more. Absent on the root, and from servers that predate it.',
+            }),
         witness: TraceLotWitnessSchema.optional().openapi({
             description:
                 'One path from the traced lot to this one. Sent on every ancestor and descendant; absent on the root, and from servers that predate it.',

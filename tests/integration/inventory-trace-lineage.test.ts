@@ -133,6 +133,14 @@ describeFn('harvests blended through the product', () => {
         const both = await trace(farm, shared.lotId);
         expect(ids(both.descendants)).toEqual([h1.lotId, h2.lotId, blend.outputLotId].sort());
         expect(both.edges.filter((e) => e.childLotId === blend.outputLotId)).toHaveLength(2);
+        // How much (#4038): 40 and 60 of the blend's 100, and a seed by the harvests grown with it.
+        const share = (nodes: typeof up.ancestors, id: string) => nodes.find((n) => n.id === id)?.amount;
+        expect(share(up.ancestors, h1.lotId)).toEqual({ share: 0.4, overHarvest: false, atLeast: false });
+        expect(share(up.ancestors, second.lotId)).toEqual({ share: 0.6, overHarvest: true, atLeast: false });
+        expect(share(up.ancestors, shared.lotId)).toEqual({ share: 1, overHarvest: true, atLeast: false });
+        expect(share(down.descendants, blend.outputLotId)).toEqual({ share: 0.6, overHarvest: true, atLeast: false });
+        expect(share(both.descendants, blend.outputLotId)).toEqual({ share: 1, overHarvest: true, atLeast: false });
+        expect(both.root).not.toHaveProperty('amount');
         for (const t of [up, down, both]) {
             expect([t.completeness.upstream.status, t.completeness.downstream.status]).toEqual(['COMPLETE', 'COMPLETE']);
             expect(t.unharvestedUses).toEqual([]);
