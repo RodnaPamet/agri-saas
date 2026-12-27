@@ -81,6 +81,51 @@ const harness = () => {
 
 const call = (name: string, args = '{}') => ({ id: `c-${name}`, name, arguments: args });
 
+describe('the page an answer was read from (#4001)', () => {
+    const access = {
+        farmData: true, proposals: PROPOSAL_KINDS, opens: 'web' as const, screens: ASSISTANT_SCREENS,
+    };
+    const answered = (...calls: ReturnType<typeof call>[]) => {
+        const left = [...calls];
+        return runToolLoop(
+            { ctx, access, send: () => undefined, complete: async () => (left.length > 0 ? { text: '', toolCalls: [left.shift()!] } : { text: 'Една задача.' }) },
+            [{ role: 'user', content: 'Какво имаме за утре?' }],
+        );
+    };
+    beforeEach(() => {
+        jest.clearAllMocks();
+        listTasks.mockResolvedValue([{ id: 't1', title: 'Пръскане', status: 'OPEN' }]);
+    });
+
+    it('«Какво имаме за утре?» offers «Задачи» on the same days, as a button', async () => {
+        const out = await answered(call('list_farm_tasks', '{"due":"next7d"}'));
+        expect(out.open).toMatchObject({ key: 'tasks.open', mode: 'tap' });
+        expect(JSON.stringify(out.open)).toContain('next7d');
+        expect(out.choices).toEqual([]);
+    });
+
+    it('a page the model named itself stays, and so does an answer that read no such list', async () => {
+        const named = await answered(call('list_farm_tasks'), call('open_screen', '{"screen":"diary.open"}'));
+        expect(named.open).toMatchObject({ key: 'diary.open', mode: 'now' });
+        expect((await answered()).open).toBeNull();
+    });
+
+    it('nothing over a prepared form', async () => {
+        const out = await answered(call('list_farm_tasks'), call('propose_task', '{"title":"Оран","farmTaskType":"TILLAGE"}'));
+        expect(out.proposal?.kind).toBe('task');
+        expect(out.open).toBeNull();
+    });
+
+    it('nothing for an app that opens no pages', async () => {
+        const left = [call('list_farm_tasks')];
+        const out = await runToolLoop(
+            { ctx, access: { farmData: true, proposals: PROPOSAL_KINDS }, send: () => undefined, complete: async () => (left.length > 0 ? { text: '', toolCalls: [left.shift()!] } : { text: 'Една.' }) },
+            [{ role: 'user', content: 'Какво имаме за утре?' }],
+        );
+        expect(out.open).toBeNull();
+    });
+});
+
 describe('the assistant tool loop (#2578)', () => {
     beforeEach(() => {
         jest.clearAllMocks();
