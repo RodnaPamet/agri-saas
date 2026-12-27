@@ -151,6 +151,11 @@ export interface RetrieveOptions {
      */
     languageBonus?: number;
     /**
+     * MEASUREMENT ONLY — overrides `KEYWORD_SCORE`, for the same sweep. No
+     * product caller passes it.
+     */
+    keywordWeight?: number;
+    /**
      * Told once, before the search, which branches this call
      * runs: `hybrid` when it holds a query vector (embedded now or cached),
      * `keyword` when it does not. The evals report the mode from this, and
@@ -613,7 +618,7 @@ export async function retrieve(
         }
         for (const k of keywordHits) {
             // The share of the question's terms this chunk holds (0..1].
-            const keywordScore = (KEYWORD_SCORE * Number(k.hits)) / terms.length;
+            const keywordScore = ((opts.keywordWeight ?? KEYWORD_SCORE) * Number(k.hits)) / terms.length;
             const existing = byId.get(k.id);
             if (existing) {
                 // Already a vector hit — keyword corroboration bumps it.
