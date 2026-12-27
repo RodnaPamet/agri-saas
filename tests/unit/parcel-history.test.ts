@@ -19,6 +19,7 @@ const mockPrisma = {
     parcelCropSeason: { findMany: jest.fn(), create: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
     parcelWeedObservation: { findMany: jest.fn(), create: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
     operationParcel: { findMany: jest.fn() },
+    parcelSoilAnalysis: { findMany: jest.fn() },
 };
 jest.mock('@/lib/prisma', () => ({ __esModule: true, prisma: mockPrisma, default: mockPrisma }));
 jest.mock('@/lib/db-context', () => ({
@@ -56,6 +57,7 @@ beforeEach(() => {
     mockPrisma.parcelCropSeason.findMany.mockResolvedValue([]);
     mockPrisma.parcelWeedObservation.findMany.mockResolvedValue([]);
     mockPrisma.operationParcel.findMany.mockResolvedValue([]);
+    mockPrisma.parcelSoilAnalysis.findMany.mockResolvedValue([]);
     mockPrisma.parcelCropSeason.create.mockImplementation(({ data }: never) => ({ id: 'cs1', ...(data as object) }));
     mockPrisma.parcelWeedObservation.create.mockImplementation(({ data }: never) => ({ id: 'wo1', ...(data as object) }));
     mockPrisma.parcelCropSeason.findFirst.mockResolvedValue({
