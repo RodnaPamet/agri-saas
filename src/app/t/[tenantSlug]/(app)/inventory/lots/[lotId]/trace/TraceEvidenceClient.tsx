@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { ApiClientError } from '@/lib/api-client';
 import { EntityDetailLayout } from '@/components/layout/EntityDetailLayout';
@@ -13,6 +13,7 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { MetaStrip } from '@/components/ui/meta-strip';
 import { harvestsWithoutField } from '@/lib/inventory/trace-gaps';
 import {
+    shareText,
     lotCodesOf,
     otherLinksByLot,
     seasonDoubtOf,
@@ -126,6 +127,7 @@ export function TraceEvidenceBody({ trace, tenantSlug }: { trace: TraceLotResult
                     <p id="trace-origin-explained" className="text-sm text-content-muted">{t('traceOriginExplain')}</p>
                 )}
                 <p id="trace-documents-not-checked" className="text-sm text-content-muted">{t('traceDocumentsNotChecked')}</p>
+                <p id="trace-share-explained" className="text-sm text-content-muted">{t('traceShareExplain')}</p>
                 {anyWitness && (
                     <p id="trace-witness-one-path" className="text-sm text-content-muted">{t('traceWitnessOnePath')}</p>
                 )}
@@ -294,6 +296,12 @@ function TraceTable({
                     meta: { mobileCard: { slot: 'meta', label: t('colTraceFields') } },
                 },
                 {
+                    id: 'amount',
+                    header: direction === 'upstream' ? t('colTraceShareUp') : t('colTraceShareDown'),
+                    cell: ({ row }) => <ShareCell node={row.original} direction={direction} />,
+                    meta: { mobileCard: { slot: 'meta', label: direction === 'upstream' ? t('colTraceShareUp') : t('colTraceShareDown') } },
+                },
+                {
                     id: 'distance',
                     header: t('colTraceDistance'),
                     cell: ({ row }) => {
@@ -339,7 +347,7 @@ function TraceTable({
                     meta: { mobileCard: { slot: 'meta', label: t('colTraceOtherLinks') } },
                 },
             ]),
-        [t, linkLabel, codeById, otherLinks, rootId, tenantSlug],
+        [t, linkLabel, codeById, otherLinks, rootId, tenantSlug, direction],
     );
     const cut = completeness?.status === 'TRUNCATED';
     return (
@@ -362,6 +370,25 @@ function TraceTable({
                 emptyState={<p className="text-sm text-content-subtle">{t('groupNone')}</p>}
             />
         </section>
+    );
+}
+
+/** How much, over every path, and what of the lot that is still here. */
+function ShareCell({ node, direction }: { node: TraceLotNode; direction: Direction }) {
+    const t = useTranslations('inventory');
+    const locale = useLocale();
+    if (!node.amount) return <span className="text-sm text-content-muted">—</span>;
+    const { share, overHarvest, atLeast } = node.amount;
+    const text = shareText(share, locale);
+    if (share === null || text === null) return <span className="text-sm text-content-warning">{t('traceShareUnknown')}</span>;
+    const held = direction === 'downstream' && node.quantityOnHand > 0
+        ? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(share * node.quantityOnHand) : null;
+    return (
+        <span className="text-sm">
+            <span className="font-medium text-content-emphasis">{atLeast ? t('traceShareAtLeast', { share: text }) : text}</span>
+            {overHarvest && <span className="block text-content-muted">{t('traceShareGrownWith')}</span>}
+            {held !== null && <span className="block text-content-muted">{t('traceShareOnHand', { amount: held, unit: node.unitSymbol })}</span>}
+        </span>
     );
 }
 

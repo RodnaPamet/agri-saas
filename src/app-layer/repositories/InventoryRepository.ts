@@ -373,10 +373,21 @@ export class InventoryRepository {
         if (childLotIds.length === 0) return [];
         return db.lotLink.findMany({
             where: { tenantId: ctx.tenantId, childLotId: { in: childLotIds }, parentLot: { deletedAt: null } },
-            select: { id: true, parentLotId: true, childLotId: true, type: true, logEntryId: true, note: true },
+            select: { id: true, parentLotId: true, childLotId: true, type: true, quantity: true, logEntryId: true, note: true },
             orderBy: { id: 'asc' },
             take,
         });
+    }
+
+    /** All that was ever received into each lot, corrections of a receipt included (#4038). */
+    static async sumReceived(db: PrismaTx, ctx: RequestContext, lotIds: string[]): Promise<Map<string, number>> {
+        if (lotIds.length === 0) return new Map();
+        const rows = await db.stockTransaction.groupBy({
+            by: ['lotId'],
+            where: { tenantId: ctx.tenantId, lotId: { in: lotIds }, type: { in: ['RECEIPT', 'HARVEST_IN'] } },
+            _sum: { quantityDelta: true },
+        });
+        return new Map(rows.map((row) => [row.lotId, Number(row._sum.quantityDelta ?? 0)]));
     }
 
     /** Genealogy edges OUT of a set of parent lots (one BFS level down). Same order and cap as `listParentLinks`. */
@@ -389,7 +400,7 @@ export class InventoryRepository {
         if (parentLotIds.length === 0) return [];
         return db.lotLink.findMany({
             where: { tenantId: ctx.tenantId, parentLotId: { in: parentLotIds }, childLot: { deletedAt: null } },
-            select: { id: true, parentLotId: true, childLotId: true, type: true, logEntryId: true, note: true },
+            select: { id: true, parentLotId: true, childLotId: true, type: true, quantity: true, logEntryId: true, note: true },
             orderBy: { id: 'asc' },
             take,
         });

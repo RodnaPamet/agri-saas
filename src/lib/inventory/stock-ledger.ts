@@ -364,6 +364,8 @@ export interface LotLinkInput {
     /** The produced lot (e.g. the HARVEST_IN lot). */
     childLotId: string;
     type?: 'DERIVATION' | 'SPLIT' | 'MERGE';
+    /** How much of the source went over it: a MERGE's only. */
+    quantity?: number | null;
     /** The HARVEST journal entry that recorded this derivation. */
     logEntryId?: string | null;
     note?: string | null;
@@ -406,6 +408,7 @@ export async function appendLotLinks(
                 parentLotId: input.parentLotId,
                 childLotId: input.childLotId,
                 type: input.type ?? 'DERIVATION',
+                quantity: input.quantity ?? null,
                 logEntryId: input.logEntryId ?? null,
                 note: input.note ?? null,
                 actorUserId: input.actorUserId ?? ctx.userId ?? null,

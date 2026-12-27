@@ -49,6 +49,15 @@ export interface TraceLotNode {
     depth?: number;
     /** One path from the traced lot to this one. Absent on the root. */
     witness?: TraceLotWitness;
+    /** How much of the lower lot is from the upper one, over every path. Absent: an older server. */
+    amount?: { share: number | null; overHarvest: boolean; atLeast: boolean };
+}
+
+/** «30%», «под 0,1%», or null when it is not known. */
+export function shareText(share: number | null, locale: string): string | null {
+    if (share === null) return null;
+    const percent = (value: number) => new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(value);
+    return share > 0 && share < 0.001 ? `< ${percent(0.001)}` : percent(share);
 }
 export interface TraceDirectionCompleteness {
     status: 'COMPLETE' | 'TRUNCATED';
