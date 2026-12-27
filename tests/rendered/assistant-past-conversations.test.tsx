@@ -86,6 +86,7 @@ let now = 0;
 const later = () => (now += 1000);
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 async function openList() {
+    later();
     press(L.title);
     await screen.findByRole('heading', { name: L.title });
     later();
@@ -277,6 +278,46 @@ it('does not fall out of the list on the second press of a double click', async 
     later();
     press(W.past.back);
     expect(screen.getByText('Първи')).toBeInTheDocument();
+});
+
+describe.each(['desktop', 'mobile'] as const)('the buttons over the conversation, on %s', (viewport) => {
+    beforeEach(() => setViewport(viewport));
+
+    // Owner, 2026-12-27: beside the way out and at the right, as on the phone.
+    it('are the way out, the old ones and a new one, in that order', async () => {
+        render(page());
+        const [out, old, fresh] = [W.close, L.title, W.newConversation].map((name) => screen.getByRole('button', { name }));
+        expect(out.compareDocumentPosition(old)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(old.compareDocumentPosition(fresh)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        fireEvent.click(out);
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('begin a new one only where there is one to leave, and put the question next', async () => {
+        render(page());
+        expect(screen.getByRole('button', { name: W.newConversation })).toBeDisabled();
+        await ask('Първи');
+        await screen.findByText('Ново.');
+        press(W.newConversation);
+        expect(screen.queryByText('Първи')).toBeNull();
+        expect(screen.getByLabelText(W.question)).toHaveFocus();
+        expect(screen.getByRole('button', { name: W.newConversation })).toBeDisabled();
+        await ask('Втори');
+        expect(asked.mock.calls.at(-1)?.[1]).toMatchObject({ conversationId: undefined });
+    });
+
+    it('close the list the way they opened it, but not on a double click', async () => {
+        render(page());
+        press(L.title);
+        press(L.title);
+        expect(screen.getByRole('heading', { name: L.title })).toBeInTheDocument();
+        later();
+        press(L.title);
+        expect(screen.queryByRole('heading', { name: L.title })).toBeNull();
+        press(L.title);
+        expect(screen.queryByRole('heading', { name: L.title })).toBeNull();
+        expect(screen.getByLabelText(W.question)).toBeInTheDocument();
+    });
 });
 
 it('is on the conversation when the panel is opened again', async () => {

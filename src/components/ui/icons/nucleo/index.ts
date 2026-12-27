@@ -168,6 +168,7 @@ export * from "./marketing-target";
 export * from "./media-pause";
 export * from "./media-play";
 export * from "./megaphone";
+export * from "./menu";
 export * from "./menu3";
 export * from "./message-smile";
 export * from "./microphone-fill";
