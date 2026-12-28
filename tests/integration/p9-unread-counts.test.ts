@@ -10,7 +10,7 @@
  * ## Why the count is asserted here rather than in a unit test
  *
  * It is one raw SQL join, so a mocked Prisma would be asserting my own string.
- * The four rules it encodes are each a clause in that statement, and a clause
+ * The rules it encodes are each a clause in that statement, and a clause
  * is exactly the thing a double cannot get wrong on your behalf.
  *
  * The rules, and what each one is protecting against:
@@ -21,7 +21,8 @@
  *   - a never-read channel counts from `joinedAt` — otherwise a new member of
  *     a busy channel gets a badge of its whole history;
  *   - a hidden post is GONE, not unread — counting one gives a badge that
- *     reading can never clear.
+ *     reading can never clear;
+ *   - a post by somebody the reader blocked is not in their feed, so not here.
  *
  * ## The cursor moves FORWARD only
  *
@@ -145,6 +146,29 @@ describeFn('#2990 — the read cursor and the unread count', () => {
             const before = (await unreadFor(READER)) ?? 0;
             await seedPost({ author: AUTHOR, createdAt: new Date(), ...columns });
             expect(await unreadFor(READER)).toBe(before);
+        }, 60_000);
+
+        it('does NOT count a post by somebody the reader has BLOCKED (#3857)', async () => {
+            const loud = `u-unread-loud-${randomUUID()}`;
+            const before = (await unreadFor(READER)) ?? 0;
+            await seedPost({ author: loud, createdAt: new Date() });
+            expect(await unreadFor(READER)).toBe(before + 1);
+
+            // The other way round first: being blocked BY somebody hides nothing.
+            await prisma.userBlock.create({ data: { blockerUserId: loud, blockedUserId: READER } });
+            expect(await unreadFor(READER)).toBe(before + 1);
+
+            await prisma.userBlock.create({ data: { blockerUserId: READER, blockedUserId: loud } });
+            try {
+                expect(await unreadFor(READER)).toBe(before);
+                // Somebody else's block is not the reader's.
+                const other = (await unreadFor(AUTHOR)) ?? 0;
+                await seedPost({ author: loud, createdAt: new Date() });
+                expect(await unreadFor(READER)).toBe(before);
+                expect(await unreadFor(AUTHOR)).toBe(other + 1);
+            } finally {
+                await prisma.userBlock.deleteMany({ where: { OR: [{ blockerUserId: loud }, { blockedUserId: loud }] } });
+            }
         }, 60_000);
 
         it('counts from joinedAt for a NEVER-READ channel, not from the beginning', async () => {

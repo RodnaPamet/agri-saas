@@ -61,6 +61,7 @@ import {
     type TimelineMessage,
 } from '@/components/chat/message-timeline';
 import { usePhotoAttach } from '@/components/chat/use-photo-attach';
+import { useVoiceNote } from '@/components/chat/use-voice-note';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -190,8 +191,8 @@ export function ChannelFeedClient({
     const onRead = React.useCallback(() => patchChannel({ unreadCount: 0 }, false), [patchChannel]);
     const [newestEnd, setNewestEnd] = React.useState<HTMLElement | null>(null);
     const newestInView = useNewestInView(newestEnd);
-    // An empty page is marked too: the count takes in posts it leaves out, by
-    // people the reader blocked, and nothing else would ever clear it.
+    // An empty page is marked too: a count from before a post was hidden or its
+    // author blocked would otherwise stay.
     const newest = data && !error && channel?.joined && !channel.banned
         ? data.posts[0]?.createdAt ?? EMPTY_FEED
         : null;
@@ -365,14 +366,20 @@ export function ChannelFeedClient({
     // The farm this is posted AS. The API is person-scoped and carries no slug
     // of its own, so the page's slug is what says which farm the author line
     // should name; the server refuses it unless the caller is an ACTIVE member.
-    const photo = usePhotoAttach({ sending: sending.pending });
+    // One attachment a post: while there is one, the other's button waits.
+    const voice = useVoiceNote({ sending: sending.pending, open: canPost });
+    const photo = usePhotoAttach({ sending: sending.pending || voice.active });
     const send = async (body: string) => {
-        const { file, fail, clear } = photo;
+        const { file, fail } = voice.file ? voice : photo;
         const sent = await sending.send(
             { body, tenantSlug, ...(asQuestion ? { kind: 'QUESTION' } : {}) },
-            file ? { path: `${feedPath}/media`, file, fail } : undefined,
+            file ? { path: `${feedPath}/media`, file, fail, voiceMs: voice.durationMs } : undefined,
         );
-        if (sent) clear();
+        // Both: what one of them said went wrong is over as well.
+        if (sent) {
+            voice.clear();
+            photo.clear();
+        }
         return sent;
     };
 
@@ -458,8 +465,12 @@ export function ChannelFeedClient({
                             />
                             <MessageComposer
                                 onSend={send}
-                                pending={sending.pending || photo.preparing}
-                                photo={{ ...photo, ready: photo.file !== null }}
+                                pending={sending.pending || photo.preparing || voice.busy}
+                                photo={{
+                                    button: <>{photo.button}{voice.button(photo.file !== null || photo.preparing)}</>,
+                                    preview: <>{photo.preview}{voice.preview}</>,
+                                    ready: photo.file !== null || voice.active,
+                                }}
                                 placeholder={t('composerPlaceholder')}
                                 sendLabel={t('send')}
                             />

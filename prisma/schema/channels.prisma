@@ -347,7 +347,8 @@ model ChannelPost {
   /// The DECLARED duration in milliseconds, audio only, and METADATA rather
   /// than a control. The enforceable cap on «max 2:00» is the byte ceiling in
   /// `channel-media.ts`; this exists so the UI can size a scrubber without
-  /// downloading the file. Validated, never trusted as evidence.
+  /// downloading the file. Validated, never trusted as evidence — except for
+  /// the website's `audio/wav`, where the server counts it from the samples.
   attachmentDurationMs Int?
 
   /// Which KIND of card this is, or NULL for a post somebody wrote (P9.4,

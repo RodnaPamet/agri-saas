@@ -217,6 +217,7 @@ describe('CSP completeness guardrails', () => {
         'script-src',
         'style-src',
         'img-src',
+        'media-src',
         'font-src',
         'connect-src',
         'object-src',
