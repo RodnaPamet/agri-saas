@@ -743,9 +743,9 @@ again. Nothing reopens until the list below has been worked.
 **Where the list comes from.** Two places, and use both when both exist:
 
 1. **The deletion ledger** (#3762), a record of deletions in its own bucket. It
-   exists whether or not the old cluster does. It is off until the steps in
-   [the deletion ledger](#the-deletion-ledger) are done; `/api/readyz` says
-   which, in `capabilities.deletionLedger`.
+   exists whether or not the old cluster does. It is on since 2026-12-28
+   16:27 UTC, so it holds nothing earlier than 45 days before that. Whether it
+   works now is in `/api/readyz`, `capabilities.deletionLedger`.
 2. **The OLD cluster**, while it exists. Both procedures above leave it in place
    (`agrent-pgdata`, never overwritten). Do not delete that volume until this
    step is done.
@@ -885,7 +885,8 @@ in `src/lib/privacy/deletion-ledger.ts`.
 | When it fails | the deletion is not affected. The entry waits in `DeletionLedgerEntry` and is sent again every minute. `deletion-ledger.write_failed` in the worker log, and `readyz` says `behind` after 15 minutes |
 | When it is not configured | off. The worker logs `deletion-ledger.off` once when it starts, and `readyz` says `off` |
 
-**Turning it on.** Not done yet as of 2026-12-28. From an operator's machine:
+**Turning it on.** Done on 2026-12-28; kept for a new bucket or a new key. From an
+operator's machine:
 
 ```bash
 PROJ=hazel-design-419410
