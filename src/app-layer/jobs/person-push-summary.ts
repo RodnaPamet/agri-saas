@@ -54,11 +54,9 @@
  * over: a night of two DMs would land on a page showing neither.
  *
  * Several items therefore link to «За Вас» only when EVERY one of them is
- * channel activity. A mixed night, or a night of direct messages alone, still
- * carries no link — the conservative half of the ruling survives for precisely
- * the cases that have no destination yet. An all-DM night has a plausible one
- * in `/exchange/threads`; that is a destination ruling rather than an expired
- * premise, so it is #3133 and not assumed here.
+ * channel activity, and to «Съобщения» (`/exchange/threads`) only when every
+ * one is a direct message (#3133, owner ruling 2026-12-28). A mixed night
+ * still carries no link: no page lists both.
  *
  * None of this needs a "most recent wins" tie-break, which a "link to the
  * newest of N" rule would have needed — and a strict `>` tie-break never
@@ -145,13 +143,18 @@ export const FOR_YOU_KINDS: readonly PersonPushDeferralKind[] = [
 /** «За Вас» — every channel reply and mention for the caller, newest first. */
 export const FOR_YOU_PATH = '/channels/for-you';
 
+/** What «Съобщения» lists (#3133). An allowlist, for the reason above. */
+export const INBOX_KINDS: readonly PersonPushDeferralKind[] = ['DIRECT_MESSAGE'];
+
+/** «Съобщения» — the person's conversations, beside the farm's Exchange ones. */
+export const INBOX_PATH = '/exchange/threads';
+
 /**
  * Where the summary push lands, farm-relative, or null for "just open the app".
  *
- * `offSurfaceCount` is the number of items whose kind «За Вас» does NOT
- * render, over EVERY item the summary names: a night of two mentions and one
- * DM must not open a page showing two of its three items, when the third may
- * be the one a farmer was actually waiting for.
+ * `kinds` are those of EVERY item the summary names: a night of two mentions
+ * and one DM must not open a page showing two of its three items, when the
+ * third may be the one a farmer was actually waiting for.
  *
  * Exported because the no-link branch is unobservable from the push itself: a
  * missing destination and a destination that shows nothing look identical to
@@ -159,7 +162,7 @@ export const FOR_YOU_PATH = '/channels/for-you';
  */
 export function summaryPath(input: {
     count: number;
-    offSurfaceCount: number;
+    kinds: readonly PersonPushDeferralKind[];
     first: {
         kind: string;
         channelId: string | null;
@@ -172,7 +175,9 @@ export function summaryPath(input: {
     // aggregate: the post, not a list containing the post.
     if (input.count === 1) return input.first ? deferralPath(input.first) : null;
     // Several — and only where the surface renders all of them.
-    return input.offSurfaceCount === 0 ? FOR_YOU_PATH : null;
+    if (input.kinds.every((k) => FOR_YOU_KINDS.includes(k))) return FOR_YOU_PATH;
+    if (input.kinds.every((k) => INBOX_KINDS.includes(k))) return INBOX_PATH;
+    return null;
 }
 
 /**
@@ -286,11 +291,11 @@ export async function runPersonPushSummary(
     });
     const locale = resolveRecipientLocale(user?.uiLanguage);
 
-    // One -> that item. Several, all channel activity -> «За Вас». Mixed, or
-    // direct messages alone -> nothing. See the docblock.
+    // One -> that item. Several, all channel activity -> «За Вас». Several,
+    // all direct messages -> «Съобщения». Mixed -> nothing. See the docblock.
     const farmRelativePath = summaryPath({
         count,
-        offSurfaceCount: kept.filter((r) => !FOR_YOU_KINDS.includes(r.kind)).length,
+        kinds: kept.map((r) => r.kind),
         first: kept[0] ?? null,
     });
 

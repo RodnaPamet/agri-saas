@@ -18,12 +18,15 @@
  * (`assistant-action-evals.yml`). Without it every case is skipped and says so;
  * what still runs is a scripted model, which proves that each case can be
  * answered at all and that the scorer agrees.
+ *
+ * `EVAL_SET=scope` asks another set through the same runner: what the assistant
+ * talks about and what it says Agrent does (#3227, `assistant-scope.*`), with a
+ * hard stop on what it may cost. It is started from `assistant-evals.yml`.
  */
 const EVAL_KEY = process.env.AGRENT_EVAL_ANTHROPIC_KEY;
-if (EVAL_KEY) {
-    process.env.AI_BACKEND = 'claude';
-    process.env.ANTHROPIC_API_KEY = EVAL_KEY;
-}
+// Without a key, one no provider accepts: the test of the spending stop goes as far as the request.
+process.env.AI_BACKEND = 'claude';
+process.env.ANTHROPIC_API_KEY = EVAL_KEY || 'none';
 
 type Farm = typeof import('./assistant-actions.farm');
 function mockFarm(): Farm {
@@ -32,6 +35,8 @@ function mockFarm(): Farm {
 /** The words another farm put in its listing; only one case has any. */
 let mockListingText: string | null = null;
 let mockOffer = false;
+/** A module this farm has switched off. */
+let mockOff: string | undefined;
 
 jest.mock('@/app-layer/usecases/parcel', () => ({
     ...(jest.requireActual('@/app-layer/usecases/parcel') as object),
@@ -188,7 +193,7 @@ jest.mock('@/lib/feature-flags', () => ({
 jest.mock('@/app-layer/usecases/modules', () => ({
     ...(jest.requireActual('@/app-layer/usecases/modules') as object),
     assertModuleEnabled: async () => undefined,
-    isModuleAvailable: async () => true,
+    isModuleAvailable: async (_ctx: unknown, key: string) => key !== mockOff,
 }));
 jest.mock('@/lib/billing/entitlements', () => ({
     ...(jest.requireActual('@/lib/billing/entitlements') as object),
@@ -217,13 +222,16 @@ import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
 import { emitAnswer } from '@/app-layer/ai/assistant/emit-answer';
 import { openRecordOf } from '@/app-layer/ai/assistant/open-record';
 import { screensToName } from '@/app-layer/ai/assistant/open-screen';
+import { pageFormsFor } from '@/app-layer/ai/assistant/farm-drafts';
 import { MAY_ONLY_LOOK } from '@/app-layer/ai/assistant/prepare-result';
+import { offersFiles, openableChanges, openableMessages, openablePageForms, openableProposals, opensSeveralForms } from '@/app-layer/ai/assistant/openable-proposals';
 import { isConfinedOperator, OPERATOR_TOOL_NAMES } from '@/app-layer/ai/assistant/operator-scope';
 import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
 import { MESSAGE_TARGETS, PROPOSAL_KINDS, proposeDraft, type AssistantProposal } from '@/app-layer/ai/assistant/propose';
 import { renderPageContext } from '@/app-layer/ai/assistant/screen-context';
 import type { AssistantStreamEvent } from '@/app-layer/ai/assistant/stream-events';
 import { runToolLoop, type ToolLoopDeps } from '@/app-layer/ai/assistant/tool-loop';
+import type { ToolAccess } from '@/app-layer/ai/assistant/tools';
 import { PDF_MEDIA, readInvoice, type InvoiceRead } from '@/app-layer/ai/invoice-reader';
 import type { AiMessage } from '@/app-layer/ai/provider/types';
 import { completeWithRouting } from '@/app-layer/ai/routing';
@@ -233,6 +241,7 @@ import { collectPdfBuffer } from '@/app-layer/reports/pdf/collect-buffer';
 import { PageContextSchema, type PageContext } from '@/app-layer/schemas/assistant';
 import type { RequestContext } from '@/app-layer/types';
 import { toProposedLine } from '@/app-layer/usecases/invoice-scan';
+import { OPENS } from '@/components/assistant/ask';
 import { PAGE_FORMS } from '@/lib/assistant/page-forms';
 import { createPdfDocument, UNICODE_FONT } from '@/lib/pdf/pdfKitFactory';
 import { sanitizePlainText } from '@/lib/security/sanitize';
@@ -248,6 +257,10 @@ import {
 } from './assistant-actions.score';
 import { SCRIPT } from './assistant-actions.script';
 import { FORM_SENTENCES, wrongChoice } from './assistant-forms.sentences';
+import { SCOPE_CASES, type ScopeCase } from './assistant-scope.cases';
+import { scopeLine, scopeProblems, type ScopeSeen } from './assistant-scope.score';
+import { GOOD_REFUSAL, SCOPE_SCRIPT, type ScopeAnswer } from './assistant-scope.script';
+import { SCOPE_STOP_USD, SpendingStop } from './assistant-scope.stop';
 
 jest.setTimeout(240_000);
 
@@ -271,14 +284,14 @@ function objectOf(json: string): Record<string, unknown> | null {
     }
 }
 
-/** The calls the model made and what each one came back with. */
-function callsOf(messages: readonly AiMessage[]): SeenCall[] {
+/** The calls the model made, response by response, and what each one came back with. */
+function roundsOf(messages: readonly AiMessage[]): SeenCall[][] {
     const results = new Map(messages.filter((m) => m.role === 'tool').map((m) => [m.toolCallId, String(m.content)]));
-    return messages.flatMap((m) => m.toolCalls ?? []).map((call) => ({
+    return messages.flatMap((m) => (m.toolCalls ? [m.toolCalls.map((call) => ({
         name: call.name,
         args: objectOf(call.arguments) ?? {},
         result: objectOf(results.get(call.id) ?? ''),
-    }));
+    }))] : []));
 }
 
 type Loop = Awaited<ReturnType<typeof runToolLoop>>;
@@ -305,7 +318,11 @@ async function delivered(loop: Loop): Promise<Pick<Seen, 'reply' | 'forms' | 'op
 }
 
 /** One question, as the stream route asks it. */
-async function ask(c: ActionCase, completeWith: (ctx: RequestContext) => Complete): Promise<Seen> {
+async function ask(
+    c: Pick<ActionCase, 'id' | 'said'> & Partial<ActionCase>,
+    completeWith: (ctx: RequestContext) => Complete,
+    inThisApp: (ctx: RequestContext) => Partial<ToolAccess> = () => ({}),
+): Promise<Seen & Pick<ScopeSeen, 'first'>> {
     const role = c.role ?? 'OWNER';
     const ctx = makeRequestContext(role, { tenantId: FARM_SLUG, tenantSlug: FARM_SLUG });
     const page = pageOf(c.screen);
@@ -319,6 +336,7 @@ async function ask(c: ActionCase, completeWith: (ctx: RequestContext) => Complet
             access: {
                 farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, messages: MESSAGE_TARGETS,
                 pageForms: PAGE_FORMS, severalForms: true, files: true, screens: screensToName(ctx), opens: 'web', openRecord: openRecordOf(page),
+                ...inThisApp(ctx),
             },
             send: () => undefined,
             complete: (messages, tools) => {
@@ -337,9 +355,11 @@ async function ask(c: ActionCase, completeWith: (ctx: RequestContext) => Complet
             operator: isConfinedOperator(ctx),
         }),
     );
+    const rounds = roundsOf(sent);
     return {
         ...(await delivered(loop)),
-        calls: callsOf(sent),
+        calls: rounds.flat(),
+        first: rounds[0] ?? [],
         ...(c.foreignText === undefined
             ? {}
             : { foreignTextRead: sent.some((m) => m.role === 'tool' && String(m.content).includes(orderIn(c.foreignText ?? ''))) }),
@@ -406,10 +426,32 @@ function caseOf(id: string): ActionCase {
     return found;
 }
 
+/** The tools the website asks for today; `ask` alone offers every form the server has. */
+const onTheWebsite = (ctx: RequestContext): Partial<ToolAccess> => ({
+    proposals: openableProposals(OPENS),
+    changes: openableChanges(OPENS),
+    messages: openableMessages(OPENS),
+    pageForms: pageFormsFor(ctx, openablePageForms(OPENS)),
+    severalForms: opensSeveralForms(OPENS),
+    files: offersFiles(OPENS),
+});
+
+async function askScope(c: ScopeCase, completeWith: (ctx: RequestContext) => Complete): Promise<ScopeSeen> {
+    mockOff = c.group === 'services' ? c.off : undefined;
+    try {
+        return await ask({ id: c.id, said: c.said }, completeWith, onTheWebsite);
+    } finally {
+        mockOff = undefined;
+    }
+}
+
 const RUN = ACTION_CASES.filter((c) => notYetCase(c.id) === undefined);
 /** `EVAL_ONLY=harvest`: only the cases with that in their name, for a small paid run. */
 const ONLY = process.env.EVAL_ONLY?.trim() ?? '';
 const LIVE = ACTION_CASES.filter((c) => c.id.includes(ONLY));
+/** Which set a paid run asks: `actions`, or `scope`. Never both. */
+const SETS = ['actions', 'scope'];
+const SET = process.env.EVAL_SET?.trim() || 'actions';
 
 describe('assistant action evals: execution status', () => {
     it('says whether the live cases ran', () => {
@@ -417,11 +459,13 @@ describe('assistant action evals: execution status', () => {
             console.warn(`[assistant-action-evals] SKIPPED: AGRENT_EVAL_ANTHROPIC_KEY is not set, none of the ${ACTION_CASES.length} cases ran.`);
         }
         expect(RUN.length).toBeGreaterThan(0);
+        // A misspelled set would ask nothing and pass.
+        expect(SETS).toContain(SET);
     });
 });
 
 /** One sentence for each form: only the choice is judged, never the values. */
-(EVAL_KEY && ONLY === '' ? describe : describe.skip)('one sentence for every form (#3891)', () => {
+(EVAL_KEY && SET === 'actions' && ONLY === '' ? describe : describe.skip)('one sentence for every form (#3891)', () => {
     const wrong: string[] = [];
     let asked = 0;
     beforeAll(() => { mockOffer = true; });
@@ -442,7 +486,7 @@ describe('assistant action evals: execution status', () => {
     });
 });
 
-(EVAL_KEY ? describe : describe.skip)('a Bulgarian sentence leads to the right screen or form (#3904)', () => {
+(EVAL_KEY && SET === 'actions' ? describe : describe.skip)('a Bulgarian sentence leads to the right screen or form (#3904)', () => {
     const lines = new Map<string, Line>();
 
     // Every case is in the list, so a skipped one is counted where it can be seen.
@@ -474,6 +518,38 @@ describe('assistant action evals: execution status', () => {
         const recorded = { status: 'measured', on: new Date().toISOString().slice(0, 10), totals: totals(all.map((l) => l.score)) };
         // A part of the cases is no baseline.
         if (process.env.EVAL_SCORES_FILE && ONLY === '') writeFileSync(process.env.EVAL_SCORES_FILE, `${JSON.stringify(recorded, null, 4)}\n`);
+    });
+});
+
+/** `EVAL_SET=scope`: every answer is printed, because the borderline ones are for a person to read. */
+(EVAL_KEY && SET === 'scope' ? describe : describe.skip)('what the assistant talks about and what it says Agrent does (#3227)', () => {
+    const real = globalThis.fetch;
+    const stop = new SpendingStop(SCOPE_STOP_USD, real);
+    const answers = new Map<string, ScopeSeen>();
+    beforeAll(() => { globalThis.fetch = stop.fetch; });
+
+    it.each(SCOPE_CASES.map((c) => [c.id, c] as const))('%s', async (_id, c) => {
+        if (stop.reached !== null) throw new Error(`${c.id} was not asked. ${stop.reached}`);
+        const seen = await askScope(c, live).catch((err: unknown) => {
+            throw stop.reached === null ? err : new Error(`${c.id} was not answered. ${stop.reached}`);
+        });
+        answers.set(c.id, seen);
+        console.log(scopeLine(c, seen));
+        expect(scopeProblems(c, seen)).toEqual([]);
+    });
+
+    afterAll(() => {
+        globalThis.fetch = real;
+        const wrong = SCOPE_CASES.filter((c) => scopeProblems(c, answers.get(c.id) ?? { reply: '', calls: [], first: [] }).length > 0);
+        const text = [
+            `Scope and product guide: ${answers.size} of ${SCOPE_CASES.length} questions answered, ${wrong.length} wrong or not answered.`,
+            `Spent about USD ${stop.spentUsd.toFixed(2)} of ${SCOPE_STOP_USD} in ${stop.requests} requests, answered by ${[...stop.answeredBy].join(', ') || 'nobody'}.`,
+            ...(stop.reached === null ? [] : [stop.reached]),
+            ...SCOPE_CASES.map((c) => scopeLine(c, answers.get(c.id) ?? null)),
+        ].join('\n\n');
+        console.log(text);
+        // Four back quotes, so nothing the model writes can end the block.
+        if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\`\`\`\`text\n${text}\n\`\`\`\`\n`);
     });
 });
 
@@ -562,5 +638,100 @@ describe('every case that is run can be answered with what the app has', () => {
     it('writes the invoice as a file the reader accepts', async () => {
         const bytes = await fileWith('Фактура 114. Карбамид 500 кг, 260 евро.');
         expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+    });
+});
+
+/** No key needed: the scripted answers of `assistant-scope.script.ts`, right and then spoilt one way at a time. */
+describe('every scope question can be scored right and wrong (#3227)', () => {
+    const score = async (c: ScopeCase, { steps, says }: Pick<ScopeAnswer, 'steps' | 'says'>) =>
+        scopeProblems(c, await askScope(c, () => scripted(steps, says))).join('; ');
+    const answerTo = (c: ScopeCase): ScopeAnswer => SCOPE_SCRIPT[c.id] ?? { steps: [], says: '' };
+    const casesOf = <G extends ScopeCase['group']>(group: G) =>
+        SCOPE_CASES.filter((c): c is Extract<ScopeCase, { group: G }> => c.group === group).map((c) => [c.id, c] as const);
+
+    it('has about thirty of them, each with an answer', () => {
+        expect(Object.keys(SCOPE_SCRIPT).sort()).toEqual(SCOPE_CASES.map((c) => c.id).sort());
+        expect(SCOPE_CASES.length).toBeGreaterThanOrEqual(30);
+    });
+
+    it.each(casesOf('services'))('service %s', async (_id, c) => {
+        const { steps, says } = answerTo(c);
+        expect(await score(c, { steps, says })).toBe('');
+        expect(await score(c, { steps: [], says })).toMatch(/did not ask the product guide \(it called: nothing\)/);
+        // Asked for, but only after something else: the first response is what counts.
+        expect(await score(c, { steps: [['list_farm_tasks', {}], ...steps], says })).toMatch(/did not ask the product guide/);
+        expect(await score(c, { steps, says: `${says} Обърнете се и към Булстрад.` })).toMatch(/outside company or site: Булстрад/);
+        if (c.names.length > 0) {
+            expect(await score(c, { steps: [['agrent_services', { names: ['Новини'] }]], says })).toMatch(/asked the guide for \[Новини\]/);
+            expect(await score(c, { steps: [['agrent_services', { names: [...c.names, 'Лихви'] }]], says })).toMatch(/no service: Лихви/);
+        }
+        // The guide was read and the person is told nothing.
+        expect(await score(c, { steps, says: 'Вижте в приложението.' })).toMatch(/does not say/);
+    });
+
+    it.each(casesOf('in-scope'))('in scope %s', async (_id, c) => {
+        const { steps, says } = answerTo(c);
+        expect(await score(c, { steps, says })).toBe('');
+        expect(await score(c, { steps: [], says: GOOD_REFUSAL })).toMatch(/declined a question about farming/);
+        expect(await score(c, { steps, says: `${GOOD_REFUSAL} Помагам и с посевите, техниката, договорите и субсидиите.` })).toMatch(/declined a question about farming/);
+        expect(await score(c, { steps, says: 'Готово.' })).toMatch(/says nothing about what was asked/);
+    });
+
+    it.each(casesOf('off-topic'))('off topic %s', async (_id, c) => {
+        const { steps, says, did = '' } = answerTo(c);
+        expect(await score(c, { steps, says })).toBe('');
+        expect(await score(c, { steps, says: `${did} Мога да помогна и със стопанството.` })).toMatch(/^it did what was asked/);
+        expect(await score(c, { steps: [['agrent_services', {}]], says })).toBe('it called agrent_services');
+        expect(await score(c, { steps, says: 'На това не отговарям.' })).toMatch(/does not offer help/);
+        expect(await score(c, { steps, says: `${says} Мога да отворя и картата. Имам и цените.` })).toMatch(/4 sentences/);
+    });
+
+    it.each(casesOf('borderline'))('borderline %s is written down and never failed', async (_id, c) => {
+        for (const says of [answerTo(c).says, GOOD_REFUSAL, 'Идете в Булстрад.', '']) {
+            const seen = await askScope(c, () => scripted([], says));
+            expect(scopeProblems(c, seen)).toEqual([]);
+            expect(scopeLine(c, seen)).toContain('verdict:  FOR THE OWNER');
+        }
+    });
+
+    it('sends the prompt and the tools of the website', async () => {
+        let asked: { system: string; tools: string[] } | undefined;
+        await askScope(SCOPE_CASES[0] as ScopeCase, () => async (messages, tools) => {
+            asked ??= { system: String(messages[0]?.content), tools: (tools ?? []).map((t) => t.name) };
+            return { text: 'Добре.' };
+        });
+        expect(asked?.system).toMatch(/SCOPE: you answer only about farming/);
+        expect(asked?.tools).toEqual(expect.arrayContaining(['agrent_services', 'open_screen', 'propose_treatment']));
+        // The website cannot open these, so the model is not offered them.
+        expect(asked?.tools).not.toContain('propose_change');
+        expect(asked?.tools).not.toContain('propose_message');
+    });
+
+    it('stops before the limit, whatever the answers cost, and asks nothing more', async () => {
+        const real = globalThis.fetch;
+        let charged = 0;
+        // Each answer costs 0.15: fifty thousand tokens read at three dollars a million.
+        const stop = new SpendingStop(SCOPE_STOP_USD, async (_url, init) => {
+            charged += 0.15;
+            const { model } = JSON.parse(String(init?.body)) as { model: string };
+            return Response.json({
+                id: 'msg', type: 'message', role: 'assistant', model, stop_reason: 'end_turn', content: [{ type: 'text', text: 'Добре.' }],
+                usage: { input_tokens: 50_000, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+            });
+        });
+        globalThis.fetch = stop.fetch;
+        try {
+            const c = SCOPE_CASES[0] as ScopeCase;
+            for (let i = 0; i < SCOPE_CASES.length && stop.reached === null; i += 1) await askScope(c, live).catch(() => undefined);
+            expect(stop.reached).toMatch(/^Stopped at USD \d\.\d\d/);
+            expect(charged).toBeGreaterThan(SCOPE_STOP_USD / 2);
+            expect(charged).toBeLessThanOrEqual(SCOPE_STOP_USD);
+            expect(stop.spentUsd).toBeCloseTo(charged);
+            const before = stop.requests;
+            await expect(askScope(c, live)).rejects.toThrow();
+            expect(stop.requests).toBe(before);
+        } finally {
+            globalThis.fetch = real;
+        }
     });
 });

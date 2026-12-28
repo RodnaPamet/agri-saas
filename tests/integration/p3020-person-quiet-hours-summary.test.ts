@@ -11,7 +11,7 @@
  * activity now link there (#3074). A mixed night, and a night of direct
  * messages alone, still carry none — «За Вас» renders no DMs, so the
  * conservative half of the ruling survives exactly where no surface shows the
- * population. #3133 is the open destination question for all-DM.
+ * population. All direct messages open «Съобщения» (#3133).
  *
  * ## What this file can and cannot prove
  *
@@ -364,18 +364,19 @@ describeFn('#3020 — a held person push becomes one 06:00 summary', () => {
                 .toBe('/channels/for-you');
         }, 60_000);
 
-        it('sends NO link for a night of direct messages alone', async () => {
+        it('links to «Съобщения» for a night of direct messages alone', async () => {
             // The case that makes the rule kind-aware rather than count-based:
             // «За Вас» renders no direct messages, so linking there would show
-            // this person NONE of what they were told about. #3133 carries
-            // whether `/exchange/threads` should serve it.
+            // this person NONE of what they were told about. The inbox lists
+            // them all (#3133, owner 2026-12-28).
             fakeNow(OUTSIDE);
             await hold(HELD, { kind: 'DIRECT_MESSAGE', conversationId: 'cv-1' });
             await hold(HELD, { kind: 'DIRECT_MESSAGE', conversationId: 'cv-2' });
 
             const r = await runSummary(HELD);
             expect(r).toEqual({ count: 2, delivered: 1 });
-            expect(enqueuedOf('person-push-send')[0]!.farmRelativePath).toBeNull();
+            expect(enqueuedOf('person-push-send')[0]!.farmRelativePath)
+                .toBe('/exchange/threads');
         }, 60_000);
 
         it('reads EVERY unsettled row, not only the first two', async () => {
