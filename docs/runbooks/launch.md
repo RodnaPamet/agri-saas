@@ -122,4 +122,41 @@ api() {  # api METHOD PATH [JSON]
 9. **Watch:** `api GET /api/admin/launch` every few minutes in the first hour;
    `guard.streak` above 0 means a breach is being counted.
 
+10. **Say what is new.** The build carries a «Какво ново» entry for what people
+    will notice (see below).
+
 Opening twice is refused (`409 LAUNCH_ALREADY_OPEN`).
+
+## With each release people will notice: «Какво ново»
+
+Add one entry at the TOP of `src/lib/pwa/whats-new.json`, in the same pull
+request or in one just after it: today's date as `id`, the same lines in `bg`
+and `en`, short, in the words the screens use. Without a new entry nobody is
+shown anything. The newest is shown once to people who had the app before it;
+somebody new is shown nothing.
+
+Write only what is on for everybody. A feature behind a flag waits until
+`api GET /api/admin/feature-flags` shows its row `enabled: true, cohorts: []`.
+
+## The AI photo hint: the owner opens it
+
+«Предположение на ИИ» (`ai.photo-hint`) is not one of the two launch flags: the
+launch does not open it and a rollback does not close it. On 2026-12-21 it was
+on for the owner's cohort only. Android offers Agrent in the share sheet for
+photos to everybody, so until this step the others are told that the feature is
+not switched on for them.
+
+Only the owner decides this. Nothing switches it by itself. When they do:
+
+1. `api GET /api/admin/feature-flags`, and write down the row's `cohorts`.
+2. `api PUT /api/admin/feature-flags '{"key":"ai.photo-hint","enabled":true,"cohorts":[]}'`.
+   An empty `cohorts` means everybody.
+3. With an account outside the cohort, open «Дневник» and send a photo of a
+   crop: an answer comes back, or it says that it cannot tell.
+4. Add a «Какво ново» entry. Not before this step.
+
+What limits its cost: 10 photos an hour a person, the farm's monthly AI
+allowance and the ceiling for all farms together. Each person is asked for
+their agreement to AI first.
+
+To take it back, send the call of step 2 with the `cohorts` from step 1.
