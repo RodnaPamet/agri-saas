@@ -18,12 +18,16 @@
  * «За Вас» renders channel replies and mentions and NO direct messages, so
  * `count > 1 → /channels/for-you` would land a night of two DMs on a page
  * showing neither — the same defect the original ruling avoided, one surface
- * over. The kinds decide. #3133 carries whether an all-DM night should get
- * `/exchange/threads`.
+ * over. The kinds decide. A night of direct messages alone opens «Съобщения»
+ * (#3133, owner 2026-12-28); a mixed one stays without a link.
  */
+import { PersonPushDeferralKind } from '@prisma/client';
+
 import {
     FOR_YOU_KINDS,
     FOR_YOU_PATH,
+    INBOX_KINDS,
+    INBOX_PATH,
     deferralPath,
     summaryPath,
 } from '@/app-layer/jobs/person-push-summary';
@@ -41,16 +45,20 @@ const dm = (n: string) => ({
     conversationId: `cv-${n}`,
 });
 
+const MENTION = PersonPushDeferralKind.CHANNEL_MENTION;
+const REPLY = PersonPushDeferralKind.CHANNEL_REPLY;
+const DM = PersonPushDeferralKind.DIRECT_MESSAGE;
+
 describe('summaryPath — one item', () => {
     it('lands on the POST, not on any aggregate', () => {
         // Strictly better than «За Вас» for a single item: the post itself.
-        expect(summaryPath({ count: 1, offSurfaceCount: 0, first: mention('9') })).toBe(
+        expect(summaryPath({ count: 1, kinds: [MENTION], first: mention('9') })).toBe(
             '/channels/ch-9/posts/po-9',
         );
     });
 
     it('lands on the DM thread when the one item is a direct message', () => {
-        expect(summaryPath({ count: 1, offSurfaceCount: 1, first: dm('7') })).toBe(
+        expect(summaryPath({ count: 1, kinds: [DM], first: dm('7') })).toBe(
             '/exchange/threads/dm/cv-7',
         );
     });
@@ -59,7 +67,7 @@ describe('summaryPath — one item', () => {
         expect(
             summaryPath({
                 count: 1,
-                offSurfaceCount: 0,
+                kinds: [MENTION],
                 first: { kind: 'CHANNEL_MENTION', channelId: null, postId: null, conversationId: null },
             }),
         ).toBeNull();
@@ -69,23 +77,31 @@ describe('summaryPath — one item', () => {
 describe('summaryPath — several items', () => {
     it('links to «За Вас» when every held item is channel activity', () => {
         // The #3074 change. Before it this returned null.
-        expect(summaryPath({ count: 2, offSurfaceCount: 0, first: mention('1') })).toBe(
+        expect(summaryPath({ count: 2, kinds: [MENTION, REPLY], first: mention('1') })).toBe(
             FOR_YOU_PATH,
         );
-        expect(summaryPath({ count: 40, offSurfaceCount: 0, first: mention('1') })).toBe(
+        expect(summaryPath({ count: 40, kinds: Array(40).fill(MENTION), first: mention('1') })).toBe(
             FOR_YOU_PATH,
         );
     });
 
     it('stays LINKLESS for a mixed night', () => {
         // Nothing renders both populations, so there is no honest destination.
-        expect(summaryPath({ count: 3, offSurfaceCount: 1, first: mention('1') })).toBeNull();
+        expect(summaryPath({ count: 3, kinds: [MENTION, REPLY, DM], first: mention('1') })).toBeNull();
+        // Mostly direct messages is still mixed.
+        expect(summaryPath({ count: 3, kinds: [DM, DM, REPLY], first: dm('1') })).toBeNull();
     });
 
-    it('stays LINKLESS for a night of direct messages alone', () => {
+    it('links to «Съобщения» for a night of direct messages alone', () => {
         // The case that makes this kind-aware rather than count-based: «За
-        // Вас» would show NONE of these. #3133 is the open question.
-        expect(summaryPath({ count: 2, offSurfaceCount: 2, first: dm('1') })).toBeNull();
+        // Вас» would show NONE of these, and the inbox lists them all (#3133).
+        expect(summaryPath({ count: 2, kinds: [DM, DM], first: dm('1') })).toBe(INBOX_PATH);
+    });
+
+    it('stays LINKLESS for a kind no page was chosen for', () => {
+        const later = 'A_LATER_KIND' as PersonPushDeferralKind;
+        expect(summaryPath({ count: 2, kinds: [later, later], first: null })).toBeNull();
+        expect(summaryPath({ count: 2, kinds: [DM, later], first: dm('1') })).toBeNull();
     });
 
     it('does not read the kinds off `first`', () => {
@@ -93,8 +109,8 @@ describe('summaryPath — several items', () => {
         // A rule that trusted it would send two mentions plus a DM to a page
         // showing two of the three items — and the third is the one somebody
         // was waiting for. Same `first`, opposite verdicts.
-        const withDm = summaryPath({ count: 3, offSurfaceCount: 1, first: mention('1') });
-        const without = summaryPath({ count: 3, offSurfaceCount: 0, first: mention('1') });
+        const withDm = summaryPath({ count: 3, kinds: [MENTION, MENTION, DM], first: mention('1') });
+        const without = summaryPath({ count: 3, kinds: [MENTION, MENTION, MENTION], first: mention('1') });
         expect(withDm).toBeNull();
         expect(without).toBe(FOR_YOU_PATH);
     });
@@ -102,7 +118,7 @@ describe('summaryPath — several items', () => {
 
 describe('summaryPath — the empty case', () => {
     it('is linkless, and never reaches `first`', () => {
-        expect(summaryPath({ count: 0, offSurfaceCount: 0, first: null })).toBeNull();
+        expect(summaryPath({ count: 0, kinds: [], first: null })).toBeNull();
     });
 });
 
@@ -114,6 +130,7 @@ describe('FOR_YOU_KINDS is an allowlist', () => {
         // silently.
         expect([...FOR_YOU_KINDS].sort()).toEqual(['CHANNEL_MENTION', 'CHANNEL_REPLY']);
         expect(FOR_YOU_KINDS).not.toContain('DIRECT_MESSAGE');
+        expect(INBOX_KINDS).toEqual(['DIRECT_MESSAGE']);
     });
 
     it('CONTROL — the exported path is the live route segment', () => {
@@ -121,6 +138,7 @@ describe('FOR_YOU_KINDS is an allowlist', () => {
         // `(app)` page routes; this pins the constant the job sends so a typo
         // cannot pass by being absent from the scan.
         expect(FOR_YOU_PATH).toBe('/channels/for-you');
+        expect(INBOX_PATH).toBe('/exchange/threads');
     });
 
     it('CONTROL — deferralPath still composes from the row pieces', () => {

@@ -27,9 +27,10 @@
  *     that a stranger gets ONE message until accepted, and that rule lives on
  *     `Conversation.lastMessageAt` being NULL — so the recipient answering is
  *     what opens the conversation, not a second message arriving.
- *   - `REQUEST`, opened by ME        → a stated wait. The server would refuse
- *     a second message, so offering a composer that fails is worse than not
- *     offering one.
+ *   - `REQUEST`, opened by ME        → the composer until my one message is
+ *     written («Пиши» opens a conversation with nothing in it), then a stated
+ *     wait. The server would refuse a second message, so offering a composer
+ *     that fails is worse than not offering one.
  *   - `DECLINED`                     → a stated end, and no composer. Only the
  *     person who declined sees it, by opening the address again: the one who
  *     opened the request gets the not-found a missing conversation gets.
@@ -59,6 +60,12 @@
  * The message reads as deleted at once and the server is told five seconds
  * later. The poll keeps bringing the words back meanwhile, so what was deleted
  * here is held apart from the payload (`deletedIds`) and applied over it.
+ *
+ * ## A message with no signal stays here, marked «Чака сигнал» (#4079)
+ *
+ * It is kept by `waiting-messages.ts`, in the memory of the page, and shown
+ * under the messages the server has. This screen only shows it and offers what
+ * the person can do; when it goes and what an answer means is decided there.
  *
  * ## The counterparty is the sender of a message that is not mine
  *
@@ -112,8 +119,11 @@ import { Heading } from '@/components/ui/typography';
 import { ApiClientError, apiDelete, apiGet, apiPatch, apiPost, parseApiError } from '@/lib/api-client';
 import { useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
 import { makeAuthorLabel } from '@/lib/channels/author-label';
+import { firstHttpsLink } from '@/lib/messaging/first-https-link';
+import { sendOrKeep, type SendRefusal } from '@/lib/messaging/waiting-messages';
 
 import { useMarkConversationRead } from './use-mark-conversation-read';
+import { useWaitingInConversation } from './use-waiting-in-conversation';
 
 interface MessageWire {
     id: string;
@@ -469,6 +479,44 @@ export function DmConversationClient({
         inView: newestInView,
     });
 
+    // Written here and not on the server yet. The one being sent right now is
+    // still in the composer, so it is not shown a second time.
+    const [sendingKey, setSendingKey] = React.useState<string | null>(null);
+    const waiting = useWaitingInConversation({
+        userId: myUserId,
+        conversationId,
+        shown: data?.messages,
+        exceptKey: sendingKey,
+        onSent: () => void mutate(),
+    });
+    const waitingRows: TimelineMessage[] = waiting.map(({ message, delivery }) => {
+        const quoted = messages.find((m) => m.id === message.replyToMessageId);
+        return {
+            id: `waiting:${message.key}`,
+            senderUserId: myUserId,
+            body: message.body,
+            createdAt: message.writtenAt,
+            delivery,
+            replyTo: quoted
+                ? {
+                    senderUserId: quoted.senderUserId,
+                    body: quoted.body,
+                    deleted: Boolean(quoted.deletedAt) || quoted.deleted === true,
+                }
+                : null,
+        };
+    });
+
+    // Leaving while a message is on its way: the answer comes to nobody, so
+    // the words must not be only here.
+    const onScreen = React.useRef(false);
+    React.useEffect(() => {
+        onScreen.current = true;
+        return () => {
+            onScreen.current = false;
+        };
+    }, []);
+
     /**
      * The message being answered (#2829), held HERE rather than in the
      * composer: the quote has to survive a timeline re-render and a poll, and
@@ -549,68 +597,59 @@ export function DmConversationClient({
         }
     };
 
+    /** Why the server said no, in its own words where it has any for the reader. */
+    const refusedText = React.useCallback(
+        (refusal: SendRefusal) => {
+            if (refusal.kind === 'tooMany') return t('waitingTooMany');
+            return (refusal.kind === 'refused' && refusal.message) || t('sendFailed');
+        },
+        [t],
+    );
+
     const send = React.useCallback(
         async (body: string) => {
             setSending(true);
             setSendError(null);
+            const key = crypto.randomUUID();
+            setSendingKey(key);
             try {
-                await apiPost(`${path}/messages`, {
+                const outcome = await sendOrKeep({
+                    key,
+                    userId: myUserId,
+                    conversationId,
+                    url: `${path}/messages`,
+                    to: theirName,
                     body,
+                    // The server makes the card, and one it cannot make does
+                    // not stop the message.
+                    linkUrl: firstHttpsLink(body) ?? undefined,
                     // `replyingTo`, NOT `replyToId` — see that memo. The id
                     // can name a message that has since been deleted or paged
                     // out, and the derived value is the only one that has
                     // applied those rules.
-                    //
-                    // Spread rather than `replyToMessageId: …`, so an absent
-                    // reply sends no key at all. The route forwards per field
-                    // and the schema is `.strip()`, so a null would be dropped
-                    // silently — but #2890 was a field the route never
-                    // forwarded, and sending a key the server ignores is the
-                    // same class read from the other end.
-                    ...(replyingTo ? { replyToMessageId: replyingTo.id } : {}),
+                    replyToMessageId: replyingTo?.id,
                     // The farm this person speaks as — recorded ONCE per
                     // conversation, server-side, and only when none is yet.
                     tenantSlug,
-                });
-                // Cleared on SUCCESS only. A failed send retains the body
-                // (that is `pending`'s contract) and must retain the quote
-                // with it, or a retry sends the same words with their context
-                // silently dropped.
+                }, () => onScreen.current);
+                if (outcome.kind === 'refused') {
+                    setSendError(refusedText(outcome.refusal));
+                    // `false`, so the composer KEEPS the words, and the quote
+                    // stays with them: a retry must not drop their context.
+                    return false;
+                }
+                // Sent, or kept with its quote in the list above the box.
                 setReplyToId(null);
                 // A file refused earlier is settled: the person wrote instead.
                 clearPhoto();
-                await mutate();
+                if (outcome.kind === 'sent') await mutate();
                 return true;
-            } catch {
-                // CAUGHT so the rejection does not escape. `onSend` discards
-                // the promise (`void send(body)`), so without this a failed
-                // send was an unhandled rejection — found by the rendered test
-                // for the retained quote, which jest failed on the escape
-                // rather than on its own assertion.
-                //
-                // And the operator is TOLD, which is the sibling exchange
-                // screen's own pattern rather than something invented here:
-                // `ThreadClient` does `catch { setSendError(true) }` and
-                // renders `exchange…sendFailed`. Two message screens in one
-                // product answering a failed send differently would be the
-                // defect; the copy question #2899 asks was already settled
-                // next door.
-                //
-                // A console line was the first draft and is wrong twice over:
-                // `observability-foundation`'s console guard refuses it (and
-                // an allowlist entry on a shrink-only list is a cost paid for
-                // nothing), and a console reaches no farmer.
-                setSendError(t('sendFailed'));
-                // `false`, so the composer KEEPS the text. Returning nothing
-                // clears it — which is what happened before this, and it meant
-                // a failed send lost the operator's words and left them with a
-                // message saying to try again and nothing to try.
-                return false;
             } finally {
+                setSendingKey(null);
                 setSending(false);
             }
         },
-        [path, mutate, replyingTo, tenantSlug, t, clearPhoto],
+        [conversationId, path, myUserId, theirName, mutate, replyingTo, tenantSlug, refusedText, clearPhoto],
     );
 
     const respond = React.useCallback(
@@ -643,6 +682,10 @@ export function DmConversationClient({
         return (
             <div className="space-y-section p-default">
                 <ErrorState description={t('loadError')} onRetry={() => void mutate()} />
+                {/* Not lost with the conversation: they are nowhere else. */}
+                {waitingRows.length > 0 ? (
+                    <MessageTimeline messages={waitingRows} myUserId={myUserId} />
+                ) : null}
             </div>
         );
     }
@@ -659,6 +702,10 @@ export function DmConversationClient({
 
     const theirRequest = data.state === 'REQUEST' && data.initiatedByUserId !== myUserId;
     const myRequest = data.state === 'REQUEST' && data.initiatedByUserId === myUserId;
+    // One message until it is accepted, and one that waits for a signal is it.
+    const firstMessageWritten = data.lastMessageAt !== null
+        || data.messages.some((m) => m.senderUserId === myUserId)
+        || waiting.some(({ message }) => message.state !== 'failed');
     const declined = data.state === 'DECLINED';
     // The server refuses both in a request and across a block.
     const mayAmend = data.state === 'ACCEPTED' && !(counterpartyUserId && ownBlocks.isBlocked(counterpartyUserId));
@@ -666,7 +713,7 @@ export function DmConversationClient({
     const editing = messages.find((m) => m.id === editingId);
     const closedReason = declined
         ? t('conversationDeclined')
-        : myRequest
+        : myRequest && firstMessageWritten
             ? t('awaitingAcceptance')
             : null;
 
@@ -760,7 +807,7 @@ export function DmConversationClient({
 
             <MessageTimeline
                 ref={timeline}
-                messages={messages}
+                messages={waitingRows.length > 0 ? [...messages, ...waitingRows] : messages}
                 myUserId={myUserId}
                 firstUnreadId={frozenUnread?.id ?? null}
                 newestEndRef={setNewestEnd}

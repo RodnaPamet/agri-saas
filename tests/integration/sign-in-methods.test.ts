@@ -143,7 +143,7 @@ async function webCode(actor: Actor, provider: 'google' | 'apple', sub: string):
     const back = await answerConnectCallback({
         provider, state, code, providerError: null, browserSecret: started.browserSecret,
     });
-    if (!('code' in back.result)) throw new Error(back.result.error);
+    if (!('code' in back.result)) throw new Error(JSON.stringify(back.result));
     return back.result.code;
 }
 
@@ -486,6 +486,24 @@ describeFn('sign-in methods (#3741)', () => {
             await requestAccountDeletion(stray.userId);
             const code = await appleCode(me, sub);
             await expect(completeConnect(me, { code, move: true })).resolves.toMatchObject({ outcome: 'moved' });
+        });
+
+        // #3881: the leaving account may still have Apple to ask again, and that
+        // would end the link which is MY way in from now on.
+        it('an Apple link still waiting to be ended is left alone once it is mine', async () => {
+            const me = await person();
+            const stray = await person();
+            const sub = randomUUID();
+            await link(stray.userId, 'apple', sub);
+            await requestAccountDeletion(stray.userId);
+            await prisma.appleLinkRevocation.create({
+                data: { userId: stray.userId, clientId: 'made-up', refreshTokenEncrypted: 'v1:made-up', lastAttemptAt: new Date() },
+            });
+            const code = await appleCode(me, sub);
+            await expect(completeConnect(me, { code, move: false })).rejects.toEqual(refusal('IDENTITY_ON_EMPTY_ACCOUNT'));
+            expect(await prisma.appleLinkRevocation.count({ where: { userId: stray.userId } })).toBe(1);
+            await expect(completeConnect(me, { code, move: true })).resolves.toMatchObject({ outcome: 'moved' });
+            expect(await prisma.appleLinkRevocation.count({ where: { userId: stray.userId } })).toBe(0);
         });
 
         it.each([

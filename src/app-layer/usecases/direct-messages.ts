@@ -1057,6 +1057,24 @@ export async function sendDirectMessage(
         const others = members.filter((m) => m !== ctx.userId);
         if (await blockStandsBetween(tx as PrismaTx, ctx.userId, others)) notThere();
 
+        // The same message, asked twice at once (#4079). A client that gave up
+        // waiting sends it again under its key while the first attempt is
+        // still here, fetching a slow page for its card; the check at the top
+        // then sees nothing for either. Under the lock the first one is
+        // visible, so the second is that message, and not a second one that
+        // the request rule below refuses to somebody whose words arrived.
+        if (input.idempotencyKey) {
+            const same = await tx.directMessage.findFirst({
+                where: {
+                    conversationId: conversation.id,
+                    senderUserId: ctx.userId,
+                    idempotencyKey: input.idempotencyKey,
+                },
+                select: { id: true, createdAt: true },
+            });
+            if (same) return { messageId: same.id, createdAt: same.createdAt, deduplicated: true };
+        }
+
         // THE REQUEST RULE's usecase half. The database half is
         // `direct_message_insert`'s WITH CHECK, which reads the same column.
         if (conversation.state === 'DECLINED') notThere();
@@ -1194,21 +1212,10 @@ export async function sendDirectMessage(
     // client's REST refetch, and `publishPersonEvent` returns void so this
     // cannot become a new unhandled-rejection path.
     //
-    // A DEDUPLICATED send publishes nothing, and the EARLY RETURN above is
-    // what achieves that — not a check here. There is exactly one
-    // `deduplicated: true` in this function and it returns before the
-    // transaction, so `sent.deduplicated` is always false by this line.
-    //
-    // The first draft guarded on it anyway. `Selector teeth`'s equivalent for
-    // behaviour — a mutation — showed the guard was dead: forcing it true
-    // changed nothing, because the branch is unreachable. A condition that
-    // cannot be false reads as a safeguard and is one more thing to keep
-    // true.
-    //
-    // The TEST for it stays, because the property is worth pinning even
-    // though this line no longer claims it: it fails if somebody moves this
-    // publish above the early return, or adds a second dedup path inside the
-    // transaction.
+    // A DEDUPLICATED send publishes nothing: whoever stored the message told
+    // the other person. A replay found before the transaction has returned
+    // already; this is the one found under the lock.
+    if (sent.deduplicated) return sent;
     const recipients = await otherParticipantIds(input.conversationId, ctx.userId);
     for (const userId of recipients) {
         publishPersonEvent(userId, { id: input.conversationId }, sent.createdAt);

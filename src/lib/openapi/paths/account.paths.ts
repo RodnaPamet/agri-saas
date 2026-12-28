@@ -30,6 +30,7 @@ import {
     RemovePushSubscriptionSchema,
     UnregisterWebPushDeviceSchema,
 } from '@/app-layer/schemas/push.schemas';
+import { APPLE_LINK_OUTCOMES } from '@/lib/auth/apple-link-outcome';
 import { SetNotificationPreferenceSchema } from '@/app-layer/usecases/notification-preference';
 import { MAX_BOTTOM_TABS } from '@/lib/account/bottom-tabs';
 import { ApiErrorResponseSchema } from '@/lib/dto/common';
@@ -1601,6 +1602,35 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
     });
 
     op(registry, {
+        method: 'get',
+        path: '/api/account/deletion',
+        operationId: 'getAccountDeletionOptions',
+        summary: 'Account \u2014 can the deletion also end the Sign in with Apple link?',
+        description:
+            'Asked before Apple\u2019s sheet is shown (#3881). Show the sheet only when `connected` '
+            + 'and `canEndInApp`. Any failure of this read means: delete as usual, without a code, '
+            + 'and keep the manual instructions on screen.',
+        tags: ['Account'],
+        success: {
+            status: 200,
+            description: 'What the deletion can do about Apple.',
+            schema: z
+                .object({
+                    appleLink: z.object({
+                        connected: z.boolean().openapi({ description: 'The account has a Sign in with Apple identity.' }),
+                        canEndInApp: z.boolean().openapi({
+                            description: 'Connected, and this server can use a code from the iPhone app.',
+                        }),
+                        canEndOnWeb: z.boolean().openapi({
+                            description: 'Connected, and this server can use the website\u2019s confirmation.',
+                        }),
+                    }),
+                })
+                .openapi('AccountDeletionOptions'),
+        },
+    });
+
+    op(registry, {
         method: 'post',
         path: '/api/account/deletion',
         operationId: 'requestAccountDeletion',
@@ -1628,8 +1658,24 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'authorship column overwritten by a random pseudonym, because those rows are also '
             + 'a farm\u2019s or a counterparty\u2019s record. The hash-chained audit logs are untouched: '
             + 'rewriting a row inside one breaks verification for every entry after it.'
+            + '\n\n**Sign in with Apple (#3881).** The body is OPTIONAL. With '
+            + '`appleAuthorizationCode`, a fresh code from Apple\u2019s sheet, the server also ends the '
+            + 'link at Apple, after the deletion is committed. A bad value reads as absent: nothing in '
+            + 'the body can refuse the deletion, and any 2xx means it is recorded whatever `appleLink` '
+            + 'says. A repeated request may carry a new code. The answer can take about 15 seconds '
+            + 'while Apple is slow.'
             + '\n\n404 `ACCOUNT_ALREADY_ERASED` when there is nothing left to request.',
         tags: ['Account'],
+        body: z
+            .object({
+                appleAuthorizationCode: z.string().max(4096).optional().openapi({
+                    description: '`authorizationCode` of the Apple credential, as text. Single-use, five minutes.',
+                }),
+                appleConfirmOnWeb: z.boolean().optional().openapi({
+                    description: 'The website only: ask for `appleConfirmUrl`.',
+                }),
+            })
+            .openapi('AccountDeletionRequest'),
         success: {
             status: 200,
             description: 'The request is recorded and the account is frozen.',
@@ -1642,6 +1688,16 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                     erasesAt: z.string().datetime({ offset: true }).nullable(),
                     graceDays: z.number().int(),
                     sessionsRevoked: z.number().int(),
+                    appleLink: z.enum(APPLE_LINK_OUTCOMES).openapi({
+                        description:
+                            '`ended`: Apple confirmed, show no manual instructions. `retrying`: Apple did not '
+                            + 'answer, the server asks again once a day, five times in all. `by_hand`: only the '
+                            + 'person can end it. `not_connected`: no Apple sign-in. Treat an unknown value as '
+                            + '`by_hand`.',
+                    }),
+                    appleConfirmUrl: z.string().nullable().openapi({
+                        description: 'The website only: the path to open next, once. Null otherwise.',
+                    }),
                 })
                 .openapi('AccountDeletionRequested', {
                     description: 'The recorded request, with the date the erasure will run.',

@@ -2413,6 +2413,17 @@ export const FinishPasskeyRegistrationSchema = z.object({
     name: z.string().max(60).nullish(),
 });
 
+/**
+ * `POST /api/account/deletion` (#3881). Every field falls back to absent, and so
+ * does the body itself: nothing in it may refuse a deletion.
+ */
+export const AccountDeletionRequestSchema = z.object({
+    /** From Apple's sheet on the phone. Single-use, five minutes. */
+    appleAuthorizationCode: z.string().trim().min(1).max(4096).optional().catch(undefined),
+    /** The website: answer with the address of the last confirmation at Apple. */
+    appleConfirmOnWeb: z.boolean().optional().catch(undefined),
+}).catch({});
+
 /** `POST /api/account/sign-in-methods/connect` (#3741). */
 export const StartSignInConnectSchema = z.object({
     provider: z.enum(['google', 'apple']),

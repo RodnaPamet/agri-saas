@@ -919,6 +919,9 @@ evict. The rules, each of which has cost something to learn:
 - **Not every write belongs here.** The insurance quote (#1120) is deliberately
   NOT an outbox surface — a queued lead would email figures the farmer may have
   since corrected.
+  Neither is a direct message (#4079, owner ruling 2026-12-28): its words must
+  not lie in the clear on a phone, so one with no signal waits in the MEMORY of
+  the open page only — `src/lib/messaging/waiting-messages.ts`. Never persist it.
 
 New offline surfaces subscribe to the shared state; they do not add another
 count or another flush loop.
@@ -5436,11 +5439,12 @@ here.** `sendDirectMessage` uses a bare `prisma.$transaction`, which opens no
 `db-context` scope, so `afterCommit` fires `void runEffect(...)` un-awaited.
 #1619 verbatim.
 
-**A `!deduplicated` guard at the publish site is DEAD.** The only
-`deduplicated: true` is an early return before the transaction, so the branch
-is unreachable — found by a mutation that changed nothing when forced true. The
-behaviour is still worth a test, and that test now guards the ORDERING: moving
-the publish above the early return reddens it.
+**A deduplicated send returns before the publish, from TWO places.** The replay
+check before the transaction, and since #4079 the same question under the
+conversation's lock: a client that gave up waiting sends again under its key
+while the first attempt still fetches a page for its card, and without the
+second check the request rule refused a message that had arrived. The line
+`if (sent.deduplicated) return sent` is live; it was a dead guard before.
 
 ### P8.9 — the block cutoff needs NO new mechanism, and a filter for it would be vacuous
 

@@ -156,6 +156,11 @@ export interface ApnsPayload {
     link?: string;
     /** Coalescing key — a newer push with the same value replaces the old. */
     collapseId?: string;
+    /**
+     * `aps.category`: which buttons the phone may put under the alert. The app
+     * has to know the name, so it is a contract with agrent-ios (#4079).
+     */
+    category?: 'DM_MESSAGE';
 }
 
 /** One device's row, as the sender needs it. */
@@ -519,6 +524,8 @@ async function deliver(row: DeviceRow, providerToken: string, payload: ApnsPaylo
         aps: {
             alert: { title: payload.title, body: payload.body },
             sound: 'default',
+            // The one extra that belongs INSIDE `aps`: iOS reads it there.
+            ...(payload.category ? { category: payload.category } : {}),
         },
         // Custom keys sit beside `aps`, never inside it. `link` is the one the
         // app reads; see ApnsPayload for why it is root-relative.

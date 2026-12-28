@@ -74,6 +74,7 @@ jest.mock('swr', () => ({
 
 import { ThreadsClient } from '@/app/t/[tenantSlug]/(app)/exchange/threads/ThreadsClient';
 import { DmConversationClient } from '@/app/t/[tenantSlug]/(app)/exchange/threads/dm/[conversationId]/DmConversationClient';
+import { ApiClientError } from '@/lib/api-client';
 
 const ME = 'user-me';
 const THEM = 'user-them';
@@ -414,9 +415,25 @@ describe('DmConversationClient', () => {
 
         await waitFor(() => expect(apiPost).toHaveBeenCalledWith(
             '/api/social/conversations/c1/messages',
-            { body: 'да, имам', tenantSlug: 'acme' },
+            { idempotencyKey: expect.any(String), body: 'да, имам', tenantSlug: 'acme' },
         ));
         await waitFor(() => expect(mutate).toHaveBeenCalled());
+    });
+
+    it('sends the first https link of the words, so the message gets a card (#4079)', async () => {
+        mountConversation();
+        await userEvent.type(
+            screen.getByLabelText('composerPlaceholder'),
+            'виж https://example.bg/ceni, и https://example.bg/2',
+        );
+        await userEvent.click(screen.getByRole('button', { name: 'send' }));
+        await waitFor(() => expect(apiPost).toHaveBeenCalledWith(
+            '/api/social/conversations/c1/messages',
+            expect.objectContaining({
+                body: 'виж https://example.bg/ceni, и https://example.bg/2',
+                linkUrl: 'https://example.bg/ceni',
+            }),
+        ));
     });
 
     it('moves the read cursor ONCE per conversation, not once per poll', async () => {
@@ -577,7 +594,7 @@ describe('DmConversationClient', () => {
         await waitFor(() =>
             expect(apiPost).toHaveBeenCalledWith(
                 '/api/social/conversations/c1/messages',
-                { body: 'да, имам', replyToMessageId: 'm1', tenantSlug: 'acme' },
+                { idempotencyKey: expect.any(String), body: 'да, имам', replyToMessageId: 'm1', tenantSlug: 'acme' },
             ));
     });
 
@@ -591,7 +608,7 @@ describe('DmConversationClient', () => {
         await waitFor(() =>
             expect(apiPost).toHaveBeenCalledWith(
                 '/api/social/conversations/c1/messages',
-                { body: 'здравей', tenantSlug: 'acme' },
+                { idempotencyKey: expect.any(String), body: 'здравей', tenantSlug: 'acme' },
             ));
     });
 
@@ -617,9 +634,11 @@ describe('DmConversationClient', () => {
         // the rejection and the send succeeded. Same shape as the statement
         // queue's own note — a once-mock lands on whichever call arrives
         // first, and here that is never the one under test.
+        // A REFUSAL. With no signal the message is kept instead (#4079), which
+        // `dm-waiting-for-signal` covers.
         apiPost.mockImplementation((url: unknown) =>
             String(url).endsWith('/messages')
-                ? Promise.reject(new Error('offline'))
+                ? Promise.reject(new ApiClientError('Request failed with status 400', 'UNKNOWN', 400))
                 : Promise.resolve({}));
         mountConversation();
         fireEvent.click(screen.getByRole('button', { name: 'replyToMessage' }));
@@ -652,7 +671,7 @@ describe('DmConversationClient', () => {
         // were still reading.
         apiPost.mockImplementation((url: unknown) =>
             String(url).endsWith('/messages')
-                ? Promise.reject(new Error('offline'))
+                ? Promise.reject(new ApiClientError('Request failed with status 400', 'UNKNOWN', 400))
                 : Promise.resolve({}));
         mountConversation();
         fireEvent.change(screen.getByRole('textbox'), { target: { value: 'едно' } });
@@ -743,7 +762,7 @@ describe('DmConversationClient', () => {
         await waitFor(() =>
             expect(apiPost).toHaveBeenCalledWith(
                 '/api/social/conversations/c1/messages',
-                { body: 'все пак отговарям', tenantSlug: 'acme' },
+                { idempotencyKey: expect.any(String), body: 'все пак отговарям', tenantSlug: 'acme' },
             ));
     });
 

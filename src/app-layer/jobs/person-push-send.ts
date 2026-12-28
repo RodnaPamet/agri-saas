@@ -289,20 +289,28 @@ function occurredAtOf(input: PersonPushSendInput): Date | null {
     return at && !Number.isNaN(at.getTime()) ? at : null;
 }
 
-/** May the person still be told? See `push-recheck.ts` (#3793). */
-async function stillWanted(input: PersonPushSendInput): Promise<boolean> {
+/**
+ * May the person still be told, and may they answer it by writing? Null for no
+ * longer wanted. See `push-recheck.ts` (#3793).
+ */
+async function recheck(input: PersonPushSendInput): Promise<{ canReply: boolean } | null> {
     const { recipientUserId, subject, farmRelativePath, collapseKey } = input;
-    const { kept, dropped } = await recheckPushItems(recipientUserId, [
+    const { kept, dropped, acceptedConversationIds } = await recheckPushItems(recipientUserId, [
         { ...(subject ?? { kind: null, path: farmRelativePath }), occurredAt: occurredAtOf(input) },
     ]);
-    if (kept.length > 0) return true;
+    if (kept.length > 0) {
+        return {
+            canReply: subject?.kind === 'DIRECT_MESSAGE'
+                && acceptedConversationIds.has(subject.conversationId),
+        };
+    }
 
     logger.info('person-push.dropped_at_send', {
         component: 'person-push',
         collapseKey,
         reason: Object.keys(dropped)[0],
     });
-    return false;
+    return null;
 }
 
 export async function runPersonPushSend(
@@ -361,7 +369,8 @@ export async function runPersonPushSend(
         return { attempted: 0, delivered: 0 };
     }
 
-    if (!(await stillWanted(input))) return { attempted: 0, delivered: 0 };
+    const wantedStill = await recheck(input);
+    if (!wantedStill) return { attempted: 0, delivered: 0 };
 
     // AFTER the gates: a suppressed push has no destination to resolve,
     // and this is a query.
@@ -398,6 +407,10 @@ export async function runPersonPushSend(
                       body,
                       link: link ?? undefined,
                       collapseId: collapseKey,
+                      // «Отговори» on the lock screen (#4079). The phone reads
+                      // the conversation from `link`, so with no link there is
+                      // nothing to answer into.
+                      ...(wantedStill.canReply && link ? { category: 'DM_MESSAGE' as const } : {}),
                   });
 
         if (outcome.sent > 0) delivered += 1;

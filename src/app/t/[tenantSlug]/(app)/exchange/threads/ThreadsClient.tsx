@@ -55,6 +55,8 @@ import { makeAuthorLabel } from '@/lib/channels/author-label';
 
 import { ExchangeNav } from '../ExchangeNav';
 
+import { WaitingConversations } from './WaitingConversations';
+
 /** The wire shape of `listExchangeThreads` — dates arrive as ISO strings. */
 interface ThreadSummary {
     id: string;
@@ -211,6 +213,7 @@ export function ThreadsClient({ exchange, directMessages }: ThreadsClientProps) 
             </ListPageShell.Header>
             <ListPageShell.Body>
                 <div className="min-h-0 flex-1 space-y-default overflow-y-auto pr-1">
+                    {directMessages ? <WaitingConversations /> : null}
                     {anyAsked && failedAll ? (
                         <ErrorState description={t('loadError')} onRetry={retry} />
                     ) : loading && rows.length === 0 ? (

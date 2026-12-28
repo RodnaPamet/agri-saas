@@ -77,6 +77,8 @@ import { join, relative } from 'path';
 import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles, REPO_ROOT } from '../helpers/collect-files';
 import { DESTINATION_FIELDS } from '../helpers/notification-destination-fields';
+import { PersonPushDeferralKind } from '@prisma/client';
+import { summaryPath } from '@/app-layer/jobs/person-push-summary';
 
 const APP_ROOT = join(REPO_ROOT, 'src/app/t/[tenantSlug]/(app)');
 
@@ -299,6 +301,22 @@ function resolves(segs: string[], patterns: string[][]): boolean {
     );
 }
 
+/**
+ * Every place the quiet-hours summary can link to, by RUNNING its rule over
+ * one, two and a mix of every kind (#3133). `destinationSites` cannot see
+ * these: the job hands over a variable, so its literals sit in no graded field.
+ */
+export function summaryDestinations(): string[] {
+    const kinds = Object.values(PersonPushDeferralKind);
+    const nights = [...kinds.map((k) => [k]), ...kinds.flatMap((a) => kinds.map((b) => [a, b]))];
+    const paths = nights.map((night) => summaryPath({
+        count: night.length,
+        kinds: night,
+        first: { kind: night[0] as string, channelId: '${c}', postId: '${p}', conversationId: '${v}' },
+    }));
+    return [...new Set(paths.filter((p): p is string => p !== null))].sort();
+}
+
 interface Verdict {
     site: string;
     key: string;
@@ -369,6 +387,18 @@ describe('a notification destination resolves to a page', () => {
     it('every destination names a page that exists', () => {
         const unexpected = dead.filter((d) => DEAD_BY_KNOWN_ISSUE[d.key] === undefined);
         expect(unexpected.map((d) => `${d.site} → /${d.segments.join('/')}`)).toEqual([]);
+    });
+
+    it('every link of the quiet-hours summary names a page that exists', () => {
+        const all = summaryDestinations();
+        expect(all).toEqual([
+            '/channels/${c}/posts/${p}', '/channels/for-you', '/exchange/threads', '/exchange/threads/dm/${v}',
+        ]);
+        const missing = all.filter((path) => {
+            const d = destinationOf(path);
+            return d.kind !== 'graded' || !resolves(d.segments, patterns);
+        });
+        expect(missing).toEqual([]);
     });
 
     it('no known-dead entry has outlived its defect', () => {
