@@ -131,6 +131,8 @@ export interface RetrievalRecallOptions {
     prefixLength?: number | null;
     /** MEASUREMENT ONLY: the language bonus handed to `retrieve()`. */
     languageBonus?: number;
+    /** MEASUREMENT ONLY: the weight of the keyword branch handed to `retrieve()`. */
+    keywordWeight?: number;
     /** MEASUREMENT ONLY: `false` searches without the crop, stage and region filter. */
     applicability?: false;
     /**
@@ -437,6 +439,7 @@ export async function runRetrievalRecall(
     const measurement = {
         ...(opts.prefixLength === undefined ? {} : { keywordPrefixLength: opts.prefixLength }),
         ...(opts.languageBonus === undefined ? {} : { languageBonus: opts.languageBonus }),
+        ...(opts.keywordWeight === undefined ? {} : { keywordWeight: opts.keywordWeight }),
         ...(opts.applicability === undefined ? {} : { applicability: opts.applicability }),
     };
 

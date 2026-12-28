@@ -4,12 +4,14 @@
  */
 import type { RetrievalRecallOptions } from './retrieval-recall';
 
-type ArmOptions = Pick<RetrievalRecallOptions, 'prefixLength' | 'languageBonus' | 'applicability' | 'preference'>;
+type ArmOptions = Pick<RetrievalRecallOptions, 'prefixLength' | 'languageBonus' | 'keywordWeight' | 'applicability' | 'preference'>;
 
 /**
- * `default` is what the product runs. The others change ONE thing:
+ * `default` is what the product runs. The others change ONE thing (`weights`, the two that were set together):
  *   filter-off   without the crop, stage and region filter
  *   bonus-0.05   that language bonus
+ *   keyword-0.4  that weight of the words against the meaning
+ *   weights-0.4-0.05  both: the words, then the language
  *   prefix-4     that keyword prefix; prefix-none, no cut
  *   prefer-bg    Bulgarian preferred whatever the question's language, as the
  *                live route does (only the English set can differ)
@@ -18,7 +20,18 @@ export function parseArm(arm: string): ArmOptions {
     if (arm === 'default') return {};
     if (arm === 'filter-off') return { applicability: false };
     if (arm === 'prefer-bg') return { preference: 'route' };
-    const [, what, value] = /^(bonus|prefix)-(.+)$/.exec(arm) ?? [];
+    const share = (value: string | undefined) => {
+        const n = Number(value);
+        return value !== undefined && value !== '' && Number.isFinite(n) && n >= 0 && n <= 1 ? n : null;
+    };
+    const [, words, language] = /^weights-([\d.]+)-([\d.]+)$/.exec(arm) ?? [];
+    const [both, bonus] = [share(words), share(language)];
+    if (both !== null && bonus !== null) return { keywordWeight: both, languageBonus: bonus };
+    const [, what, value] = /^(bonus|keyword|prefix)-(.+)$/.exec(arm) ?? [];
+    if (what === 'keyword') {
+        const n = share(value);
+        if (n !== null) return { keywordWeight: n };
+    }
     if (what === 'bonus') {
         const n = Number(value);
         if (Number.isFinite(n) && n >= 0 && n <= 1) return { languageBonus: n };
