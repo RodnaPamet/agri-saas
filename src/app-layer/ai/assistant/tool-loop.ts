@@ -43,6 +43,7 @@ import type { FieldConclusion } from '@/lib/rules/field-conclusions';
 import { mergeLinks, type AssistantLink } from './links';
 import type { AssistantProposal, PreparedProposal } from './propose';
 import type { ScreenTarget } from './open-screen';
+import { isConfinedOperator } from './operator-scope';
 import { preparesForm, runTool, toolDefsFor, type toolDefs, type AssistantPromotionBlock, type DocumentOffer, type ToolAccess } from './tools';
 import { sseFormat, type AssistantStreamEvent } from './stream-events';
 import type { HaltCode } from '../safety/refusal-codes';
@@ -434,6 +435,7 @@ export async function runToolLoop(
         read: messages.flatMap((m) => (m.role === 'system' ? [] : [String(m.content)])),
         answers: harvestAnswers,
         today: farmToday(),
+        cannotCheck: isConfinedOperator(deps.ctx),
     });
     if (bound.changed !== null) {
         // The rule and never the words: they are the person's farm.

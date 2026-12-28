@@ -42,11 +42,13 @@ import { MembershipStatus, Role } from '@prisma/client';
 import { POST as transcribe } from '@/app/api/t/[tenantSlug]/assistant/transcribe/route';
 import { POST as speak } from '@/app/api/t/[tenantSlug]/assistant/speak/route';
 import { POST as ask } from '@/app/api/t/[tenantSlug]/assistant/stream/route';
+import { OPERATOR_SYSTEM_PROMPT } from '@/app-layer/ai/assistant/operator-prompt';
 import { OPERATOR_TOOL_NAMES } from '@/app-layer/ai/assistant/operator-scope';
 import { ASSISTANT_TOOLS } from '@/app-layer/ai/assistant/tools';
 import { recordTurn, resolveConversation } from '@/app-layer/usecases/assistant-conversation';
 import { voiceHints } from '@/app-layer/usecases/voice-hints';
 import { codedForbidden } from '@/lib/errors/types';
+import { getPermissionsForRole } from '@/lib/permissions';
 import { hashForLookup } from '@/lib/security/encryption';
 import { makeRequestContext } from '../helpers/make-context';
 import { prismaTestClient } from '../helpers/db';
@@ -100,6 +102,7 @@ async function conversation(calls: { name: string; arguments: object }[], body: 
         tools: sent[0]?.tools?.map((t) => t.name) ?? [],
         results: (sent[1]?.messages ?? []).filter((m) => m.role === 'tool').map((m) => m.content),
         ran: events.filter((e) => e.type === 'tool_result').map((e) => [e.name, e.ok]),
+        system: sent[0]?.messages[0]?.content ?? '',
         everything: JSON.stringify([sent, raw]),
     };
 }
@@ -122,7 +125,7 @@ describeFn('a machine operator asks the assistant', () => {
         await task('theirs', `Оран ${HIDDEN}`, ids.colleague!);
         await task('nobodys', `Оран неразпределена ${HIDDEN}`, null);
         ids.block = (await prisma.location.create({ data: { tenantId, name: 'Блок Пробен', kind: 'FIELD' } })).id;
-        await prisma.location.create({ data: { tenantId, name: `Силоз ${HIDDEN}`, kind: 'BIN' } });
+        ids.store = (await prisma.location.create({ data: { tenantId, name: `Силоз ${HIDDEN}`, kind: 'BIN' } })).id;
         const unit = await prisma.unit.upsert({ where: { key: 'l' }, update: {}, create: { key: 'l', symbol: 'l', name: 'Litre', measure: 'VOLUME' } });
         await prisma.item.create({ data: { tenantId, name: `Препарат ${HIDDEN}`, category: 'FUEL', defaultUnitId: unit.id } });
     });
@@ -238,7 +241,38 @@ describeFn('a machine operator asks the assistant', () => {
         // Their own, begun in this role, goes on.
         const next = await conversation([], { conversationId: out.conversationId });
         expect(next.conversationId).toBe(out.conversationId);
-        expect(next.everything).toContain('CONVERSATION_HISTORY');
+        expect(next.everything).toContain('АСИСТЕНТ: Готово.');
+        // Nor may the wider role add to it: it would come back later.
+        expect(await resolveConversation(before, out.conversationId)).not.toBe(out.conversationId);
+    });
+
+    it('is given the prompt that names nothing of the farm\'s, and a custom role changes none of it', async () => {
+        expect((await conversation([])).system).toBe(OPERATOR_SYSTEM_PROMPT);
+        const custom = await prisma.tenantCustomRole.create({
+            data: { tenantId, name: 'Разширена', baseRole: Role.ADMIN, permissionsJson: getPermissionsForRole(Role.ADMIN) as object },
+        });
+        const membership = { tenantId, userId: ids.operator! };
+        await prisma.tenantMembership.updateMany({ where: membership, data: { customRoleId: custom.id } });
+        try {
+            const out = await conversation([{ name: 'list_cost_entries', arguments: {} }]);
+            expect(out.system).toBe(OPERATOR_SYSTEM_PROMPT);
+            expect(out.tools.sort()).toEqual([...OPERATOR_TOOL_NAMES].sort());
+            expect(out.ran).toEqual([['list_cost_entries', false]]);
+            on.delete('assistant.mechanisators');
+            expect((await post({ question: 'Какво имам?' })).status).toBe(403);
+        } finally {
+            await prisma.tenantMembership.updateMany({ where: membership, data: { customRoleId: null } });
+        }
+    });
+
+    it('reads the risk of land, and does not name a store whose id it was given', async () => {
+        const out = await conversation([
+            { name: 'analyze_block_risk', arguments: { locationId: ids.store } },
+            { name: 'analyze_block_risk', arguments: { locationId: ids.block } },
+        ]);
+        expect(out.ran).toEqual([['analyze_block_risk', false], ['analyze_block_risk', true]]);
+        expect(out.everything).not.toContain(HIDDEN);
+        expect(out.results[1]).toContain('Блок Пробен');
     });
 
     it('sends the speech service the names on the map alone', async () => {

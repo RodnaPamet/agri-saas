@@ -12,8 +12,10 @@
 import { WorkItemStatus } from '@prisma/client';
 import { z } from 'zod';
 
+import { TERMINAL_WORK_ITEM_STATUSES } from '@/app-layer/domain/work-item-status';
 import type { RequestContext } from '@/app-layer/types';
-import { listLocationsPaginated } from '@/app-layer/usecases/location';
+import { getLocation, listLocationsPaginated } from '@/app-layer/usecases/location';
+import { codedNotFound } from '@/lib/errors/types';
 import { screenByKey, screenTitle } from '@/lib/assistant/screens';
 import { enumLabel } from '@/lib/assistant/enum-labels';
 import { dayKeyInTz, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
@@ -30,6 +32,8 @@ import type { AssistantTool } from './tools';
 
 /** Rows of one list. The farm's lists stop at the same number. */
 const MAX_ROWS = 20;
+
+const DONE: ReadonlySet<string> = new Set(TERMINAL_WORK_ITEM_STATUSES);
 
 const OwnTasksArgs = z
     .object({
@@ -79,7 +83,10 @@ const listOwnTasks: AssistantTool = {
     isPartial: (r) => (r as { hasMore?: boolean }).hasMore === true,
     link: { template: '/farm-tasks/[taskId]', idField: 'id', labelField: 'title' },
     run: async (ctx, args) => {
-        const mine = await ownTasks(ctx, OwnTasksArgs.parse(args));
+        const asked = OwnTasksArgs.parse(args);
+        const mine = await ownTasks(ctx, asked);
+        // «Какво свърших?» is about the latest, and only the first 20 are told.
+        if (asked.status?.length && asked.status.every((status) => DONE.has(status))) mine.reverse();
         const locale = resolveRequestLocale();
         return {
             rows: await Promise.all(
@@ -216,7 +223,15 @@ export function operatorTools(
         list_farm_tasks: listOwnTasks,
         propose_task_comment: prepareOwnTaskNote,
         list_blocks: listFields,
-        analyze_block_risk: shared.analyze_block_risk,
+        analyze_block_risk: {
+            ...shared.analyze_block_risk,
+            // The farm's own takes any place, and would name a grain bin.
+            run: async (ctx, args, access) => {
+                const place = await getLocation(ctx, (args as { locationId: string }).locationId);
+                if (place.kind !== 'FIELD') throw codedNotFound('LOCATION_NOT_FOUND', 'Location not found');
+                return shared.analyze_block_risk.run(ctx, args, access);
+            },
+        },
         parcel_risk_trend: shared.parcel_risk_trend,
         open_screen: openOwnScreen,
     };

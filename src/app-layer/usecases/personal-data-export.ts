@@ -791,6 +791,8 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
                 deletedAt: true,
                 // Whether and when we drew memory points from it.
                 extractedAt: true,
+                // Whether they had it as a machine operator (agrent-ios#915).
+                operatorScope: true,
             },
             orderBy: { lastTurnAt: 'desc' },
             take,

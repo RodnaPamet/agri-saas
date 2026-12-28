@@ -35,9 +35,11 @@ for this role (owner, 2026-12-26).
 - **A custom role does not lift it.** `getTenantCtx` marks the request
   (`confinedOperator`) from the membership, as the lockdown does.
 - **`AssistantConversation.operatorScope`.** A person who was an editor and is
-  now an operator holds conversations whose answers carry prices. They cannot
-  continue those; a new one starts, as for an unknown id.
-- **Remembered points stay.** They are the person's own words about themselves.
+  now an operator holds conversations whose answers carry prices. An operator
+  continues only those begun as one, and any other role only the rest, or a price
+  told in between would come back. A new one starts, as for an unknown id.
+- **Remembered points stay**, also those from another role or farm: they are the
+  person's own words about themselves.
   Searching past conversations is not on the list, for the reason above.
 - **The names sent with a recording** are the blocks, parcels and crops, without
   products and people.

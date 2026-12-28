@@ -21,6 +21,7 @@ import { isConfinedOperator, OPERATOR_SCREEN_KEYS, OPERATOR_TOOL_NAMES } from '@
 import { CHANGE_SUBJECTS } from '@/app-layer/ai/assistant/change-draft';
 import { openScreen, screensToName } from '@/app-layer/ai/assistant/open-screen';
 import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
+import { MAY_ONLY_LOOK } from '@/app-layer/ai/assistant/prepare-result';
 import { MESSAGE_TARGETS, PROPOSAL_KINDS } from '@/app-layer/ai/assistant/propose';
 import { MAX_TOOL_CALLS, runToolLoop } from '@/app-layer/ai/assistant/tool-loop';
 import { ASSISTANT_TOOLS, OPERATOR_TOOLS, runTool, toolDefs, toolDefsFor, type ToolAccess } from '@/app-layer/ai/assistant/tools';
@@ -36,7 +37,7 @@ const ACCESS: ToolAccess = {
     proposals: PROPOSAL_KINDS,
     changes: CHANGE_SUBJECTS,
     messages: MESSAGE_TARGETS,
-    pageForms: Object.keys(PAGE_FORMS) as (keyof typeof PAGE_FORMS)[],
+    pageForms: PAGE_FORMS,
     severalForms: true,
     files: true,
     screens: ASSISTANT_SCREENS,
@@ -161,6 +162,20 @@ describe.each(OPERATORS)('%s', (_label, ctx) => {
         }
         expect(mockDatabase).not.toHaveBeenCalled();
     });
+});
+
+it('a note is not prepared for one whose custom role may not comment', async () => {
+    const reader = makeRequestContext('READER', { confinedOperator: true });
+    const out = await runTool(reader, 'propose_task_comment', JSON.stringify({ body: 'x' }), ACCESS);
+    expect(JSON.parse(out.content)).toEqual({ prepared: false, note: MAY_ONLY_LOOK });
+});
+
+it('is never told they may harvest, nor asked for a field that would not help', async () => {
+    const out = await runToolLoop(
+        { ctx: makeRequestContext('MECHANISATOR'), access: ACCESS, send: () => undefined, complete: async () => ({ text: 'Да, можете да прибирате.' }) as never },
+        [{ role: 'user', content: 'Мога ли да прибирам Нива 3?' }],
+    );
+    expect(out.text).toBe('Не мога да проверя това тук. Попитайте собственика или администратора на стопанството.');
 });
 
 it('a name every object answers to is no tool, for anybody', async () => {

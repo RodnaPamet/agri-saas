@@ -92534,7 +92534,7 @@
       "post": {
         "operationId": "speakAnswer",
         "summary": "Read an answer of the assistant aloud",
-        "description": "Bulgarian text in, an MP3 out, in the voice the farm chose. Only while `getVoiceAvailability` says `speaks`.\n\nSend what is to be SAID: units, money and dates as words. At most 2,000 characters; send a longer answer in parts, at the end of a sentence, and play the first while the next is made.\n\nThe person's agreement has to be to `currentVersion`: `required: false` with an older `version` covers dictation alone.\n\n**Nothing is kept**, neither the text nor the sound. **30 a minute**; 40,000 characters a day per person over all their farms, and 400,000 a month per farm. A failed call uses nothing up.",
+        "description": "Bulgarian text in, an MP3 out, in the voice the farm chose. Only while `getVoiceAvailability` says `speaks`.\n\nSend what is to be SAID: units, money and dates as words. At most 2,000 characters; send a longer answer in parts, at the end of a sentence, and play the first while the next is made.\n\nThe person's agreement has to be to `currentVersion`: `required: false` with an older `version` covers dictation alone.\n\n**Nothing is kept**, neither the text nor the sound. **30 a minute**; 40,000 characters a day per person over all their farms, and 400,000 a month per farm. A failed call uses nothing up. A MECHANISATOR is answered 403 `OPERATOR_SCOPE` until `assistant.mechanisators` is on.",
         "tags": [
           "Assistant"
         ],

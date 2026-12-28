@@ -129,6 +129,12 @@ export const REFERENCED_FLAG_KEYS = [
     // set is on for that cohort ONLY — which is the thing to get right if a
     // narrower rollout is ever wanted.
     'assistant.enabled',
+    // The small assistant of a machine operator, on the phone (agrent-ios#915):
+    // their own tasks, the map, field risk and «Профил». Its own key because
+    // the role is confined for a reason, and opening the assistant to it is
+    // the owner's separate decision. Without the row they are refused as
+    // before. `assistant.enabled` must be on as well.
+    'assistant.mechanisators',
     // «Какво помни асистентът» (#2671). A SEPARATE key from
     // `assistant.enabled` on purpose: what this gates is a STORE of what the
     // product remembers about a person, and that has to be switchable without
@@ -149,12 +155,6 @@ export const REFERENCED_FLAG_KEYS = [
     // confirmed in writing: `docs/implementation-notes/2026-12-24-voice-transcription.md`.
     // Under it each farm and each person still say yes for themselves.
     'assistant.voice',
-    // The small assistant of a machine operator, on the phone (agrent-ios#915):
-    // their own tasks, the map, field risk and «Профил». Its own key because
-    // the role is confined for a reason, and opening the assistant to it is
-    // the owner's separate decision. Without the row they are refused as
-    // before. `assistant.enabled` must be on as well.
-    'assistant.mechanisators',
     // The assistant's panel on the website (#3903). Its own key, so the
     // website can be tried by a few people while the phone's keeps running.
     'assistant.web',

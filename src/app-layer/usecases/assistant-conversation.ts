@@ -81,9 +81,9 @@ export interface WindowTurn {
  * Without this check, one guessed id replays somebody else's conversation into
  * a stranger's prompt, which is the worst outcome available in this feature.
  *
- * A machine operator continues only a conversation they began as one. Somebody
- * who had another role here holds older ones whose ANSWERS carry the farm's
- * prices and stock, and replaying those would hand them to the model again.
+ * A machine operator continues only a conversation begun as one, and nobody else
+ * continues those. Both ways: an answer about prices added to one while the
+ * person was an editor would be read back once they were an operator again.
  */
 export async function resolveConversation(
     ctx: RequestContext,
@@ -109,7 +109,7 @@ export async function resolveConversation(
                     tenantId: ctx.tenantId,
                     userId: ctx.userId,
                     deletedAt: null,
-                    ...(operator ? { operatorScope: true } : {}),
+                    operatorScope: operator,
                 },
                 select: { id: true },
             });

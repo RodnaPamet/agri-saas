@@ -3310,9 +3310,10 @@ export async function runTool(
         // would be asked for a dose, and refused when they save (#3945). A
         // message is a person's own; the ones that need the right ask for it.
         // A machine operator changes no record and may write on their own task,
-        // which is the only thing their list prepares.
+        // which is the only thing their list prepares. Not where a custom role
+        // makes them a reader: the comment itself is refused to those.
         const mayNotSave = tool.proposes !== undefined && tool.proposes !== 'message' && !ctx.permissions.canWrite
-            && !isConfinedOperator(ctx);
+            && !(isConfinedOperator(ctx) && ctx.role !== 'READER');
         const noForm = tool.proposes === 'task' && isWithheld(ctx, 'tasks.create');
         const refused = mayNotSave ? MAY_ONLY_LOOK : noForm ? NO_FORM_FOR_THEM : null;
         const result = refused !== null ? { prepared: false, note: refused } : await tool.run(ctx, check.data, access);
