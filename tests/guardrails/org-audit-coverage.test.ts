@@ -73,8 +73,9 @@ const EXEMPT_FILES: ReadonlyArray<{ file: string; reason: string }> = [
             'No privilege is granted or removed (an unredeemed invite gives none), and an ' +
             'org audit row about it would record the very address the erasure removes. ' +
             'NOT covered by that reason: the same file also ends the person\'s OrgMembership ' +
-            'rows, through its registry loop, with no org audit entry. This scan cannot see ' +
-            'that write (the delegate is looked up by name), so passing here says nothing about it.',
+            'rows, through its registry loop. This scan cannot see that write (the delegate is ' +
+            'looked up by name); it IS audited (#3924), which ' +
+            'tests/integration/erasure-seats-and-assignees.test.ts executes.',
     },
 ];
 

@@ -70,6 +70,8 @@ export type OutboundPurpose =
      * deleting their account (owner decision 2026-12-22).
      */
     | 'ownership-handover'
+    /** The same for an organisation's new administrator (#3797). */
+    | 'org-admin-handover'
     /** A farm's identity claim: the document we ask for, and what staff decided (OD76). */
     | 'farm-claim';
 

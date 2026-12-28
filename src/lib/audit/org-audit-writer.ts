@@ -34,7 +34,7 @@
  * @module audit/org-audit-writer
  */
 import { createHash } from 'crypto';
-import { PrismaClient, OrgAuditAction } from '@prisma/client';
+import { type Prisma, PrismaClient, OrgAuditAction } from '@prisma/client';
 import * as prismaModule from '../prisma';
 import { computeOrgEntryHash } from './org-canonical-hash';
 import { toStoredJson } from './canonical-hash';
@@ -73,6 +73,9 @@ export interface AppendOrgAuditResult {
     previousHash: string | null;
 }
 
+/** What one append needs of a transaction. */
+type OrgAuditTx = Pick<Prisma.TransactionClient, '$executeRawUnsafe' | '$queryRawUnsafe'>;
+
 // ─── ID Generator ───────────────────────────────────────────────────
 
 function generateCuid(): string {
@@ -99,10 +102,17 @@ function generateCuid(): string {
  * @param input  Org audit entry data
  * @param client Optional PrismaClient — pass the test client when
  *               running outside the production singleton context.
+ * @param opts   `onCallerTransaction`: `client` IS a transaction the caller
+ *               holds, and the entry is written on it — it commits or rolls
+ *               back with the change it describes, and a failure aborts both.
+ *               The chain's lock is then held until that transaction ends, so
+ *               write it last. Said explicitly, as in `appendAuditEntry`,
+ *               because nothing about the client reveals it.
  */
 export async function appendOrgAuditEntry(
     input: AppendOrgAuditInput,
-    client?: PrismaClient,
+    client?: PrismaClient | Prisma.TransactionClient,
+    opts?: { onCallerTransaction?: boolean },
 ): Promise<AppendOrgAuditResult> {
     const id = generateCuid();
     const actorType = input.actorType || 'USER';
@@ -116,7 +126,19 @@ export async function appendOrgAuditEntry(
 
     const db = client || getDefaultPrisma();
 
-    return db.$transaction(async (tx) => {
+    const append = async (tx: OrgAuditTx): Promise<AppendOrgAuditResult> => {
+        // 0. The two people the entry names, before the chain lock: the order
+        //    the account erasure takes them in, which holds the person when it
+        //    writes here (#3924). The INSERT's foreign keys take these same
+        //    locks anyway, only later. As `appendAuditEntry` does (#3836).
+        const people = [...new Set([input.actorUserId, targetUserId])].filter((u): u is string => !!u);
+        if (people.length > 0) {
+            await tx.$executeRawUnsafe(
+                `SELECT 1 FROM "User" WHERE "id" = ANY($1::text[]) ORDER BY "id" FOR KEY SHARE`,
+                people,
+            );
+        }
+
         // 1. Per-org advisory lock — 'org:' prefix namespaces against
         //    the per-tenant locks used by AuditLog.
         await tx.$executeRawUnsafe(
@@ -170,7 +192,9 @@ export async function appendOrgAuditEntry(
         );
 
         return { id, entryHash, previousHash };
-    });
+    };
+
+    return opts?.onCallerTransaction ? append(db) : (db as PrismaClient).$transaction(append);
 }
 
 // ─── Chain Verification ─────────────────────────────────────────────

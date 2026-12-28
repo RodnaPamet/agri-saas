@@ -95,6 +95,11 @@
       "documented": true
     },
     {
+      "path": "/api/account/deletion/org-handover",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/epord-reminder",
       "status": "live",
       "documented": true

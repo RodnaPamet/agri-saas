@@ -247,6 +247,19 @@
       ]
     },
     {
+      "key": "account.hand-over-organisation",
+      "title": "Направи друг човек администратор на организацията",
+      "words": [
+        "предай организацията",
+        "друг администратор преди да изтрия профила си"
+      ],
+      "way": "SCREEN",
+      "web": "/account/security",
+      "covers": [
+        "POST /api/account/deletion/org-handover"
+      ]
+    },
+    {
       "key": "account.language",
       "title": "Смени езика",
       "words": [

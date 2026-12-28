@@ -308,6 +308,14 @@ export const ACCOUNT_ACTIONS: readonly AssistantAction[] = [
         covers: ['POST /api/account/deletion/handover'],
     },
     {
+        key: 'account.hand-over-organisation',
+        title: 'Направи друг човек администратор на организацията',
+        words: ['предай организацията', 'друг администратор преди да изтрия профила си'],
+        way: 'SCREEN',
+        web: '/account/security',
+        covers: ['POST /api/account/deletion/org-handover'],
+    },
+    {
         key: 'account.safety',
         title: 'Сигнали и блокирани',
         words: ['покажи моите сигнали', 'кого съм блокирал'],

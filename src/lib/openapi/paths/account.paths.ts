@@ -43,6 +43,7 @@ import {
     DisconnectableProviderSchema,
     FinishPasskeyRegistrationSchema,
     HandOverFarmSchema,
+    HandOverOrgSchema,
     RevokeOwnSessionSchema,
     StartSignInConnectSchema,
 } from '@/lib/schemas';
@@ -1636,7 +1637,7 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         method: 'get',
         path: '/api/account/deletion/farms',
         operationId: 'listFarmsLeftWithoutOwner',
-        summary: 'Account — farms that would be left without an owner',
+        summary: 'Account — farms and organisations that would be left without an owner',
         description:
             'Every live farm where the caller is the only OWNER with a usable account, for the '
             + 'deletion screen to show before the request (owner decision 2026-12-22). Erasure keeps '
@@ -1656,12 +1657,17 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'not presented. Its `candidates` are then EMPTY and a handover there answers '
             + '`MFA_REQUIRED`: ask for the farm\u2019s code (`POST /api/t/{tenantSlug}/security/mfa/'
             + 'challenge/verify`, open during the deletion freeze) and read the list again.'
+            + '\n\n`organizations` is the same for organisations: every one where the caller is the only '
+            + 'ORG_ADMIN with a usable account. Erasure deletes that membership, and nobody is then left '
+            + 'who can add farms or people to it. `candidates` are its other members who can act; its '
+            + '`needsSecondFactor` is true while this session owes ANY of the caller\u2019s farms a code. '
+            + 'Hand one over with `POST /api/account/deletion/org-handover`.'
             + '\n\nPerson-scoped: no slug, and only the caller\u2019s own memberships are read. A '
             + 'read, so the 30-day deletion freeze does not affect it.',
         tags: ['Account'],
         success: {
             status: 200,
-            description: 'The farms, possibly none.',
+            description: 'The farms and organisations, possibly none.',
             schema: z
                 .object({
                     farms: z.array(
@@ -1680,6 +1686,21 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                                 }).openapi('HandoverCandidate'),
                             ),
                         }).openapi('FarmLeftWithoutOwner'),
+                    ),
+                    organizations: z.array(
+                        z.object({
+                            orgSlug: z.string(),
+                            orgName: z.string(),
+                            otherMembers: z.number().int(),
+                            needsSecondFactor: z.boolean(),
+                            candidates: z.array(
+                                z.object({
+                                    userId: z.string(),
+                                    name: z.string().nullable(),
+                                    email: z.string(),
+                                }).openapi('OrgHandoverCandidate'),
+                            ),
+                        }).openapi('OrgLeftWithoutAdmin'),
                     ),
                 })
                 .openapi('FarmsLeftWithoutOwner'),
@@ -1730,6 +1751,47 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                     previousOwnerRole: z.literal('ADMIN'),
                 })
                 .openapi('FarmHandedOver'),
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/account/deletion/org-handover',
+        operationId: 'handOverOrganization',
+        summary: 'Account — make a colleague an organisation administrator before deleting the account',
+        description:
+            'Makes `newAdminUserId` an ORG_ADMIN of an organisation the caller administers (#3797), '
+            + 'with the read access to its farms that every ORG_ADMIN gets. Unlike the farm handover the '
+            + 'caller KEEPS their own role: an organisation may have several administrators. Both people '
+            + 'are checked under row locks. Recorded in the organisation\u2019s own log as '
+            + '`ORG_MEMBER_ROLE_CHANGED`, and the new administrator is told by email in their own '
+            + 'language. Naming somebody who already is one succeeds and changes nothing.'
+            + '\n\n**It takes effect at once, and is NOT reversed if the caller later cancels the '
+            + 'deletion.** Allowed during the 30-day deletion freeze; refused for a SUSPENDED caller '
+            + '(`ACCOUNT_SUSPENDED`).'
+            + '\n\n**Refusal codes.**\n'
+            + '- `ORG_HANDOVER_INPUT_REQUIRED` \u2014 the body is missing `orgSlug` or `newAdminUserId`.\n'
+            + '- `MFA_REQUIRED` (403) \u2014 this session still owes one of the caller\u2019s farms its '
+            + 'second factor.\n'
+            + '- `ORG_NOT_ADMINISTERED` \u2014 the caller is not an ORG_ADMIN of that organisation; also '
+            + 'the answer when no such organisation exists.\n'
+            + '- `ORG_HANDOVER_CANDIDATE_INELIGIBLE` \u2014 that person is not a member, is suspended or '
+            + 'awaiting deletion, or is the caller.',
+        tags: ['Account'],
+        body: HandOverOrgSchema.openapi('HandOverOrganizationRequest'),
+        extraResponses: codedErrorResponses({
+            400: '`ORG_HANDOVER_INPUT_REQUIRED` \u2014 the body is missing `orgSlug` or `newAdminUserId`.',
+            404: '`ORG_NOT_ADMINISTERED` \u2014 the caller does not administer that organisation, or no such '
+                + 'organisation exists.',
+            409: '`ORG_HANDOVER_CANDIDATE_INELIGIBLE` \u2014 that person cannot become an administrator. '
+                + 'Choose another.',
+        }),
+        success: {
+            status: 200,
+            description: 'That person is an administrator of the organisation; so is the caller.',
+            schema: z
+                .object({ orgSlug: z.string(), newAdminUserId: z.string() })
+                .openapi('OrganizationHandedOver'),
         },
     });
 

@@ -110,9 +110,29 @@ beforeEach(() => {
     appendAuditEntryMock.mockResolvedValue(undefined);
 });
 
+// Invokes the callback with the same mocks, so methods called on `tx`
+// resolve through them. Provisioning helpers are mocked at module boundary
+// and never reach it; `$queryRaw` is the row locks.
+function wireTransactionPassthrough() {
+    transactionMock.mockImplementation(async (cb: unknown) => {
+        const fn = cb as (tx: unknown) => Promise<unknown>;
+        return fn({
+            $queryRaw: async () => [],
+            orgMembership: {
+                findUnique: orgMembershipFindUniqueMock,
+                update: orgMembershipUpdateMock,
+                delete: orgMembershipDeleteMock,
+                count: orgMembershipCountMock,
+            },
+        });
+    });
+}
+
 // ── removeOrgMember ────────────────────────────────────────────────────
 
 describe('removeOrgMember', () => {
+    beforeEach(wireTransactionPassthrough);
+
     it('deprovisions and deletes when removing an ORG_ADMIN (count > 1)', async () => {
         orgMembershipFindUniqueMock.mockResolvedValue({ id: 'mem-1', role: 'ORG_ADMIN' });
         orgMembershipCountMock.mockResolvedValue(2); // not the last admin
@@ -130,7 +150,8 @@ describe('removeOrgMember', () => {
             (orgMembershipDeleteMock.mock.invocationCallOrder[0] ?? 0);
         expect(deprovisionOrder).toBe(true);
 
-        expect(deprovisionOrgAdminMock).toHaveBeenCalledWith('org-1', 'user-2');
+        // On the transaction that deletes the membership.
+        expect(deprovisionOrgAdminMock).toHaveBeenCalledWith('org-1', 'user-2', expect.anything());
         expect(result.wasOrgAdmin).toBe(true);
         expect(result.deprovision).toEqual({ deleted: 3, tenantIds: ['t-1', 't-2', 't-3'] });
         expect(result.deletedMembershipId).toBe('mem-1');
@@ -231,28 +252,6 @@ describe('removeOrgMember', () => {
 // ── changeOrgMemberRole ───────────────────────────────────────────────
 
 describe('changeOrgMemberRole', () => {
-    // Default $transaction mock — invokes the callback with the same
-    // prisma client, so methods called on `tx` resolve through the
-    // outer mocks. Each test that needs a different shape overrides
-    // this in its setup.
-    function wireTransactionPassthrough() {
-        transactionMock.mockImplementation(async (cb: unknown) => {
-            const fn = cb as (tx: unknown) => Promise<unknown>;
-            // The tx client is a structural subset of prisma — we
-            // pass the orgMembership + tenant + tenantMembership
-            // accessors the helpers might call. Provisioning helpers
-            // are mocked at module boundary so they don't reach the
-            // tx client; the role-change usecase only touches
-            // tx.orgMembership.update + tx.orgMembership.count here.
-            return fn({
-                orgMembership: {
-                    update: orgMembershipUpdateMock,
-                    count: orgMembershipCountMock,
-                },
-            });
-        });
-    }
-
     it('READER → ADMIN: updates role inside tx and triggers provisioning fan-out', async () => {
         orgMembershipFindUniqueMock.mockResolvedValue({
             id: 'mem-1',

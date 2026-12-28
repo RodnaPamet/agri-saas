@@ -15122,10 +15122,17 @@ exports[`API contract — per-schema snapshots schema: FarmsLeftWithoutOwner 1`]
       "items": {
         "$ref": "#/components/schemas/FarmLeftWithoutOwner"
       }
+    },
+    "organizations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/OrgLeftWithoutAdmin"
+      }
     }
   },
   "required": [
-    "farms"
+    "farms",
+    "organizations"
   ]
 }"
 `;
@@ -16925,6 +16932,28 @@ exports[`API contract — per-schema snapshots schema: HandOverFarmRequest 1`] =
   "required": [
     "tenantSlug",
     "newOwnerUserId"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: HandOverOrganizationRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "orgSlug": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "newAdminUserId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    }
+  },
+  "required": [
+    "orgSlug",
+    "newAdminUserId"
   ]
 }"
 `;
@@ -25372,6 +25401,31 @@ exports[`API contract — per-schema snapshots schema: OrgDeprovisionResult 1`] 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: OrgHandoverCandidate 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "userId": {
+      "type": "string"
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "email": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "userId",
+    "name",
+    "email"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: OrgInvite 1`] = `
 "{
   "type": "object",
@@ -25400,6 +25454,39 @@ exports[`API contract — per-schema snapshots schema: OrgInvite 1`] = `
     "role",
     "expiresAt",
     "createdAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OrgLeftWithoutAdmin 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "orgSlug": {
+      "type": "string"
+    },
+    "orgName": {
+      "type": "string"
+    },
+    "otherMembers": {
+      "type": "integer"
+    },
+    "needsSecondFactor": {
+      "type": "boolean"
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/OrgHandoverCandidate"
+      }
+    }
+  },
+  "required": [
+    "orgSlug",
+    "orgName",
+    "otherMembers",
+    "needsSecondFactor",
+    "candidates"
   ]
 }"
 `;
@@ -25530,6 +25617,24 @@ exports[`API contract — per-schema snapshots schema: OrgSummary 1`] = `
     "slug",
     "name",
     "createdAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OrganizationHandedOver 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "orgSlug": {
+      "type": "string"
+    },
+    "newAdminUserId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "orgSlug",
+    "newAdminUserId"
   ]
 }"
 `;

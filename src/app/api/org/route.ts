@@ -26,6 +26,7 @@ import { CreateOrganizationInput } from '@/app-layer/schemas/organization.schema
 import { provisionOrgAdminToTenants } from '@/app-layer/usecases/org-provisioning';
 import { seedDefaultOrgDashboard } from '@/app-layer/usecases/org-dashboard-presets';
 import { ConflictError } from '@/lib/errors/types';
+import { lockUserRowForWrite, refuseErasedAccount } from '@/lib/db/user-row-lock';
 import { FARM_CREATE_LIMIT } from '@/lib/security/rate-limit';
 
 export const POST = withApiErrorHandling(
@@ -37,6 +38,10 @@ export const POST = withApiErrorHandling(
         let orgId = '';
         try {
             const created = await prisma.$transaction(async (tx) => {
+                // The person first, and refused if an erasure is what we
+                // waited for — as accepting an invitation does (#3924). Nothing
+                // would come back to end a membership granted after it.
+                refuseErasedAccount(await lockUserRowForWrite(tx, session.userId), session.userId);
                 const org = await tx.organization.create({
                     data: { name, slug },
                     select: { id: true, name: true, slug: true },

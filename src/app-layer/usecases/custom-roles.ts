@@ -382,6 +382,13 @@ export async function assignCustomRole(
     assertCanManageMembers(ctx);
 
     return runInTenantContext(ctx, async (db) => {
+        // Locked before it is read (#3924): a promotion to OWNER in progress is
+        // waited for and then seen, so the refusal below holds. Read first, the
+        // role would be a past one and this write would land on the owner.
+        await db.$queryRaw`
+            SELECT 1 FROM "TenantMembership"
+            WHERE "id" = ${membershipId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+
         // Verify membership exists in this tenant
         const membership = await db.tenantMembership.findFirst({
             where: {

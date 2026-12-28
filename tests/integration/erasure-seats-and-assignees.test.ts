@@ -19,6 +19,7 @@ import { randomUUID } from 'crypto';
 import { assertWithinLimit } from '@/lib/billing/entitlements';
 import { listAssignableUsers } from '@/app-layer/usecases/tenant-admin';
 import { hashForLookup } from '@/lib/security/encryption';
+import { appendOrgAuditEntry, verifyOrgAuditChain } from '@/lib/audit/org-audit-writer';
 
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { makeRequestContext } from '../helpers/make-context';
@@ -53,6 +54,13 @@ describeFn('an erased sole owner holds no seat and cannot be assigned work', () 
         // organisation has a second admin.
         const solo = await db.organization.create({ data: { name: `O1 ${T}`, slug: `o1-${T}` } });
         const pair = await db.organization.create({ data: { name: `O2 ${T}`, slug: `o2-${T}` } });
+        ids.solo = solo.id;
+        ids.pair = pair.id;
+        // Something for the erasure's entry to follow in one of the two logs.
+        await appendOrgAuditEntry({
+            organizationId: pair.id, actorUserId: ids.a!, actorType: 'USER',
+            action: 'ORG_MEMBER_ADDED', targetUserId: ids.owner!, detailsJson: { role: 'ORG_ADMIN' },
+        });
         await db.orgMembership.createMany({
             data: [
                 { organizationId: solo.id, userId: ids.owner!, role: 'ORG_ADMIN' },
@@ -65,6 +73,7 @@ describeFn('an erased sole owner holds no seat and cannot be assigned work', () 
         expect(outcome.applied).toBe(true);
         // Counted, so an organisation left without an admin is seen.
         expect(outcome.orgsLeftWithoutAdmin).toBe(1);
+        expect(outcome.orgsAudited).toBe(2);
     });
 
     afterAll(async () => { await db.$disconnect(); });
@@ -79,6 +88,22 @@ describeFn('an erased sole owner holds no seat and cannot be assigned work', () 
             where: { tenantId, action: 'MEMBER_ACCOUNT_ERASED' }, select: { detailsJson: true },
         });
         expect((audit!.detailsJson as { after: { publicPageUnpublished: boolean } }).after.publicPageUnpublished).toBe(true);
+    });
+
+    it('each organisation\'s own log says a membership ended, and its chain holds (#3924)', async () => {
+        expect(await db.orgMembership.count({ where: { userId: ids.owner! } })).toBe(0);
+        for (const [org, left, entries] of [[ids.solo!, true, 1], [ids.pair!, false, 2]] as const) {
+            const removed = await db.orgAuditLog.findMany({
+                where: { organizationId: org, action: 'ORG_MEMBER_REMOVED' },
+                select: { actorUserId: true, actorType: true, targetUserId: true, detailsJson: true },
+            });
+            // The whole entry: a name or address in it could never be taken out.
+            expect(removed).toEqual([{
+                actorUserId: null, actorType: 'SYSTEM', targetUserId: ids.owner!,
+                detailsJson: { previousRole: 'ORG_ADMIN', reason: 'account_erased', leftWithoutAdmin: left },
+            }]);
+            expect(await verifyOrgAuditChain(org)).toMatchObject({ valid: true, totalEntries: entries });
+        }
     });
 
     it('control: the erased owner\'s membership is still ACTIVE', async () => {

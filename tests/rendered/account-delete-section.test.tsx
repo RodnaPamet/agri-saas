@@ -224,6 +224,71 @@ describe('DeleteAccountSection', () => {
         expect(screen.getByRole('button', { name: `${D}.continue` })).toBeEnabled();
     });
 
+    describe('an organisation the person alone administers (#3797)', () => {
+        const ORGS = 'account.security.deletion.organizations';
+        const GRUPA = {
+            orgSlug: 'izgrev', // the same slug as the farm: the two must not answer for each other
+            orgName: 'Група',
+            otherMembers: 1,
+            needsSecondFactor: false,
+            candidates: [{ userId: 'u-3', name: 'Иван', email: 'ivan@example.com' }],
+        };
+        const listing = (farms: Farm[], organizations: object[]) => () => respond(200, { farms, organizations });
+
+        async function makeIvanAdministrator(user: ReturnType<typeof userEvent.setup>) {
+            await user.click(await screen.findByRole('combobox', { name: `${ORGS}.picker` }));
+            await user.click(await screen.findByRole('option', { name: 'Иван' }));
+            await user.click(screen.getByRole('button', { name: `${ORGS}.handOver` }));
+            await screen.findAllByText(`${ORGS}.confirmTitle:Иван|Група`);
+            await confirmInDialog(user, `${ORGS}.handOver`);
+        }
+
+        it('is asked for beside the farms, and each needs its own decision', async () => {
+            const user = userEvent.setup();
+            serve([], {
+                'GET /api/account/deletion/farms': listing([IZGREV], [GRUPA]),
+                'POST /api/account/deletion/org-handover': () => respond(200, {}),
+            });
+            renderIdle();
+            await user.click(screen.getByRole('button', { name: `${D}.start` }));
+            await user.click(await screen.findByRole('button', { name: `${FARMS}.skip` }));
+            expect(screen.getByRole('button', { name: `${D}.continue` })).toBeDisabled();
+
+            await makeIvanAdministrator(user);
+            expect(await screen.findByText(`${ORGS}.done:Иван|Група`)).toBeInTheDocument();
+            const [, init] = calls('POST', '/api/account/deletion/org-handover')[0];
+            expect(JSON.parse((init as RequestInit).body as string)).toEqual({ orgSlug: 'izgrev', newAdminUserId: 'u-3' });
+            expect(calls('POST', '/api/account/deletion/handover')).toHaveLength(0);
+            expect(screen.getByRole('button', { name: `${D}.continue` })).toBeEnabled();
+        });
+
+        it('may be left without one, like a farm', async () => {
+            const user = userEvent.setup();
+            serve([], { 'GET /api/account/deletion/farms': listing([], [GRUPA]) });
+            renderIdle();
+            await user.click(screen.getByRole('button', { name: `${D}.start` }));
+            await user.click(await screen.findByRole('button', { name: `${ORGS}.skip` }));
+            expect(screen.getByText(`${ORGS}.skipWarning:Група`)).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: `${D}.continue` })).toBeEnabled();
+        });
+
+        it.each([
+            ['still listed: it did not happen', [GRUPA], `${ORGS}.handoverFailed`],
+            ['no longer listed: it did', [], `${ORGS}.done:Иван|Група`],
+        ])('a lost answer is settled by the ORGANISATIONS list — %s', async (_l, after, text) => {
+            const user = userEvent.setup();
+            let reads = 0;
+            serve([], {
+                'GET /api/account/deletion/farms': () => listing(reads === 0 ? [] : [IZGREV], reads++ === 0 ? [GRUPA] : after)(),
+                'POST /api/account/deletion/org-handover': () => respond(502),
+            });
+            renderIdle();
+            await user.click(screen.getByRole('button', { name: `${D}.start` }));
+            await makeIvanAdministrator(user);
+            expect(await screen.findByText(text)).toBeInTheDocument();
+        });
+    });
+
     it('a refused handover shows the server’s sentence beside that farm and leaves it undecided', async () => {
         const user = userEvent.setup();
         serve([IZGREV], {

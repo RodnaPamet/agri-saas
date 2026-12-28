@@ -32,9 +32,11 @@ import { createTenantUnderOrg } from '@/app-layer/usecases/org-tenants';
 import { handOverFarm } from '@/app-layer/usecases/sole-owner-handover';
 import { createInviteToken, redeemInvite } from '@/app-layer/usecases/tenant-invites';
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
+import { appendOrgAuditEntry, verifyOrgAuditChain } from '@/lib/audit/org-audit-writer';
 import { getPermissionsForRole } from '@/lib/permissions';
 import { hashForLookup } from '@/lib/security/encryption';
 
+import { blockedSessions } from '../helpers/blocked-sessions';
 import { makeRequestContext } from '../helpers/make-context';
 import { tokenOf } from '../helpers/invite-token';
 import { DB_AVAILABLE, DB_URL } from './db-helper';
@@ -43,20 +45,6 @@ const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 const T = `ubm-${randomUUID().slice(0, 8)}`;
 let seq = 0;
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** Wait until `n` sessions of this database are blocked on a lock. */
-async function blockedSessions(n: number): Promise<void> {
-    for (let i = 0; i < 100; i += 1) {
-        const [row] = await db.$queryRaw<{ n: number }[]>`
-            SELECT count(*)::int AS n FROM pg_stat_activity
-            WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
-        if (row!.n >= n) return;
-        await sleep(50);
-    }
-    throw new Error(`never saw ${n} blocked session(s): the two verbs did not overlap`);
-}
 
 /** Every trace of a deadlock abort, whichever layer reported it. */
 const isDeadlock = (r: PromiseSettledResult<unknown>): boolean => {
@@ -72,28 +60,31 @@ const isDeadlock = (r: PromiseSettledResult<unknown>): boolean => {
  * the person when the verb arrives.
  */
 async function race(
-    gate: string | { organizationId: string }, personId: string, verb: () => Promise<unknown>, erasureFirst = false,
+    gate: string | { organizationId: string } | { orgLog: string }, personId: string, verb: () => Promise<unknown>, erasureFirst = false,
 ): Promise<[PromiseSettledResult<unknown>, PromiseSettledResult<Awaited<ReturnType<typeof eraseAccount>>>]> {
     let both!: ReturnType<typeof settle>;
     const settle = (a: Promise<unknown>, b: ReturnType<typeof eraseAccount>) => Promise.allSettled([a, b]);
     await db.$transaction(async (tx) => {
         if (typeof gate === 'string') {
             await tx.$queryRaw`SELECT 1 FROM "TenantMembership" WHERE "id" = ${gate} FOR UPDATE`;
+        } else if ('orgLog' in gate) {
+            // The lock `appendOrgAuditEntry` takes on an organisation's log.
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'org:' + gate.orgLog}))`;
         } else {
             await tx.$queryRaw`SELECT 1 FROM "Organization" WHERE "id" = ${gate.organizationId} FOR UPDATE`;
         }
         if (erasureFirst) {
             const erasure = eraseAccount(personId);
             erasure.catch(() => undefined);
-            await blockedSessions(1);
+            await blockedSessions(db, 1);
             both = settle(verb(), erasure);
         } else {
             const first = verb();
             first.catch(() => undefined);
-            await blockedSessions(1);
+            await blockedSessions(db, 1);
             both = settle(first, eraseAccount(personId));
         }
-        await blockedSessions(2);
+        await blockedSessions(db, 2);
     }, { timeout: 30_000 });
     return both;
 }
@@ -269,7 +260,7 @@ describeFn('a person is locked before their memberships', () => {
             await tx.$queryRaw`SELECT 1 FROM "Tenant" WHERE "id" = ${o.orgFarmId} FOR UPDATE`;
             redemption = o.redeem();
             redemption.catch(() => undefined);
-            await blockedSessions(1);
+            await blockedSessions(db, 1);
             await createTenantUnderOrg(o.orgCtx, { name: slug, slug });
         }, { timeout: 30_000 });
         await redemption;
@@ -301,6 +292,28 @@ describeFn('a person is locked before their memberships', () => {
         expect(await membership(f.tenantId, f.ownerId)).toMatchObject({ role: 'OWNER', status: 'ACTIVE' });
         expect(await membership(f.tenantId, next.id)).toMatchObject({ role: 'EDITOR', status: 'ACTIVE' });
     });
+
+    // An organisation's log names two people, and the erasure writes to it while
+    // holding one of them (#3924): people first, then the log, in both.
+    it.each(['actorUserId', 'targetUserId'] as const)(
+        'an entry in an organisation\'s log whose %s is being erased: both finish', async (who) => {
+            const f = await farm();
+            const leaving = await person(f.tenantId);
+            const org = await db.organization.create({ data: { name: f.slug, slug: `${f.slug}-org` } });
+            await db.orgMembership.create({ data: { organizationId: org.id, userId: leaving.id, role: 'ORG_READER' } });
+            await makeDue(leaving.id);
+
+            const [entry, erasure] = await race({ orgLog: org.id }, leaving.id, () =>
+                appendOrgAuditEntry({
+                    organizationId: org.id, actorUserId: f.ownerId, targetUserId: f.ownerId,
+                    [who]: leaving.id, action: 'ORG_MEMBER_ROLE_CHANGED',
+                }));
+
+            expect([entry, erasure].filter(isDeadlock)).toEqual([]);
+            expect(entry.status).toBe('fulfilled');
+            expect(erasure).toMatchObject({ status: 'fulfilled', value: { applied: true, orgsAudited: 1 } });
+            expect(await verifyOrgAuditChain(org.id)).toMatchObject({ valid: true, totalEntries: 2 });
+        });
 
     it('CONTROL: memberships first, then the person, deadlocks with the erasure here', async () => {
         const f = await farm();

@@ -120,7 +120,7 @@ interface AccountState {
 }
 
 /** An account somebody can sign in as and act with. */
-const usable = (u: AccountState): boolean =>
+export const usable = (u: AccountState): boolean =>
     u.suspendedAt == null && u.deletionRequestedAt == null && u.pseudonymisedAt == null;
 
 /**
@@ -354,16 +354,9 @@ export async function handOverFarm(ctx: HandoverCtx, input: HandOverFarmInput): 
         toUserId: input.newOwnerUserId,
     });
 
-    // Bounded: the handover has committed, and the person waiting for this
-    // answer must not wait on a slow mailer. Past the bound the mail goes on
-    // in the background and its failure is still logged.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([
+    await withinMailWait(
         tellNewOwner(ctx.userId, done.farmName, done.candidate.user.email, done.candidate.user.uiLanguage),
-        new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, NEW_OWNER_MAIL_WAIT_MS);
-        }),
-    ]).finally(() => clearTimeout(timer));
+    );
 
     return {
         tenantSlug: input.tenantSlug,
@@ -374,6 +367,21 @@ export async function handOverFarm(ctx: HandoverCtx, input: HandOverFarmInput): 
 
 /** How long a handover's answer waits for the new owner's email. */
 export const NEW_OWNER_MAIL_WAIT_MS = 3_000;
+
+/**
+ * Bounded: the handover has committed, and the person waiting for this answer
+ * must not wait on a slow mailer. Past the bound the mail goes on in the
+ * background and its failure is still logged.
+ */
+export async function withinMailWait(mail: Promise<void>): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+        mail,
+        new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, NEW_OWNER_MAIL_WAIT_MS);
+        }),
+    ]).finally(() => clearTimeout(timer));
+}
 
 /**
  * The new owner's email, in their own language. Best-effort: the handover has

@@ -1349,7 +1349,7 @@ person, tenant access needs an explicit grant.
   cancel/export, the policy pages and `/api/auth/*` stay reachable. All three
   hold pages mount `HeldAccountExits` — the account page's own export and
   deletion sections — and the allowlists carry `/api/account/deletion/farms`
-  and `/deletion/handover` with them, so a held person can leave from the web. The Terms
+  and `/deletion/{handover,org-handover}` with them, so a held person can leave from the web. The Terms
   clause carries its own «awaiting legal review» notice (OD10), and
   `TERMS_VERSION` moved to `2026-12-21-draft`.
 
@@ -3505,8 +3505,11 @@ its public page withdrawn (`FarmBrand` unpublished, `PublicFarmProfile`
 deleted). Google and SharePoint connections the person authorised (their
 `INTEGRATION_CONNECTION_CREATED` row names them) are switched off and their
 credential cleared, and the note on the access key they redeemed is cleared. An
-organisation left without an `ORG_ADMIN` is counted, not prevented — no
-trigger exists for organisations (#3797). Notifications and mail written TO
+organisation left without an `ORG_ADMIN` is counted, not prevented: the person
+was warned and offered the handover (#3797, below), as for a farm. Each
+organisation's own log gets an `ORG_MEMBER_REMOVED` row (`reason:
+'account_erased'`, ids and the role only) on the same transaction, after the
+farms' and in organisation-id order (#3924). Notifications and mail written TO
 OTHER PEOPLE that quote the erased person are not reached; the buyer's
 accept notification no longer copies the seller's contact for that reason.
 
@@ -3702,6 +3705,16 @@ is a typed word, because SSO and OAuth accounts have no password. A failed farms
 check never blocks the deletion, and a 2xx request is never reported as "not
 recorded". See
 `docs/implementation-notes/2026-12-22-sole-owner-handover.md`.
+
+**A sole ORG_ADMIN is offered the same (#3797).** `GET /deletion/farms` also
+returns `organizations`, and `POST /api/account/deletion/org-handover` makes a
+member an ORG_ADMIN beside the caller, who is NOT demoted. It goes through
+`changeOrgMemberRole`, which locks the people, then the `Organization` row FOR
+UPDATE (`src/lib/db/org-row-lock.ts`, #3924): creating a farm takes KEY SHARE on
+that row through its foreign key, so a role change and a new farm each see the
+other. Lock `User` before `Organization`, never after, and before an
+organisation's log too: `appendOrgAuditEntry` takes the people it names, then
+the chain, because the erasure writes there while holding the person.
 
 ### Erasing a deleted FARM — 30 days, and every farm column has a decided end
 

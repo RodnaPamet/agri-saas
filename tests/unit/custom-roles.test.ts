@@ -27,7 +27,7 @@ import type { Role } from '@prisma/client';
 const mockTx: Record<string, any> = {};
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: jest.fn(async (_ctx: any, fn: (db: any) => any) => {
-        return fn(mockTx);
+        return fn({ $queryRaw: async () => [], ...mockTx }); // the row lock
     }),
 }));
 
