@@ -12,6 +12,7 @@ import { runInTenantContext, withTenantDb, PrismaTx } from '@/lib/db-context';
 import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { EXCHANGE_CURRENCY } from '@/lib/exchange/currency';
+import { CANONICAL_COMMODITIES } from '@/lib/market/commodity-vocabulary';
 import { codedBadRequest, codedConflict, codedForbidden, codedNotFound } from '@/lib/errors/types';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { regionByCode } from '@/lib/geo/bulgaria-regions';
@@ -179,6 +180,29 @@ export async function listActiveListings(
     // Attribution is resolved for THIS page's sellers only — one extra query
     // per page, bounded by the page size, and never an unfiltered read.
     return { rows: await withFarmAttribution(rows), nextCursor };
+}
+
+/**
+ * The lowest asking price per crop on the exchange, for the strip on «Табло»
+ * (owner, 2026-12-28). In the vocabulary's order; a crop nobody offers at a
+ * price is absent, so an empty list means there is nothing to show.
+ */
+export async function getLowestListingPrices(ctx: RequestContext) {
+    assertCanRead(ctx);
+    await assertNotPastDueRestricted(ctx, 'exchange');
+    const excludeSellerTenantIds = await sellerTenantsWithExchangeOff();
+    const rows = await runInTenantContext(ctx, (db) =>
+        ExchangeRepository.lowestSellPrices(db, {
+            commodities: [...CANONICAL_COMMODITIES],
+            currency: EXCHANGE_CURRENCY,
+            excludeSellerTenantIds,
+        }),
+    );
+    const byCrop = new Map(rows.map((r) => [r.commodity, r.pricePerTonne.toString()]));
+    return CANONICAL_COMMODITIES.flatMap((commodity) => {
+        const pricePerTonne = byCrop.get(commodity);
+        return pricePerTonne ? [{ commodity, pricePerTonne, priceCurrency: EXCHANGE_CURRENCY }] : [];
+    });
 }
 
 /**

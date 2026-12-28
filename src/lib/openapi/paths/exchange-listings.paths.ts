@@ -276,6 +276,34 @@ export function registerExchangeListingPaths(registry: OpenAPIRegistry): void {
     });
 
     op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/exchange/lowest-prices',
+        operationId: 'listExchangeLowestPrices',
+        summary: 'Борса — the lowest asking price per crop',
+        description:
+            'For the strip on «Табло». One row per crop that somebody offers for sale at a price in euro right now, over every open listing the feed shows. A crop with no such offer is ABSENT, and an empty `prices` means the strip is not drawn.' +
+            '\n\nThis is what a seller ASKS, possibly in a single listing. It is not a market price: that is `GET /trends/prices`. The crop opens the feed on `side=SELL&kind=CULTURE&commodity={commodity}`, where the offer with this price is. That feed is newest first and paged, so an old offer may be on a later page.' +
+            '\n\n403 `PAST_DUE_RESTRICTED` for a farm past its payment grace, and 403 when its EXCHANGE module is off. Draw nothing for either. Carries a weak ETag.',
+        tags: ['Exchange'],
+        params: TenantParams,
+        success: {
+            status: 200,
+            description: 'The crops on offer, in a fixed order.',
+            schema: z
+                .object({
+                    prices: z.array(
+                        z.object({
+                            commodity: z.string().openapi({ example: 'wheat' }),
+                            pricePerTonne: z.string().openapi({ description: 'A DECIMAL STRING.', example: '188.5' }),
+                            priceCurrency: z.string().openapi({ example: 'EUR' }),
+                        }),
+                    ),
+                })
+                .openapi('ExchangeLowestPrices'),
+        },
+    });
+
+    op(registry, {
         method: 'post',
         path: '/api/t/{tenantSlug}/exchange/listings',
         operationId: 'createExchangeListing',

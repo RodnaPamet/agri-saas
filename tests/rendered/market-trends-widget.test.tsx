@@ -104,6 +104,29 @@ describe('MarketTrendsWidget slideshow', () => {
         expect(screen.queryByText('212 EUR')).not.toBeInTheDocument();
     });
 
+    it('falls back to the EU price, named as such, and never to our own listings', () => {
+        const [bg] = DATA.data.series;
+        const eu = { ...bg, region: 'EU', stage: 'National Average', points: [{ date: '2026-01-10', price: 205 }] };
+        const ours = { ...bg, source: 'listings', stage: null, points: [{ date: '2026-01-11', price: 150 }], lastObservedAt: '2026-01-11' };
+        useTenantSWR.mockReturnValue({ data: { ...DATA.data, series: [ours, eu] } });
+        const { unmount } = renderWidget();
+        expect(screen.getByText('205 EUR')).toBeInTheDocument();
+        expect(screen.getByText('EUR/t (words.region.eu)')).toBeInTheDocument();
+        unmount();
+
+        // A port price shares the listings' region and unit, and is older.
+        const port = { ...bg, source: 'zarnoborsa', stage: 'FOB', points: [{ date: '2026-01-09', price: 230 }], lastObservedAt: '2026-01-09' };
+        useTenantSWR.mockReturnValue({ data: { ...DATA.data, series: [ours, port] } });
+        const second = renderWidget();
+        expect(screen.getByText('230 EUR')).toBeInTheDocument();
+        second.unmount();
+
+        useTenantSWR.mockReturnValue({ data: { ...DATA.data, series: [ours] } });
+        renderWidget();
+        expect(screen.getByText('widget.empty')).toBeInTheDocument();
+        expect(screen.queryByText('150 EUR')).not.toBeInTheDocument();
+    });
+
     it('renders one dot per crop, the first selected', () => {
         useTenantSWR.mockReturnValue(DATA);
         renderWidget();
