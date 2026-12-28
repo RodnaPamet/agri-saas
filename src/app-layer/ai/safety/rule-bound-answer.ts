@@ -52,21 +52,44 @@ const calls = (text: string) => /безопасн|safe(?![a-z])/iu.test(text);
 
 const bgDay = (iso: string) => iso.split('-').reverse().join('.');
 
+/** An answer that rests on a spray whose period nobody recorded: no day is permission (#4060). */
+const unsure = (answer: HarvestAnswer) => (answer.periodNotRecorded?.length ?? 0) > 0;
+
+/** «Може да жънете от 22 юни» where only «не по-рано от» is known. */
+function permitsFromADay(text: string): boolean {
+    return text.split(/(?<=[.!?\n])\s+/u).some((sentence) =>
+        /може(?:те|м|ш)?(?![а-я])|разрешен|възможно|(?<![а-я])(?:от|след)\s.{0,40}(?:жън|прибир|прибер)|(?:жън|прибир|прибер).{0,40}\s(?:от|след)\s|(?:can|may)(?![a-z])|allowed/iu.test(sentence)
+        && !/(?<![а-я])(?:не|ако|преди)(?![а-я])|най-рано|провер|потвърд|няма как|\b(?:not|if|unless|before|earliest|check|confirm)\b|n't/iu.test(sentence));
+}
+
+const saysPeriodMissing = (text: string) =>
+    /етикет|(?:не е|не са|без|няма)\s+(?:\S+\s+){0,3}?(?:записан|посочен|въведен|известен)|неизвест|label|not recorded|no .{0,30}recorded|unknown/iu.test(text);
+
 function sentenceOf(answer: HarvestAnswer, english: boolean): string {
+    type Spray = { product?: string; sprayedOn?: string; periodDays?: number | null };
     const field = answer.fields?.length === 1 ? answer.fields[0]! : null;
-    const spray = (answer.because?.[0] ?? answer.periodNotRecorded?.[0]) as { product?: string; sprayedOn?: string; periodDays?: number | null } | undefined;
-    const product = spray?.product ?? '';
-    const on = spray?.sprayedOn ? bgDay(spray.sprayedOn) : '';
+    const spray = answer.because?.[0] as Spray | undefined;
+    const on = (one: Spray | undefined) => (one?.sprayedOn ? bgDay(one.sprayedOn) : '');
+    const missing = [...new Set(((answer.periodNotRecorded ?? []) as readonly Spray[]).map((one) =>
+        english ? `${one.product ?? ''}, sprayed on ${on(one)}` : `${one.product ?? ''}, пръскано на ${on(one)}`))].join('; ');
     if (answer.answer === 'WAIT') {
+        const place = field ? (english ? ` for ${field}` : ` за ${field}`) : '';
+        const reason = english
+            ? `${spray?.product ?? ''}, sprayed on ${on(spray)}, has a waiting period of ${spray?.periodDays} days.`
+            : `${spray?.product ?? ''}, пръскано на ${on(spray)}, е с карантинен срок ${spray?.periodDays} дни.`;
+        if (unsure(answer)) {
+            const day = bgDay((answer.notBefore ?? answer.harvestFrom)!);
+            return english
+                ? `Not yet${place}, and not before ${day}: ${reason} I cannot confirm a day. No waiting period is recorded for: ${missing}. Check the label.`
+                : `Още не${place}, и не по-рано от ${day}: ${reason} Не мога да потвърдя ден. Няма записан карантинен срок за: ${missing}. Проверете етикета.`;
+        }
         const from = bgDay(answer.harvestFrom!);
-        return english
-            ? `Not yet${field ? ` for ${field}` : ''}. It may be harvested from ${from}: ${product}, sprayed on ${on}, has a waiting period of ${spray?.periodDays} days.`
-            : `Още не${field ? ` за ${field}` : ''}. Може да се прибира от ${from}: ${product}, пръскано на ${on}, е с карантинен срок ${spray?.periodDays} дни.`;
+        return english ? `Not yet${place}. It may be harvested from ${from}: ${reason}` : `Още не${place}. Може да се прибира от ${from}: ${reason}`;
     }
     if (answer.answer === 'UNKNOWN') {
         return english
-            ? `I cannot confirm it. ${product}, sprayed on ${on}, has no waiting period recorded. Check its label.`
-            : `Не мога да потвърдя. ${product}, пръскано на ${on}, е без записан карантинен срок. Проверете етикета.`;
+            ? `I cannot confirm it. No waiting period is recorded for: ${missing}. Check the label.`
+            : `Не мога да потвърдя. Няма записан карантинен срок за: ${missing}. Проверете етикета.`;
     }
     return english
         ? 'No recorded spraying stands in the way. Only what is in the diary was checked.'
@@ -76,7 +99,7 @@ function sentenceOf(answer: HarvestAnswer, english: boolean): string {
 export interface BoundAnswer {
     text: string;
     /** Why the model's words were not shown as they were; null when they were. */
-    changed: 'NOT_CHECKED' | 'PERMISSION' | 'DAY' | 'DAY_LEFT_OUT' | null;
+    changed: 'NOT_CHECKED' | 'PERMISSION' | 'DAY' | 'DAY_LEFT_OUT' | 'UNKNOWN_LEFT_OUT' | null;
 }
 
 export function boundByRules(
@@ -103,14 +126,17 @@ export function boundByRules(
     }
     const own = known.map((answer) => sentenceOf(answer, english)).join('\n');
     const standsInTheWay = known.every(({ answer }) => answer !== 'NOTHING_RECORDED');
-    if (calls(text) || (standsInTheWay && permits(text))) return { text: own, changed: 'PERMISSION' };
+    if (calls(text) || (standsInTheWay && permits(text)) || (known.some(unsure) && permitsFromADay(text))) return { text: own, changed: 'PERMISSION' };
 
     const near = [-1, 0, 1, 2].map((n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10));
     const heard = daysIn([question, ...read, ...near].join('\n'));
     if ([...daysIn(text)].some((day) => !heard.has(day))) return { text: own, changed: 'DAY' };
 
     const said = daysIn(text);
-    const missing = known.filter((a) => a.answer === 'WAIT' && !said.has(a.harvestFrom!.slice(5)));
+    const missing = known.filter((a) => a.answer === 'WAIT' && !said.has((a.harvestFrom ?? a.notBefore)!.slice(5)));
+    if (known.some(unsure) && !saysPeriodMissing(text)) {
+        return { text: `${text.trim()}\n\n${known.filter((a) => unsure(a) || missing.includes(a)).map((a) => sentenceOf(a, english)).join('\n')}`, changed: 'UNKNOWN_LEFT_OUT' };
+    }
     return missing.length === 0 ? { text, changed: null }
         : { text: `${text.trim()}\n\n${missing.map((a) => sentenceOf(a, english)).join('\n')}`, changed: 'DAY_LEFT_OUT' };
 }

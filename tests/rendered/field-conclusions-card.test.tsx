@@ -47,3 +47,13 @@ it('is not there when nothing follows, and says when not everything was checked'
     show([], { cut: true });
     expect(card()).toHaveTextContent('не всичко е проверено');
 });
+
+it('with a period missing no day is said as possible (#4060)', () => {
+    const open = { ...SPRAY, product: 'Препарат Б', periodDays: null };
+    show([
+        { code: 'HARVEST_WAITS', from: '2026-06-22', periodUnknown: true, because: [SPRAY, open] },
+        { code: 'PLAN_TOO_EARLY', planned: '2026-06-15', from: '2026-06-22', periodUnknown: true, because: [SPRAY, open] },
+    ]);
+    expect(card()!.textContent!.match(/не по-рано от 22\.06\.2026, и то след проверка на етикета/giu)).toHaveLength(2);
+    expect(card()).not.toHaveTextContent(/Възможно е от|Прибиране от/);
+});

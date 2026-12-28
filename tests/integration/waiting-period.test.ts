@@ -86,6 +86,20 @@ describeFn('the waiting period of what was sprayed', () => {
         expect((await waitingPeriods(ctx({ tenantId: other.id }), { parcelIds: [id] }, '2026-06-02')).waiting).toEqual([]);
     });
 
+    it('one period known and one not recorded: no day is given as allowed (#4060)', async () => {
+        const field = await parcel();
+        await spray([field.id], '2026-06-01', await product(21), { quarantinePeriodDays: 21 });
+        await spray([field.id], '2026-06-03', await product(7), { quarantinePeriodDays: 7 });
+        // As an older record is: nothing on the treatment and nothing on the product.
+        const line = await prisma.operationParcel.findFirstOrThrow({ where: { parcelId: field.id, quarantinePeriodDays: 7 } });
+        await prisma.operationParcel.update({ where: { id: line.id }, data: { quarantinePeriodDays: null } });
+        await prisma.item.update({ where: { id: line.productItemId! }, data: { quarantinePeriodDays: null } });
+        expect(await on([field.id], '2026-06-10')).toEqual({ waiting: 1, unknown: 1, harvestFrom: null });
+        expect(await mayHarvest(ctx(), { parcels: [field.name], day: '2026-06-10' })).toMatchObject({
+            answer: 'WAIT', harvestFrom: null, notBefore: '2026-06-22', periodNotRecorded: [{ sprayedOn: '2026-06-03', periodDays: null }],
+        });
+    });
+
     it('the assistant gets the answer worked out, and is told when the field is not known', async () => {
         const [sprayed, clean] = [await parcel(), await parcel()];
         await spray([sprayed.id], '2026-06-01', await product(14), { quarantinePeriodDays: 14 });

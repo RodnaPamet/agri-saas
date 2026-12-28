@@ -606,11 +606,26 @@ describe.each<[Viewport]>([['desktop'], ['mobile']])('trace evidence view — ha
     it('says which harvest, its field and from when it could be', () => {
         traceData = {
             root: node({}), ancestors: [node({ id: 'n-e', lotCode: 'HARV-7', depth: 1 })], descendants: [], edges: [],
-            earlyHarvests: [{ lotId: 'n-e', parcel: 'South 1', harvestedOn: '2026-07-10', from: '2026-07-22', because: [{ kind: 'SPRAY', entryId: null, product: 'Product A', day: '2026-07-01', periodDays: 21, parcels: ['South 1'] }] }],
+            earlyHarvests: [{ lotId: 'n-e', parcel: 'South 1', harvestedOn: '2026-07-10', from: '2026-07-22', periodUnknown: false, because: [{ kind: 'SPRAY', entryId: null, product: 'Product A', day: '2026-07-01', periodDays: 21, parcels: ['South 1'] }] }],
         };
         renderPage();
         const note = document.getElementById('trace-early-harvests')!;
         expect(note).toHaveTextContent(/HARV-7 from South 1, harvested on .*2026.* After Product A it could be from .*2026/);
+    });
+
+    it('a period nobody recorded is said, beside a known one and alone (#4060)', () => {
+        const spray = (product: string, periodDays: number | null) => ({ kind: 'SPRAY', entryId: null, product, day: '2026-07-01', periodDays, parcels: ['South 1'] });
+        traceData = {
+            root: node({}), ancestors: [node({ id: 'n-e', lotCode: 'HARV-7', depth: 1 }), node({ id: 'n-f', lotCode: 'HARV-8', depth: 1 })], descendants: [], edges: [],
+            earlyHarvests: [
+                { lotId: 'n-e', parcel: 'South 1', harvestedOn: '2026-07-10', from: '2026-07-22', periodUnknown: true, because: [spray('Product A', 21), spray('Product B', null)] },
+                { lotId: 'n-f', parcel: 'South 1', harvestedOn: '2026-07-10', from: null, periodUnknown: true, because: [spray('Product B', null)] },
+            ],
+        };
+        renderPage();
+        const note = document.getElementById('trace-early-harvests')!;
+        expect(note).toHaveTextContent(/HARV-7 .* After Product A not before .*2026, and Product B has no period recorded/);
+        expect(note).toHaveTextContent(/HARV-8 .* Product B has no waiting period recorded, so it is not known/);
     });
 
     it('says nothing when none was, or on an older server', () => {

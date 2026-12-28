@@ -15374,6 +15374,9 @@ exports[`API contract — per-schema snapshots schema: FieldConclusion 1`] = `
         "from": {
           "type": "string"
         },
+        "periodUnknown": {
+          "type": "boolean"
+        },
         "because": {
           "type": "array",
           "items": {
@@ -15384,6 +15387,7 @@ exports[`API contract — per-schema snapshots schema: FieldConclusion 1`] = `
       "required": [
         "code",
         "from",
+        "periodUnknown",
         "because"
       ]
     },
@@ -15402,6 +15406,9 @@ exports[`API contract — per-schema snapshots schema: FieldConclusion 1`] = `
         "from": {
           "type": "string"
         },
+        "periodUnknown": {
+          "type": "boolean"
+        },
         "because": {
           "type": "array",
           "items": {
@@ -15413,6 +15420,7 @@ exports[`API contract — per-schema snapshots schema: FieldConclusion 1`] = `
         "code",
         "planned",
         "from",
+        "periodUnknown",
         "because"
       ]
     },
@@ -15466,7 +15474,7 @@ exports[`API contract — per-schema snapshots schema: FieldConclusion 1`] = `
       ]
     }
   ],
-  "description": "\`HARVEST_WAITS\`: not to be harvested on \`day\`, and \`from\` when it may be. \`PLAN_TOO_EARLY\`: a planned harvest falls inside a waiting period. \`PERIOD_NOT_RECORDED\`: sprayed, with no period recorded. \`NOT_IN_REGISTER\`: a recent spraying does not agree with the БАБХ register. Leave out a code you do not know."
+  "description": "\`HARVEST_WAITS\`: not to be harvested on \`day\`, and \`from\` when it may be. \`PLAN_TOO_EARLY\`: a planned harvest falls inside a waiting period. \`periodUnknown: true\` on either: another spray there has no period recorded, so \`from\` is a «not before» and never permission. \`PERIOD_NOT_RECORDED\`: sprayed, with no period recorded. \`NOT_IN_REGISTER\`: a recent spraying does not agree with the БАБХ register. Leave out a code you do not know."
 }"
 `;
 
@@ -39694,7 +39702,13 @@ exports[`API contract — per-schema snapshots schema: TraceLotResult 1`] = `
             "type": "string"
           },
           "from": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "periodUnknown": {
+            "type": "boolean"
           },
           "because": {
             "type": "array",
@@ -39748,10 +39762,11 @@ exports[`API contract — per-schema snapshots schema: TraceLotResult 1`] = `
           "parcel",
           "harvestedOn",
           "from",
+          "periodUnknown",
           "because"
         ]
       },
-      "description": "Harvests in the traced lot, its own or blended into it however far, made before a recorded spray’s waiting period (карантинен срок) had ended: \`from\` is the first day it might have been. \`because\` names the sprays. A harvest with no field, and a spray with no period, are not judged. Not asked of a seed the lot was grown from. Absent from servers that predate it, which a client must read as UNKNOWN."
+      "description": "Harvests in the traced lot, its own or blended into it however far, made before a recorded spray’s waiting period (карантинен срок) had ended: \`from\` is the earliest it might have been. \`periodUnknown: true\`: a spray before it has no period recorded, so nobody can say that it was late enough; \`from\` is null when that is all. \`because\` names the sprays. A harvest with no field is not judged. Not asked of a seed the lot was grown from. Absent from servers that predate it, which a client must read as UNKNOWN."
     },
     "earlyHarvestsTruncated": {
       "type": "boolean",
@@ -41728,7 +41743,7 @@ exports[`API contract — per-schema snapshots schema: WaitingPeriods 1`] = `
         "string",
         "null"
       ],
-      "description": "The first day every parcel asked about may be harvested, as far as is recorded. Null when nothing is waiting."
+      "description": "The first day every parcel asked about may be harvested, as far as is recorded. Null when nothing is waiting, and while \`unknown\` is not empty: the days in \`waiting\` then say only «not before»."
     },
     "waiting": {
       "type": "array",
