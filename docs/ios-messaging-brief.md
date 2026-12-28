@@ -92,16 +92,17 @@ refusal before the user types rather than after.
 
 ## Notifications
 
-Two channels, deliberately different cadences:
+Three channels, deliberately different cadences:
 
 - **in-app**: one `Notification` row per message, pushed on the SSE bus. No
   dedupe. This is the accurate one.
 - **email**: one per thread per recipient **per UTC day**, deduped silently by
   the outbox.
 
-If you add push notifications, model them on the in-app channel, not the email
-one — the daily cap exists to protect an inbox and would make a phone alert
-wrong from the second message of a conversation onward.
+- **push** (since 2026-12-28, #2929): on the in-app cadence, one banner per
+  conversation (`collapseKey: exchange-{threadId}`), so a newer message replaces
+  the last. It carries no name, crop or text, and `link` is
+  `/t/{slug}/exchange/threads/{id}`.
 
 ## There is no realtime transport for messages yet
 
@@ -288,8 +289,8 @@ But there is also a real push path, already shipping: every message writes an
 in-app `Notification` row and publishes it on an **SSE bus keyed by
 `(tenantId, userId)`**. That carries the *notification*, not the message body.
 
-**There is no APNs or web-push, and no message socket.** Adding either is a
-server decision, not something to design around yet.
+**There is no message socket.** A new message does reach APNs and Web Push
+since 2026-12-28 (#2929) — an alert to open the thread, never the text.
 
 **There is no "has anything changed" endpoint.** The inbox list is the cheap
 check — it is one indexed query capped at 100 rows and returns no message
@@ -301,13 +302,13 @@ want better than polling, subscribe to the notification stream and refetch the
 affected thread when one arrives — that is the closer analogue of what a phone
 should do, and it does not depend on a transport that does not exist.
 
-**Notification cadence differs by channel, deliberately** — model any future
-push on the in-app one:
+**Notification cadence differs by channel, deliberately:**
 
 - in-app / SSE: **one per message**, no dedupe. This is the accurate signal.
+- push: **one per message**, replacing the conversation's previous banner.
 - email: **one per thread per recipient per UTC day**, deduped silently.
 
-A push built on the email cadence would be wrong from the second message of a
+A push on the email cadence would be wrong from the second message of a
 conversation onward.
 
 ## 7. What not to build yet

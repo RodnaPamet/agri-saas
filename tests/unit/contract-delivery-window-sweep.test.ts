@@ -23,6 +23,9 @@ const mockPrisma = {
     grainDelivery: { groupBy: jest.fn() },
     tenantMembership: { findMany: jest.fn() },
     notification: { findMany: jest.fn(), createMany: jest.fn() },
+    // The push asks whether the farm has the contracts screen at all.
+    billingAccount: { findUnique: jest.fn(async () => null) },
+    tenantModuleSettings: { findUnique: jest.fn(async () => null) },
 } as any;
 
 jest.mock('@/lib/prisma', () => ({ __esModule: true, default: mockPrisma }));

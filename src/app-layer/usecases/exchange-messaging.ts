@@ -30,6 +30,7 @@ import { runInTenantContext, withTenantDb, type PrismaTx } from '@/lib/db-contex
 import { afterCommit } from '@/lib/db/after-commit';
 import { takeExchangeEmail } from '@/app-layer/notifications/exchange-email-limit';
 import { enqueueEmail } from '../notifications/enqueue';
+import { queueExchangeMessagePushes, type ExchangePushRecipient } from '../notifications/exchange-message-push';
 import { encodeCursor, decodeCursor, keysetBefore } from '@/lib/exchange/cursor';
 import { isUniqueViolation } from '@/lib/errors/prisma';
 import { translateFor } from '@/lib/i18n/server-messages';
@@ -828,6 +829,7 @@ async function notifyOtherParty(
     // Collected INSIDE the transaction, acted on AFTER it commits.
     const published: Array<{ userId: string; event: NotificationEvent }> = [];
     let emails: Array<{ toEmail: string; locale: string | null; slug: string }> = [];
+    let pushTo: ExchangePushRecipient[] = [];
 
     try {
         // The recipient's memberships are RLS-forced, so this must run in
@@ -858,7 +860,17 @@ async function notifyOtherParty(
                     // for the outbox (deduped per ADDRESS). One person holding
                     // two admin memberships is one bell row and one email, but
                     // those are different groupings, so they need two maps.
-                    user: { select: { id: true, email: true, uiLanguage: true } },
+                    // The role and the two account dates are the push's alone.
+                    role: true,
+                    user: {
+                        select: {
+                            id: true,
+                            email: true,
+                            uiLanguage: true,
+                            suspendedAt: true,
+                            deletionRequestedAt: true,
+                        },
+                    },
                     tenant: { select: { slug: true } },
                 },
                 take: 25,
@@ -951,6 +963,15 @@ async function notifyOtherParty(
             // email in one transaction undid exactly that, on exactly the
             // messages it was built for.
             emails = [...byEmail].map(([toEmail, v]) => ({ toEmail, ...v }));
+            // One membership per person per farm, so this is one entry each.
+            pushTo = admins.map((a) => ({
+                userId: a.user.id,
+                role: a.role,
+                slug: a.tenant.slug,
+                locale: isLocale(a.user.uiLanguage) ? a.user.uiLanguage : RECIPIENT_FALLBACK_LOCALE,
+                suspendedAt: a.user.suspendedAt,
+                deletionRequestedAt: a.user.deletionRequestedAt,
+            }));
         });
 
         // ── After the commit ──
@@ -1008,6 +1029,17 @@ async function notifyOtherParty(
                 });
             }
         }
+
+        // The phone, on the bell's cadence rather than the email's. Last,
+        // so an unreachable queue cannot cost anybody their email.
+        await queueExchangeMessagePushes({
+            tenantId: recipientTenantId,
+            threadId: thread.id,
+            senderUserId,
+            ownPrincipalUserId: recipientPrincipalUserId,
+            otherPrincipalUserId: toSeller ? thread.inquirerUserId : thread.listing.sellerUserId,
+            recipients: pushTo,
+        });
     } catch (err) {
         logger.warn('exchange.message_notify_failed', {
             component: 'exchange-messaging',

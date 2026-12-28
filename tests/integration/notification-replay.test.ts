@@ -14,6 +14,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { makeRequestContext } from '../helpers/make-context';
+import { newRowId } from '@/app-layer/notifications/rows-written';
 import { hashForLookup } from '@/lib/security/encryption';
 import {
     replayNotificationIdsAfter,
@@ -87,6 +88,15 @@ describeFn('replayNotificationIdsAfter', () => {
         // Oldest first, so a client applying them in order ends at the newest
         // and the LAST id it sees is the next cursor.
         expect(replayed.map((r) => r.id)).toEqual([second, third]);
+    });
+
+    it('starts from a row a sweep minted its own id for', async () => {
+        const row = await prisma.notification.create({
+            data: { id: newRowId(), tenantId: TENANT, userId: me, title: 'n', message: 'm', createdAt: at(0) },
+            select: { id: true },
+        });
+        const later = await notify(me, at(1));
+        expect((await replayNotificationIdsAfter(ctx(), row.id, [TENANT])).map((r) => r.id)).toEqual([later]);
     });
 
     it('excludes the cursor itself — the control', async () => {

@@ -626,14 +626,20 @@
         },
         "leaseExpiring": {
             "title": "Lease expiring",
-            "body": "The lease for “{parcel}” expires on {date} (days remaining: {days})."
+            "body": "The lease for “{parcel}” expires on {date} (days remaining: {days}).",
+            "pushBody": "You have a lease that expires soon. See it in Notifications.",
+            "pushTitleMany": "Leases expiring",
+            "pushBodyMany": "You have leases that expire soon. See them in Notifications."
         },
         "contractDeliveryWindow": {
             "overdueTitle": "Overdue delivery window",
             "closingTitle": "Delivery window approaching",
             "overdueBody": "The delivery window for the {what} contract ended on {date} (days overdue: {days}).{outstanding}",
             "closingBody": "The delivery window for the {what} contract ends on {date} (days remaining: {days}).{outstanding}",
-            "outstanding": " Outstanding for delivery (t): {tonnes}."
+            "outstanding": " Outstanding for delivery (t): {tonnes}.",
+            "pushBody": "The delivery window of one of your grain contracts ends soon. See it in Notifications.",
+            "pushTitleMany": "Delivery windows approaching",
+            "pushBodyMany": "The delivery windows of some of your grain contracts end soon. See them in Notifications."
         },
         "fieldOperationReview": {
             "approvedTitle": "Field operation approved: {task}",
@@ -6445,7 +6451,7 @@
         },
         "pushAlerts": {
             "title": "Notifications in this browser",
-            "description": "Agrent tells you even when it is closed: when you get a direct message, a mention or a reply in a channel, a task, or an alert about the field. This switch is for this browser only.",
+            "description": "Agrent tells you even when it is closed: when you get a direct message, a message in Exchange, a mention or a reply in a channel, a task, or an alert about the field, and when a lease or a grain delivery window ends soon. This switch is for this browser only.",
             "onAll": "On for all your farms",
             "onSome": "On, but not for: {farms}",
             "addMissing": "Add the missing farms",
@@ -6458,9 +6464,9 @@
             "description": "Choose for each farm. It covers notifications in the browser and on the phone.",
             "choiceFor": "When to notify you about {farm}",
             "immediate": "Immediately",
-            "immediateHelp": "As soon as you get a task, an alert about the field, a direct message, a mention or a reply in a channel. We do not disturb you from 22:00 to 06:00. What came in overnight is gathered and arrives at 06:00: one notification for each farm, and one for messages and channels.",
+            "immediateHelp": "As soon as you get a task, an alert about the field, a direct message, a message in Exchange, a mention or a reply in a channel, and when a lease or a grain delivery window ends soon. We do not disturb you from 22:00 to 06:00. What came in overnight is gathered and arrives at 06:00: one notification for each farm, and one for messages and channels.",
             "daily": "Once a day",
-            "dailyHelp": "No separate notifications. At 07:15 you get one with the mentions and replies in your channels. Tasks, alerts and direct messages are not in it, so look for them in Agrent.",
+            "dailyHelp": "No separate notifications. At 07:15 you get one with the mentions and replies in your channels. Tasks, alerts, leases and delivery windows ending soon, direct messages and messages in Exchange are not in it, so look for them in Agrent.",
             "off": "Off",
             "offHelp": "No notifications at all. Everything still waits for you in Agrent.",
             "severalFarms": "Direct messages and channels do not belong to one farm. The quietest choice you have made applies to them.",
@@ -7723,7 +7729,8 @@
     "notificationInApp": {
         "exchangeMessage": {
             "title": "New message",
-            "body": "You have a new message about {commodity}."
+            "body": "You have a new message about {commodity}.",
+            "pushBody": "You have a new message in Exchange. Open to read it."
         }
     },
     "evidenceExpiryTask": {

@@ -92,7 +92,8 @@ export async function runPushSummary(payload: PushSummaryPayload): Promise<PushS
         const countOf = (pl: 'WEB' | 'IOS') =>
             rows.find((r) => r.platform === pl)?._count._all ?? 0;
         return {
-            member: recipient !== null,
+            // A suspended person cannot open the farm the push would lead to.
+            member: recipient !== null && !recipient.suspendedAt,
             count: n,
             preference: pref?.delivery ?? null,
             devices: { web: countOf('WEB'), ios: countOf('IOS') },
