@@ -49,6 +49,10 @@ DeletionLedgerEntry  ──►  one small object per deletion, in its own bucket
   readable to whoever took the server.
 - **The erasure is `eraseAccount` itself**, after the request is put back, because
   the request is what hides the listings and takes down the farm page.
+- **`--write` refuses while the worker's heartbeat is fresh or unreadable.** Every
+  database here is reached through the same pgbouncer address, so its name cannot
+  tell a restored copy from the live one; a worker at work can. On the live one a
+  replay would put back a request the person has withdrawn since.
 - **Who closed an account is not recorded.** The issue's kinds do not carry it. A
   moderator's closure returns as an ordinary request, and the decision is taken
   again from the notice.

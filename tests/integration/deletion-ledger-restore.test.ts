@@ -15,6 +15,7 @@ import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
+import * as net from 'node:net';
 import * as path from 'node:path';
 
 import { PrismaClient } from '@prisma/client';
@@ -34,6 +35,7 @@ jest.mock('@/env', () => {
 
 import prisma from '@/lib/prisma';
 import { noteMissingDeletions, runDeletionLedger } from '@/app-layer/jobs/deletion-ledger';
+import { WORKER_HEARTBEAT_KEY } from '@/app-layer/jobs/worker-heartbeat';
 import {
     cancelAccountDeletion,
     eraseAccount,
@@ -92,6 +94,34 @@ const fakeGoogle = (async (input: RequestInfo | URL, init?: RequestInit) => {
     return Response.json({});
 }) as typeof fetch;
 
+/** Enough of Redis for one client to connect and read the heartbeat. */
+async function fakeRedis() {
+    const state = { beat: null as string | null, url: '', close: async () => {} };
+    const sockets = new Set<net.Socket>();
+    const server = net.createServer((socket) => {
+        sockets.add(socket);
+        socket.on('error', () => {});
+        socket.on('data', (data) => {
+            // One reply for each command in the packet (`*<n>` starts one).
+            for (const part of data.toString().split(/(?=^\*\d+\r\n)/m)) {
+                const words = part.split('\r\n').filter((_w, i) => i > 0 && i % 2 === 0);
+                const verb = words[0]?.toLowerCase();
+                if (verb === 'get' && words[1] === WORKER_HEARTBEAT_KEY) {
+                    socket.write(state.beat === null ? '$-1\r\n' : `$${state.beat.length}\r\n${state.beat}\r\n`);
+                } else if (verb === 'info') socket.write('$9\r\nloading:0\r\n');
+                else socket.write('+OK\r\n');
+            }
+        });
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    state.url = `redis://127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+    state.close = () => new Promise<void>((done) => {
+        for (const s of sockets) s.destroy();
+        server.close(() => done());
+    });
+    return state;
+}
+
 async function admin(sql: string, params: unknown[] = []): Promise<void> {
     const c = new Client({ connectionString: adminConnectionString() });
     await c.connect();
@@ -114,14 +144,19 @@ async function takeCopy(): Promise<void> {
     await admin(`CREATE DATABASE "${COPY}" TEMPLATE "${getDbName(DB_URL)}"`);
 }
 
+/** Redis is off in this environment, so `--write` needs the operator's word. */
 function command(...args: string[]): Promise<{ code: number; out: string }> {
+    return commandOn('', ...args, ...(args.includes('--write') ? ['--worker-is-stopped'] : []));
+}
+
+function commandOn(redisUrl: string, ...args: string[]): Promise<{ code: number; out: string }> {
     return new Promise((resolve) => {
         execFile(
             process.execPath,
             ['--import', 'tsx', 'scripts/reapply-deletions.ts', ...args],
             {
                 cwd: path.resolve(__dirname, '../..'),
-                env: { ...process.env, DATABASE_URL: copyUrl, DIRECT_DATABASE_URL: copyUrl, REDIS_URL: '' },
+                env: { ...process.env, DATABASE_URL: copyUrl, DIRECT_DATABASE_URL: copyUrl, REDIS_URL: redisUrl },
                 timeout: 120_000,
             },
             (err, stdout, stderr) => resolve({
@@ -367,6 +402,41 @@ describeFn('#3762 — a restore, and the deletions made after it', () => {
         expect(await stateOf(copy)).toEqual(expected);
     });
 
+    it('names the database it is about to change, and not the password', async () => {
+        const { out } = await command('--dir', folder, '--since', recoveryPoint);
+        const u = new URL(copyUrl);
+        // Before anything else the command says; log lines are JSON.
+        expect(out.split('\n').find((l) => !l.startsWith('{'))).toBe(`Database: ${u.host}/${COPY}`);
+        expect(out).not.toContain(`${u.username}:`);
+    });
+
+    it('--write refuses while a worker runs or nobody can say, and changes nothing', async () => {
+        await copy.user.update({ where: { id: id('requested') }, data: { deletionRequestedAt: null } });
+        const args = ['--dir', folder, '--since', recoveryPoint, '--write'];
+        const pending = async () => (await copy.user.findUnique({ where: { id: id('requested') } }))!.deletionRequestedAt;
+
+        const unknown = await commandOn('', ...args);
+        expect(unknown).toMatchObject({ code: 2, out: expect.stringMatching(/REFUSED.*stopped for 8 minutes/) });
+        expect(await pending()).toBeNull();
+
+        const redis = await fakeRedis();
+        try {
+            redis.beat = String(Date.now() - 30_000);
+            const running = await commandOn(redis.url, ...args);
+            expect(running).toMatchObject({ code: 2, out: expect.stringMatching(/REFUSED.*finished a job \d+ s ago/) });
+            expect(await pending()).toBeNull();
+            // A dry run changes nothing, so it may run at any time.
+            expect((await commandOn(redis.url, ...args.slice(0, -1))).out).toContain(`would request\t${id('requested')}`);
+
+            redis.beat = null; // The key has expired.
+            const stopped = await commandOn(redis.url, ...args);
+            expect(stopped.out).not.toContain('REFUSED');
+            expect(await pending()).not.toBeNull();
+        } finally {
+            await redis.close();
+        }
+    });
+
     it.each([
         ['no time', ['--dir', folder]],
         ['a mistyped option', ['--dir', folder, '--sicne', '2026-12-21T09:30:00Z']],
@@ -415,6 +485,30 @@ describeFn('#3762 — how long an entry is kept', () => {
         expect(await kinds()).toEqual(['DELETION_CANCELLED']);
         await noteMissingDeletions(new Date());
         expect(await kinds()).toEqual(['DELETION_CANCELLED']);
+    });
+
+    it('turned off, an entry goes after 45 days whether it was sent or not', async () => {
+        const kept = { ...ledgerEnv };
+        for (const k of Object.keys(ledgerEnv)) delete ledgerEnv[k];
+        const network = jest.spyOn(global, 'fetch');
+        const old = `${who}-off`;
+        const left = async () => (await prisma.deletionLedgerEntry.findMany({ where: { subjectId: old } })).map((e) => e.kind);
+        try {
+            await prisma.deletionLedgerEntry.createMany({
+                data: [
+                    { kind: 'ERASED', subjectId: old, at: ago(46), sentAt: ago(46) },
+                    { kind: 'DM_RETRACTED', subjectId: old, at: ago(46) },
+                    { kind: 'POST_RETRACTED', subjectId: old, at: ago(44), sentAt: ago(44) },
+                ],
+            });
+            expect((await runDeletionLedger()).result).toMatchObject({ success: true, details: { state: 'off' } });
+            expect(await left()).toEqual(['POST_RETRACTED']);
+            expect(network).not.toHaveBeenCalled();
+        } finally {
+            network.mockRestore();
+            Object.assign(ledgerEnv, kept);
+            await prisma.deletionLedgerEntry.deleteMany({ where: { subjectId: old } });
+        }
     });
 
     it('an entry outlives its 45 days only while it has not been sent', async () => {

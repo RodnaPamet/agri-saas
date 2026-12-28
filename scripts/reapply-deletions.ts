@@ -2,25 +2,35 @@
 /**
  * After a restore: apply again the deletions made after the recovery point.
  *
- *   node dist/reapply-deletions.mjs --dir <folder> --since <instant> [--until <instant>] [--write]
+ *   node dist/reapply-deletions.mjs --dir <folder> --since <instant> [--until <instant>] [--write [--worker-is-stopped]]
  *
  * `--dir` is a copy of the ledger bucket's `deletions/` folder: the application's
  * own key cannot read the bucket, so the operator downloads it. Without
  * `--write` nothing changes. The step is in docs/backup-restore.md; bundled by
  * `scripts/build-worker.mjs`, because the runtime image has no `tsx`.
  *
+ * It is for a restored copy that nobody uses yet. On the live database it could
+ * put back a request the person has withdrawn since, so `--write` refuses while
+ * the worker's heartbeat is fresh or cannot be read. `--worker-is-stopped` is
+ * the operator's word that it is stopped.
+ *
  * Exit: 0 done, 1 something was not applied, not readable or needs a person to
- * look at it, 2 wrong arguments or a folder with no records in it.
+ * look at it, 2 refused: wrong arguments, a folder
+ * with no records in it, or a worker that may be running.
  */
 import 'dotenv/config';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { workerHeartbeatCapability } from '@/app-layer/jobs/worker-heartbeat-capability';
+import { WORKER_HEARTBEAT_TTL_SECONDS } from '@/app-layer/jobs/worker-heartbeat';
 import { applyReapplyStep, findUnconfirmedRequests, planReapply } from '@/app-layer/usecases/deletion-reapply';
 import { parseLedgerEvent, type DeletionLedgerEvent } from '@/lib/privacy/deletion-ledger';
+import { getRedis } from '@/lib/redis';
+import { env } from '@/env';
 
-const USAGE = 'Usage: node dist/reapply-deletions.mjs --dir <folder> --since <2026-12-21T09:30:00Z> [--until <instant>] [--write]';
+const USAGE = 'Usage: node dist/reapply-deletions.mjs --dir <folder> --since <2026-12-21T09:30:00Z> [--until <instant>] [--write [--worker-is-stopped]]';
 
 /**
  * A deletion is dated inside its transaction and committed a moment later, so
@@ -46,6 +56,7 @@ function options() {
             options: {
                 dir: { type: 'string' }, since: { type: 'string' }, until: { type: 'string' },
                 write: { type: 'boolean', default: false },
+                'worker-is-stopped': { type: 'boolean', default: false },
             },
         }).values;
     } catch {
@@ -53,7 +64,30 @@ function options() {
     }
 }
 
+/** Host and name only: the address also carries the password. */
+function databaseName(): string {
+    try {
+        const u = new URL(env.DATABASE_URL ?? '');
+        return `${u.host}${u.pathname}`;
+    } catch {
+        return 'unknown';
+    }
+}
+
+/** Why `--write` may not run now, or null. */
+async function whyNotNow(): Promise<string | null> {
+    const beat = await workerHeartbeatCapability(getRedis());
+    if (beat.state === 'stale') return null;
+    const minutes = WORKER_HEARTBEAT_TTL_SECONDS / 60;
+    return (beat.state === 'beating'
+        ? `The worker finished a job ${beat.ageSeconds} s ago, so this may be the live database.`
+        : 'Redis did not say whether the worker is running.')
+        + ` Stop app and worker, and run this once the worker has been stopped for ${minutes} minutes.`
+        + ' If you know that it is stopped, add --worker-is-stopped.';
+}
+
 async function main(): Promise<number> {
+    console.log(`Database: ${databaseName()}`);
     const values = options();
     if (!values) return usage('Unknown or incomplete option.');
     const since = instant(values.since);
@@ -62,6 +96,14 @@ async function main(): Promise<number> {
         return usage('--dir and --since are required, and a time needs its zone.');
     }
     if (!statSync(values.dir, { throwIfNoEntry: false })?.isDirectory()) return usage(`Not a folder: ${values.dir}`);
+
+    if (values.write && !values['worker-is-stopped']) {
+        const reason = await whyNotNow();
+        if (reason) {
+            console.error(`REFUSED, nothing was changed. ${reason}`);
+            return 2;
+        }
+    }
 
     const files = readdirSync(values.dir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.json'));
     const all: DeletionLedgerEvent[] = [];

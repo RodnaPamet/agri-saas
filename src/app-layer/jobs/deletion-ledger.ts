@@ -59,6 +59,15 @@ export async function noteMissingDeletions(now: Date): Promise<number> {
     return noted;
 }
 
+/**
+ * Not configured: nothing will be sent and nothing is noted, so an entry older
+ * than any backup is of no use, sent or not. A request still pending is noted
+ * again if the ledger is turned on.
+ */
+export async function dropOldEntriesWhileIdle(now: Date): Promise<void> {
+    await prisma.deletionLedgerEntry.deleteMany({ where: { at: { lt: deletionLedgerHorizon(now) } } });
+}
+
 /** Fewest attempts first, so an entry that keeps failing holds up no other. */
 export async function sendPendingEntries(write: LedgerWriter): Promise<{ sent: number; failed: number }> {
     const pending = await prisma.deletionLedgerEntry.findMany({
@@ -123,6 +132,7 @@ export async function runDeletionLedger(
             if (config.state === 'off') logger.info('deletion-ledger.off', fields);
             else logger.error('deletion-ledger.misconfigured', fields);
         }
+        await dropOldEntriesWhileIdle(now);
     } else {
         const noted = await noteMissingDeletions(now);
         run = { noted, sent: 0, failed: 0 };

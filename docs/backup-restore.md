@@ -784,7 +784,10 @@ sudo docker compose -f docker-compose.vm.yml run --rm --no-deps \
   -v /opt/agrent/ledger:/ledger:ro --entrypoint node app \
   dist/reapply-deletions.mjs --dir /ledger --since 2026-12-21T09:30:00Z
 
-# 4. The same command with --write. Repeating it is safe.
+# 4. The same command with --write, once the worker has been stopped for 8
+#    minutes: before that it refuses, because this may be the live database.
+#    Repeating it is safe while app and worker are still stopped. NEVER after
+#    reopening: it would put back a request the person has withdrawn since.
 sudo docker compose -f docker-compose.vm.yml run --rm --no-deps \
   -v /opt/agrent/ledger:/ledger:ro --entrypoint node app \
   dist/reapply-deletions.mjs --dir /ledger --since 2026-12-21T09:30:00Z --write
@@ -793,9 +796,10 @@ sudo docker compose -f docker-compose.vm.yml run --rm --no-deps \
 sudo rm -r /opt/agrent/ledger
 ```
 
-Read four things in the output:
+Read these in the output (a line that starts with `{` is a log line, not part of it):
 
-- **The first line names the newest record.** Compare it with the moment the
+- **The first line names the database it is connected to**, by host and name.
+- **The second line names the newest record.** Compare it with the moment the
   server was lost. Records are sent once a minute, so a deletion made in the last
   minute or so may be missing, and more if `readyz` was saying `behind`.
 - **The last line must say `failed: 0`, `unreadable: 0` and `to check by hand: 0`**
@@ -807,6 +811,9 @@ Read four things in the output:
   exists. If that settles nothing, start their 30 days again, which leaves them
   time to say so: `UPDATE "User" SET "deletionRequestedAt" = (now() AT TIME ZONE
   'UTC') WHERE id = '<id>';`. Then run step 4 once more.
+- **`REFUSED`** means the worker finished a job in the last 8 minutes, or Redis
+  could not be read. Make sure that both containers are stopped and wait. Add
+  `--worker-is-stopped` only if you have checked with `docker ps`.
 - **`not in this database`** counts accounts and messages created after `T`. They
   need nothing.
 
@@ -939,7 +946,8 @@ on, those are the `CHECK` lines. No compose change
 is needed: both services already read `.env`.
 
 **Turning it off:** remove the two lines and recreate the two containers. Nothing
-else depends on it.
+else depends on it. The entries already in the database go when they are 45 days
+old, sent or not.
 
 ### The key is stored, and what that does and does not protect
 

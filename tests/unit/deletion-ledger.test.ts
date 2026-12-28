@@ -10,6 +10,19 @@ jest.mock('@/env', () => ({
     env: new Proxy({}, { get: (_t, p) => (typeof p === 'string' ? ledgerEnv[p] : undefined) }),
 }));
 
+const entries = { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), count: jest.fn(), findMany: jest.fn() };
+const rawWrite = jest.fn();
+jest.mock('@/lib/prisma', () => {
+    const client = {
+        get deletionLedgerEntry() { return entries; },
+        get $executeRaw() { return rawWrite; },
+        get $executeRawUnsafe() { return rawWrite; },
+    };
+    return { __esModule: true, default: client, prisma: client };
+});
+
+import { runDeletionLedger } from '@/app-layer/jobs/deletion-ledger';
+import { logger } from '@/lib/observability/logger';
 import {
     parseLedgerEvent,
     planAccount,
@@ -110,6 +123,33 @@ describe('configuration', () => {
         expect(await deletionLedgerCapability(null)).toEqual({ state: 'unknown' });
         const broken = { $queryRawUnsafe: jest.fn().mockRejectedValue(new Error('down')) };
         expect(await deletionLedgerCapability(broken as never)).toEqual({ state: 'unknown' });
+    });
+
+    it('the job with neither variable set: succeeds, says it is off once, and calls nobody', async () => {
+        set(undefined, undefined);
+        const real = global.fetch;
+        const network = jest.fn();
+        global.fetch = network as unknown as typeof fetch;
+        const said = jest.spyOn(logger, 'info');
+        try {
+            const now = d(28);
+            const { result } = await runDeletionLedger({}, now);
+            await runDeletionLedger({}, now);
+            expect(result).toMatchObject({
+                success: true, itemsActioned: 0, details: { state: 'off', noted: 0, sent: 0, failed: 0 },
+            });
+            expect(network).not.toHaveBeenCalled();
+            expect(said.mock.calls.filter(([m]) => m === 'deletion-ledger.off')).toHaveLength(1);
+            // Nothing is noted or read for sending. Only what is too old goes.
+            expect(rawWrite).not.toHaveBeenCalled();
+            expect(entries.findMany).not.toHaveBeenCalled();
+            expect(entries.deleteMany).toHaveBeenCalledWith({
+                where: { at: { lt: new Date(now.getTime() - 45 * 86_400_000) } },
+            });
+        } finally {
+            said.mockRestore();
+            global.fetch = real;
+        }
     });
 
     it('writes with a token for this bucket and no wider use, and names the failed step', async () => {
