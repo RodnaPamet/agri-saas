@@ -39678,6 +39678,84 @@ exports[`API contract — per-schema snapshots schema: TraceLotResult 1`] = `
     "unharvestedUsesTruncated": {
       "type": "boolean",
       "description": "\`true\` when there were more than 500 of them."
+    },
+    "earlyHarvests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "lotId": {
+            "type": "string"
+          },
+          "parcel": {
+            "type": "string"
+          },
+          "harvestedOn": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "because": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "SPRAY"
+                  ]
+                },
+                "entryId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "product": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "periodDays": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "parcels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "entryId",
+                "product",
+                "day",
+                "periodDays",
+                "parcels"
+              ]
+            }
+          }
+        },
+        "required": [
+          "lotId",
+          "parcel",
+          "harvestedOn",
+          "from",
+          "because"
+        ]
+      },
+      "description": "Harvests in the traced lot, its own or blended into it however far, made before a recorded spray’s waiting period (карантинен срок) had ended: \`from\` is the first day it might have been. \`because\` names the sprays. A harvest with no field, and a spray with no period, are not judged. Not asked of a seed the lot was grown from. Absent from servers that predate it, which a client must read as UNKNOWN."
+    },
+    "earlyHarvestsTruncated": {
+      "type": "boolean",
+      "description": "\`true\` when not all of it was worked out."
     }
   },
   "required": [

@@ -1,4 +1,5 @@
 import { RequestContext } from '../types';
+import { spraysBefore } from './waiting-period';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { badRequest, codedBadRequest, codedConflict, codedNotFound } from '@/lib/errors/types';
@@ -29,11 +30,13 @@ import { computeAppliedQuantity, recordedAppliedQuantity } from '@/lib/units/app
 import { RATE_NUMERATOR_KEYS } from '@/lib/units/unit-conversion';
 import { storedUnitCost } from '@/lib/inventory/stored-unit-cost';
 import { sharesAbove, sharesBelow, type AmountLink, type LotShare } from '@/lib/inventory/trace-amounts';
+import { earlyGrainIn, type EarlyGrain, type HarvestLot } from '@/lib/rules/field-conclusions';
 import { walkBounded, type TraceDirectionCompleteness } from '@/lib/inventory/trace-walk';
 import {
     DERIVATION_LINK_NOTE,
     derivationLinkOrigin,
     derivationSeasonState,
+    farmDayOf,
     harvestFieldRecorded,
     harvestDerivationWindow,
     harvestedFromParcelId,
@@ -1553,6 +1556,10 @@ export interface TraceLotResult {
     unharvestedUses: TraceUnharvestedUse[];
     /** There were more of them than one trace lists. */
     unharvestedUsesTruncated: boolean;
+    /** Harvests in the traced lot, its own or blended into it, that were made inside a spray's waiting period (#4041). */
+    earlyHarvests: EarlyGrain[];
+    /** Not all of it was worked out: there may be more. */
+    earlyHarvestsTruncated: boolean;
 }
 
 /**
@@ -1715,6 +1722,21 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
             for (const p of touched) addField(p.lotId, p.parcelId, fieldNameById.get(p.parcelId), p.withoutEntry === true);
         }
 
+        // Grain that was harvested too early, its own or blended into it.
+        const harvests: HarvestLot[] = lots.flatMap((l) => {
+            const [parcelId, at] = [harvestedFromParcelId(l.attributesJson), readDerivationWindow(l.attributesJson)?.harvestedAt];
+            return upwards.has(l.id) && parcelId && at && !l.withdrawnAt
+                ? [{ lotId: l.id, parcelId, parcel: fieldNameById.get(parcelId) ?? parcelId, day: farmDayOf(new Date(at)) }] : [];
+        });
+        const days = harvests.map((h) => h.day).sort();
+        const early = days.length === 0 ? { found: [], cut: false } : earlyGrainIn(
+            rootLotId,
+            harvests,
+            up.links.filter((l) => l.type === 'MERGE').map((l) => ({ from: l.parentLotId, into: l.childLotId })),
+            (await spraysBefore(db, ctx, { parcelIds: harvests.map((h) => h.parcelId) }, days.at(-1)!, days[0]))
+                .map((s) => ({ id: s.id, entryId: s.entryId, parcelId: s.parcelId, parcel: s.parcel, product: s.product, day: s.sprayedOn, periodDays: s.periodDays, register: [] })),
+        );
+
         const withWitness = (node: TraceLotNode, witness: TraceLotWitness | undefined): TraceLotNode =>
             witness ? { ...node, witness } : node;
 
@@ -1799,6 +1821,8 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
                 harvestedSameDay: u.harvestedSameDay,
             })),
             unharvestedUsesTruncated: unharvested.truncated,
+            earlyHarvests: early.found,
+            earlyHarvestsTruncated: early.cut,
         };
     }, { timeout: TRACE_TRANSACTION_TIMEOUT_MS });
 }

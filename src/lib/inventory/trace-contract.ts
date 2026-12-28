@@ -9,6 +9,8 @@
  * @module inventory/trace-contract
  */
 
+import type { EarlyGrain } from '@/lib/rules/field-conclusions';
+
 /** What is said of one recorded link, on a witness step and on an edge. */
 interface TraceLinkFacts {
     /** What may be said about a DERIVATION link's season; `null` for MERGE / SPLIT. */
@@ -84,6 +86,9 @@ export interface TraceLotResult {
     /** Absent: not checked, and the screens say so. */
     unharvestedUses?: TraceUnharvestedUse[];
     unharvestedUsesTruncated?: boolean;
+    /** Harvests in this lot made inside a spray's waiting period. Absent: an older server, not checked. */
+    earlyHarvests?: EarlyGrain[];
+    earlyHarvestsTruncated?: boolean;
 }
 
 /** Every listed lot's code. A lot a link reaches but no list holds is absent. */

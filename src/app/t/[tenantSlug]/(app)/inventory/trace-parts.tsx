@@ -60,8 +60,27 @@ export function TraceUseGaps({ trace, idPrefix, max }: { trace: TraceLotResult; 
             : u.harvestedSameDay
               ? 'traceUseSameDayHarvest'
               : 'traceUseNoHarvest';
+    const early = trace.earlyHarvests ?? [];
     return (
         <>
+            {early.length > 0 && (
+                <div role="note" id={`${idPrefix}-early-harvests`} className="space-y-tight text-sm text-content-warning">
+                    <p>{t('traceEarlyIntro')}</p>
+                    <ul className="list-disc space-y-tight pl-5">
+                        {early.slice(0, max).map((e) => (
+                            <li key={e.lotId}>
+                                {t('traceEarlyHarvest', {
+                                    code: codes.get(e.lotId) ?? t('traceLotNotFound'), field: e.parcel,
+                                    harvested: formatDate(e.harvestedOn), from: formatDate(e.from),
+                                    products: [...new Set(e.because.map((spray) => spray.product))].join(', '),
+                                })}
+                            </li>
+                        ))}
+                        {more(early.length, early.slice(0, max).length)}
+                        {trace.earlyHarvestsTruncated && <li>{t('traceEarlyCut')}</li>}
+                    </ul>
+                </div>
+            )}
             {trace.unharvestedUses === undefined && (
                 <p role="note" id={`${idPrefix}-unharvested-unknown`} className="text-sm text-content-warning">
                     {t('traceUnharvestedUnknown')}

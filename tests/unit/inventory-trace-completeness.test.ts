@@ -339,7 +339,8 @@ describe('traceLot — quantities', () => {
         ]);
         // No member of the answer adds quantities up: across units there is no such number.
         expect(Object.keys(r).sort()).toEqual([
-            'ancestors', 'completeness', 'descendants', 'edges', 'fieldsTruncated', 'root', 'unharvestedUses', 'unharvestedUsesTruncated',
+            'ancestors', 'completeness', 'descendants', 'earlyHarvests', 'earlyHarvestsTruncated', 'edges',
+            'fieldsTruncated', 'root', 'unharvestedUses', 'unharvestedUsesTruncated',
         ]);
     });
 });

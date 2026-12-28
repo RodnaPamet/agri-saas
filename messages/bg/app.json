@@ -5380,6 +5380,9 @@
         }
     },
     "inventory": {
+        "traceEarlyIntro": "В партидата има реколта, прибрана преди края на карантинен срок:",
+        "traceEarlyHarvest": "{code} от {field}, прибрана на {harvested}. След {products} можеше от {from}.",
+        "traceEarlyCut": "Записите са много и може да има още.",
         "colTraceShareUp": "Дял в проследената",
         "colTraceShareDown": "Дял с проследената",
         "traceShareUnknown": "не е известно",

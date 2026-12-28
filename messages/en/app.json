@@ -5380,6 +5380,9 @@
         }
     },
     "inventory": {
+        "traceEarlyIntro": "The lot holds a harvest made before a waiting period had ended:",
+        "traceEarlyHarvest": "{code} from {field}, harvested on {harvested}. After {products} it could be from {from}.",
+        "traceEarlyCut": "There are many records, and there may be more.",
         "colTraceShareUp": "Share of the traced lot",
         "colTraceShareDown": "Share with the traced lot",
         "traceShareUnknown": "not known",

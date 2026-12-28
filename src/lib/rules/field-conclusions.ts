@@ -105,3 +105,56 @@ export function fieldConclusions(day: string, sprays: readonly SprayRecord[], pl
     for (const { findings, ids } of notAgreed.values()) conclusions.push({ code: 'NOT_IN_REGISTER', findings, because: said(ids) });
     return { day, conclusions, cut: known.cut };
 }
+
+export interface HarvestLot {
+    lotId: string;
+    parcelId: string;
+    parcel: string;
+    /** The farm's day. */
+    day: string;
+}
+
+/** Grain of a batch that was harvested before a waiting period had ended. */
+export interface EarlyGrain {
+    /** The harvest's own batch: the traced one, or one blended into it. */
+    lotId: string;
+    parcel: string;
+    harvestedOn: string;
+    /** From when it might have been harvested. */
+    from: string;
+    because: Extract<Reason, { kind: 'SPRAY' }>[];
+}
+
+/**
+ * Which harvests in a batch were too early, through every blend (#4041). A seed
+ * harvested too early is not in the grain grown from it, so only blends are followed.
+ */
+export function earlyGrainIn(
+    lotId: string,
+    harvests: readonly HarvestLot[],
+    blends: readonly { from: string; into: string }[],
+    sprays: readonly SprayRecord[],
+): { found: EarlyGrain[]; cut: boolean } {
+    const byId = new Map(sprays.map((spray) => [spray.id, spray]));
+    const known = conclude(
+        [
+            ...harvests.map((h) => fact('harvested', h.lotId, h.parcelId, h.day)),
+            ...blends.map((b) => fact('blended', b.from, b.into)),
+            ...sprays.flatMap((s) => (s.periodDays === null ? [] : [fact('spray', s.id, s.parcelId, s.day), fact('period', s.id, s.periodDays)])),
+        ],
+        FIELD_RULES,
+    );
+    const bySource = new Map<string, string[]>();
+    for (const { of } of known.all('holds')) {
+        if (of[0] === lotId) bySource.set(String(of[2]), [...(bySource.get(String(of[2])) ?? []), String(of[1])]);
+    }
+    const found = harvests.filter((h) => bySource.has(h.lotId)).map((h): EarlyGrain => {
+        const own = bySource.get(h.lotId)!.map((id) => byId.get(id)!);
+        return {
+            lotId: h.lotId, parcel: h.parcel, harvestedOn: h.day,
+            from: own.map((s) => addDays(s.day, s.periodDays!)).sort().at(-1)!,
+            because: own.map((s) => ({ kind: 'SPRAY', entryId: s.entryId, product: s.product, day: s.day, periodDays: s.periodDays, parcels: [s.parcel] })),
+        };
+    });
+    return { found, cut: known.cut };
+}
