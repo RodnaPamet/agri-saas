@@ -139,7 +139,12 @@ specifically.
 - **Notices** (DSA Art 16): `ContentReport` — signed-in via
   `/api/social/reports`, anonymous via `/api/public/notices`. `detail` is
   encrypted (global KEK). A `ReportSnapshot` captures the reported content at
-  filing time for the moderator.
+  filing time for the moderator: its text, and since 2026-12-28 a copy of the
+  photo or voice note of a channel post or direct message (#3758). The copy
+  outlives the author's deletion and account erasure, like the text, for the
+  same six years. A direct message is copied only when the notifier is in that
+  conversation. Each opening is recorded in the audit chain first. The copied
+  file is not encrypted at rest and not in the backups, like the original.
 - **Decisions:** `ModerationAction` (kind, rationale, `moderatorRef`).
   `moderatorRef` records a platform-key GENERATION or a session user id, never
   a caller-supplied name (`moderatorRefFor`, `src/lib/auth/platform-admin.ts`).

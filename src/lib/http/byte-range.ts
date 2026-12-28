@@ -125,3 +125,18 @@ export function rangedObjectResponse(
     const body = isHead ? null : (Readable.toWeb(object.open(range)) as ReadableStream);
     return new Response(body, { status: range ? 206 : 200, headers: out });
 }
+
+/**
+ * The whole object, whatever `Range` was asked for, and no `Accept-Ranges`.
+ *
+ * For a route where every request is recorded as one act (a moderator opening
+ * saved evidence), so one viewing must be one request.
+ */
+export function wholeObjectResponse(
+    req: Pick<Request, 'method'>,
+    object: RangedObject,
+    headers: Record<string, string>,
+): Response {
+    const body = req.method === 'HEAD' ? null : (Readable.toWeb(object.open()) as ReadableStream);
+    return new Response(body, { status: 200, headers: { ...headers, 'Content-Length': String(object.size) } });
+}

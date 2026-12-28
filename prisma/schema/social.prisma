@@ -586,7 +586,34 @@ model ReportSnapshot {
   /// NULL for every other kind, and for a page that was not live at capture.
   resolvedSubjectId String?
 
+  // ── the item's photo or voice note, COPIED (#3758, part 2) ──
+  //
+  // A post and a direct message carry at most one attachment, so columns and
+  // not a child table. All NULL when the item had none, and on every snapshot
+  // from before this existed.
+
+  /// Where our own copy is. A copy under its own key, never the original's:
+  /// the author's deletion and the account erasure delete the original.
+  /// Written BEFORE the bytes, so a copy cut short still has a row that says
+  /// where it is and `dsa-record-retention` can delete it. Notices about one
+  /// item can share a key, so its bytes go with the last snapshot naming it.
+  /// Never returned to a client: `openNoticeEvidenceMedia` is the only reader.
+  mediaKey        String?
+  mediaMime       String?
+  mediaBytes      Int?
+  /// Of the ORIGINAL, as recorded at upload.
+  mediaSha256     String?
+  /// Set for a voice note only.
+  mediaDurationMs Int?
+
+  /// NULL when the copy is whole. Its own column rather than `captureError`,
+  /// which means the TEXT was not captured and withholds it: a photo that
+  /// could not be copied must not take the words away with it.
+  mediaCaptureError String?
+
   @@index([reportId])
+  /// "Does another notice still name this copy", asked before deleting it.
+  @@index([mediaKey])
   @@index([subjectKind, subjectId])
   @@index([capturedAt])
 }

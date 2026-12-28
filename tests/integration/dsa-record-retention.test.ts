@@ -16,6 +16,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 
 import { dsaRetentionCutoff, runDsaRecordRetention } from '@/app-layer/jobs/dsa-record-retention';
+import { getStorageProvider } from '@/lib/storage';
 import { appendPlatformAuditEntry, verifyPlatformChain } from '@/lib/audit/platform-audit-writer';
 
 import { DB_URL, DB_AVAILABLE } from './db-helper';
@@ -280,6 +281,75 @@ describeFn('dsa-record-retention (real Postgres)', () => {
         await runDsaRecordRetention({ now: NOW, db: db as never });
         expect(await exists('ContentReport', r)).toBe(false);
         expect(await exists('StatementOfReasons', s)).toBe(false);
+    });
+
+    describe('the saved photo or voice note (#3758)', () => {
+        const stored = (key: string) => getStorageProvider().head(key).then(() => true, () => false);
+        const newFile = async () => {
+            const key = `dsa-evidence/${id('file')}.jpg`;
+            await getStorageProvider().write(key, Buffer.from('synthetic'));
+            return key;
+        };
+        const attach = (reportId: string, key: string) =>
+            db.reportSnapshot.updateMany({ where: { reportId }, data: { mediaKey: key, mediaMime: 'image/jpeg' } });
+        afterEach(() => jest.restoreAllMocks());
+
+        it('goes with its case, and stays with a case that is held or young', async () => {
+            const [gone, held, young] = [await report(VERY_OLD), await report(VERY_OLD, 'RECEIVED'), await report(YOUNG)];
+            const keys = [await newFile(), await newFile(), await newFile()];
+            for (const [i, r] of [gone, held, young].entries()) await attach(r, keys[i]!);
+
+            const dry = await runDsaRecordRetention({ now: NOW, db: db as never, dryRun: true });
+            expect(dry.media).toBe(1);
+            expect(await stored(keys[0]!)).toBe(true);
+
+            const r = await runDsaRecordRetention({ now: NOW, db: db as never });
+            expect(r.media).toBe(1);
+            expect(await exists('ContentReport', gone)).toBe(false);
+            expect(await Promise.all(keys.map(stored))).toEqual([false, true, true]);
+            expect(await exists('ContentReport', held)).toBe(true);
+            await Promise.all(keys.map((k) => getStorageProvider().delete(k)));
+        });
+
+        it('a copy two notices share stays until the last of them goes', async () => {
+            const key = await newFile();
+            const [first, last] = [await report(VERY_OLD), await report(VERY_OLD, 'RECEIVED')];
+            await attach(first, key);
+            await attach(last, key);
+
+            await runDsaRecordRetention({ now: NOW, db: db as never });
+            expect(await exists('ContentReport', first)).toBe(false);
+            expect(await stored(key)).toBe(true);
+
+            await db.contentReport.update({ where: { id: last }, data: { status: 'REJECTED' } });
+            await runDsaRecordRetention({ now: NOW, db: db as never });
+            expect(await exists('ContentReport', last)).toBe(false);
+            expect(await stored(key)).toBe(false);
+        });
+
+        it('a file that cannot be deleted keeps its whole case, and only that one, for the next run', async () => {
+            const [stuck, other] = [await report(VERY_OLD), await report(VERY_OLD)];
+            const [stuckKey, otherKey] = [await newFile(), await newFile()];
+            await attach(stuck, stuckKey);
+            await attach(other, otherKey);
+            const storage = getStorageProvider();
+            const real = storage.delete.bind(storage);
+            const spy = jest.spyOn(storage, 'delete').mockImplementation((key) =>
+                key === stuckKey ? Promise.reject(new Error('disk said no')) : real(key));
+
+            const r = await runDsaRecordRetention({ now: NOW, db: db as never });
+            expect(r.held.mediaNotDeleted).toBe(1);
+            expect(await exists('ContentReport', stuck)).toBe(true);
+            expect((await db.reportSnapshot.findFirstOrThrow({ where: { reportId: stuck } })).mediaKey).toBe(stuckKey);
+            expect(await exists('ContentReport', other)).toBe(false);
+            expect(await stored(otherKey)).toBe(false);
+
+            spy.mockRestore();
+            const next = await runDsaRecordRetention({ now: NOW, db: db as never });
+            expect(next.held.mediaNotDeleted).toBe(0);
+            expect(await exists('ContentReport', stuck)).toBe(false);
+            expect(await stored(stuckKey)).toBe(false);
+        });
     });
 
     it('leaves the platform moderation chain verifiable', async () => {

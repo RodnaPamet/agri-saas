@@ -24758,6 +24758,60 @@ exports[`API contract — per-schema snapshots schema: NoticeEvidence 1`] = `
         "type": "string"
       },
       "description": "User ids of the live accounts that answer for the reported item: a listing's seller, an exchange message's sender, a channel post's author, a farm page's ACTIVE owners. What \`suspendUserId\` takes. Empty for every other kind, and whenever the capture did not read the item."
+    },
+    "media": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "photo",
+            "voice"
+          ]
+        },
+        "mime": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "durationMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "A voice note's length; NULL for a photo."
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Of the original, as recorded when it was uploaded."
+        },
+        "captureError": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "NULL when the copy can be opened at \`…/snapshot/media\`. \`MEDIA_COPY_FAILED\`: the original was already gone, or storage refused. \`MEDIA_COPY_PENDING\`: still being copied, or cut short. \`MEDIA_COPY_OVER_LIMIT\`: 1 GiB of this author's media is already kept as copies."
+        }
+      },
+      "required": [
+        "kind",
+        "mime",
+        "sizeBytes",
+        "durationMs",
+        "sha256",
+        "captureError"
+      ],
+      "description": "The photo or voice note the item carried when it was reported. NULL when it had none, and on notices from before media was copied. Only a channel post and a direct message can carry one. The storage key is never returned."
     }
   },
   "required": [
@@ -24768,7 +24822,8 @@ exports[`API contract — per-schema snapshots schema: NoticeEvidence 1`] = `
     "capturedAt",
     "captureError",
     "body",
-    "accountIds"
+    "accountIds",
+    "media"
   ],
   "description": "One notice's saved copy. Never the reporter's identity, never the surrounding conversation."
 }"

@@ -37,14 +37,26 @@
  * owes an answer to under Art 16, so losing the notice because the listing was
  * deleted half a second earlier would be the wrong trade. `captureError` holds
  * the reason, because the answer a moderator gives differs by cause.
+ *
+ * ## A photo or voice note is COPIED (#3758, part 2)
+ *
+ * The author's deletion and the account erasure delete the original bytes, so
+ * naming the attachment was not evidence. `keepMediaCopy` copies it under a key
+ * of our own, with the same rule as the text: it never fails the notice, and it
+ * holds the filing up for `MEDIA_COPY_WAIT_MS` at most. The copy goes with the
+ * rest of the case, in `dsa-record-retention`.
  */
 import { randomUUID } from 'node:crypto';
+import { extname } from 'node:path';
 
 import type { UserContext } from '@/app-layer/types';
 import { runInUserContext } from '@/lib/db-context';
 import prisma from '@/lib/prisma';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { logger } from '@/lib/observability/logger';
+import { getStorageProvider } from '@/lib/storage';
+import { storageErrorCode } from '@/lib/storage/error-code';
+import { PERSON_CHAT_MEDIA_LIMIT_BYTES } from '@/lib/upload/person-media-quota';
 import type { z } from 'zod';
 import type { FileReportSchema } from '@/lib/schemas';
 import { findFarmBrandByPublicHandle, readPublicFarmProfile } from './public-farm-profile';
@@ -66,6 +78,130 @@ export interface OwnReport {
     reasonCode: string;
     detail: string | null;
     status: string;
+}
+
+/** The reported item's own attachment, as its row describes it. */
+interface ReportedMedia {
+    key: string;
+    mime: string;
+    bytes: number | null;
+    sha256: string | null;
+    durationMs: number | null;
+    authorUserId: string;
+}
+
+/** `mediaCaptureError` while the copy is running; what a crash leaves behind. */
+export const MEDIA_COPY_PENDING = 'MEDIA_COPY_PENDING';
+/** `mediaCaptureError` when it could not be copied: the original is gone, or storage refused. */
+export const MEDIA_COPY_FAILED = 'MEDIA_COPY_FAILED';
+/** `mediaCaptureError` when this author's copies already fill `AUTHOR_COPIES_LIMIT_BYTES`. */
+export const MEDIA_COPY_OVER_LIMIT = 'MEDIA_COPY_OVER_LIMIT';
+
+/**
+ * How much of ONE author's media is kept as copies, the same as they may keep
+ * themselves. Deleting a photo gives its bytes back to their own limit and
+ * leaves the copy, so without this a loop of post, report, delete would fill
+ * the disk for six years. Never shown to the author: a limit that did not move
+ * after a deletion would tell them they had been reported.
+ */
+const AUTHOR_COPIES_LIMIT_BYTES = PERSON_CHAT_MEDIA_LIMIT_BYTES;
+
+/** How long filing a notice waits for the copy. The copy itself carries on. */
+export const MEDIA_COPY_WAIT_MS = 2_000;
+
+/**
+ * How old a copy another notice may share. Far inside the six years a record is
+ * kept, so a new notice can never point at a copy the retention sweep is about
+ * to delete.
+ */
+const SHARED_COPY_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;
+
+/** Bytes of copies held of this person's posts and messages, a shared copy once. */
+async function authorCopiesBytes(authorUserId: string): Promise<number> {
+    const [row] = await prisma.$queryRaw<{ total: bigint }[]>`
+        SELECT COALESCE(SUM(k.bytes), 0)::bigint AS total FROM (
+            SELECT MAX(s."mediaBytes") AS bytes FROM "ReportSnapshot" s
+            WHERE s."mediaKey" IS NOT NULL AND (
+                (s."subjectKind" = 'CHANNEL_POST' AND s."subjectId" IN
+                    (SELECT id FROM "ChannelPost" WHERE "authorUserId" = ${authorUserId}))
+             OR (s."subjectKind" = 'DIRECT_MESSAGE' AND s."subjectId" IN
+                    (SELECT id FROM "DirectMessage" WHERE "senderUserId" = ${authorUserId})))
+            GROUP BY s."mediaKey") k`;
+    return Number(row?.total ?? 0);
+}
+
+/**
+ * Where the copy for this snapshot goes, and what its row says until it is made.
+ *
+ * Many people report one post, and an anonymous caller can report it again and
+ * again: a copy each would let them fill the disk, for six years. So a second
+ * notice about the same bytes names the copy the first one made.
+ */
+async function mediaCopyTarget(
+    snapshotId: string,
+    subject: { subjectKind: FileReportInput['subjectKind']; subjectId: string },
+    media: ReportedMedia,
+): Promise<{ key: string | null; error: string | null }> {
+    const kept = media.sha256
+        ? await prisma.reportSnapshot.findFirst({
+            where: {
+                ...subject,
+                mediaSha256: media.sha256,
+                mediaKey: { not: null },
+                mediaCaptureError: null,
+                capturedAt: { gte: new Date(Date.now() - SHARED_COPY_MAX_AGE_MS) },
+            },
+            orderBy: { capturedAt: 'desc' },
+            select: { mediaKey: true },
+        })
+        : null;
+    if (kept?.mediaKey) return { key: kept.mediaKey, error: null };
+    if (await authorCopiesBytes(media.authorUserId) + (media.bytes ?? 0) > AUTHOR_COPIES_LIMIT_BYTES) {
+        return { key: null, error: MEDIA_COPY_OVER_LIMIT };
+    }
+    return { key: `dsa-evidence/${snapshotId}${extname(media.key)}`, error: MEDIA_COPY_PENDING };
+}
+
+/**
+ * Copy the attachment's bytes to the key the snapshot row already names, then
+ * record how it went. Never throws, and returns after `MEDIA_COPY_WAIT_MS` even
+ * when storage has not answered: the copy goes on and records its own result.
+ *
+ * `copy`, not a read piped into a write: a missing original is then an ordinary
+ * rejection, where a lazily opened stream raises an unhandled `error`.
+ */
+async function keepMediaCopy(snapshotId: string, reportId: string, media: ReportedMedia, key: string): Promise<void> {
+    const copying = (async () => {
+        let result: { mediaBytes?: number; mediaCaptureError: string | null };
+        try {
+            const storage = getStorageProvider();
+            await storage.copy(media.key, key);
+            const { sizeBytes } = await storage.head(key);
+            // A copy of another size is not the item that was reported.
+            const whole = media.bytes === null || sizeBytes === media.bytes;
+            result = { mediaBytes: sizeBytes, mediaCaptureError: whole ? null : MEDIA_COPY_FAILED };
+        } catch (err) {
+            result = { mediaCaptureError: MEDIA_COPY_FAILED };
+            logger.warn('trust-safety.media_copy_failed', {
+                component: 'trust-safety',
+                reportId,
+                error: storageErrorCode(err),
+            });
+        }
+        await prisma.reportSnapshot.update({ where: { id: snapshotId }, data: result, select: { id: true } });
+    })().catch((err: unknown) => {
+        // The row keeps MEDIA_COPY_PENDING, which the moderator reads as "not shown".
+        logger.error('trust-safety.media_copy_unrecorded', {
+            component: 'trust-safety',
+            reportId,
+            error: err instanceof Error ? err.message : String(err),
+        });
+    });
+
+    let timer: NodeJS.Timeout | undefined;
+    const waited = new Promise<void>((resolve) => { timer = setTimeout(resolve, MEDIA_COPY_WAIT_MS); });
+    await Promise.race([copying, waited]);
+    clearTimeout(timer);
 }
 
 /**
@@ -95,6 +231,8 @@ async function captureSnapshot(
     let captureError: string | null = null;
     // `PROFILE` only — see `ReportSnapshot.resolvedSubjectId`.
     let resolvedSubjectId: string | null = null;
+    // Set only by an arm that has already decided the text may be captured.
+    let media: ReportedMedia | null = null;
 
     try {
         switch (subjectKind) {
@@ -163,6 +301,7 @@ async function captureSnapshot(
                         kind: true,
                         deletedAt: true,
                         channel: { select: { key: true, nameBg: true } },
+                        attachmentKey: true,
                         attachmentMime: true,
                         attachmentBytes: true,
                         attachmentSha256: true,
@@ -182,9 +321,8 @@ async function captureSnapshot(
                 // an empty snapshot — indistinguishable from a failed capture,
                 // and silent about the very thing reported. The sha256 is what
                 // proves later that the bytes a moderator opens are the bytes
-                // that were reported; the storage key is NOT recorded, for the
-                // reason the DM arm gives (a second copy of a locator the
-                // moderator already reaches through `subjectId`).
+                // that were reported; the storage key is NOT in this text,
+                // which a moderator reads.
                 const attachment = row?.attachmentMime
                     ? [
                         `attachment: ${row.attachmentMime}, ${row.attachmentBytes ?? 0} bytes`,
@@ -204,6 +342,16 @@ async function captureSnapshot(
                     ].join('\n')
                     : null;
                 if (!row) captureError = 'SUBJECT_NOT_FOUND';
+                if (row?.attachmentKey && row.attachmentMime) {
+                    media = {
+                        key: row.attachmentKey,
+                        mime: row.attachmentMime,
+                        bytes: row.attachmentBytes,
+                        sha256: row.attachmentSha256,
+                        durationMs: row.attachmentDurationMs,
+                        authorUserId: row.authorUserId,
+                    };
+                }
                 break;
             }
             case 'MESSAGE': {
@@ -341,10 +489,12 @@ async function captureSnapshot(
                     break;
                 }
 
+                // The photo's key is read HERE and not with the metadata, for
+                // the body's reason: nothing private before the check.
                 const row = await prisma.directMessage.findUnique({
                     where: { id: subjectId },
                     // `editedAt` with the words it describes, in one read.
-                    select: { body: true, editedAt: true },
+                    select: { body: true, editedAt: true, attachmentKey: true, attachmentSha256: true },
                 });
                 if (!row) {
                     // Deleted between the two reads. Not impossible, and the
@@ -353,12 +503,9 @@ async function captureSnapshot(
                     break;
                 }
 
-                // The attachment is NAMED but its key is not recorded. A
-                // photo-only message has a null body, and without this line a
-                // moderator cannot tell that from a failed capture — but the
-                // storage key would be a second copy of a locator they can
-                // already reach through `subjectId` and the participation-gated
-                // egress route.
+                // The attachment is NAMED here and its key is not. A photo-only
+                // message has a null body, and without this line a moderator
+                // cannot tell that from a failed capture.
                 const photo = meta.attachmentMime
                     ? `photo: ${meta.attachmentMime}, ${meta.attachmentBytes ?? 0} bytes`
                     : 'photo: none';
@@ -372,6 +519,16 @@ async function captureSnapshot(
                     '',
                     row.body ?? '',
                 ].join('\n');
+                if (row.attachmentKey && meta.attachmentMime) {
+                    media = {
+                        key: row.attachmentKey,
+                        mime: meta.attachmentMime,
+                        bytes: meta.attachmentBytes,
+                        sha256: row.attachmentSha256,
+                        durationMs: null,
+                        authorUserId: meta.senderUserId,
+                    };
+                }
                 break;
             }
             case 'PROFILE': {
@@ -438,21 +595,54 @@ async function captureSnapshot(
         });
     }
 
-    await prisma.reportSnapshot.create({
-        data: {
-            id: `rs-${randomUUID()}`,
+    const id = `rs-${randomUUID()}`;
+    try {
+        // A lookup that fails costs the copy, never the text.
+        const target = media
+            ? await mediaCopyTarget(id, { subjectKind, subjectId }, media).catch((err: unknown) => {
+                logger.warn('trust-safety.media_copy_failed', {
+                    component: 'trust-safety', reportId, error: storageErrorCode(err),
+                });
+                return { key: null, error: MEDIA_COPY_FAILED };
+            })
+            : null;
+        await prisma.reportSnapshot.create({
+            data: {
+                id,
+                reportId,
+                subjectKind,
+                subjectId,
+                // NOT NULL in the schema, so an uncapturable subject stores the
+                // empty string and says why in `captureError`. A nullable column
+                // would make "captured nothing" and "captured an empty listing"
+                // the same row.
+                body: body ?? '',
+                captureError,
+                resolvedSubjectId,
+                ...(media && target
+                    ? {
+                        mediaKey: target.key,
+                        mediaMime: media.mime,
+                        mediaBytes: media.bytes,
+                        mediaSha256: media.sha256,
+                        mediaDurationMs: media.durationMs,
+                        mediaCaptureError: target.error,
+                    }
+                    : {}),
+            },
+        });
+        // After the row, so there is never a copy that no row knows about.
+        if (media && target?.key && target.error) await keepMediaCopy(id, reportId, media, target.key);
+    } catch (err) {
+        // The notice is already stored. Failing here told the reporter it was
+        // not, and a second try filed it twice; the console shows `NO_SNAPSHOT`.
+        logger.error('trust-safety.snapshot_not_stored', {
+            component: 'trust-safety',
             reportId,
             subjectKind,
-            subjectId,
-            // NOT NULL in the schema, so an uncapturable subject stores the
-            // empty string and says why in `captureError`. A nullable column
-            // would make "captured nothing" and "captured an empty listing"
-            // the same row.
-            body: body ?? '',
-            captureError,
-            resolvedSubjectId,
-        },
-    });
+            error: err instanceof Error ? err.message : String(err),
+        });
+    }
 }
 
 /**

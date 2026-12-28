@@ -1,8 +1,7 @@
 'use client';
 
 /**
- * «Отвори запазеното копие» — the saved copy of ONE reported item (#3758,
- * part 1).
+ * «Отвори запазеното копие» — the saved copy of ONE reported item (#3758).
  *
  * The copy is fetched only when the moderator asks, never with the queue: the
  * server records every opening (who, which notice) before it returns any text,
@@ -20,6 +19,8 @@ import { InlineNotice } from '@/components/ui/inline-notice';
 import { apiGet } from '@/lib/api-client';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 
+import { EvidenceMedia, type EvidenceMediaWire } from './EvidenceMedia';
+
 export interface NoticeEvidenceWire {
     state: 'captured' | 'not_captured';
     noticeId: string;
@@ -30,6 +31,8 @@ export interface NoticeEvidenceWire {
     body: string | null;
     /** The live accounts behind the item; empty when there is none to offer. */
     accountIds: string[];
+    /** The item's photo or voice note; null when it had none. */
+    media: EvidenceMediaWire | null;
 }
 
 type Failure = 'UNRECORDED' | 'NOT_FOUND' | 'FAILED';
@@ -126,6 +129,12 @@ export function NoticeEvidencePanel({
                     {t('notCaptured', { reason: evidence.captureError ?? '' })}
                 </InlineNotice>
             )}
+            {evidence.media ? (
+                <EvidenceMedia
+                    url={apiUrl(`/admin/moderation/notices/${encodeURIComponent(noticeId)}/snapshot/media`)}
+                    media={evidence.media}
+                />
+            ) : null}
             {/* #3850 — the ids «Спиране на акаунта» asks for. */}
             {evidence.accountIds.length > 0 ? (
                 <div className="space-y-tight">

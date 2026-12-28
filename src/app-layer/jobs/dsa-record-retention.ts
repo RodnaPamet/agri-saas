@@ -47,6 +47,16 @@
  *     treated as in force, because it cannot be shown not to be. Lifting a
  *     suspension clears `suspendedAt`, so a lifted case becomes deletable.
  *
+ * ## The saved photo or voice note goes with its case (#3758, part 2)
+ *
+ * A file cannot be deleted inside a SQL statement, so it goes FIRST, and only a
+ * case whose file is gone is then deleted. A row removed before its file would
+ * leave a photo of a private conversation in storage with nothing that says
+ * where it is. A file that cannot be deleted keeps its case for the next run
+ * (`held.mediaNotDeleted`); deleting one twice is harmless. Notices about one
+ * item share a copy (`mediaCopyTarget`), so it stays while any other notice
+ * names it.
+ *
  * Six CALENDAR years, not 6 × 365 days. Runs on the base client (the tables
  * are tenantless and bypass-only under RLS) and reads ids, timestamps and
  * states only, never an encrypted column. One batch per case kind per DAILY
@@ -60,6 +70,8 @@ import { Prisma } from '@prisma/client';
 import { prisma as defaultPrisma } from '@/lib/prisma';
 import { runJob } from '@/lib/observability/job-runner';
 import { logger } from '@/lib/observability/logger';
+import { getStorageProvider } from '@/lib/storage';
+import { storageErrorCode } from '@/lib/storage/error-code';
 
 /**
  * How long a DSA trust & safety record is kept: six years (owner, 2026-12-21).
@@ -92,8 +104,10 @@ export interface DsaRecordRetentionResult {
     scores: number;
     actions: number;
     statements: number;
+    /** Saved photos and voice notes deleted from storage. */
+    media: number;
     /** Past the cutoff and deliberately kept — see the module docblock. */
-    held: { undecided: number; undelivered: number; inForce: number };
+    held: { undecided: number; undelivered: number; inForce: number; mediaNotDeleted: number };
     dryRun: boolean;
 }
 
@@ -159,6 +173,54 @@ const actionCaseEligible = (cutoff: Date) => Prisma.sql`
     AND NOT ${statementHolds(cutoff)}
     AND NOT ${inForce}`;
 
+/** Every saved file of report `r` is dealt with: it had none, or it is in `cleared`. */
+const mediaCleared = (cleared: string[]) => Prisma.sql`NOT EXISTS (
+    SELECT 1 FROM "ReportSnapshot" sn
+    WHERE sn."reportId" = r.id AND sn."mediaKey" IS NOT NULL AND r.id <> ALL(${cleared}::text[]))`;
+
+/**
+ * Delete the files of the cases this run will delete, and answer with the ids
+ * of the cases whose files are all gone (or still named by another notice).
+ */
+async function clearCaseMedia(
+    db: typeof defaultPrisma,
+    cutoff: Date,
+    batch: number,
+    dryRun: boolean,
+): Promise<{ cleared: string[]; deleted: number; failedCases: number }> {
+    const files = await db.$queryRaw<{ mediaKey: string; reportIds: string[]; shared: boolean }[]>(Prisma.sql`
+        WITH cases AS (
+            SELECT r.id FROM "ContentReport" r
+            WHERE ${reportCaseEligible(cutoff)}
+              AND EXISTS (SELECT 1 FROM "ReportSnapshot" sn WHERE sn."reportId" = r.id AND sn."mediaKey" IS NOT NULL)
+            ORDER BY r."createdAt" LIMIT ${batch})
+        SELECT sn."mediaKey", array_agg(DISTINCT sn."reportId") AS "reportIds",
+               EXISTS (SELECT 1 FROM "ReportSnapshot" o
+                       WHERE o."mediaKey" = sn."mediaKey" AND o."reportId" NOT IN (SELECT id FROM cases)) AS shared
+        FROM "ReportSnapshot" sn
+        WHERE sn."reportId" IN (SELECT id FROM cases) AND sn."mediaKey" IS NOT NULL
+        GROUP BY sn."mediaKey"`);
+
+    const cases = new Set(files.flatMap((f) => f.reportIds));
+    const failed = new Set<string>();
+    let deleted = 0;
+    for (const file of files) {
+        if (file.shared) continue;
+        try {
+            if (!dryRun) await getStorageProvider().delete(file.mediaKey);
+            deleted += 1;
+        } catch (err) {
+            for (const reportId of file.reportIds) failed.add(reportId);
+            logger.error('dsa record retention: a saved file could not be deleted', {
+                component: 'job',
+                reportIds: file.reportIds,
+                error: storageErrorCode(err),
+            });
+        }
+    }
+    return { cleared: [...cases].filter((id) => !failed.has(id)), deleted, failedCases: failed.size };
+}
+
 type Counts = { reports: bigint; snapshots: bigint; scores: bigint; actions: bigint; statements: bigint };
 
 export async function runDsaRecordRetention(
@@ -171,8 +233,10 @@ export async function runDsaRecordRetention(
         const batch = options.batch ?? DSA_RETENTION_BATCH;
         const cutoff = dsaRetentionCutoff(now, options.years);
 
+        const media = await clearCaseMedia(db, cutoff, batch, dryRun);
+
         const reportCases = Prisma.sql`SELECT r.id FROM "ContentReport" r
-            WHERE ${reportCaseEligible(cutoff)} ORDER BY r."createdAt" LIMIT ${batch}`;
+            WHERE ${reportCaseEligible(cutoff)} AND ${mediaCleared(media.cleared)} ORDER BY r."createdAt" LIMIT ${batch}`;
         const actionCases = Prisma.sql`SELECT a.id FROM "ModerationAction" a
             WHERE ${actionCaseEligible(cutoff)} ORDER BY a."createdAt" LIMIT ${batch}`;
 
@@ -232,10 +296,12 @@ export async function runDsaRecordRetention(
             scores: Number(r?.scores ?? 0),
             actions: Number(r?.actions ?? 0) + Number(a?.actions ?? 0),
             statements: Number(r?.statements ?? 0) + Number(a?.statements ?? 0),
+            media: media.deleted,
             held: {
                 undecided: Number(held?.undecided ?? 0),
                 undelivered: Number(held?.undelivered ?? 0),
                 inForce: Number(held?.inForce ?? 0),
+                mediaNotDeleted: media.failedCases,
             },
             dryRun,
         };
@@ -245,7 +311,7 @@ export async function runDsaRecordRetention(
             ...result,
             years: options.years ?? DSA_RECORD_RETENTION_YEARS,
         });
-        if (result.held.undecided + result.held.undelivered + result.held.inForce > 0) {
+        if (Object.values(result.held).some((n) => n > 0)) {
             logger.warn('dsa record retention: records past six years were kept', {
                 component: 'job',
                 ...result.held,

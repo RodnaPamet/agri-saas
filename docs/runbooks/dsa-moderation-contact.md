@@ -153,7 +153,16 @@ Every opening is appended to the `moderation` chain of the platform audit log
 text) BEFORE the copy is returned. If that entry cannot be written, the answer
 is 503 `MODERATION_EVIDENCE_UNRECORDED` and no text: retry. A notice with no
 copy answers `state: "not_captured"` and the reason; it still has to be
-answered. Photos and voice notes are not captured (#3758, part 2).
+answered.
+
+A reported channel post's or direct message's photo or voice note is copied
+too. Open it with «Покажи снимката» / «Отвори гласовото съобщение», or
+`…/snapshot/media` with the key. It is recorded separately, one entry per
+request (`part: "media"`). If it could not be copied, `media.captureError`
+says why: `MEDIA_COPY_FAILED` (already gone, or storage refused),
+`MEDIA_COPY_PENDING` (still copying, or cut short by a restart) or
+`MEDIA_COPY_OVER_LIMIT` (1 GiB of this author's media is already kept: look at
+how many notices are about them, it may be deliberate).
 
 ## Banning somebody from a channel
 

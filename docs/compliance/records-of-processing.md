@@ -179,11 +179,11 @@ them) or for ever.
 | | |
 |---|---|
 | Subjects | notifiers (named or anonymous); persons whose content is reported; moderators (by key generation or user id) |
-| Categories | reason code, subject reference, free-text detail (encrypted), snapshot of reported content, decision, rationale (encrypted), statement body (encrypted), delivery time, suspension timestamps |
+| Categories | reason code, subject reference, free-text detail (encrypted), snapshot of reported content (its text, encrypted, and a copy of the photo or voice recording of a reported channel post or direct message, not encrypted; #3758), decision, rationale (encrypted), statement body (encrypted), delivery time, suspension timestamps |
 | Registry models | `ContentReport` (RETAIN_AND_EXPORT), `StatementOfReasons` (RETAIN_AND_EXPORT), `PlatformAuditLog` (RETAIN_ONLY) |
 | Basis | Art 6(1)(c) — DSA Arts 16, 17, 23 |
 | Recipients | the moderator — the managing director / owner of Агрент ООД, alone (OD35); X3/X4 for statements and the count-only triage alert; competent authorities on order |
-| Retention | **6 years** (OD34) for `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons`, including past erasure under Art 17(3)(b). Enforced by the daily job `dsa-record-retention` (#3676), which deletes a whole case (notice, snapshot, score, actions, statements) once every part is past six years. It KEEPS, and counts, a case whose notice is undecided, whose statement of reasons was never delivered, or whose decision is still in force: content still removed or auto-hidden, a person still banned from a channel (#3785), or an account still suspended. Permanent removals and terminations stay in force, so those records are kept for as long as that lasts |
+| Retention | **6 years** (OD34) for `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons`, including past erasure under Art 17(3)(b). Enforced by the daily job `dsa-record-retention` (#3676), which deletes a whole case (notice, snapshot, score, actions, statements) once every part is past six years. It KEEPS, and counts, a case whose notice is undecided, whose statement of reasons was never delivered, or whose decision is still in force: content still removed or auto-hidden, a person still banned from a channel (#3785), or an account still suspended. Permanent removals and terminations stay in force, so those records are kept for as long as that lasts. The copied photo or recording is deleted with its case; a case whose file cannot be deleted is kept and retried the next day |
 | Transfers | none beyond email |
 
 ### P10 — Notice scoring (shadow) — OFF by OD32

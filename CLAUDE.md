@@ -3069,6 +3069,29 @@ message is what the entry exists to prevent. The queue still ships no bodies.
 A copy this server cannot decrypt goes through `readableOrNull` and answers
 `not_captured` / `COPY_UNREADABLE`, never the `v1:` envelope as the words.
 
+**A reported photo or voice note is COPIED at filing (part 2), under a key of
+its own (`dsa-evidence/…`)**, so the author's deletion and account erasure do
+not reach it. Channel posts and direct messages only: nothing else carries
+media. It is opened by `…/snapshot/media`, through the same two doors and the
+same record-first rule (`part: 'media'`). Four rules:
+
+- **Filing never fails for it, and waits 2 seconds at most.** The snapshot row is written first,
+  naming the key with `mediaCaptureError: MEDIA_COPY_PENDING`; the copy
+  finishes on its own after those 2 seconds.
+  `MEDIA_COPY_FAILED` means the text is all there is.
+- **One request is one opening**, so the route ignores `Range` and the console
+  plays a voice note from a `blob:` it fetched once (`media-src 'self' blob:`).
+  Never give `<audio>` the route itself.
+- **Notices about one item share a copy**, or an anonymous sender could fill
+  the disk. So `dsa-record-retention` deletes a file only when no other notice
+  names it, deletes it BEFORE the row, and keeps the whole case
+  (`held.mediaNotDeleted`) when the delete fails. For the same reason one
+  AUTHOR's copies stop at 1 GiB (`MEDIA_COPY_OVER_LIMIT`): deleting a photo
+  frees their own limit but not the copy. Never surface that to the author.
+- **The key never leaves the usecase**, logs included (a filesystem error's
+  message spells it out, so its code is logged), and the copy is unencrypted and not in
+  the backups, like the original.
+
 **The console's SESSION door admits a PERSON, never a farm API key.** Every
 `/api/t/{slug}/admin/moderation/*` handler calls `assertModerationConsolePerson`
 (`@/lib/auth/moderation-console-gate`): `assertPlatformSupport`, then a 403

@@ -131,7 +131,7 @@ describeFn('#3758 — opening a notice’s saved copy', () => {
 
         // Never the reporter: not as a field, not anywhere in the payload.
         expect(Object.keys(ev).sort()).toEqual(
-            ['accountIds', 'body', 'captureError', 'capturedAt', 'noticeId', 'state', 'subjectId', 'subjectKind']);
+            ['accountIds', 'body', 'captureError', 'capturedAt', 'media', 'noticeId', 'state', 'subjectId', 'subjectKind']);
         expect(JSON.stringify(ev)).not.toContain(reporter);
 
         const rows = await openings(noticeId);

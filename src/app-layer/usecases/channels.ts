@@ -2350,8 +2350,8 @@ export async function setQuestionResolved(
  *
  * What a moderator already holds is untouched. `ReportSnapshot` is a separate
  * copy taken when the notice was filed, so deleting a reported post does not
- * erase the evidence — of its TEXT. A photograph or recording was never copied
- * into a snapshot (only its type, size and sha256 are), so its bytes go here.
+ * erase the evidence. A photograph or recording has a copy there too, under a
+ * key of its own (#3758), so deleting the bytes here does not reach it.
  *
  * Deliberately NOT refused for a banned member, an archived channel or a post
  * already hidden by moderation: taking your own words down is not speaking in

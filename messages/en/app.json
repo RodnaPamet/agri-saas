@@ -9460,6 +9460,7 @@
         "MODERATION_ACTION_NOT_FOUND": "That moderation action was not found.",
         "MODERATION_ACTION_NOT_PERFORMABLE": "This platform cannot carry out that outcome, so it was not recorded.",
         "MODERATION_ACTION_NOT_REVERSIBLE": "Only a content removal can be restored.",
+        "MODERATION_EVIDENCE_MEDIA_NOT_FOUND": "This notice has no saved photo or recording.",
         "MODERATION_EVIDENCE_UNRECORDED": "The opening could not be recorded, so the copy was not shown. Try again.",
         "MODERATION_NOTICE_NOT_FOUND": "That notice no longer exists.",
         "MODERATION_SUBJECT_GONE": "That content is no longer there to remove.",
@@ -9698,9 +9699,20 @@
             "hide": "Hide",
             "accounts": "Accounts responsible for this content",
             "useAccount": "Use in the decision",
+            "media": {
+                "photo": "The item has a photo. Opening it is recorded too.",
+                "voice": "The item has a voice note ({seconds} s). Opening it is recorded too.",
+                "openPhoto": "Show the photo",
+                "openVoice": "Open the voice note",
+                "photoAlt": "The saved photo from the notice",
+                "voiceLabel": "The saved voice note from the notice",
+                "photoFailed": "The item’s photo was not saved ({reason}).",
+                "voiceFailed": "The item’s voice note was not saved ({reason})."
+            },
             "failure": {
                 "UNRECORDED": "The opening could not be recorded, so the copy was not shown. Try again.",
                 "NOT_FOUND": "That notice no longer exists.",
+                "MISSING": "The file is no longer in storage.",
                 "FAILED": "The saved copy could not be loaded."
             }
         },

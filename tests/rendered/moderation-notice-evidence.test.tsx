@@ -61,6 +61,7 @@ jest.mock('@/lib/tenant-context-provider', () => ({
 const apiGet = jest.fn();
 const apiPost = jest.fn();
 jest.mock('@/lib/api-client', () => ({
+    parseApiError: async (res: Response) => ({ code: (await res.json()).error.code }),
     apiGet: (...a: unknown[]) => apiGet(...a),
     apiPost: (...a: unknown[]) => apiPost(...a),
 }));
@@ -201,3 +202,89 @@ describe('the action id the restore and statement forms ask for', () => {
     });
 });
 
+describe('the item’s photo or voice note (#3758)', () => {
+    const M = (messages.moderationQueue as unknown as {
+        evidence: { open: string; hide: string; media: Record<string, string>; failure: Record<string, string> };
+    }).evidence;
+    const URL_ = '/api/t/platform/admin/moderation/notices/cr-captured/snapshot/media';
+    const fetchMock = jest.fn();
+    const realFetch = global.fetch;
+    const realUrl = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+
+    const openCopy = async (media: unknown) => {
+        apiGet.mockResolvedValue({
+            state: 'captured', noticeId: 'cr-captured', subjectKind: 'CHANNEL_POST', subjectId: 'cp-1',
+            capturedAt: '2026-12-20T08:00:01.000Z', captureError: null, body: 'words', accountIds: [], media,
+        });
+        const view = renderQueue();
+        fireEvent.click(screen.getByRole('button', { name: M.open }));
+        await screen.findByText('words');
+        return view;
+    };
+    const file = (type: string) => ({ ok: true, blob: async () => new Blob(['x'], { type }) });
+    const refusal = (code: string) => ({ ok: false, json: async () => ({ error: { code } }) });
+
+    beforeEach(() => {
+        fetchMock.mockReset();
+        global.fetch = fetchMock as never;
+        URL.createObjectURL = jest.fn(() => 'blob:recording');
+        URL.revokeObjectURL = jest.fn();
+    });
+    afterEach(() => {
+        global.fetch = realFetch;
+        URL.createObjectURL = realUrl.create;
+        URL.revokeObjectURL = realUrl.revoke;
+    });
+
+    it('fetches the photo on its own press, once, and shows it as a data: picture', async () => {
+        await openCopy({ kind: 'photo', durationMs: null, captureError: null });
+        expect(fetchMock).not.toHaveBeenCalled();
+        fetchMock.mockResolvedValue(file('image/jpeg'));
+        fireEvent.click(screen.getByRole('button', { name: M.media.openPhoto }));
+
+        const img = await screen.findByRole('img', { name: M.media.photoAlt });
+        expect(img.getAttribute('src')).toMatch(/^data:image\/jpeg/);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock.mock.calls[0]![0]).toBe(URL_);
+        expect(document.activeElement).toContainElement(img);
+        fireEvent.click(screen.getByRole('button', { name: M.hide }));
+        expect(screen.queryByRole('img', { name: M.media.photoAlt })).toBeNull();
+    });
+
+    it('plays the recording from what it fetched, and lets go of it', async () => {
+        const { unmount } = await openCopy({ kind: 'voice', durationMs: 7000, captureError: null });
+        expect(screen.getByText(M.media.voice.replace('{seconds}', '7'))).toBeInTheDocument();
+        fetchMock.mockResolvedValue(file('audio/mp4'));
+        fireEvent.click(screen.getByRole('button', { name: M.media.openVoice }));
+
+        // Never the route itself: a player asks for pieces, and each is an opening.
+        expect(await screen.findByLabelText(M.media.voiceLabel)).toHaveAttribute('src', 'blob:recording');
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        unmount();
+        expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:recording');
+    });
+
+    it('says why when it was not saved, and offers nothing to open', async () => {
+        await openCopy({ kind: 'photo', durationMs: null, captureError: 'MEDIA_COPY_FAILED' });
+        expect(screen.getByText(/MEDIA_COPY_FAILED/)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: M.media.openPhoto })).toBeNull();
+    });
+
+    it.each([
+        ['MODERATION_EVIDENCE_UNRECORDED', 'UNRECORDED'],
+        ['MODERATION_EVIDENCE_MEDIA_NOT_FOUND', 'MISSING'],
+        ['SOMETHING_ELSE', 'FAILED'],
+    ])('a refusal with %s is said in words, and can be tried again', async (code, key) => {
+        await openCopy({ kind: 'photo', durationMs: null, captureError: null });
+        fetchMock.mockResolvedValue(refusal(code));
+        fireEvent.click(screen.getByRole('button', { name: M.media.openPhoto }));
+        expect(await screen.findByText(M.failure[key]!)).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByRole('button', { name: M.media.openPhoto })).toBeEnabled());
+    });
+
+    it('offers nothing when the item had no attachment', async () => {
+        await openCopy(null);
+        expect(screen.queryByRole('button', { name: M.media.openPhoto })).toBeNull();
+        expect(screen.queryByRole('button', { name: M.media.openVoice })).toBeNull();
+    });
+});

@@ -1,7 +1,7 @@
 # 2026-12-22 — Opening a notice's saved copy (#3758, part 1)
 
 Owner ruling on #3758, part 1: "Yes, before launch". Part 2 (photos and voice
-notes) stays on #3758.
+notes): `2026-12-28-moderation-evidence-media.md`.
 
 ## Design
 
