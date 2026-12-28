@@ -231,6 +231,15 @@ export async function runChannelDigest(
         return reading;
     }
 
+    // A banned member gets no push about that channel (#3785), and the digest is
+    // one. «За Вас» still lists the activity: a ban leaves reading alone.
+    const bans = await runWithoutRls({ reason: 'channel-digest' }, (db) => db.channelMembership.findMany({
+        where: { userId: { in: candidates.map((c) => c.id) }, bannedAt: { not: null } },
+        select: { userId: true, channelId: true },
+        // guardrail-allow: unbounded — the channel bans of one batch of people.
+    }));
+    const bannedFrom = new Set(bans.map((b) => `${b.userId} ${b.channelId}`));
+
     for (const person of candidates) {
         // Already sent today. A DATE comparison, so a person whose digest went
         // out at 07:15 is not pushed again at 07:30.
@@ -249,7 +258,8 @@ export async function runChannelDigest(
             { limit: 50 },
         );
         const fresh = activity.items.filter(
-            (i) => new Date(i.post.createdAt).getTime() >= since.getTime(),
+            (i) => new Date(i.post.createdAt).getTime() >= since.getTime()
+                && !bannedFrom.has(`${person.id} ${i.channelId}`),
         );
 
         if (fresh.length === 0) {

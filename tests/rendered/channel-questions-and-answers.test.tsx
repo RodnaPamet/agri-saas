@@ -392,7 +392,7 @@ describe('answering on the post page', () => {
     });
 
     it.each<[string, () => void, RegExp | null]>([
-        ['a banned member', () => { server.channels = [channel({ banned: true })]; }, /cannot|no longer|can't/i],
+        ['a banned member', () => { server.channels = [channel({ banned: true })]; }, /A moderator banned you from posting in this channel\./],
         ['a closed channel', () => { server.channels = []; }, /That channel is closed\./],
         ['a deleted post', () => { server.post = post({ deleted: true, body: '', author: null }); }, null],
         // The post was read before it was hidden; the thread read says so.

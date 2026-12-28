@@ -72,6 +72,12 @@ import { MODERATION_ACTION_KINDS } from '@/lib/schemas';
  * say what sending it to the notices route would record.
  */
 const NOT_A_NOTICE_DECISION: Readonly<Record<string, string>> = {
+    CHANNEL_BAN_LIFTED:
+        'The reversal of a `CHANNEL_BANNED` (#3785), recorded by '
+        + '`DELETE /api/admin/moderation/channel-bans` and addressed by the ban\'s '
+        + 'ACTION id. Sending it to the notices route would record a lift against a '
+        + 'notice nobody decided, and would mark that notice ACTIONED by an act that '
+        + 'judged nothing in it.',
     CONTENT_AUTO_HIDDEN:
         'The report-threshold job\'s own outcome (P9.3d, #2937), written with '
         + '`moderatorRef: \'auto:report-threshold\'` because no person decided. '

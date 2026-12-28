@@ -182,6 +182,8 @@ export const PLATFORM_ACTIONS: readonly AssistantAction[] = [
         covers: [
             'POST /api/t/[tenantSlug]/admin/moderation/notices',
             'POST /api/t/[tenantSlug]/admin/moderation/restore',
+            'POST /api/t/[tenantSlug]/admin/moderation/channel-bans',
+            'DELETE /api/t/[tenantSlug]/admin/moderation/channel-bans',
             'POST /api/t/[tenantSlug]/admin/moderation/statements',
             'POST /api/t/[tenantSlug]/admin/moderation/suspensions',
             'DELETE /api/t/[tenantSlug]/admin/moderation/suspensions',

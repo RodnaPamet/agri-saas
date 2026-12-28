@@ -38,7 +38,8 @@
  *   - **undelivered** — a case with a statement of reasons that was never
  *     delivered (including one that failed terminally);
  *   - **in force** — a removal whose content is still hidden, an auto-hide
- *     still hiding its post, or a suspension or termination whose account is
+ *     still hiding its post, a channel ban whose person is still banned from
+ *     that channel (#3785), or a suspension or termination whose account is
  *     still suspended. A proactive action (`subjectKind` ACCOUNT) names the
  *     person as its subject, so that is read. An account action taken on a
  *     notice names the CONTENT as its subject, and the person is recorded only
@@ -120,6 +121,16 @@ const inForce = Prisma.sql`(
     ))
  OR (a."actionKind"::text = 'CONTENT_AUTO_HIDDEN' AND EXISTS (SELECT 1 FROM "ChannelPost" x
         WHERE x.id = a."subjectId" AND x."autoHiddenAt" IS NOT NULL))
+ OR (a."actionKind"::text = 'CHANNEL_BANNED' AND EXISTS (SELECT 1 FROM "ChannelPost" x
+        JOIN "ChannelMembership" m ON m."channelId" = x."channelId" AND m."userId" = x."authorUserId"
+        -- An erased person keeps a pseudonymised row with its ban on it. There is
+        -- no account left to hold the case for.
+        JOIN "User" u ON u.id = m."userId"
+        WHERE x.id = a."subjectId" AND m."bannedAt" IS NOT NULL
+          -- A ban lifted since is not the one in force, whatever came later.
+          AND NOT EXISTS (SELECT 1 FROM "ModerationAction" l JOIN "ChannelPost" y ON y.id = l."subjectId"
+                WHERE l."actionKind"::text = 'CHANNEL_BAN_LIFTED' AND l."createdAt" >= a."createdAt"
+                  AND y."channelId" = x."channelId" AND y."authorUserId" = x."authorUserId")))
  OR (a."actionKind"::text IN ('ACCOUNT_SUSPENDED', 'ACCOUNT_TERMINATED') AND (
         -- A proactive account action names the person as its subject.
         (a."subjectKind"::text = 'ACCOUNT' AND EXISTS (SELECT 1 FROM "User" u

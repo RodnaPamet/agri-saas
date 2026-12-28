@@ -78,6 +78,7 @@ import { sendEmailOrFail } from '@/lib/mailer';
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
 import { composeStatementBody, resolveRedressAddress } from '@/app-layer/usecases/statement-body';
+import { channelNamesForActions } from '@/app-layer/usecases/statement-queue';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import type { JobRunResult } from './types';
 
@@ -192,9 +193,10 @@ export async function runStatementDispatch(
     const actions = new Map(
         (await prisma.moderationAction.findMany({
             where: { id: { in: pending.map((r) => r.actionId) } },
-            select: { id: true, actionKind: true, rationale: true },
+            select: { id: true, actionKind: true, subjectId: true, rationale: true },
         })).map((a) => [a.id, a]),
     );
+    const channelNames = await channelNamesForActions([...actions.values()]);
 
     for (const row of pending) {
         try {
@@ -241,6 +243,7 @@ export async function runStatementDispatch(
                 locale,
                 action.actionKind,
                 action.rationale,
+                channelNames.get(action.id),
             );
 
             // `replyTo` is the SAME address the body names for redress, from
