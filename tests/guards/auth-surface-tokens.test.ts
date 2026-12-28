@@ -35,10 +35,6 @@ const SCAN_FILES: string[] = [
     'src/app/error.tsx',
     'src/app/no-tenant/page.tsx',
     'src/app/not-found.tsx',
-    // Elevation PR-6 — OnboardingWizard is the second surface a new
-    // user sees. Migrated from per-step gradients + slate tones to
-    // semantic tokens; ratchet covers it now to prevent drift back.
-    'src/components/onboarding/OnboardingWizard.tsx',
     // Elevation PR-9 — print views are how customers SHARE the
     // product with auditors. They were a different design system
     // (bg-slate-100, text-gray-900). Migrated to semantic tokens;

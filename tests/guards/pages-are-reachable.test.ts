@@ -158,6 +158,8 @@ const DELIBERATELY_UNLINKED: Readonly<Record<string, string>> = {
         'A CLIENT redirect to `/farm-tasks` — `router.replace` in a mount effect, with a «Пренасочване…» line while it runs. It catches a bookmarked create link from before the rename; nothing in the product should send anybody through a spinner to reach a list.',
     'tenant:/issues/dashboard':
         'The same client redirect to `/farm-tasks`. There is no farm-tasks DASHBOARD to point it at, so the old path lands on the list, which is the honest destination rather than a 404. #1479 retired the `/api/t/{slug}/issues/**` API; these three pages are the client-side half that keeps an old link working.',
+    'tenant:/onboarding':
+        'The old setup page, which `/start` replaced: a server-side `redirect()` to `/dashboard` for bookmarks and old emails. Nothing in the product should point at it; the sidebar points at `/dashboard`.',
     'tenant:/assets/new':
         'A compatibility shim for a form that became a MODAL: it redirects to `/assets?create=1`, which `AssetsClient` detects and opens the modal for. Linking it would be wrong rather than merely redundant — the list page owns the modal, so an in-app link would navigate away and come back. Its docblock also records that E2E `page.goto(\'/assets/new\')` relies on it, so this is a live contract and not only a bookmark.',
     // ── the app root (#3037) ──────────────────────────────────────────────

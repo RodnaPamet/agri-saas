@@ -126,8 +126,6 @@ const LEGACY_LUCIDE_USERS = new Set<string>([
     // family to Nucleo is its own bounded effort — when that
     // lands, this entry removes itself in the same diff.
     'src/components/layout/nav-item.tsx',
-    'src/components/onboarding/OnboardingBanner.tsx',
-    'src/components/onboarding/OnboardingWizard.tsx',
     'src/components/org-switcher.tsx',
     'src/components/theme/ThemeToggle.tsx',
     'src/components/ui/accordion.tsx',

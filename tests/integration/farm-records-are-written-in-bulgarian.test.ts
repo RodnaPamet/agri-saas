@@ -1,6 +1,6 @@
 /**
  * What the product writes INTO a farm's own records is in the farm's language
- * (#3864): the expiring-document task, the sample rows, and no starter tasks.
+ * (#3864): the expiring-document task and the sample rows.
  *
  * Reads go through `withTenantDb`, because `Task.description` is under the
  * farm's own key and reads as ciphertext outside it.
@@ -17,7 +17,6 @@ import { resolveSystemUserId } from '@/lib/auth/system-user';
 import { createDateFormatters } from '@/lib/format-date';
 import { runEvidenceRetentionNotifications } from '@/app-layer/jobs/retention-notifications';
 import { loadSampleData, clearSampleData } from '@/app-layer/usecases/sample-data';
-import { startOnboarding, completeOnboardingStep } from '@/app-layer/usecases/onboarding';
 
 jest.setTimeout(60_000);
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -149,15 +148,5 @@ describeFn('records written into a farm (integration)', () => {
         // The stored crop is a catalogue key the screens translate.
         expect(rows.plantings).toEqual([{ parcel: { cropType: 'Wheat' } }]);
         await clearSampleData(ctx);
-    });
-
-    it('finishing the set-up wizard adds no tasks', async () => {
-        const { tenantId, userIds } = await farm([{ role: 'OWNER', status: 'ACTIVE', uiLanguage: 'bg' }]);
-        const ctx = makeRequestContext('OWNER', { tenantId, userId: userIds[0] });
-        await startOnboarding(ctx);
-        await completeOnboardingStep(ctx, 'COMPANY_PROFILE');
-        const done = await completeOnboardingStep(ctx, 'TEAM_SETUP');
-        expect(done.completedSteps).toEqual(['COMPANY_PROFILE', 'TEAM_SETUP']);
-        expect(await tasksOf(tenantId)).toEqual([]);
     });
 });

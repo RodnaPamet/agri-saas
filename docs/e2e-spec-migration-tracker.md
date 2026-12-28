@@ -19,7 +19,6 @@
 | `e2e-utils-isolation.spec.ts` | ✅ | Self-test for the factory itself. |
 | `theme-toggle.spec.ts` | ✅ | Single test; only needs dashboard render. |
 | `responsive.spec.ts` | ✅ | Two describes (mobile + desktop); each gets its own tenant. |
-| `onboarding.spec.ts` | 🟡 | Admin tests migrated. The "non-admin cannot access" test still uses seeded `viewer@acme.com`; gated on the factory gaining a multi-role provisioner. |
 | `frameworks.spec.ts` | 🔒 | Asserts ISO27001/SOC2/NIS2/ISO9001/ISO28000/ISO39001 cards exist — those are installed on the seeded tenant. Gated on factory option to install frameworks. |
 | `controls.spec.ts` | 🔒 | Asserts on a populated controls table. Gated on a controls-seeding helper. |
 | `controls-enhanced.spec.ts` | 🔒 | Same — controls-table population needed. |

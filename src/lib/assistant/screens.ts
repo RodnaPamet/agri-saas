@@ -197,7 +197,6 @@ export const ASSISTANT_SCREENS: readonly AssistantScreen[] = [
     { key: 'farm.role-table', need: 'admin' },
     { key: 'farm.audit-log', need: 'admin' },
     { key: 'farm.sharepoint-health', need: 'admin' },
-    { key: 'farm.setup', title: 'Първоначална настройка' },
     { key: 'farm.details', title: 'Данни за стопанството', need: 'admin' },
     { key: 'farm.modules', title: 'Модули', need: 'admin' },
     { key: 'farm.role-edit', title: 'Роли', need: 'admin' },

@@ -18,7 +18,6 @@ import {
     IntegrationConfigJsonSchema,
     MappingMetadataJsonSchema,
     TaskMetadataJsonSchema,
-    OnboardingStepDataSchema,
     validateAuditDetailsJson,
     validateVendorTags,
     validateVendorCertifications,
@@ -205,19 +204,6 @@ describe('JSON Column Schemas', () => {
 
         it('accepts undefined', () => {
             expect(TaskMetadataJsonSchema.parse(undefined)).toBeUndefined();
-        });
-    });
-
-    // ─── OnboardingStepDataSchema ───
-
-    describe('OnboardingStepDataSchema', () => {
-        it('accepts step completion map', () => {
-            const input = { framework: true, practices: false, team: true };
-            expect(OnboardingStepDataSchema.parse(input)).toEqual(input);
-        });
-
-        it('defaults to empty object', () => {
-            expect(OnboardingStepDataSchema.parse(undefined)).toEqual({});
         });
     });
 });

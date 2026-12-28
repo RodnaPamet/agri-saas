@@ -39,8 +39,3 @@ POST /api/account/deletion/org-handover  { orgSlug, newAdminUserId }
   transaction**, unlike every other writer of that log, which appends after
   commit and tolerates a failure. No membership ends without its row; the cost
   is that a broken chain writer would hold the erasure until the next night.
-
-## Not done
-
-`/t/{farm}/onboarding` stays: Агрент offers it (`farm.setup`), the iPhone's
-contract file lists it, and `tests/e2e/onboarding.spec.ts` drives it.

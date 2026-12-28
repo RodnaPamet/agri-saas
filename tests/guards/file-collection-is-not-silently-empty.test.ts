@@ -111,8 +111,9 @@ const COLLECTOR_SCAN_DIRS = [...GUARD_DIRS, 'tests/unit'];
  * migration: 208 -> 206 because two automation-catalogue guards went with
  * «Процеси» (#3470). That direction is worth naming, because the count falling
  * for that reason looks exactly like progress on the migration and is not.
+ * 206 -> 205 the same way: the old setup page's unit test (#3924).
  */
-const REGISTER_CEILING = 206;
+const REGISTER_CEILING = 205;
 
 /** Hand-rolled collection: a filesystem walk, a git index read, or a glob. */
 const COLLECTS = /readdirSync|ls-files|glob\(/;
@@ -388,7 +389,6 @@ const HAND_ROLLED_COLLECTORS: readonly string[] = [
     'tests/unit/observability-foundation.test.ts',
     'tests/guards/observability-guards.test.ts',
     'tests/unit/offline/idb-upgrade-not-eviction.test.ts',
-    'tests/unit/onboarding.test.ts',
     'tests/guards/policy-routes-guardrail.test.ts',
     'tests/unit/rsc-regression.test.ts',
     'tests/guards/scope-deprecation-scan.test.ts',

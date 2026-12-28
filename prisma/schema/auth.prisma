@@ -432,6 +432,8 @@ model OrgDashboardWidget {
   @@index([organizationId])
 }
 
+/// `status`, `currentStep`, `completedSteps`, `stepData`, `startedAt` and
+/// `completedAt` belonged to the removed setup page: nothing reads them.
 model TenantOnboarding {
   id             String           @id @default(cuid())
   tenantId       String           @unique

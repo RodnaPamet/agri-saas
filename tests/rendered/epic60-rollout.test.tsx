@@ -9,7 +9,7 @@
  *   - NumberStepper on Asset CIA fields clamps to 1..5 and fires
  *     onChange with numeric (not string) values (the form setter uses
  *     `confidentiality: +e.target.value`-equivalent numeric shape).
- *   - useEnterSubmit in OnboardingWizard: Enter submits, Shift+Enter
+ *   - useEnterSubmit: Enter submits, Shift+Enter
  *     doesn't (newline preserved for paste workflows).
  *   - useOptimisticUpdate on notifications: read=true shows instantly,
  *     rolls back if the PATCH fails.
@@ -202,9 +202,9 @@ describe('Epic 60 rollout — Asset CIA NumberSteppers', () => {
     });
 });
 
-// ── OnboardingWizard useEnterSubmit: Enter submits, Shift+Enter doesn't ─
+// ── useEnterSubmit: Enter submits, Shift+Enter doesn't ─
 
-describe('Epic 60 rollout — OnboardingWizard Enter-submit', () => {
+describe('Epic 60 rollout — Enter-submit', () => {
     function AssetInputHarness({ onAdd }: { onAdd: () => void }) {
         const { handleKeyDown } = useEnterSubmit({ onSubmit: onAdd });
         return (

@@ -126,16 +126,6 @@ export const TaskMetadataJsonSchema = z.record(z.string(), z.unknown()).nullable
 
 export type TaskMetadataJson = z.infer<typeof TaskMetadataJsonSchema>;
 
-// ─── Onboarding: stepData ────────────────────────────────────────────
-// Onboarding wizard step completion data.
-
-export const OnboardingStepDataSchema = z.record(
-    z.string(),
-    z.boolean().or(z.string()).or(z.number()).or(z.null())
-).default({});
-
-export type OnboardingStepData = z.infer<typeof OnboardingStepDataSchema>;
-
 // ─── Validation Helpers ──────────────────────────────────────────────
 // These throw typed ValidationError (400) on invalid input.
 

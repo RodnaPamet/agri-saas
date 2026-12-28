@@ -23,14 +23,6 @@
  * Tone: short, present-tense, action-oriented. The audience is
  * a tenant operator on their first login — they have ~15
  * seconds of patience, not 5 minutes.
- *
- * This system is INTENTIONALLY separate from the existing
- * `<OnboardingWizard>` (tenant initial-setup wizard at
- * `src/components/onboarding/OnboardingWizard.tsx`), which is a
- * different concept (DB-backed multi-step config flow). The
- * structural ratchet at
- * `tests/unit/onboarding-tour-structural.test.ts` locks the
- * separation so future refactors can't conflate them.
  */
 
 // ─── Public types ──────────────────────────────────────────────────────
@@ -171,9 +163,8 @@ export function visibleAnchor(step: OnboardingStep): Element | null {
 // A brand-new farmer lands on a near-empty dashboard. This flow gives them
 // two concrete next steps — "map your first field → log your first job" —
 // surfaced as a dashboard progress ring that DISAPPEARS once the operation
-// is set up. It is deliberately distinct from both the Driver.js product
-// tour above (a sidebar walkthrough) and the DB-backed OnboardingWizard:
-// the ring is a lightweight, data-derived nudge, not a config flow.
+// is set up. It is deliberately distinct from the Driver.js product tour
+// above (a sidebar walkthrough).
 //
 // Completion is DERIVED from real tenant data (see `firstRunProgress`),
 // never a checkbox the user ticks — so the ring can't lie, and it vanishes
@@ -191,8 +182,6 @@ export interface FirstRunStep {
      * A key and not prose. These six strings were hard-coded ENGLISH and
      * `FirstRunCard` rendered them raw, on the first screen a new farm sees,
      * in a product where about four in five users are on Bulgarian (#2858).
-     * `OnboardingWizard` next door already does it this way — `labelKey` plus
-     * `t(step.labelKey)` — so this is the house shape rather than a new one.
      */
     labelKey: string;
     /** i18n key for the one-line reason it matters. */

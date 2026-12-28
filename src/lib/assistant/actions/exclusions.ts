@@ -233,7 +233,7 @@ export const EXCLUDED_PAGES: readonly ExcludedPages[] = [
     },
     {
         why: 'Old addresses that only pass on to the page that replaced them.',
-        pages: ['/t/[tenantSlug]/issues', '/t/[tenantSlug]/issues/[issueId]', '/t/[tenantSlug]/issues/dashboard', '/t/[tenantSlug]/issues/new'],
+        pages: ['/t/[tenantSlug]/issues', '/t/[tenantSlug]/issues/[issueId]', '/t/[tenantSlug]/issues/dashboard', '/t/[tenantSlug]/issues/new', '/t/[tenantSlug]/onboarding'],
     },
     {
         why:

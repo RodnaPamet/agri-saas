@@ -63,7 +63,7 @@ composition never submits.
 | "Quick add" inputs (`addAsset`, `addEmail`, search dispatch, comment send) | Specialised multi-key handlers (Shift+Arrow range-pickers, filter-range-panel's commit-with-Shift) |
 | Any form input where you currently write `onKeyDown={(e) => e.key === 'Enter' && handler()}` | Complex modifier chains — write the handler explicitly |
 
-Existing consumers: OnboardingWizard asset-input + invite-email.
+Existing consumers: the exchange thread and chat composers.
 
 ### `useInputFocused()`
 
@@ -195,7 +195,7 @@ import { useLocalStorage } from '@/components/ui/hooks/use-local-storage';
 | `tests/rendered/observer-scroll-hooks.test.tsx` | IntersectionObserver / ResizeObserver / scroll hooks — SSR guards + cleanup |
 | `tests/rendered/input-submit-hooks.test.tsx` | `useEnterSubmit` + `useInputFocused` behaviour (IME, Shift, modifier policy) |
 | `tests/rendered/persistence-optimistic-hooks.test.tsx` | `useLocalStorage` (hydration, cross-tab) + `useOptimisticUpdate` (overlay, rollback) |
-| `tests/rendered/epic60-rollout.test.tsx` | Five production integration points (policy tabs, CIA, onboarding Enter, notifications optimistic) |
+| `tests/rendered/epic60-rollout.test.tsx` | Five production integration points (policy tabs, CIA, Enter-submit, notifications optimistic) |
 
 ## Related
 

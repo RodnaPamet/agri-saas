@@ -812,6 +812,14 @@ export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[
         date: '2026-12-21',
         why: 'Owner ruling 2026-12-21: the bottom-bar hub trial (ADR 0003) is retired and the bar stays; its layout-choice write has no purpose left, and the field shipped clients read stays on /api/auth/me as null.',
     },
+    ...['OnboardingMetrics', 'OnboardingState', 'OnboardingStepAction'].map((schema) => ({
+        kind: 'schema-removed',
+        schema,
+        contractVersion: 3,
+        pr: 3924,
+        date: '2026-12-28',
+        why: 'Owner decision 2026-12-28: the old setup page is removed and these described its six routes, which are `retired` in the inventory. The page was their only caller: the iPhone app never implemented them.',
+    })),
     ...ACCESS_REVIEW_RETIREMENT_SCHEMAS.map((schema) => ({
         kind: 'schema-removed',
         schema,
