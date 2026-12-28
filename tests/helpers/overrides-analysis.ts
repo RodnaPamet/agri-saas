@@ -399,6 +399,12 @@ function requestersFor(lock: Lockfile, edge: OverrideEdge, unparseable: string[]
     return out;
 }
 
+/** An alias to another package, with a range: `npm:@scope/name@^1.2.3`. */
+export function isReplacement(raw: string): boolean {
+    const m = /^npm:(?:@[^/@\s]+\/)?[^/@\s]+@(.+)$/.exec(raw);
+    return m !== null && isParseableRange(m[1]);
+}
+
 /** Run all four checks. Pure: no fs, no network, no clock. */
 export function analyseOverrides(pkg: PackageJson, lock: Lockfile): Analysis {
     const findings: Finding[] = [];
@@ -413,6 +419,10 @@ export function analyseOverrides(pkg: PackageJson, lock: Lockfile): Analysis {
         // `resolved === null` is an unresolvable `$name`, not an unparseable
         // range; the guard asserts on that separately.
         if (edge.resolved === null || isParseableRange(edge.resolved)) continue;
+        // `npm:other-package@range` REPLACES the package rather than raising its
+        // floor. It is read only when written out in full: a name, and a range
+        // semver can parse. `npm:other-package` alone still lands here.
+        if (isReplacement(edge.raw)) continue;
         unparseableRanges.push(
             `${edgeTarget(edge)}: the override VALUE "${edge.raw}"` +
                 (edge.raw === edge.resolved ? '' : ` (resolves to "${edge.resolved}")`) +
