@@ -27,7 +27,7 @@
 export const APP_ID = '9423GKWL67.bg.agrent.app';
 
 /**
- * The path that opens the app: `/m/*`.
+ * The path that opens the app: `/f/*`, a farm's public page.
  *
  * ## The scheme is TWO paths, by two recorded owner rulings
  *
@@ -68,9 +68,10 @@ export const APP_ID = '9423GKWL67.bg.agrent.app';
  *
  * ## What the claim costs while the screens are unbuilt
  *
- * `/m` serves no web page and the app has no `onOpenURL` handler, so a tapped
- * link opens the app at its home screen rather than rendering a 404 in Safari.
- * That is accepted so the client can build against a published list.
+ * (Written while `/m` was claimed.) It served no web page and the app had no
+ * `onOpenURL` handler, so a tapped link opened the app at its home screen rather
+ * than rendering a 404 in Safari. That was accepted so the client could build
+ * against a published list.
  *
  * ## `/f/*` HAS BEEN WITHDRAWN, and the prediction above is why
  *
@@ -118,6 +119,13 @@ export const APP_ID = '9423GKWL67.bg.agrent.app';
  * A build older than 96.1 opens the app at its home screen, as before. Every
  * tester is past it.
  *
+ * ## `/m/*` IS WITHDRAWN, 2026-12-28 (#3859)
+ *
+ * Nothing makes such a link and nothing answers one: there is no web page at
+ * `/m`, and a message notification links to the conversation's own page. By the
+ * ruling above, a path is listed when there is a screen behind it. It returns
+ * with a link that somebody can be sent, not before.
+ *
  * ## THE IMAGE IS EXCLUDED, and this is the subtle part
  *
  * `/f/[handle]` is not one path. `src/app/f/[handle]/opengraph-image.tsx`
@@ -137,7 +145,6 @@ export const APP_ID = '9423GKWL67.bg.agrent.app';
 export const APPLINK_COMPONENTS: ReadonlyArray<Record<string, unknown>> = [
     // FIRST, because the first matching component wins and `*` crosses `/`.
     { '/': '/f/*/opengraph-image', exclude: true, comment: 'the OG image is for crawlers, not the app' },
-    { '/': '/m/*' },
     { '/': '/f/*' },
 ];
 
