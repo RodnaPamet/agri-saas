@@ -7414,6 +7414,22 @@
             "ownListingsHint": "The median price sellers are ASKING on our own noticeboard — not a market quote, and not a price anyone has paid.",
             "stageLabel": "Stage: {stage}"
         },
+        "words": {
+            "stage": {
+                "withTax": "including duties and taxes",
+                "withoutTax": "excluding duties and taxes",
+                "purchase": "purchase price",
+                "farmGate": "farm-gate price",
+                "portLoaded": "port price, loaded on ship",
+                "average": "average price"
+            },
+            "region": {
+                "world": "world price"
+            },
+            "unit": {
+                "usdPerTonne": "USD per tonne"
+            }
+        },
         "error": {
             "title": "Could not load prices",
             "description": "Something went wrong fetching market prices. This is a problem on our side or with your connection — not a sign that the market is quiet. Try again shortly."
@@ -8705,6 +8721,7 @@
         "displayNameSaved": "Your name has been saved.",
         "displayNameError": "Your name could not be saved.",
         "displayNameSkipped": "Your posts will be signed with your farm's name only.",
+        "pricesToday": "Prices today",
         "authorNameAndFarm": "{name}, {farm}"
     },
     "referralLeadsConsole": {

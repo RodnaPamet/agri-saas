@@ -1,8 +1,8 @@
 /**
  * Which price stands for a crop, in ONE place.
  *
- * The calculator, contracts, «Тенденции», the dashboard card, Админ → Цени and
- * the assistant each show one figure for a crop, and three of them had a rule
+ * The calculator, contracts, «Тенденции», the dashboard card, the strip above a
+ * price channel, Админ → Цени and the assistant each show one figure for a crop, and three of them had a rule
  * of their own: on 2026-12-26 «Тенденции» quoted the EC average while the
  * calculator used МЗХ. The phone mirrors this rule in `TrendsModels.swift`.
  *

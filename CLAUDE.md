@@ -4985,8 +4985,8 @@ typed on Админ → Цени until it is cleared, then the best feed** (a cu
 before an old one, then ZarnoBorsa, МЗХ, EC). The rule is
 `src/lib/market/price-choice.ts` and nowhere else on the web: the calculator,
 contracts and net worth reach it through `getMarketReferences`, and
-«Тенденции», the dashboard card and the assistant's `price_trends` through
-`choosePriceSeries`. Three of those had a rule of their own and quoted the EC
+«Тенденции», the dashboard card, «Цени днес» above a price channel's feed and
+the assistant's `price_trends` through `choosePriceSeries`. Three of those had a rule of their own and quoted the EC
 average beside a calculator using МЗХ. `tests/unit/market/price-choice.test.ts`
 runs both entry points over the same data and requires one answer. The phone
 mirrors it in `Array.lead(asOf:)`; change both in step.

@@ -80,6 +80,7 @@ import { useChannelPostText } from '../channel-post-text';
 import { ComposerOption, PostingNotice, postingState, questionBadge, useChannelSend } from '../channel-posting';
 import { ChannelMuteSwitch } from './ChannelMuteSwitch';
 import { DisplayNamePrompt } from './DisplayNamePrompt';
+import { PricesTodayStrip } from './PricesTodayStrip';
 import { EMPTY_FEED, useMarkChannelRead } from './use-mark-channel-read';
 import { useNewestInView } from './use-newest-in-view';
 
@@ -406,6 +407,7 @@ export function ChannelFeedClient({
                         onFailed={() => void mutateDir()}
                     />
                 ) : null}
+                <PricesTodayStrip tenantSlug={tenantSlug} channelKey={channel?.key} />
             </div>
 
             {/* A failed poll keeps the posts, and the words being typed. */}

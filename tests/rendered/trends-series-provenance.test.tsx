@@ -99,7 +99,23 @@ describe('SeriesProvenance — disclosure', () => {
 
     it('names the market stage, because ex-farm and delivered-to-port differ', () => {
         renderProvenance({ source: SOURCE_EC, stage: 'FGATE' });
-        expect(screen.getByText('Stage: FGATE')).toBeInTheDocument();
+        expect(screen.getByText('farm-gate price')).toBeInTheDocument();
+    });
+
+    it.each([
+        ['PURCHASE', 'purchase price'],
+        ['EXW', 'farm-gate price'],
+        ['FOB', 'port price, loaded on ship'],
+        ['National Average', 'average price'],
+    ])('says the stage %s in words', (stage, words) => {
+        renderProvenance({ source: SOURCE_EC, stage });
+        expect(screen.getByText(words)).toBeInTheDocument();
+        expect(screen.queryByText(new RegExp(stage))).not.toBeInTheDocument();
+    });
+
+    it.each(['DEPPORT', 'Burgas - DEPPROD', 'constructor'])('leaves a stage nobody has named as it came: %s', (stage) => {
+        renderProvenance({ source: SOURCE_EC, stage });
+        expect(screen.getByText(`Stage: ${stage}`)).toBeInTheDocument();
     });
 });
 
