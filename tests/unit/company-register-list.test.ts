@@ -3,7 +3,7 @@
  * (OD21, #3862). The columns are as that project's `build_bg_tr_index.py` makes
  * them; every company, number and person here is made up.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -91,7 +91,9 @@ it('takes the list packed, and leaves no unpacked copy behind', async () => {
     expect(Object.keys(companies())).toEqual([A]);
 
     await expect(convert(packed, 2)).rejects.toThrow('only 1 companies');
-    expect(readdirSync(join(dir, 'raw'))).toEqual(['bg_tr.sqlite.gz']);
+    // Nothing else is there: only an empty folder can be removed like this.
+    rmSync(packed);
+    expect(() => rmdirSync(join(dir, 'raw'))).not.toThrow();
 });
 
 describe('refuses, and the earlier result stays', () => {
