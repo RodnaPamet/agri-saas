@@ -188,7 +188,7 @@ export function ChannelDestination({
                     if (sent.current) return;
                     void sending.send(
                         { body: words, tenantSlug },
-                        photo.file ? { path: `${channelPath}/media`, file: photo.file, fail: photo.fail } : undefined,
+                        photo.file ? { path: `${channelPath}/media`, file: photo.file, voiceMs: null, fail: photo.fail } : undefined,
                     );
                 }}
             />
