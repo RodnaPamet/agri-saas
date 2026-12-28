@@ -128,6 +128,72 @@
       "publisher": "Български фермер",
       "url": "https://www.bgfermer.bg/Article/6143831",
       "published": "2017-03"
+    },
+    "mzh-oa-2016-08-17": {
+      "title": "Оперативен анализ за основни земеделски култури, 17 август 2016",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/media/filer_public/2018/02/23/operativen_analiz_2016-08-17.pdf",
+      "published": "2016-08"
+    },
+    "mzh-oa-2017-08-23": {
+      "title": "Оперативен анализ за основни земеделски култури, 23 август 2017",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/media/filer_public/2018/02/23/operativen_analiz_2017-08-23.pdf",
+      "published": "2017-08"
+    },
+    "mzh-oa-2018-07-18": {
+      "title": "Оперативен анализ за основни земеделски култури, 18 юли 2018",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/media/filer_public/2018/07/18/operativen_analiz_2018-07-18.pdf",
+      "published": "2018-07"
+    },
+    "mzh-oa-2018-08-29": {
+      "title": "Оперативен анализ за основни земеделски култури, 29 август 2018",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/media/filer_public/2018/08/30/operativen_analiz_2018-08-29.pdf",
+      "published": "2018-08"
+    },
+    "mzh-oa-2019-05-15": {
+      "title": "Оперативен анализ за основни земеделски култури, 15 май 2019",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/media/filer_public/2019/05/17/operativen_analiz_2019-05-15.pdf",
+      "published": "2019-05"
+    },
+    "mzh-oa-2019-06-05": {
+      "title": "Оперативен анализ за основни земеделски култури, 5 юни 2019",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/media/filer_public/2019/06/05/operativen_analiz_2019-06-05.pdf",
+      "published": "2019-06"
+    },
+    "mzh-oa-2019-07-03": {
+      "title": "Оперативен анализ за основни земеделски култури, 3 юли 2019",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/media/filer_public/2019/07/04/operativen_analiz_2019-07-03.pdf",
+      "published": "2019-07"
+    },
+    "mzh-oa-2019-07-17": {
+      "title": "Оперативен анализ за основни земеделски култури, 17 юли 2019",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/media/filer_public/2019/07/17/operativen_analiz_2019-07-17.pdf",
+      "published": "2019-07"
+    },
+    "mzh-oa-2021-09-08": {
+      "title": "Оперативен анализ за основни земеделски култури, 8 септември 2021",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/media/filer_public/2021/09/08/operativen_analiz_2021-09-08_OEtqoLZ.pdf",
+      "published": "2021-09"
+    },
+    "mzh-oa-2024-06-26": {
+      "title": "Оперативен анализ за основни земеделски култури, 26 юни 2024",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/media/filer_public/2024/06/26/operativen_analiz_2024-06-26_HpM7d5a.pdf",
+      "published": "2024-06"
+    },
+    "mzh-oa-2024-09-18": {
+      "title": "Оперативен анализ за основни земеделски култури, 18 септември 2024",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/media/filer_public/2024/09/18/operativen_analiz_2024-09-18_kM5ibwO.pdf",
+      "published": "2024-09"
     }
   },
   "crops": [
@@ -1036,6 +1102,27 @@
             "source": "mzh-tk-legumes-2024",
             "page": 19
           }
+        },
+        {
+          "id": "pea.harvest",
+          "kind": "harvest",
+          "region": "both",
+          "from": "06-25",
+          "to": "08-20",
+          "note": {
+            "bg": "Фуражен грах. По данните на МЗХ към 27 юни 2019 г. са прибрани 7% от площите, а към 17 август 2017 г. – 88%.",
+            "en": "Dry (fodder) peas. By the ministry’s figures 7% of the area was harvested by 27 June 2019 and 88% by 17 August 2017."
+          },
+          "cite": {
+            "source": "mzh-oa-2019-07-03",
+            "page": 4
+          },
+          "alsoCite": [
+            {
+              "source": "mzh-oa-2017-08-23",
+              "page": 4
+            }
+          ]
         }
       ],
       "commodityCanonical": "peas"
@@ -1061,6 +1148,31 @@
             "source": "mzh-tk-legumes-2024",
             "page": 26
           }
+        },
+        {
+          "id": "lentil.harvest",
+          "kind": "harvest",
+          "region": "both",
+          "from": "07-10",
+          "to": "08-25",
+          "note": {
+            "bg": "По данните на МЗХ към 12 юли 2018 г. са прибрани 12% от площите с леща, към 23 август 2018 г. – 79%, а към 11 август 2016 г. – 90%.",
+            "en": "By the ministry’s figures 12% of the lentil area was harvested by 12 July 2018, 79% by 23 August 2018, and 90% by 11 August 2016."
+          },
+          "cite": {
+            "source": "mzh-oa-2018-07-18",
+            "page": 4
+          },
+          "alsoCite": [
+            {
+              "source": "mzh-oa-2018-08-29",
+              "page": 4
+            },
+            {
+              "source": "mzh-oa-2016-08-17",
+              "page": 4
+            }
+          ]
         }
       ],
       "commodityCanonical": "lentils"
@@ -1602,6 +1714,136 @@
             "source": "nimh-bgfermer-2017-03-potatoes",
             "page": 1
           }
+        }
+      ]
+    },
+    {
+      "key": "watermelon",
+      "group": "vegetable",
+      "name": {
+        "bg": "Диня",
+        "en": "Watermelon"
+      },
+      "windows": [
+        {
+          "id": "watermelon.plant",
+          "kind": "sowing",
+          "band": "optimal",
+          "region": "both",
+          "from": "05-01",
+          "to": "05-30",
+          "title": {
+            "bg": "Засаждане на дини",
+            "en": "Planting watermelons"
+          },
+          "note": {
+            "bg": "По данните на МЗХ засадените площи с дини са 6 145 дка към 9 май 2019 г. и 31 542 дка към 30 май 2019 г. Технологичната карта на МЗХ дава 1–30 май за работата при засаждането.",
+            "en": "By the ministry’s figures 6,145 da of watermelons were planted by 9 May 2019 and 31,542 da by 30 May 2019. The ministry’s technology card gives 1–30 May for the planting work."
+          },
+          "cite": {
+            "source": "mzh-oa-2019-05-15",
+            "page": 4
+          },
+          "alsoCite": [
+            {
+              "source": "mzh-oa-2019-06-05",
+              "page": 4
+            },
+            {
+              "source": "mzh-tk-vegetables-2024",
+              "page": 46
+            }
+          ]
+        },
+        {
+          "id": "watermelon.harvest",
+          "kind": "harvest",
+          "region": "both",
+          "from": "07-10",
+          "to": "08-30",
+          "note": {
+            "bg": "По данните на МЗХ към 11 юли 2019 г. са прибрани 9% от площите с дини, а към 2 септември 2021 г. – 90%. Технологичната карта на МЗХ започва прибирането на 15 юни и го завършва на 30 август.",
+            "en": "By the ministry’s figures 9% of the watermelon area was harvested by 11 July 2019 and 90% by 2 September 2021. The ministry’s technology card starts the harvest on 15 June and ends it on 30 August."
+          },
+          "cite": {
+            "source": "mzh-oa-2019-07-17",
+            "page": 4
+          },
+          "alsoCite": [
+            {
+              "source": "mzh-oa-2021-09-08",
+              "page": 5
+            },
+            {
+              "source": "mzh-tk-vegetables-2024",
+              "page": 46
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "melon",
+      "group": "vegetable",
+      "name": {
+        "bg": "Пъпеш",
+        "en": "Melon"
+      },
+      "windows": [
+        {
+          "id": "melon.plant",
+          "kind": "sowing",
+          "band": "optimal",
+          "region": "both",
+          "from": "05-01",
+          "to": "05-30",
+          "title": {
+            "bg": "Засаждане на пъпеши",
+            "en": "Planting melons"
+          },
+          "note": {
+            "bg": "По данните на МЗХ засадените площи с пъпеши са 1 656 дка към 9 май 2019 г. и 16 453 дка към 30 май 2019 г. Технологичната карта на МЗХ дава 1–30 май за работата при засаждането.",
+            "en": "By the ministry’s figures 1,656 da of melons were planted by 9 May 2019 and 16,453 da by 30 May 2019. The ministry’s technology card gives 1–30 May for the planting work."
+          },
+          "cite": {
+            "source": "mzh-oa-2019-05-15",
+            "page": 4
+          },
+          "alsoCite": [
+            {
+              "source": "mzh-oa-2019-06-05",
+              "page": 4
+            },
+            {
+              "source": "mzh-tk-vegetables-2024",
+              "page": 37
+            }
+          ]
+        },
+        {
+          "id": "melon.harvest",
+          "kind": "harvest",
+          "region": "both",
+          "from": "07-10",
+          "to": "08-30",
+          "note": {
+            "bg": "По данните на МЗХ към 11 юли 2019 г. са прибрани 13% от площите с пъпеши, а към 2 септември 2021 г. – 93%. Технологичната карта на МЗХ започва прибирането на 15 юни и го завършва на 30 август.",
+            "en": "By the ministry’s figures 13% of the melon area was harvested by 11 July 2019 and 93% by 2 September 2021. The ministry’s technology card starts the harvest on 15 June and ends it on 30 August."
+          },
+          "cite": {
+            "source": "mzh-oa-2019-07-17",
+            "page": 4
+          },
+          "alsoCite": [
+            {
+              "source": "mzh-oa-2021-09-08",
+              "page": 5
+            },
+            {
+              "source": "mzh-tk-vegetables-2024",
+              "page": 37
+            }
+          ]
         }
       ]
     },
@@ -2752,6 +2994,31 @@
             "source": "mzh-tk-perennials-2024",
             "page": 100
           }
+        },
+        {
+          "id": "raspberry.harvest",
+          "kind": "harvest",
+          "region": "both",
+          "from": "06-20",
+          "to": "09-30",
+          "note": {
+            "bg": "По данните на МЗХ към 20 юни 2024 г. са прибрани 7% от площите с малини, а към 12 септември 2024 г. – 85%. Технологичната карта на МЗХ дава беритба от 1 август до 30 септември.",
+            "en": "By the ministry’s figures 7% of the raspberry area was harvested by 20 June 2024 and 85% by 12 September 2024. The ministry’s technology card gives picking from 1 August to 30 September."
+          },
+          "cite": {
+            "source": "mzh-oa-2024-06-26",
+            "page": 6
+          },
+          "alsoCite": [
+            {
+              "source": "mzh-oa-2024-09-18",
+              "page": 5
+            },
+            {
+              "source": "mzh-tk-perennials-2024",
+              "page": 100
+            }
+          ]
         }
       ]
     },
