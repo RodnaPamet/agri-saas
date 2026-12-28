@@ -12,7 +12,8 @@
  *   correct first.
  * - A receipt already issued does not change: its number, its sums and the
  *   name on it stay (`OwnerRentPayout.receiptOwnerId`).
- * - It does what was confirmed or nothing: `planId` names the plan on screen.
+ * - It does what was confirmed or nothing: `planId` names the plan on screen,
+ *   with every record it was worked out from.
  * - Refused when the entries cannot be one person: a different ЕГН or ЕИК in
  *   their text, two different dates of death, or one inheriting from the
  *   other. Refused too when both have heirs recorded and they differ, because
@@ -43,8 +44,8 @@ export interface LandOwnerMergePreview {
     shares: Array<{ propertyId: string; cadastralId: string; moving: FractionView; existing: FractionView | null; total: FractionView }>;
     /** Heirs that move. None when the kept entry already has the same ones. */
     heirs: number;
-    /** Estates this entry is an heir to. */
-    inherits: number;
+    /** Estates this entry is an heir to. `existing` is the kept entry's own part of the same one. */
+    inherits: Array<{ deceasedId: string; fullName: string; moving: FractionView; existing: FractionView | null; total: FractionView }>;
     payouts: { count: number; eur: number; kg: number };
     /** The two names are not the same name, ignoring case, spacing and punctuation. */
     namesDiffer: boolean;
@@ -52,6 +53,8 @@ export interface LandOwnerMergePreview {
     idsUnlike: boolean;
     /** Only one of the two is recorded as deceased; the kept entry will be. */
     becomesDeceased: boolean;
+    /** What the kept entry does not have and takes from this one. */
+    filledDetails: Detail[];
     /** What this entry says differently and the kept one does not take over. */
     droppedDetails: Detail[];
     /** Sent back with the merge, which is refused when this is no longer what it would do. */
@@ -59,7 +62,7 @@ export interface LandOwnerMergePreview {
 }
 
 interface MergePlan {
-    preview: Omit<LandOwnerMergePreview, 'planId'>;
+    preview: LandOwnerMergePreview;
     /** What to write on the kept entry: only what it does not have. */
     fill: Partial<Record<Detail, string>> & { deceasedAt?: Date };
     /** The kept entry's own rows that take in the other's part. */
@@ -78,8 +81,9 @@ const typed = (p: { fullName: string; address: string | null; phone: string | nu
     phone: p.phone ?? '',
 });
 
-/** One hash for one plan. Not of the names or the numbers: only of what would be moved and warned about. */
-const planIdOf = (preview: MergePlan['preview']) => createHash('sha256').update(JSON.stringify(preview)).digest('hex');
+/** One hash for one state of the two entries and of all that hangs on them. */
+const hashOf = (state: unknown) => createHash('sha256').update(JSON.stringify(state)).digest('hex');
+const written = (f: FractionView) => `${f.numerator}/${f.denominator}`;
 
 /** The sum, as long as it can be written the way a share is typed. */
 function sumOf(a: Fraction, b: Fraction): Fraction {
@@ -137,7 +141,14 @@ async function planMerge(db: PrismaTx, ctx: RequestContext, fromId: string, into
         }),
         db.landOwnerHeir.findMany({
             where: { tenantId },
-            select: { id: true, deceasedId: true, heirId: true, shareNumerator: true, shareDenominator: true },
+            select: {
+                id: true,
+                deceasedId: true,
+                heirId: true,
+                shareNumerator: true,
+                shareDenominator: true,
+                deceased: { select: { fullName: true } },
+            },
             take: 10_000,
         }),
         db.ownerRentPayout.aggregate({
@@ -170,7 +181,7 @@ async function planMerge(db: PrismaTx, ctx: RequestContext, fromId: string, into
         preview: {
             shares: [],
             heirs: 0,
-            inherits: 0,
+            inherits: [],
             payouts: {
                 count: payouts._count,
                 eur: money(Number(payouts._sum.amountEur ?? 0) + Number(payouts._sum.convertedEur ?? 0)),
@@ -179,7 +190,9 @@ async function planMerge(db: PrismaTx, ctx: RequestContext, fromId: string, into
             namesDiffer: nameKey(from.fullName) !== nameKey(into.fullName),
             idsUnlike: ids === 'unlike',
             becomesDeceased: (from.deceasedAt == null) !== (into.deceasedAt == null),
+            filledDetails: DETAILS.filter((k) => from[k] && !into[k]),
             droppedDetails: DETAILS.filter((k) => from[k] && into[k] && from[k] !== into[k]),
+            planId: '',
         },
         fill: {},
         shareSums: [],
@@ -240,10 +253,16 @@ async function planMerge(db: PrismaTx, ctx: RequestContext, fromId: string, into
 
     const estates = new Map(links.filter((l) => l.heirId === intoId).map((l) => [l.deceasedId, l] as const));
     for (const l of links.filter((row) => row.heirId === fromId)) {
-        plan.preview.inherits += 1;
         const own = estates.get(l.deceasedId);
+        const total = own ? sumOf(fractionOf(own), fractionOf(l)) : fractionOf(l);
+        plan.preview.inherits.push({
+            deceasedId: l.deceasedId,
+            fullName: l.deceased.fullName,
+            moving: view(fractionOf(l)),
+            existing: own ? view(fractionOf(own)) : null,
+            total: view(total),
+        });
         if (!own) continue;
-        const total = sumOf(fractionOf(own), fractionOf(l));
         if (total.n > total.d) {
             throw codedBadRequest('LAND_HEIRS_EXCEED_ESTATE', "The heirs' parts add up to more than the whole estate.", {
                 total: `${total.n}/${total.d}`,
@@ -252,6 +271,17 @@ async function planMerge(db: PrismaTx, ctx: RequestContext, fromId: string, into
         plan.heirSums.push({ id: own.id, total });
         plan.dropHeirIds.push(l.id);
     }
+    plan.preview.inherits.sort((a, b) => a.deceasedId.localeCompare(b.deceasedId));
+
+    // By content, not by row: saving the same list again changes no plan.
+    const touching = links.filter((l) => [l.deceasedId, l.heirId].some((id) => id === fromId || id === intoId));
+    plan.preview.planId = hashOf({
+        preview: plan.preview,
+        from,
+        into,
+        shares: shares.map((s) => `${s.ownerId} ${s.propertyId} ${written(view(fractionOf(s)))}`).sort(),
+        heirs: touching.map((l) => `${l.deceasedId} ${l.heirId} ${written(view(fractionOf(l)))}`).sort(),
+    });
     return plan;
 }
 
@@ -262,10 +292,7 @@ export async function previewLandOwnerMerge(
     intoId: string,
 ): Promise<LandOwnerMergePreview> {
     assertCanRead(ctx);
-    return runInTenantContext(ctx, async (db) => {
-        const { preview } = await planMerge(db, ctx, fromId, intoId);
-        return { ...preview, planId: planIdOf(preview) };
-    });
+    return runInTenantContext(ctx, async (db) => (await planMerge(db, ctx, fromId, intoId)).preview);
 }
 
 /** Merge `fromId` into `intoId`, as shown to whoever confirmed it; the first leaves the register. */
@@ -278,7 +305,7 @@ export async function mergeLandOwners(
     return runInTenantContext(ctx, async (db) => {
         await lockLandRegister(db, ctx.tenantId);
         const plan = await planMerge(db, ctx, fromId, intoId);
-        if (planIdOf(plan.preview) !== planId) {
+        if (plan.preview.planId !== planId) {
             throw codedConflict('LAND_OWNER_MERGE_CHANGED', 'The records have changed since. Check again what will move.');
         }
         const { tenantId } = ctx;
@@ -307,7 +334,10 @@ export async function mergeLandOwners(
         await db.landOwner.update({ where: { id: fromId }, data: { deletedAt: new Date() } });
 
         const { shares, heirs, inherits, payouts } = plan.preview;
-        const moved = { shares: shares.length, heirs, inherits, payouts: payouts.count };
+        const moved = { shares: shares.length, heirs, inherits: inherits.length, payouts: payouts.count };
+        const parts = (p: { moving: FractionView; existing: FractionView | null; total: FractionView }) => ({
+            moving: written(p.moving), existing: p.existing ? written(p.existing) : null, total: written(p.total),
+        });
         await logEvent(db, ctx, {
             action: 'LAND_OWNERS_MERGED',
             entityType: 'LandOwner',
@@ -318,7 +348,13 @@ export async function mergeLandOwners(
                 entityName: 'LandOwner',
                 operation: 'updated',
                 changedFields: Object.keys(plan.fill),
-                after: { mergedFromId: fromId, ...moved },
+                // The fractions too: the sums cannot be taken apart again without them.
+                after: {
+                    mergedFromId: fromId,
+                    ...moved,
+                    shareParts: shares.map((s) => ({ propertyId: s.propertyId, ...parts(s) })),
+                    inheritedParts: inherits.map((i) => ({ deceasedId: i.deceasedId, ...parts(i) })),
+                },
                 summary: 'Merged two records of one person in the land register',
             },
         });

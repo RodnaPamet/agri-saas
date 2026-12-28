@@ -25,15 +25,18 @@ interface Part {
     denominator: number;
 }
 
+type Detail = 'address' | 'phone' | 'notes';
+
 interface MergePreview {
     shares: Array<{ propertyId: string; cadastralId: string; moving: Part; existing: Part | null; total: Part }>;
     heirs: number;
-    inherits: number;
+    inherits: Array<{ deceasedId: string; fullName: string; moving: Part; existing: Part | null; total: Part }>;
     payouts: { count: number; eur: number; kg: number };
     namesDiffer: boolean;
     idsUnlike: boolean;
     becomesDeceased: boolean;
-    droppedDetails: Array<'address' | 'phone' | 'notes'>;
+    filledDetails: Detail[];
+    droppedDetails: Detail[];
     planId: string;
 }
 
@@ -100,7 +103,8 @@ export function MergePersonModal({
               ready.payouts.kg > 0 ? t('mergeKg', { kg: formatDecimal(ready.payouts.kg, 1) }) : null,
           ].filter(Boolean).join(', ')
         : '';
-    const nothing = ready && ready.shares.length + ready.heirs + ready.inherits + ready.payouts.count === 0;
+    const nothing = ready && ready.shares.length + ready.heirs + ready.inherits.length + ready.payouts.count === 0;
+    const names = (list: Detail[]) => list.map((k) => t(k)).join(', ');
     const title = t('mergeTitle', { name: person.fullName });
 
     return (
@@ -119,7 +123,7 @@ export function MergePersonModal({
                     {refused ? <InlineNotice variant="error">{refused}</InlineNotice> : null}
                     {ready ? (
                         <div className="space-y-compact text-sm" id="land-owner-merge-plan">
-                            {nothing ? <p>{t('mergeNothing')}</p> : (
+                            {nothing ? (ready.filledDetails.length === 0 ? <p>{t('mergeNothing')}</p> : null) : (
                                 <>
                                     <p className="font-medium">{t('mergeMoves')}</p>
                                     <ul className="space-y-tight">
@@ -127,13 +131,16 @@ export function MergePersonModal({
                                             <li>{t('sharesLine', { list: ready.shares.map((s) => `${s.cadastralId} ${part(s.moving)}`).join(', ') })}</li>
                                         ) : null}
                                         {ready.heirs > 0 ? <li>{t('mergeHeirs', { count: ready.heirs })}</li> : null}
-                                        {ready.inherits > 0 ? <li>{t('mergeInherits', { count: ready.inherits })}</li> : null}
+                                        {ready.inherits.length > 0 ? (
+                                            <li>{t('mergeInherits', { list: ready.inherits.map((i) => `${i.fullName} ${part(i.moving)}`).join(', ') })}</li>
+                                        ) : null}
                                         {ready.payouts.count > 0 ? (
                                             <li>{t('mergePayouts', { count: ready.payouts.count, sums })}</li>
                                         ) : null}
                                     </ul>
                                 </>
                             )}
+                            {ready.filledDetails.length > 0 ? <p>{t('mergeFilled', { list: names(ready.filledDetails) })}</p> : null}
                             {ready.namesDiffer ? <p className="text-content-warning">{t('mergeNamesDiffer')}</p> : null}
                             {ready.idsUnlike ? <p className="text-content-warning">{t('mergeIdsUnlike')}</p> : null}
                             {ready.shares.map((s) => (s.existing ? (
@@ -141,10 +148,15 @@ export function MergePersonModal({
                                     {t('mergeOverlap', { id: s.cadastralId, existing: part(s.existing), moving: part(s.moving), total: part(s.total) })}
                                 </p>
                             ) : null))}
+                            {ready.inherits.map((i) => (i.existing ? (
+                                <p key={i.deceasedId} className="text-content-warning">
+                                    {t('mergeInheritOverlap', { name: i.fullName, existing: part(i.existing), moving: part(i.moving), total: part(i.total) })}
+                                </p>
+                            ) : null))}
                             {ready.becomesDeceased ? <p className="text-content-warning">{t('mergeDeceased')}</p> : null}
                             {ready.droppedDetails.length > 0 ? (
                                 <p className="text-content-warning">
-                                    {t('mergeDropped', { list: ready.droppedDetails.map((k) => t(k)).join(', ') })}
+                                    {t('mergeDropped', { list: names(ready.droppedDetails) })}
                                 </p>
                             ) : null}
                             <p className="font-medium">{t('mergeFinal', { name: person.fullName })}</p>

@@ -110,8 +110,8 @@ describeFn('land owner merge — real database', () => {
         const plan = await previewLandOwnerMerge(A, from, into);
         expect(plan).toMatchObject({
             shares: [{ propertyId: p1, moving: { numerator: 1, denominator: 2 }, existing: null, total: { numerator: 1, denominator: 2 } }],
-            heirs: 0, inherits: 0, payouts: { count: 0, eur: 0, kg: 0 },
-            namesDiffer: false, becomesDeceased: false, droppedDetails: ['phone'],
+            heirs: 0, inherits: [], payouts: { count: 0, eur: 0, kg: 0 },
+            namesDiffer: false, becomesDeceased: false, filledDetails: ['address', 'notes'], droppedDetails: ['phone'],
         });
         // Looking changes nothing.
         expect((await inRegister(from))?.shares).toHaveLength(1);
@@ -226,7 +226,13 @@ describeFn('land owner merge — real database', () => {
         ] });
         await setLandOwnerHeirs(A, from, { heirs: [{ heirId: child, numerator: 1, denominator: 1 }] });
 
-        expect(await previewLandOwnerMerge(A, from, into)).toMatchObject({ heirs: 1, inherits: 1, becomesDeceased: true });
+        expect(await previewLandOwnerMerge(A, from, into)).toMatchObject({
+            heirs: 1, becomesDeceased: true,
+            inherits: [{
+                deceasedId: parent, fullName: 'Синт Родител',
+                moving: { numerator: 1, denominator: 4 }, existing: { numerator: 1, denominator: 2 }, total: { numerator: 3, denominator: 4 },
+            }],
+        });
         await mergeLandOwners(A, from, into);
 
         const kept = await inRegister(into);
@@ -265,6 +271,47 @@ describeFn('land owner merge — real database', () => {
         await expect(mergeAsShown(A, from, { intoId: into, planId: again.planId })).rejects.toEqual(refusal('LAND_OWNER_MERGE_CHANGED'));
         await mergeLandOwners(A, from, into);
         expect((await rentOf(into))).toMatchObject({ rentEur: 50, paidEur: 5 });
+    });
+
+    it('is refused when who inherits, or how much, changed after the look', async () => {
+        const dead = { deceasedAt: '2021-02-03' };
+        const [from, into, parent] = [await person('Синт Списък', dead), await person('Синт Списък'), await person('Синт Баща', dead)];
+        const [x, y] = [await person('Синт Първи'), await person('Синт Втори')];
+        const heir = (heirId: string, denominator = 2) => ({ heirId, numerator: 1, denominator });
+        const changes: Array<() => Promise<unknown>> = [
+            // Still one heir, and still one inheritance: another person, another part.
+            () => setLandOwnerHeirs(A, from, { heirs: [heir(y)] }),
+            () => setLandOwnerHeirs(A, from, { heirs: [heir(y, 3)] }),
+            () => setLandOwnerHeirs(A, parent, { heirs: [heir(from, 4)] }),
+        ];
+        await setLandOwnerHeirs(A, from, { heirs: [heir(x)] });
+        await setLandOwnerHeirs(A, parent, { heirs: [heir(from)] });
+        for (const change of changes) {
+            const { planId } = await previewLandOwnerMerge(A, from, into);
+            await change();
+            await expect(mergeAsShown(A, from, { intoId: into, planId })).rejects.toEqual(refusal('LAND_OWNER_MERGE_CHANGED'));
+        }
+        // Control: the same list saved again is the same plan.
+        const { planId } = await previewLandOwnerMerge(A, from, into);
+        await setLandOwnerHeirs(A, parent, { heirs: [heir(from, 4)] });
+        await expect(mergeAsShown(A, from, { intoId: into, planId })).resolves.toBeDefined();
+    });
+
+    it('two people merging the pair both ways at once: exactly one of them does', async () => {
+        const [p1, p2] = [await property(), await property()];
+        const [a, b] = [await person('Синт Огледален'), await person('Синт Огледален')];
+        await share(a, [p1, 1, 2]);
+        await share(b, [p2, 1, 3]);
+        const [ab, ba] = [await previewLandOwnerMerge(A, a, b), await previewLandOwnerMerge(A, b, a)];
+        const results = await Promise.allSettled([
+            mergeAsShown(A, a, { intoId: b, planId: ab.planId }), mergeAsShown(A, b, { intoId: a, planId: ba.planId }),
+        ]);
+        expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+        const lost = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')!;
+        expect(lost.reason).toEqual(refusal('LAND_OWNER_NOT_FOUND'));
+        const left = [await inRegister(a), await inRegister(b)].filter((o) => o !== undefined);
+        expect(left).toHaveLength(1);
+        expect(left[0]!.shares).toHaveLength(2);
     });
 
     it('refuses two entries that cannot be one person, and changes nothing', async () => {
@@ -335,9 +382,17 @@ describeFn('land owner merge — real database', () => {
 
     it('records the merge by id, with no name in it', async () => {
         const [from, into] = [await person('Синт Одитиран', { address: 'ул. Синтетична' }), await person('Синт Одитиран')];
+        const [p, parent] = [await property(), await person('Синт Одитиран Старши', { deceasedAt: '2001-01-01' })];
+        await share(from, [p, 1, 4]);
+        await share(into, [p, 1, 2]);
+        await setLandOwnerHeirs(A, parent, { heirs: [{ heirId: from, numerator: 1, denominator: 3 }] });
         await mergeLandOwners(A, from, into);
         const row = await globalPrisma.auditLog.findFirstOrThrow({ where: { tenantId: TENANT_A, action: 'LAND_OWNERS_MERGED', entityId: into } });
-        expect(row.detailsJson).toMatchObject({ changedFields: ['address'], after: { mergedFromId: from, shares: 0, payouts: 0 } });
+        expect(row.detailsJson).toMatchObject({ changedFields: ['address'], after: {
+            mergedFromId: from, shares: 1, payouts: 0,
+            shareParts: [{ propertyId: p, moving: '1/4', existing: '1/2', total: '3/4' }],
+            inheritedParts: [{ deceasedId: parent, moving: '1/3', existing: null, total: '1/3' }],
+        } });
         const all = await globalPrisma.auditLog.findMany({ where: { tenantId: TENANT_A, entityId: { in: [from, into] } } });
         expect(all.length).toBeGreaterThan(1);
         expect(JSON.stringify(all)).not.toMatch(/Одитиран|Синтетична/);

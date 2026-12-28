@@ -94,11 +94,20 @@ const OwnerMergePreview = z
             total: Part.openapi({ description: 'What the kept entry will have: the sum of the two.' }),
         })),
         heirs: z.number().int().openapi({ description: 'Heirs recorded for the entry that goes.' }),
-        inherits: z.number().int().openapi({ description: 'Estates the entry that goes is an heir to.' }),
+        inherits: z.array(z.object({
+            deceasedId: z.string(),
+            fullName: z.string(),
+            moving: Part,
+            existing: Part.nullable().openapi({ description: 'The kept entry\'s own part of the same estate.' }),
+            total: Part,
+        })).openapi({ description: 'Estates the entry that goes is an heir to.' }),
         payouts: z.object({ count: z.number().int(), eur: z.number(), kg: z.number() }),
         namesDiffer: z.boolean(),
         idsUnlike: z.boolean().openapi({ description: 'One carries an ЕГН in its text and the other an ЕИК.' }),
         becomesDeceased: z.boolean().openapi({ description: 'Only one of the two has a date of death; the kept entry will have it.' }),
+        filledDetails: z.array(z.enum(['address', 'phone', 'notes'])).openapi({
+            description: 'Details the kept entry does not have and takes from the one that goes.',
+        }),
         droppedDetails: z.array(z.enum(['address', 'phone', 'notes'])).openapi({
             description: 'Details the two say differently: the kept entry\'s stay.',
         }),

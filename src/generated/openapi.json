@@ -18977,7 +18977,74 @@
             "description": "Heirs recorded for the entry that goes."
           },
           "inherits": {
-            "type": "integer",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "deceasedId": {
+                  "type": "string"
+                },
+                "fullName": {
+                  "type": "string"
+                },
+                "moving": {
+                  "type": "object",
+                  "properties": {
+                    "numerator": {
+                      "type": "integer"
+                    },
+                    "denominator": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "numerator",
+                    "denominator"
+                  ]
+                },
+                "existing": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "numerator": {
+                      "type": "integer"
+                    },
+                    "denominator": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "numerator",
+                    "denominator"
+                  ],
+                  "description": "The kept entry's own part of the same estate."
+                },
+                "total": {
+                  "type": "object",
+                  "properties": {
+                    "numerator": {
+                      "type": "integer"
+                    },
+                    "denominator": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "numerator",
+                    "denominator"
+                  ]
+                }
+              },
+              "required": [
+                "deceasedId",
+                "fullName",
+                "moving",
+                "existing",
+                "total"
+              ]
+            },
             "description": "Estates the entry that goes is an heir to."
           },
           "payouts": {
@@ -19010,6 +19077,18 @@
             "type": "boolean",
             "description": "Only one of the two has a date of death; the kept entry will have it."
           },
+          "filledDetails": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "address",
+                "phone",
+                "notes"
+              ]
+            },
+            "description": "Details the kept entry does not have and takes from the one that goes."
+          },
           "droppedDetails": {
             "type": "array",
             "items": {
@@ -19035,6 +19114,7 @@
           "namesDiffer",
           "idsUnlike",
           "becomesDeceased",
+          "filledDetails",
           "droppedDetails",
           "planId"
         ]

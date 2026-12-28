@@ -13,6 +13,10 @@ import { isValidEik, looksLikeEgn } from '@/lib/bg-identifiers';
 /** Named for what it is, a number counts even mistyped: it is still not the other one. */
 const NAMED_EGN = /(?:егн|egn)\D{0,5}((?:\d[\s-]?){9}\d)(?!\d)/giu;
 const NAMED_EIK = /(?:еик|булстат|eik|bulstat)\D{0,5}((?:\d[\s-]?){8}\d)/giu;
+/** «01.10.2024», «2024-10-01»: a contract's period in the notes is no number of a person. */
+const DATE = /(?<!\d)(?:\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|\d{4}[./-]\d{1,2}[./-]\d{1,2})(?!\d)/g;
+/** Whole, or with one gap where the date of birth ends: «750101 1234». */
+const BARE_EGN = /(?<!\d)(\d{6})[ \u00a0-]?(\d{4})(?!\d)/g;
 const digitsOf = (v: string) => v.replace(/\D/g, '');
 
 export interface PersonText {
@@ -24,14 +28,8 @@ export interface PersonText {
 
 function egnsIn({ text, phone }: PersonText): Set<string> {
     const found = new Set([...text.matchAll(NAMED_EGN)].map((m) => digitsOf(m[1])));
-    // Also typed with a gap: «750101 1234».
-    for (const stretch of `${text}\n${phone}`.split(/[\p{L}\n]+/u)) {
-        const groups = stretch.match(/\d+/g) ?? [];
-        groups.forEach((_, from) => {
-            let joined = '';
-            for (let i = from; i < groups.length && joined.length < 10; i += 1) joined += groups[i];
-            if (looksLikeEgn(joined)) found.add(joined);
-        });
+    for (const m of `${text}\n${phone}`.replace(DATE, ' / ').matchAll(BARE_EGN)) {
+        if (looksLikeEgn(m[1] + m[2])) found.add(m[1] + m[2]);
     }
     return found;
 }

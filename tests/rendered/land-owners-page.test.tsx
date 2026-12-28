@@ -8,7 +8,7 @@
  */
 import { readCatalogue } from '../helpers/catalogue';
 import * as React from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, act, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 jest.mock('next/navigation', () => ({
@@ -151,8 +151,13 @@ describe('merging a person entered twice (#3765)', () => {
             propertyId: 'lp1', cadastralId: '99871.13.2', moving: { numerator: 1, denominator: 4 },
             existing: { numerator: 1, denominator: 2 }, total: { numerator: 3, denominator: 4 },
         }],
-        heirs: 0, inherits: 1, payouts: { count: 2, eur: 1234.5, kg: 80 },
-        namesDiffer: false, idsUnlike: false, becomesDeceased: true, droppedDetails: ['phone'], planId: 'plan-1',
+        heirs: 0,
+        inherits: [{
+            deceasedId: 'o9', fullName: 'Баща Синтев', moving: { numerator: 1, denominator: 3 },
+            existing: { numerator: 1, denominator: 6 }, total: { numerator: 1, denominator: 2 },
+        }],
+        payouts: { count: 2, eur: 1234.5, kg: 80 },
+        namesDiffer: false, idsUnlike: false, becomesDeceased: true, filledDetails: ['address', 'notes'], droppedDetails: ['phone'], planId: 'plan-1',
     };
     const fill = (text: string, params: Record<string, string>) =>
         Object.entries(params).reduce((out, [k, v]) => out.replace(`{${k}}`, v), text);
@@ -182,7 +187,9 @@ describe('merging a person entered twice (#3765)', () => {
         const plan = document.getElementById('land-owner-merge-plan')!;
         for (const line of [
             fill(COPY.sharesLine, { list: '99871.13.2 1/4' }),
-            fill(COPY.mergeInherits, { count: '1' }),
+            fill(COPY.mergeInherits, { list: 'Баща Синтев 1/3' }),
+            fill(COPY.mergeInheritOverlap, { name: 'Баща Синтев', existing: '1/6', moving: '1/3', total: '1/2' }),
+            fill(COPY.mergeFilled, { list: `${COPY.address}, ${COPY.notes}` }),
             fill(COPY.mergePayouts, { count: '2', sums: '1,234.50 €, 80 kg' }),
             fill(COPY.mergeOverlap, { id: '99871.13.2', existing: '1/2', moving: '1/4', total: '3/4' }),
             COPY.mergeDeceased,
@@ -219,6 +226,18 @@ describe('merging a person entered twice (#3765)', () => {
         fireEvent.click(screen.getAllByRole('option')[1]);
         expect(document.getElementById('land-owner-merge-plan')).toBeNull();
         expect(confirm()).toBeDisabled();
+    });
+
+    it('does not say there is nothing to move while details are copied', () => {
+        const empty = { ...PLAN, shares: [], inherits: [], payouts: { count: 0, eur: 0, kg: 0 }, becomesDeceased: false, droppedDetails: [] };
+        mergePlan = { data: empty };
+        open();
+        expect(document.getElementById('land-owner-merge-plan')).toHaveTextContent(fill(COPY.mergeFilled, { list: `${COPY.address}, ${COPY.notes}` }));
+        expect(screen.queryByText(COPY.mergeNothing)).toBeNull();
+        cleanup();
+        mergePlan = { data: { ...empty, filledDetails: [] } };
+        open();
+        expect(screen.getByText(COPY.mergeNothing)).toBeInTheDocument();
     });
 
     it('stays open and says why when the merge itself is refused', async () => {

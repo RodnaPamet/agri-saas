@@ -30,7 +30,11 @@ are refused for the same reasons.
   ЕИК. Different ones are refused. An ЕГН on one and an ЕИК on the other may be
   a sole trader entered both ways, so that is a warning.
 - **What is confirmed is what happens.** The merge sends back the plan's id and
-  is refused when the records have changed since.
+  is refused when the records have changed since: the id covers both entries,
+  their shares, their heirs and what they inherit, not only what is shown.
+- **A date is not an ЕГН.** The period of a contract in the notes can pass the
+  checksum once its digits run together, so dates are skipped and a number is
+  read whole or with one gap after the date of birth.
 - **Different names are a warning, not a refusal**: a misspelt name is a common
   reason for the second entry. Two dates of death, one inheriting from the
   other, and two different lists of heirs are refused.
@@ -42,5 +46,6 @@ are refused for the same reasons.
 - **What was paid is never rounded up.** Two people paid 33,33 each for a third
   of 100 EUR are, as one person, paid 66,66 of 66,67, and the page says 0,01 is
   due.
-- **Not undoable.** Afterwards nothing says which half of a summed share came
-  from where. The audit log keeps both ids and how much moved.
+- **Not undoable.** Afterwards the register does not say which half of a summed
+  share came from where. The audit log does: both ids, and for each имот and
+  inheritance the part that moved, the part that was there and the sum.

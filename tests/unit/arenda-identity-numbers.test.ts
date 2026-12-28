@@ -1,3 +1,4 @@
+import { looksLikeEgn } from '@/lib/bg-identifiers';
 import { compareIdentityNumbers } from '@/lib/arenda/identity-numbers';
 
 // Made-up numbers with valid checksums.
@@ -43,6 +44,15 @@ describe('two texts about one person, and the numbers in them (#3765)', () => {
     ])('fine: %s', (_, a, b) => {
         expect(compare(a, b)).toBe('fine');
         expect(compare(b, a)).toBe('fine');
+    });
+
+    it('fine: the periods of two contracts, though their digits run together into an ЕГН', () => {
+        const periods = ['Договор 01.10.2024 - 30.09.2029', 'Договор 01.10.2019 – 30.09.2024'];
+        // The trap is real: these digits pass as a number.
+        expect(looksLikeEgn('0110202430')).toBe(true);
+        expect(compare(periods[0], periods[1])).toBe('fine');
+        for (const period of periods) expect(compare(period, EGN_1)).toBe('fine');
+        expect(compare(`${periods[0]}, ${EGN_1}`, `2024-10-01 ${EGN_2}`)).toBe('differ');
     });
 
     it('fine: two phones, whatever their nine digits come to', () => {
