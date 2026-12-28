@@ -66,7 +66,7 @@ const SHOWN_FORM: Readonly<Record<string, string>> = { OOD: 'ООД', EOOD: 'Е�
 /** The name as people write it: «ПРИМЕР ЕООД». Other forms are part of the name. */
 export function companyDisplayName({ name, legalForm }: Pick<CompanyRecord, 'name' | 'legalForm'>): string {
     const form = SHOWN_FORM[legalForm];
-    return !form || name.toUpperCase().split(/[\s,"„“”]+/).includes(form) ? name : `${name} ${form}`;
+    return !form || name.toUpperCase().split(/[^\p{L}\p{N}]+/u).includes(form) ? name : `${name} ${form}`;
 }
 
 export const headerLine = (h: { through: string; files: number }): string =>

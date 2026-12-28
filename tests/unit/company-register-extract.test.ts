@@ -155,6 +155,8 @@ describe('the rule', () => {
     it('writes the name the way people do, once', () => {
         expect(companyDisplayName(company)).toBe('ПРИМЕР ЕООД');
         expect(companyDisplayName({ name: 'ПРИМЕР ЕООД', legalForm: 'EOOD' })).toBe('ПРИМЕР ЕООД');
+        expect(companyDisplayName({ name: '„ПРИМЕР-ЕООД’’', legalForm: 'EOOD' })).toBe('„ПРИМЕР-ЕООД’’');
+        expect(companyDisplayName({ name: 'ЕООДИЯ', legalForm: 'EOOD' })).toBe('ЕООДИЯ ЕООД');
         expect(companyDisplayName({ name: 'ЗК ПРИМЕР', legalForm: 'K' })).toBe('ЗК ПРИМЕР');
     });
 });
