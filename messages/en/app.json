@@ -8665,6 +8665,7 @@
         "displayNameSaved": "Your name has been saved.",
         "displayNameError": "Your name could not be saved.",
         "displayNameSkipped": "Your posts will be signed with your farm's name only.",
+        "pricesToday": "Prices today",
         "authorNameAndFarm": "{name}, {farm}"
     },
     "referralLeadsConsole": {

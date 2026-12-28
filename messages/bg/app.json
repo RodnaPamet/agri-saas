@@ -8665,6 +8665,7 @@
         "displayNameSaved": "Името е запазено.",
         "displayNameError": "Името не можа да бъде запазено.",
         "displayNameSkipped": "Публикациите Ви ще се подписват само с името на стопанството.",
+        "pricesToday": "Цени днес",
         "authorNameAndFarm": "{name}, {farm}"
     },
     "referralLeadsConsole": {
