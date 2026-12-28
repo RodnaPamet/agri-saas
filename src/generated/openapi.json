@@ -122858,7 +122858,7 @@
             }
           },
           "409": {
-            "description": "LAND_OWNER_MERGE_CHANGED: read the preview again.",
+            "description": "`LAND_OWNER_MERGE_CHANGED`: read the preview again.",
             "content": {
               "application/json": {
                 "schema": {

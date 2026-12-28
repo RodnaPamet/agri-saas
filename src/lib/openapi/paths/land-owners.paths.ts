@@ -299,7 +299,7 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             400: `INVALID_JSON, INVALID_BODY, ${MERGE_REFUSALS}.`,
             404: 'LAND_OWNER_NOT_FOUND.',
-            409: 'LAND_OWNER_MERGE_CHANGED: read the preview again.',
+            409: '`LAND_OWNER_MERGE_CHANGED`: read the preview again.',
         }),
         success: {
             status: 200,
