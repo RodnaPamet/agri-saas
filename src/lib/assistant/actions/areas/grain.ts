@@ -65,7 +65,6 @@ export const GRAIN_ACTIONS: readonly AssistantAction[] = [
         way: 'FORM',
         web: '/t/[tenantSlug]/grain/calculator',
         covers: ['PUT /api/t/[tenantSlug]/grain/expected-yields'],
-        naturalKey: 'one number per crop and harvest year, and the call sets it',
     },
     {
         key: 'grain.contracts',
