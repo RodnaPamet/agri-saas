@@ -143,6 +143,27 @@ export const REDACTED = '[REDACTED]';
 const PROTECTED_BY_MODEL = new Map<string, ReadonlySet<string>>();
 
 /**
+ * Columns somebody types freely and that often hold a PERSON's name (#3812): a
+ * counterparty or supplier can be trading in their own name, a file is called
+ * whatever its owner called it, an evidence title defaults to that file name,
+ * and `owner` is the old free-text responsible person.
+ *
+ * An entry names the record by id instead (`lib/audit/subject-refs.ts`).
+ *
+ * Deliberately NOT here: the name of an asset, a block, a parcel, a lot, a
+ * product, a season or a task. Those name a thing, the entry is unreadable
+ * without them, and a person's name in one is an accident rather than its
+ * purpose. The reasons are in `docs/implementation-notes/2026-12-28-audit-free-text-names.md`.
+ */
+export const FREE_TEXT_NAMES: Readonly<Record<string, readonly string[]>> = {
+    Contract: ['counterparty'],
+    CostEntry: ['supplier'],
+    Asset: ['owner'],
+    Evidence: ['title', 'fileName', 'content', 'owner'],
+    FileRecord: ['originalName'],
+};
+
+/**
  * Plaintext columns that hold a PERSON's data and are not in either manifest
  * (2026-12-22). An audit diff is hash-chained and outlives an erasure, so the
  * value never goes in; `changedFields` still says the column changed.
@@ -157,10 +178,12 @@ const PROTECTED_BY_MODEL = new Map<string, ReadonlySet<string>>();
  *   spray entry snapshots them into `conditionsJson` (as `operatorCertNo`,
  *   `agronomistCertNo`, `agronomistName`), which a nested walk reaches through
  *   `ANY_PROTECTED_FIELD`.
+ * - `FREE_TEXT_NAMES`, below.
  */
 const PERSON_DATA_FIELDS: ReadonlyMap<string, readonly string[]> = (() => {
     const byModel = new Map<string, string[]>([
         ['TenantMembership', ['applicatorCertNo', 'agronomistCertNo', 'agronomistName']],
+        ...Object.entries(FREE_TEXT_NAMES).map(([model, columns]) => [model, [...columns]] as [string, string[]]),
     ]);
     for (const [key, entry] of Object.entries(OTHER_PERSON_REFERENCES)) {
         if (entry.decision === 'NOT_A_PERSON') continue;
@@ -170,7 +193,12 @@ const PERSON_DATA_FIELDS: ReadonlyMap<string, readonly string[]> = (() => {
     }
     return byModel;
 })();
-const NESTED_PERSON_DATA_FIELDS = ['operatorCertNo', 'applicatorCertNo', 'agronomistCertNo', 'agronomistName'];
+const NESTED_PERSON_DATA_FIELDS = [
+    'operatorCertNo', 'applicatorCertNo', 'agronomistCertNo', 'agronomistName',
+    // `supplier` is also how a lot keeps who delivered it (`attributesJson`).
+    // Not `title`, `content` or `owner`: nested, those name ordinary things too.
+    'counterparty', 'supplier', 'fileName', 'originalName',
+];
 
 function piiFields(model: string): string[] {
     return (_getPiiFieldMap(model) ?? []).map((spec) => spec.plain);

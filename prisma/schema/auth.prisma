@@ -950,6 +950,36 @@ model User {
   @@index([pseudonymisedAt])
 }
 
+/// Which of the two AI switches an `AiConsentEvent` is about.
+enum AiConsentSwitch {
+  /// «Функции с ИИ»: `User.aiConsentAt`.
+  AI
+  /// «Асистентът да вижда данните на стопанството»: `User.aiExtraDataConsentAt`.
+  EXTRA_DATA
+}
+
+/// One change of one AI switch by the person it belongs to (#3794). `User`
+/// holds the current state only, and turning a switch off clears it, so this
+/// is what answers "what had this person agreed to on that date, and under
+/// which text". Written by `@/lib/legal/ai-consent` in the transaction that
+/// changes `User`; never updated. Kept through an erasure and exported.
+///
+/// Tenantless, bypass-only RLS. No FK, like the other records that must
+/// outlive what they describe.
+model AiConsentEvent {
+  id        String          @id @default(cuid())
+  userId    String
+  switch    AiConsentSwitch
+  on        Boolean
+  /// On: the `AI_CONSENT_VERSION` agreed to. Off: the one that was withdrawn.
+  version   String
+  /// `web`, `ios` or `android`; NULL when the request did not say.
+  client    String?
+  createdAt DateTime        @default(now())
+
+  @@index([userId, createdAt])
+}
+
 model Account {
   id                    String  @id @default(cuid())
   userId                String

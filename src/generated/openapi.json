@@ -28488,6 +28488,64 @@
             ],
             "description": "Art 17 statements addressed to this person. `actionId` is omitted, so nothing here reaches another party’s moderation record."
           },
+          "aiConsentHistory": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "switch": {
+                      "type": "string",
+                      "enum": [
+                        "AI",
+                        "EXTRA_DATA"
+                      ]
+                    },
+                    "on": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "string",
+                      "description": "The consent text agreed to, or, when `on` is false, the one withdrawn."
+                    },
+                    "client": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "`web`, `ios` or `android`; null when the request did not say."
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "switch",
+                    "on",
+                    "version",
+                    "client",
+                    "createdAt"
+                  ]
+                }
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "True when the 1000-row cap was reached, so rows may be missing. Said rather than silently returning a prefix."
+              }
+            },
+            "required": [
+              "rows",
+              "truncated"
+            ],
+            "description": "Each time this person turned one of the two AI switches on or off. Changes from before 2026-12-28 are not in it; `account` holds the current state. Kept through erasure."
+          },
           "blocksIMade": {
             "type": "object",
             "properties": {
@@ -157585,7 +157643,7 @@
       "get": {
         "operationId": "listTenantAuditLog",
         "summary": "The farm's audit trail",
-        "description": "Returns the entries **BARE — a top-level array**, not wrapped in a key. Unusual on this API, and a client expecting `{ entries: … }` gets nothing.\n\n**The gate is in the USECASE, not the route**: `assertCanAudit` admits AUDITOR or ADMIN, so the 403 arrives from a layer below the handler. There is no `requirePermission` on this path and that is not an omission — but it does mean the route reads as ungated.\n\nAn entry carries `id`, `createdAt`, `userId`, `actorType`, `entity`, `entityId`, `action`, `details`, `requestId` and `user` — not the row's structured payload columns.\n\nEntries are hash-chained and immutable. Use the `verify` sibling to check the chain rather than inferring integrity from a successful read.\n\n`details` is resolved when read: on a member entry, `user <id>` is replaced by that member's current address, or by `(erased account)`. Nothing else in an entry is rewritten.",
+        "description": "Returns the entries **BARE — a top-level array**, not wrapped in a key. Unusual on this API, and a client expecting `{ entries: … }` gets nothing.\n\n**The gate is in the USECASE, not the route**: `assertCanAudit` admits AUDITOR or ADMIN, so the 403 arrives from a layer below the handler. There is no `requirePermission` on this path and that is not an omission — but it does mean the route reads as ungated.\n\nAn entry carries `id`, `createdAt`, `userId`, `actorType`, `entity`, `entityId`, `action`, `details`, `requestId` and `user` — not the row's structured payload columns.\n\nEntries are hash-chained and immutable. Use the `verify` sibling to check the chain rather than inferring integrity from a successful read.\n\n`details` is resolved when read. On a member entry, `user <id>` is replaced by that member's current address, or by `(erased account)`. On any entry, `contract <id>`, `file <id>` and `evidence <id>` are replaced by the counterparty, the file's name and the evidence's title, as they are now; a record that has been purged stays an id. Entries from before 2026-12-28 hold those names in their text. Nothing else in an entry is rewritten.",
         "tags": [
           "Audit"
         ],

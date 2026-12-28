@@ -15,6 +15,7 @@ import { createDateFormatters } from '@/lib/format-date';
 import type { Locale } from '@/lib/i18n/locales';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
+import { evidenceRef } from '@/lib/audit/subject-refs';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
 import { TERMINAL_WORK_ITEM_STATUSES } from '../domain/work-item-status';
@@ -292,7 +293,7 @@ export async function runEvidenceRetentionNotifications(
             entity: 'Evidence',
             entityId: ev.id,
             action: 'EVIDENCE_EXPIRING_SOON',
-            details: JSON.stringify({ daysLeft, taskId: task.id, title: ev.title }),
+            details: JSON.stringify({ daysLeft, taskId: task.id, title: evidenceRef(ev.id) }),
         });
 
         // Automation trigger — let rules fire on evidence going stale.

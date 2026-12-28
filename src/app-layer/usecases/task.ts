@@ -12,6 +12,7 @@ import { assertCanDeleteTask, assertCanDeleteTasks, assertCanEditTasks,
     canDeleteTask,
 } from '../policies/task.policies';
 import { logEvent } from '../events/audit';
+import { evidenceRef } from '@/lib/audit/subject-refs';
 import { assertActiveMembers } from '../policies/member.policies';
 import { assertNotWithheld, isWithheld } from '../policies/common';
 import { findActiveRecipient } from '../notifications/active-recipients';
@@ -1834,7 +1835,9 @@ export async function linkTaskEvidence(
             action: 'TASK_EVIDENCE_LINKED',
             entityType: 'Task',
             entityId: taskId,
-            details: `Evidence linked: ${url}`,
+            // Not the address: it can hold a file's name, and a shared link opens
+            // for whoever reads it (#3812).
+            details: `Evidence linked: ${evidenceRef(evidence.id)}`,
             detailsJson: { category: 'relationship', operation: 'linked', sourceEntity: 'Task', sourceId: taskId, targetEntity: 'Evidence', targetId: evidence.id, relation: 'LINK' },
         });
         return evidence;
@@ -1870,7 +1873,7 @@ export async function unlinkTaskEvidence(
             action: 'TASK_EVIDENCE_UNLINKED',
             entityType: 'Task',
             entityId: taskId,
-            details: `Evidence unlinked: ${evidenceId}`,
+            details: `Evidence unlinked: ${evidenceRef(evidenceId)}`,
             detailsJson: { category: 'relationship', operation: 'unlinked', sourceEntity: 'Task', sourceId: taskId, targetEntity: 'Evidence', targetId: evidenceId },
         });
         return { success: true };

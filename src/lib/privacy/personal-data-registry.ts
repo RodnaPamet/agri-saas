@@ -186,6 +186,19 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
             + 'Not exported for the same reason as Account.',
     },
     {
+        model: 'AiConsentEvent',
+        columns: ['userId'],
+        disposition: 'RETAIN_AND_EXPORT',
+        reason:
+            'When this person turned each AI switch on or off, and under which text '
+            + '(#3794). Append-only, and kept through erasure because GDPR Art 7(1) '
+            + 'asks the controller to be able to show that a person agreed, and the '
+            + 'question can come after the account is gone. It holds an id, a switch, '
+            + 'a version, a client and a time; the id names an emptied User row. How '
+            + 'long to keep it is the lawyer\'s decision, not yet made. Exported '
+            + 'because it is the record of their own decisions.',
+    },
+    {
         model: 'ContentReport',
         columns: ['reporterUserId'],
         disposition: 'RETAIN_AND_EXPORT',
@@ -423,9 +436,8 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
             + 'after it, so erasure must work AROUND the chain rather than through it '
             + '(#1597). Not exported: the chain records actions BY and ON many people, '
             + 'and disclosing a row naming someone else is a disclosure about them. '
-            + 'Org invitation rows carry the invited address in detailsJson and stay '
-            + 'after an erasure; stopping new ones is the same separate change as '
-            + 'for AuditLog.',
+            + 'Org invitation rows carry the invited DOMAIN; those written before '
+            + '2026-12-23 carry the address in detailsJson and stay after an erasure.',
     },
     {
         model: 'OrgMembership',
@@ -799,12 +811,12 @@ export const TENANT_SCOPED_PERSONAL_DATA: readonly TenantScopedEntry[] = [
         reason:
             'The per-farm hash chain. Rewriting a row inside it breaks verification '
             + 'for every entry after it, so erasure works around it (the OrgAuditLog '
-            + 'reasoning). The id names an emptied User row. NOT clean: member, '
-            + 'custom-role, invitation and farm-creation events carry the e-mail '
-            + 'address of the member, invitee or owner in `details` / `detailsJson`, '
-            + 'and those rows stay after an erasure. Stopping NEW addresses (with the '
-            + 'audit screens resolving the person at read time instead) is a separate '
-            + 'change; until it lands this is a known gap.',
+            + 'reasoning). The id names an emptied User row. New rows name a person, '
+            + 'a contract and a file by id, and the audit screen puts the name back '
+            + 'when it is read. OLDER rows are not clean and stay: before 2026-12-23 '
+            + 'member, invitation and farm-creation events held the e-mail address, '
+            + 'and before 2026-12-28 contract, delivery, evidence and journal-photo '
+            + 'events held the counterparty or the file name.',
     },
     {
         model: 'UsageEvent',

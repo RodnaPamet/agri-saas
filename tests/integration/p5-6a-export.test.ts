@@ -356,6 +356,7 @@ describeFn('P5.6a — the personal-data export (#1597)', () => {
             PersonProfile: out.personProfile,
             ContentReport: out.contentReports,
             StatementOfReasons: out.statementsOfReasons,
+            AiConsentEvent: out.aiConsentHistory,
             UserBlock: out.blocksIMade,
             ExchangeBlock: out.exchangeBlocksAgainstMe,
             ExchangeListing: out.exchangeListings,

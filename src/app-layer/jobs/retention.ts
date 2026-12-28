@@ -12,6 +12,7 @@
  */
 import { Prisma } from '@prisma/client';
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
+import { evidenceRef } from '@/lib/audit/subject-refs';
 import { prisma } from '@/lib/prisma';
 import { runJob } from '@/lib/observability/job-runner';
 import { logger } from '@/lib/observability/logger';
@@ -48,7 +49,7 @@ export async function runEvidenceRetentionSweep(
 
         const candidates = await prisma.evidence.findMany({
             where,
-            select: { id: true, tenantId: true, title: true, expiredAt: true },
+            select: { id: true, tenantId: true, expiredAt: true },
         });
 
         const scanned = candidates.length;
@@ -86,7 +87,7 @@ export async function runEvidenceRetentionSweep(
                     entity: 'Evidence',
                     entityId: ev.id,
                     action,
-                    details: JSON.stringify({ title: ev.title, ...details }),
+                    details: JSON.stringify({ title: evidenceRef(ev.id), ...details }),
                 });
             if (!ev.expiredAt) {
                 await record('EVIDENCE_EXPIRED', { expiredAt: now.toISOString() });

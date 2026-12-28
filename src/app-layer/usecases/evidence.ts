@@ -4,6 +4,7 @@ import { assertTenantNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { EvidenceRepository, EvidenceListFilters } from '../repositories/EvidenceRepository';
 import { assertCanRead, assertCanWrite, assertCanAdmin, assertCanExport, assertNotWithheld } from '../policies/common';
 import { logEvent } from '../events/audit';
+import { evidenceRef, fileRef } from '@/lib/audit/subject-refs';
 import { validateFile, uploadFile } from '@/lib/storage';
 import { scanUploadedBuffer } from '@/lib/storage/av-scan';
 import { assertNotInfected } from '@/lib/upload/scan-verdict';
@@ -195,13 +196,15 @@ export async function createEvidence(
             action: 'CREATE',
             entityType: 'Evidence',
             entityId: evidence.id,
-            details: `Created evidence: ${evidence.title}`,
+            // Not the title: it is often the uploaded file's name, which can be
+            // a person's (#3812). The audit screen shows the current title.
+            details: `Created evidence: ${evidenceRef(evidence.id)}`,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'Evidence',
                 operation: 'created',
-                after: { title: evidence.title, type: data.type },
-                summary: `Created evidence: ${evidence.title}`,
+                after: { type: data.type },
+                summary: 'Created evidence',
             },
         });
 
@@ -248,7 +251,7 @@ export async function updateEvidence(ctx: RequestContext, id: string, data: z.in
                 entityName: 'Evidence',
                 operation: 'updated',
                 changedFields: Object.keys(data).filter(k => data[k as keyof typeof data] !== undefined),
-                after: { title: data.title, category: data.category },
+                after: { category: data.category },
                 summary: 'Evidence updated',
             },
         });
@@ -428,13 +431,12 @@ export async function deleteEvidence(ctx: RequestContext, id: string) {
             action: 'SOFT_DELETE',
             entityType: 'Evidence',
             entityId: id,
-            details: `Evidence soft-deleted: ${evidence.title}`,
+            details: `Evidence soft-deleted: ${evidenceRef(id)}`,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'Evidence',
                 operation: 'deleted',
-                before: { title: evidence.title },
-                summary: `Evidence soft-deleted: ${evidence.title}`,
+                summary: 'Evidence soft-deleted',
             },
         });
         return { success: true };
@@ -824,21 +826,20 @@ export async function uploadEvidenceFile(
             action: eventAction,
             entityType: 'Evidence',
             entityId: evidence.id,
-            details: `File uploaded: ${originalName}`,
+            details: `File uploaded: ${evidenceRef(evidence.id)}`,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'Evidence',
                 operation: 'created',
                 after: {
                     fileRecordId,
-                    originalName,
                     mimeType,
                     sizeBytes: writeResult.sizeBytes,
                     sha256: writeResult.sha256,
                     deduplicated,
                     storageProvider: storage.name,
                 },
-                summary: `File uploaded: ${originalName}`,
+                summary: 'File uploaded',
             },
         });
 
@@ -1019,7 +1020,7 @@ export async function downloadEvidenceFile(ctx: RequestContext, fileId: string) 
             action: 'EVIDENCE_DOWNLOADED',
             entityType: 'FileRecord',
             entityId: fileId,
-            details: `Evidence file downloaded: ${fileRecord.originalName}`,
+            details: `Evidence file downloaded: ${fileRef(fileId)}`,
             detailsJson: {
                 category: 'access',
                 // `'login'` until #3285 — a file download audited as an
@@ -1027,7 +1028,7 @@ export async function downloadEvidenceFile(ctx: RequestContext, fileId: string) 
                 // offered no value describing a download, so a SIEM counting
                 // logins counted evidence downloads.
                 operation: 'file_downloaded',
-                detail: `Evidence downloaded: ${fileRecord.originalName}`,
+                detail: 'Evidence downloaded',
                 // `targetUserId: ctx.userId` was here too, which said a person
                 // performed an access change on THEMSELVES. The field is for
                 // the user an access change is ABOUT; a download is about a

@@ -259,6 +259,23 @@ const PersonalDataExportSchema = z
             'Art 17 statements addressed to this person. `actionId` is omitted, so nothing '
             + 'here reaches another party\u2019s moderation record.',
         ),
+        aiConsentHistory: exportCollection(
+            z.object({
+                id: z.string(),
+                switch: z.enum(['AI', 'EXTRA_DATA']),
+                on: z.boolean(),
+                version: z.string().openapi({
+                    description: 'The consent text agreed to, or, when `on` is false, the one withdrawn.',
+                }),
+                client: z.string().nullable().openapi({
+                    description: '`web`, `ios` or `android`; null when the request did not say.',
+                }),
+                createdAt: z.string().datetime({ offset: true }),
+            }),
+            'Each time this person turned one of the two AI switches on or off. Changes from '
+            + 'before 2026-12-28 are not in it; `account` holds the current state. Kept '
+            + 'through erasure.',
+        ).optional(),
         blocksIMade: exportCollection(
             z.object({
                 id: z.string(),

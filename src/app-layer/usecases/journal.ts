@@ -32,6 +32,7 @@ import {
     canEditTreatment,
 } from '../policies/task.policies';
 import { logEvent } from '../events/audit';
+import { fileRef } from '@/lib/audit/subject-refs';
 import { codedBadRequest, codedConflict, codedNotFound, staleData } from '@/lib/errors/types';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { createLogEntryWithAudit } from './journal-write';
@@ -1119,7 +1120,7 @@ export async function uploadLogEntryPhoto(
             action: 'LOG_ENTRY_FILE_ATTACHED',
             entityType: 'LogEntry',
             entityId: logEntryId,
-            details: `Photo attached: ${originalName}`,
+            details: `Photo attached: ${fileRef(fileRecordId)}`,
             detailsJson: {
                 category: 'relationship',
                 operation: 'linked',
@@ -1164,7 +1165,7 @@ export async function attachLogEntryFile(
             action: 'LOG_ENTRY_FILE_ATTACHED',
             entityType: 'LogEntry',
             entityId: logEntryId,
-            details: `File attached: ${fileRecordId}`,
+            details: `File attached: ${fileRef(fileRecordId)}`,
             detailsJson: {
                 category: 'relationship',
                 operation: 'linked',
@@ -1194,7 +1195,7 @@ export async function detachLogEntryFile(ctx: RequestContext, logEntryId: string
             action: 'LOG_ENTRY_FILE_DETACHED',
             entityType: 'LogEntry',
             entityId: logEntryId,
-            details: `File detached: ${fileRecordId}`,
+            details: `File detached: ${fileRef(fileRecordId)}`,
             detailsJson: {
                 category: 'relationship',
                 operation: 'unlinked',

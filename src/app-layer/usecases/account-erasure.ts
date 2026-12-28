@@ -516,7 +516,9 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
                 image: null,
                 passwordHash: null,
                 // A consent is the person's own act; with the person gone it
-                // records nothing about anyone (screening, 2026-12-22).
+                // records nothing about anyone (screening, 2026-12-22). The
+                // HISTORY of it stays (`AiConsentEvent`, #3794), and this
+                // clear adds no row to it: nobody turned a switch off.
                 aiConsentAt: null,
                 aiConsentVersion: null,
                 // The person's preferences, back to their schema defaults: the

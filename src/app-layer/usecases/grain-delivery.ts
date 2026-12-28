@@ -4,6 +4,7 @@ import { runInTenantContext } from '@/lib/db-context';
 import { lockReplayKey } from '@/lib/db/replay-lock';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
+import { contractRef } from '@/lib/audit/subject-refs';
 import { badRequest, codedNotFound } from '@/lib/errors/types';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import type { PrismaTx } from '@/lib/db-context';
@@ -139,7 +140,7 @@ export async function aggregateDeliveredTonnes(
 async function requireContract(db: PrismaTx, tenantId: string, contractId: string) {
     const contract = await db.contract.findFirst({
         where: { id: contractId, tenantId, deletedAt: null },
-        select: { id: true, status: true, volumeTonnes: true, counterparty: true },
+        select: { id: true, status: true, volumeTonnes: true },
     });
     if (!contract) throw codedNotFound('CONTRACT_NOT_FOUND', 'Contract not found');
     return contract;
@@ -230,7 +231,7 @@ export async function createGrainDelivery(
             action: 'CREATE',
             entityType: 'GrainDelivery',
             entityId: delivery.id,
-            details: `Recorded ${input.tonnes} t delivered against contract ${contract.counterparty}`,
+            details: `Recorded ${input.tonnes} t delivered against ${contractRef(contract.id)}`,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'GrainDelivery',
@@ -241,7 +242,7 @@ export async function createGrainDelivery(
                     deliveredAt: deliveredAt.toISOString(),
                     reference,
                 },
-                summary: `Delivered ${input.tonnes} t to ${contract.counterparty}`,
+                summary: `Delivered ${input.tonnes} t against a contract`,
             },
         });
 

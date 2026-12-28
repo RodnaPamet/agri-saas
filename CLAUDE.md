@@ -4819,6 +4819,12 @@ for an update rather than recording old words as new consent. Both switches
 start OFF on the screen; never pre-tick either. Note:
 `docs/implementation-notes/2026-12-22-ai-consent-two-switches.md`.
 
+**Both switches change only through `changeConsent` in `ai-consent.ts` (#3794).** It
+writes `User` and one `AiConsentEvent` per changed switch in one transaction. A new
+way to turn a switch on or off uses it, or the history has a hole nothing reports.
+The rows outlive an erasure (Art 7(1)) and are in the export; the voice agreement
+has no history. Note: `docs/implementation-notes/2026-12-28-ai-consent-history.md`.
+
 ### P11.5 — the Android share target, the icon badge and «Какво ново»
 
 Android users get the PWA; there is no native Android app. All three are behind
@@ -6503,7 +6509,7 @@ mechanism.
   `select`**: `token` is a bearer credential, a bare `include` returns it, and
   the org list served it into a page's RSC payload for as long as #1450's fix
   covered only the farm one.
-- **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table. `logEvent(db, …)` writes on the transaction it is given; a caller with NONE uses `logEventStandalone(ctx, …)`, never the global client (`log-event-takes-a-transaction`). Do not tell the two apart by `'$transaction' in db`: Prisma 7.10 leaves it on a transaction client. The three chain writers pass a payload through `toStoredJson` BEFORE redacting and hashing, so the hash covers the JSON the row stores; hashing a raw Date or Decimal writes a row that fails verification for ever. A row is plaintext and outlives an erasure, so it names a changed encrypted field and never holds its value: both writers redact by KEY from the encryption manifests (`redactProtectedValues`), and a value put into a `details` sentence is the call site's to avoid — `docs/epic-b-encryption.md`. Rows older than 2026-12-22 are cleaned once, in the columns outside the hash only, by `dist/redact-audit-log.mjs` (`docs/runbooks/audit-log-cleanup.md`); the append-only trigger has no exception and must not get one.
+- **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table. `logEvent(db, …)` writes on the transaction it is given; a caller with NONE uses `logEventStandalone(ctx, …)`, never the global client (`log-event-takes-a-transaction`). Do not tell the two apart by `'$transaction' in db`: Prisma 7.10 leaves it on a transaction client. The three chain writers pass a payload through `toStoredJson` BEFORE redacting and hashing, so the hash covers the JSON the row stores; hashing a raw Date or Decimal writes a row that fails verification for ever. A row is plaintext and outlives an erasure, so it names a changed encrypted field and never holds its value: both writers redact by KEY from the encryption manifests (`redactProtectedValues`), and a value put into a `details` sentence is the call site's to avoid — `docs/epic-b-encryption.md`. A counterparty, a supplier, a file name and an evidence title are kept out the same way (`FREE_TEXT_NAMES`): write `contractRef` / `fileRef` / `evidenceRef` from `@/lib/audit/subject-refs` in `details`, and `resolveAuditSubjects` shows the record's current name when the log is read (#3812). Rows older than 2026-12-22 are cleaned once, in the columns outside the hash only, by `dist/redact-audit-log.mjs` (`docs/runbooks/audit-log-cleanup.md`); the append-only trigger has no exception and must not get one.
 - **Audit verbs: domain verbs are the deliberate majority, not a wart.**
   `AuditEventPayload.action` is a bare `string` with no enum, no registry
   and no guard, so the convention is the only thing holding it. Measured
