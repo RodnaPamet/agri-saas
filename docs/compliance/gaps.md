@@ -13,7 +13,7 @@ left for the lawyer are on #3743. #3703 tracks the recipient count (G-14).
 
 | # | Gap | Kind | Issue |
 |---|---|---|---|
-| G-01 | ~~No record of a DPA with any processor~~ DPAs accepted for Google Cloud, Anthropic, Resend and Sentry (OD38, 2026-12-21). Still open: DPA status for X6–X9, X12–X14 and X18–X21 in `records-of-processing.md`, and the transfer mechanism (Ch. V) for Anthropic | owner action | #3677 |
+| G-01 | ~~No record of a DPA with any processor~~ DPAs accepted for Google Cloud, Anthropic, Resend and Sentry (OD38, 2026-12-21). Still open: DPA status for X6–X9, X12–X14 and X18–X21 and X23 in `records-of-processing.md`, and the transfer mechanism (Ch. V) for Anthropic | owner action | #3677 |
 | G-02 | Privacy notice never mentions direct messages, nor that the operator can read them (OD6 — the ADR says this must be stated plainly) | notice claim | #3673 |
 | G-03 | ~~Privacy notice never mentions AI or Anthropic~~ — the AI section (#3728) names Anthropic, what is sent and the no-training term. Still open: the US transfer mechanism, pending the lawyer | notice claim | #3743 |
 | G-04 | Privacy notice's deletion text omits channel posts, which survive erasure in plaintext, readable by every signed-in user | notice claim | #3673 |

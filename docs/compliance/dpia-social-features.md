@@ -240,7 +240,7 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
 | Recipient | Data in the social scope | Location | Mechanism |
 |---|---|---|---|
 | Anthropic (Messages API; also the assistant, since `AI_BACKEND=claude` in production) | photo-hint images; notice `detail` text; assistant prompts | United States | DPA accepted (OD38), standard terms, not zero retention; SCCs in Anthropic's DPA or DPF certification — **lawyer to confirm which** |
-| Email provider — **Resend** (API key and `smtp.resend.com` both configured, measured 2026-12-21) | Art 17 statements, notification emails, alert counts | **EU region** (owner, OD38) | DPA accepted (OD38) |
+| Email provider — **Resend** (API key and `smtp.resend.com` both configured, measured 2026-12-21) | Art 17 statements, notification emails, alert counts | EU region for SENDING (owner, OD38). **Storage: TO CONFIRM**, reported to be in the USA (X3 in `records-of-processing.md`) | DPA accepted (OD38) |
 | Apple (APNs, Sign in with Apple) | push token, catalogue-copy notification; sign-in identity | United States | **TO CONFIRM** |
 | Browser push services (Google FCM, Mozilla, Apple) | push endpoint + catalogue-copy notification | United States / varies | **TO CONFIRM** |
 | Sentry (server, and the browser since 2026-12-28) | error events, from the server with an opaque user id, no bodies; from the browser with the page address, and page timings for 2 % of visits | **EU (Germany)** — `*.ingest.de.sentry.io` | within EU; DPA accepted (OD38) |
