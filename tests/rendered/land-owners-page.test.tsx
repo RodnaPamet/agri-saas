@@ -59,6 +59,7 @@ const PROPERTIES = [
 /** What the server says merging o2 into another entry would move, or why not. */
 let mergePlan: { data?: unknown; error?: unknown; isValidating?: boolean } = {};
 const swrOptions = jest.fn();
+const reread = jest.fn(() => Promise.resolve());
 
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({
     useTenantSWR: (key: string | null, options?: unknown) => key?.includes('/merge?') ? (swrOptions(key, options), {
@@ -68,7 +69,7 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
             : key === '/arenda/properties' ? { properties: PROPERTIES }
             : key === '/leases/parcel-options' ? { parcels: [] } : undefined,
         isLoading: false,
-        mutate: jest.fn(),
+        mutate: reread,
     }),
 }));
 
@@ -151,7 +152,7 @@ describe('merging a person entered twice (#3765)', () => {
             existing: { numerator: 1, denominator: 2 }, total: { numerator: 3, denominator: 4 },
         }],
         heirs: 0, inherits: 1, payouts: { count: 2, eur: 1234.5, kg: 80 },
-        namesDiffer: false, becomesDeceased: true, droppedDetails: ['phone'],
+        namesDiffer: false, idsUnlike: false, becomesDeceased: true, droppedDetails: ['phone'], planId: 'plan-1',
     };
     const fill = (text: string, params: Record<string, string>) =>
         Object.entries(params).reduce((out, [k, v]) => out.replace(`{${k}}`, v), text);
@@ -169,7 +170,7 @@ describe('merging a person entered twice (#3765)', () => {
     };
     const confirm = () => document.getElementById('land-owner-merge-confirm') as HTMLButtonElement;
 
-    beforeEach(() => { mergePlan = { data: PLAN }; api.apiPost.mockReset().mockResolvedValue({ id: 'o1' }); swrOptions.mockClear(); });
+    beforeEach(() => { mergePlan = { data: PLAN }; api.apiPost.mockReset().mockResolvedValue({ id: 'o1' }); swrOptions.mockClear(); reread.mockClear(); });
 
     it('is offered only to somebody who may write', () => {
         mount(false);
@@ -194,7 +195,17 @@ describe('merging a person entered twice (#3765)', () => {
         expect(api.apiPost).not.toHaveBeenCalled();
 
         await act(async () => { fireEvent.click(confirm()); });
-        expect(api.apiPost).toHaveBeenCalledWith('/api/t/acme/arenda/owners/o2/merge', { intoId: 'o1' });
+        expect(api.apiPost).toHaveBeenCalledWith('/api/t/acme/arenda/owners/o2/merge', { intoId: 'o1', planId: 'plan-1' });
+        expect(document.getElementById('land-owner-merge-form')).toBeNull();
+    });
+
+    it('stays open until the register was read again, so «Дялове» never opens on the old list', async () => {
+        open();
+        let arrived = () => {};
+        reread.mockImplementationOnce(() => new Promise<void>((done) => { arrived = done; }));
+        await act(async () => { fireEvent.click(confirm()); });
+        expect(document.getElementById('land-owner-merge-form')).not.toBeNull();
+        await act(async () => { arrived(); });
         expect(document.getElementById('land-owner-merge-form')).toBeNull();
     });
 
@@ -215,6 +226,8 @@ describe('merging a person entered twice (#3765)', () => {
         open();
         await act(async () => { fireEvent.click(confirm()); });
         expect(screen.getByRole('alert')).toHaveTextContent('not on the register');
+        // The merge may have gone through with its answer lost: the list is read again.
+        expect(reread).toHaveBeenCalled();
         expect(confirm()).toBeEnabled();
     });
 });

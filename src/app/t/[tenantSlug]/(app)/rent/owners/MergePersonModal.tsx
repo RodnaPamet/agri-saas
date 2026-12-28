@@ -31,8 +31,10 @@ interface MergePreview {
     inherits: number;
     payouts: { count: number; eur: number; kg: number };
     namesDiffer: boolean;
+    idsUnlike: boolean;
     becomesDeceased: boolean;
     droppedDetails: Array<'address' | 'phone' | 'notes'>;
+    planId: string;
 }
 
 const part = (p: Part) => `${p.numerator}/${p.denominator}`;
@@ -44,12 +46,13 @@ function describe(o: LandOwnerRow): string {
 }
 
 export function MergePersonModal({
-    person, owners, onClose, onMerged,
+    person, owners, onClose, refresh,
 }: {
     person: LandOwnerRow;
     owners: LandOwnerRow[];
     onClose: () => void;
-    onMerged: () => void;
+    /** Read the register again. */
+    refresh: () => Promise<unknown>;
 }) {
     const t = useTranslations('ag.landOwners');
     const apiUrl = useTenantApiUrl();
@@ -76,12 +79,19 @@ export function MergePersonModal({
         setBusy(true);
         setError(null);
         try {
-            await apiPost(apiUrl(`/arenda/owners/${person.id}/merge`), { intoId });
-            onMerged();
+            await apiPost(apiUrl(`/arenda/owners/${person.id}/merge`), { intoId, planId: ready.planId });
         } catch (e) {
             setError(refusalMessage(e) ?? t('saveFailed'));
+            // Somebody changed the records meanwhile, or the merge went through
+            // and only its answer was lost: show how things stand.
+            await Promise.all([refresh(), plan.mutate()]).catch(() => undefined);
             setBusy(false);
+            return;
         }
+        // Before closing: «Дялове» on the kept entry replaces its whole list,
+        // and opened on the old one it would drop what just moved there.
+        await refresh().catch(() => undefined);
+        onClose();
     };
 
     const sums = ready
@@ -125,6 +135,7 @@ export function MergePersonModal({
                                 </>
                             )}
                             {ready.namesDiffer ? <p className="text-content-warning">{t('mergeNamesDiffer')}</p> : null}
+                            {ready.idsUnlike ? <p className="text-content-warning">{t('mergeIdsUnlike')}</p> : null}
                             {ready.shares.map((s) => (s.existing ? (
                                 <p key={s.propertyId} className="text-content-warning">
                                     {t('mergeOverlap', { id: s.cadastralId, existing: part(s.existing), moving: part(s.moving), total: part(s.total) })}

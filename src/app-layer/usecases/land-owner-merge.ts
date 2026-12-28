@@ -12,20 +12,22 @@
  *   correct first.
  * - A receipt already issued does not change: its number, its sums and the
  *   name on it stay (`OwnerRentPayout.receiptOwnerId`).
+ * - It does what was confirmed or nothing: `planId` names the plan on screen.
  * - Refused when the entries cannot be one person: a different ЕГН or ЕИК in
  *   their text, two different dates of death, or one inheriting from the
  *   other. Refused too when both have heirs recorded and they differ, because
  *   which list is right is not something the figures can say.
  */
+import { createHash } from 'node:crypto';
 import type { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { logEvent } from '../events/audit';
-import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
+import { codedBadRequest, codedConflict, codedNotFound } from '@/lib/errors/types';
 import { add, reduce, type Fraction } from '@/lib/arenda/ideal-shares';
-import { carryDifferentIdentityNumbers } from '@/lib/arenda/identity-numbers';
+import { compareIdentityNumbers } from '@/lib/arenda/identity-numbers';
 import { kg, money } from '@/lib/arenda/rent-season';
-import { MAX_FRACTION_PART } from '../schemas/land-owner.schemas';
+import { MAX_FRACTION_PART, type LandOwnerMergeInput } from '../schemas/land-owner.schemas';
 import { lockLandRegister, nameKey } from './land-owners';
 
 const DETAILS = ['address', 'phone', 'notes'] as const;
@@ -39,21 +41,25 @@ interface FractionView {
 export interface LandOwnerMergePreview {
     /** The shares that move. `existing` is what the kept entry has in the same имот. */
     shares: Array<{ propertyId: string; cadastralId: string; moving: FractionView; existing: FractionView | null; total: FractionView }>;
-    /** Heirs recorded for this entry. */
+    /** Heirs that move. None when the kept entry already has the same ones. */
     heirs: number;
     /** Estates this entry is an heir to. */
     inherits: number;
     payouts: { count: number; eur: number; kg: number };
     /** The two names are not the same name, ignoring case, spacing and punctuation. */
     namesDiffer: boolean;
+    /** One carries an ЕГН and the other an ЕИК. */
+    idsUnlike: boolean;
     /** Only one of the two is recorded as deceased; the kept entry will be. */
     becomesDeceased: boolean;
     /** What this entry says differently and the kept one does not take over. */
     droppedDetails: Detail[];
+    /** Sent back with the merge, which is refused when this is no longer what it would do. */
+    planId: string;
 }
 
 interface MergePlan {
-    preview: LandOwnerMergePreview;
+    preview: Omit<LandOwnerMergePreview, 'planId'>;
     /** What to write on the kept entry: only what it does not have. */
     fill: Partial<Record<Detail, string>> & { deceasedAt?: Date };
     /** The kept entry's own rows that take in the other's part. */
@@ -67,8 +73,13 @@ interface MergePlan {
 type FractionRow = { shareNumerator: number; shareDenominator: number };
 const fractionOf = (row: FractionRow): Fraction => reduce({ n: row.shareNumerator, d: row.shareDenominator });
 const view = (f: Fraction): FractionView => ({ numerator: f.n, denominator: f.d });
-const text = (p: { fullName: string; address: string | null; notes: string | null }) =>
-    [p.fullName, p.address, p.notes].filter(Boolean).join('\n');
+const typed = (p: { fullName: string; address: string | null; phone: string | null; notes: string | null }) => ({
+    text: [p.fullName, p.address, p.notes].filter(Boolean).join('\n'),
+    phone: p.phone ?? '',
+});
+
+/** One hash for one plan. Not of the names or the numbers: only of what would be moved and warned about. */
+const planIdOf = (preview: MergePlan['preview']) => createHash('sha256').update(JSON.stringify(preview)).digest('hex');
 
 /** The sum, as long as it can be written the way a share is typed. */
 function sumOf(a: Fraction, b: Fraction): Fraction {
@@ -96,7 +107,8 @@ async function planMerge(db: PrismaTx, ctx: RequestContext, fromId: string, into
     const into = people.find((p) => p.id === intoId);
     if (!from || !into) throw codedNotFound('LAND_OWNER_NOT_FOUND', 'This person is not on the register.');
 
-    if (carryDifferentIdentityNumbers(text(from), text(into))) {
+    const ids = compareIdentityNumbers(typed(from), typed(into));
+    if (ids === 'differ') {
         throw codedBadRequest(
             'LAND_OWNER_MERGE_ID_DIFFERS',
             'The two records carry a different ЕГН or ЕИК, so they are two different owners. If one number is wrong, correct it first.',
@@ -165,6 +177,7 @@ async function planMerge(db: PrismaTx, ctx: RequestContext, fromId: string, into
                 kg: kg(Number(payouts._sum.amountKg ?? 0)),
             },
             namesDiffer: nameKey(from.fullName) !== nameKey(into.fullName),
+            idsUnlike: ids === 'unlike',
             becomesDeceased: (from.deceasedAt == null) !== (into.deceasedAt == null),
             droppedDetails: DETAILS.filter((k) => from[k] && into[k] && from[k] !== into[k]),
         },
@@ -221,8 +234,9 @@ async function planMerge(db: PrismaTx, ctx: RequestContext, fromId: string, into
             );
         }
         plan.dropHeirIds.push(...moving.map((l) => l.id));
+    } else {
+        plan.preview.heirs = moving.length;
     }
-    plan.preview.heirs = moving.length;
 
     const estates = new Map(links.filter((l) => l.heirId === intoId).map((l) => [l.deceasedId, l] as const));
     for (const l of links.filter((row) => row.heirId === fromId)) {
@@ -248,19 +262,25 @@ export async function previewLandOwnerMerge(
     intoId: string,
 ): Promise<LandOwnerMergePreview> {
     assertCanRead(ctx);
-    return runInTenantContext(ctx, async (db) => (await planMerge(db, ctx, fromId, intoId)).preview);
+    return runInTenantContext(ctx, async (db) => {
+        const { preview } = await planMerge(db, ctx, fromId, intoId);
+        return { ...preview, planId: planIdOf(preview) };
+    });
 }
 
-/** Merge `fromId` into `intoId`; the first leaves the register. */
+/** Merge `fromId` into `intoId`, as shown to whoever confirmed it; the first leaves the register. */
 export async function mergeLandOwners(
     ctx: RequestContext,
     fromId: string,
-    intoId: string,
+    { intoId, planId }: LandOwnerMergeInput,
 ): Promise<{ id: string; shares: number; heirs: number; inherits: number; payouts: number }> {
     assertCanWrite(ctx);
     return runInTenantContext(ctx, async (db) => {
         await lockLandRegister(db, ctx.tenantId);
         const plan = await planMerge(db, ctx, fromId, intoId);
+        if (planIdOf(plan.preview) !== planId) {
+            throw codedConflict('LAND_OWNER_MERGE_CHANGED', 'The records have changed since. Check again what will move.');
+        }
         const { tenantId } = ctx;
 
         for (const { id, total } of plan.shareSums) {

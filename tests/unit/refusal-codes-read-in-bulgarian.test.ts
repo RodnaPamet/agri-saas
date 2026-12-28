@@ -1681,6 +1681,7 @@ describe('#1918 batch 13 — the last fourteen, and the backlog reaches zero', (
 
     // Merging a person entered twice (#3765).
     const BATCH_3765: ReadonlyArray<[code: string, english: string]> = [
+        ['LAND_OWNER_MERGE_CHANGED', 'The records have changed since. Check again what will move.'],
         ['LAND_OWNER_MERGE_SELF', 'Choose another person to merge this one with.'],
         ['LAND_OWNER_MERGE_ID_DIFFERS', 'The two records carry a different ЕГН or ЕИК, so they are two different owners. If one number is wrong, correct it first.'],
         ['LAND_OWNER_MERGE_DEATH_DIFFERS', 'The two records have different dates of death. Correct the wrong one first.'],
@@ -1690,7 +1691,7 @@ describe('#1918 batch 13 — the last fourteen, and the backlog reaches zero', (
     ];
 
     it('ranges over the #3765 batch — the denominator', () => {
-        expect(BATCH_3765.length).toBe(6);
+        expect(BATCH_3765.length).toBe(7);
     });
 
     it.each(BATCH_3765.map(([c, e]) => [c, e] as const))('#3765: %s is replaced with Bulgarian', async (code, english) => {

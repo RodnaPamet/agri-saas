@@ -10,14 +10,22 @@
  */
 import { isValidEik, looksLikeEgn } from '@/lib/bg-identifiers';
 
-function identityNumbers(text: string): Set<string> {
-    const found = new Set<string>();
-    for (const run of text.match(/\d+/g) ?? []) {
-        // A branch's 13 digits begin with its company's own 9.
-        if (isValidEik(run)) found.add(run.slice(0, 9));
-    }
-    // An ЕГН is also typed with a gap: «750101 1234».
-    for (const stretch of text.split(/\p{L}+/u)) {
+/** Named for what it is, a number counts even mistyped: it is still not the other one. */
+const NAMED_EGN = /(?:егн|egn)\D{0,5}((?:\d[\s-]?){9}\d)(?!\d)/giu;
+const NAMED_EIK = /(?:еик|булстат|eik|bulstat)\D{0,5}((?:\d[\s-]?){8}\d)/giu;
+const digitsOf = (v: string) => v.replace(/\D/g, '');
+
+export interface PersonText {
+    /** Name, address and notes. */
+    text: string;
+    /** Searched for an ЕГН only: nine digits of a phone may well pass as an ЕИК. */
+    phone: string;
+}
+
+function egnsIn({ text, phone }: PersonText): Set<string> {
+    const found = new Set([...text.matchAll(NAMED_EGN)].map((m) => digitsOf(m[1])));
+    // Also typed with a gap: «750101 1234».
+    for (const stretch of `${text}\n${phone}`.split(/[\p{L}\n]+/u)) {
         const groups = stretch.match(/\d+/g) ?? [];
         groups.forEach((_, from) => {
             let joined = '';
@@ -28,9 +36,22 @@ function identityNumbers(text: string): Set<string> {
     return found;
 }
 
-/** Both texts carry a number, and no number is in both. */
-export function carryDifferentIdentityNumbers(a: string, b: string): boolean {
-    const mine = identityNumbers(a);
-    const theirs = identityNumbers(b);
-    return mine.size > 0 && theirs.size > 0 && ![...mine].some((n) => theirs.has(n));
+function eiksIn({ text }: PersonText): Set<string> {
+    // A branch's 13 digits begin with its company's own 9.
+    const found = new Set([...text.matchAll(NAMED_EIK)].map((m) => digitsOf(m[1])));
+    for (const run of text.match(/\d+/g) ?? []) if (isValidEik(run)) found.add(run.slice(0, 9));
+    return found;
+}
+
+/**
+ * - `differ`: both carry an ЕГН, or both an ЕИК, and none of that kind is in both.
+ * - `unlike`: one carries only an ЕГН and the other only an ЕИК. That can be a
+ *   sole trader entered both ways, so it is for the farmer to say.
+ */
+export function compareIdentityNumbers(a: PersonText, b: PersonText): 'differ' | 'unlike' | 'fine' {
+    const [egnA, egnB, eikA, eikB] = [egnsIn(a), egnsIn(b), eiksIn(a), eiksIn(b)];
+    const apart = (x: Set<string>, y: Set<string>) => x.size > 0 && y.size > 0 && ![...x].some((n) => y.has(n));
+    if (apart(egnA, egnB) || apart(eikA, eikB)) return 'differ';
+    const comparable = (egnA.size > 0 && egnB.size > 0) || (eikA.size > 0 && eikB.size > 0);
+    return !comparable && egnA.size + eikA.size > 0 && egnB.size + eikB.size > 0 ? 'unlike' : 'fine';
 }

@@ -17,7 +17,7 @@ type Ctx = { params: Promise<{ tenantSlug: string; ownerId: string }> };
 export const GET = withApiErrorHandling(async (req: NextRequest, { params }: Ctx) => {
     const p = await params;
     const ctx = await getTenantCtx(p, req);
-    const { intoId } = LandOwnerMergeSchema.parse({ intoId: req.nextUrl.searchParams.get('into') });
+    const { intoId } = LandOwnerMergeSchema.pick({ intoId: true }).parse({ intoId: req.nextUrl.searchParams.get('into') });
     return jsonResponse(await previewLandOwnerMerge(ctx, p.ownerId, intoId), {
         headers: { 'Cache-Control': 'private, no-store' },
     });
@@ -27,6 +27,6 @@ export const POST = withApiErrorHandling(
     withValidatedBody(LandOwnerMergeSchema, async (req, { params }: Ctx, body) => {
         const p = await params;
         const ctx = await getTenantCtx(p, req);
-        return jsonResponse(await mergeLandOwners(ctx, p.ownerId, body.intoId));
+        return jsonResponse(await mergeLandOwners(ctx, p.ownerId, body));
     }),
 );

@@ -97,10 +97,12 @@ const OwnerMergePreview = z
         inherits: z.number().int().openapi({ description: 'Estates the entry that goes is an heir to.' }),
         payouts: z.object({ count: z.number().int(), eur: z.number(), kg: z.number() }),
         namesDiffer: z.boolean(),
+        idsUnlike: z.boolean().openapi({ description: 'One carries an ЕГН in its text and the other an ЕИК.' }),
         becomesDeceased: z.boolean().openapi({ description: 'Only one of the two has a date of death; the kept entry will have it.' }),
         droppedDetails: z.array(z.enum(['address', 'phone', 'notes'])).openapi({
             description: 'Details the two say differently: the kept entry\'s stay.',
         }),
+        planId: z.string().openapi({ description: 'Send it back with the merge, which is refused when the plan has changed.' }),
     })
     .openapi('LandOwnerMergePreview');
 
@@ -297,6 +299,7 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             400: `INVALID_JSON, INVALID_BODY, ${MERGE_REFUSALS}.`,
             404: 'LAND_OWNER_NOT_FOUND.',
+            409: 'LAND_OWNER_MERGE_CHANGED: read the preview again.',
         }),
         success: {
             status: 200,

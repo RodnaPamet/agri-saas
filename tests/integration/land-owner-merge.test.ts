@@ -16,7 +16,7 @@ import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { makeRequestContext } from '../helpers/make-context';
 import { hashForLookup } from '@/lib/security/encryption';
 import { createLandOwner, listLandOwners, setLandOwnerHeirs, setLandOwnerShares } from '@/app-layer/usecases/land-owners';
-import { mergeLandOwners, previewLandOwnerMerge } from '@/app-layer/usecases/land-owner-merge';
+import { mergeLandOwners as mergeAsShown, previewLandOwnerMerge } from '@/app-layer/usecases/land-owner-merge';
 import { createLandProperty, deleteLandProperty, setLeaseProperties } from '@/app-layer/usecases/land-properties';
 import { getOwnerRentRoll } from '@/app-layer/usecases/land-rent';
 import { deleteRentPayout, getRentPayoutReceipt, listRentPayouts, recordRentPayout } from '@/app-layer/usecases/rent-payouts';
@@ -49,6 +49,9 @@ describeFn('land owner merge — real database', () => {
     let parcelId = '';
     let land = 0;
 
+    /** As the page does it: look, then confirm what was shown. */
+    const mergeLandOwners = async (ctx: typeof A, from: string, into: string) =>
+        mergeAsShown(ctx, from, { intoId: into, planId: (await previewLandOwnerMerge(ctx, from, into)).planId });
     const refusal = (code: string) => expect.objectContaining({ code });
     const person = async (fullName: string, more: Partial<Parameters<typeof createLandOwner>[1]> = {}) =>
         (await createLandOwner(A, { fullName, ...more })).id;
@@ -242,9 +245,26 @@ describeFn('land owner merge — real database', () => {
         await setLandOwnerHeirs(A, b, { heirs: [half(y), half(x)] });
         await setLandOwnerHeirs(A, c, { heirs: [half(x)] });
         await expect(mergeLandOwners(A, a, c)).rejects.toEqual(refusal('LAND_OWNER_MERGE_HEIRS_DIFFER'));
+        // Nothing to move: the kept entry has them already.
+        expect((await previewLandOwnerMerge(A, a, b)).heirs).toBe(0);
         await mergeLandOwners(A, a, b);
         expect((await inRegister(b))?.heirs).toHaveLength(2);
         expect(await globalPrisma.landOwnerHeir.count({ where: { deceasedId: { in: [a, b] } } })).toBe(2);
+    });
+
+    it('does what was confirmed or nothing, when the records change meanwhile', async () => {
+        const p = await property();
+        const [from, into] = [await person('Синт Междувременно'), await person('Синт Междувременно')];
+        await share(from, [p, 1, 4]);
+        const shown = await previewLandOwnerMerge(A, from, into);
+        await share(into, [p, 1, 4]);
+        await expect(mergeAsShown(A, from, { intoId: into, planId: shown.planId })).rejects.toEqual(refusal('LAND_OWNER_MERGE_CHANGED'));
+        expect((await inRegister(from))?.shares).toHaveLength(1);
+        const again = await previewLandOwnerMerge(A, from, into);
+        await pay(from, { amountEur: 5 });
+        await expect(mergeAsShown(A, from, { intoId: into, planId: again.planId })).rejects.toEqual(refusal('LAND_OWNER_MERGE_CHANGED'));
+        await mergeLandOwners(A, from, into);
+        expect((await rentOf(into))).toMatchObject({ rentEur: 50, paidEur: 5 });
     });
 
     it('refuses two entries that cannot be one person, and changes nothing', async () => {
@@ -254,6 +274,8 @@ describeFn('land owner merge — real database', () => {
         await expect(previewLandOwnerMerge(A, firmA, firmB)).rejects.toEqual(refusal('LAND_OWNER_MERGE_ID_DIFFERS'));
         await expect(mergeLandOwners(A, firmA, firmB)).rejects.toEqual(refusal('LAND_OWNER_MERGE_ID_DIFFERS'));
         expect(await inRegister(firmA)).toBeDefined();
+        const trader = await person('Синт ЕООД', { phone: '7501010010' });
+        expect((await previewLandOwnerMerge(A, firmA, trader)).idsUnlike).toBe(true);
         // Control: the same number is no obstacle.
         await expect(previewLandOwnerMerge(A, firmA, sameFirm)).resolves.toBeDefined();
 
@@ -294,14 +316,21 @@ describeFn('land owner merge — real database', () => {
         const p = await property();
         const [from, into] = [await person('Синт Заедно'), await person('Синт Заедно')];
         await share(from, [p, 1, 2]);
+        const { planId } = await previewLandOwnerMerge(A, from, into);
         const results = await Promise.allSettled([
-            pay(from, { amountEur: 1 }), mergeLandOwners(A, from, into), pay(from, { amountEur: 2 }), pay(from, { amountEur: 3 }),
+            pay(from, { amountEur: 1 }), mergeAsShown(A, from, { intoId: into, planId }), pay(from, { amountEur: 2 }), pay(from, { amountEur: 3 }),
         ]);
-        expect(results[1].status).toBe('fulfilled');
-        expect(await globalPrisma.ownerRentPayout.count({ where: { ownerId: from } })).toBe(0);
+        // Whichever went first, every payout is on the entry in the register:
+        // the merge took none by surprise, or it was refused and all are here.
+        const merged = results[1].status === 'fulfilled';
+        const [here, there] = merged ? [into, from] : [from, into];
         const recorded = results.filter((r, i) => i !== 1 && r.status === 'fulfilled').length;
-        expect(await globalPrisma.ownerRentPayout.count({ where: { ownerId: into } })).toBe(recorded);
-        for (const r of results) if (r.status === 'rejected') expect(r.reason).toEqual(refusal('LAND_OWNER_NOT_FOUND'));
+        expect(await globalPrisma.ownerRentPayout.count({ where: { ownerId: here } })).toBe(recorded);
+        expect(await globalPrisma.ownerRentPayout.count({ where: { ownerId: there } })).toBe(0);
+        expect(await inRegister(here)).toBeDefined();
+        for (const [i, r] of results.entries()) {
+            if (r.status === 'rejected') expect(r.reason).toEqual(refusal(i === 1 ? 'LAND_OWNER_MERGE_CHANGED' : 'LAND_OWNER_NOT_FOUND'));
+        }
     });
 
     it('records the merge by id, with no name in it', async () => {
@@ -317,8 +346,8 @@ describeFn('land owner merge — real database', () => {
     it('is for who may write, on their own farm', async () => {
         const [from, into] = [await person('Синт Чужд'), await person('Синт Чужд')];
         const reader = makeRequestContext('READER', { tenantId: TENANT_A, userId: USER_ID });
-        await expect(mergeLandOwners(reader, from, into)).rejects.toMatchObject({ status: 403 });
-        await expect(mergeLandOwners(B, from, into)).rejects.toEqual(refusal('LAND_OWNER_NOT_FOUND'));
+        await expect(mergeAsShown(reader, from, { intoId: into, planId: 'x' })).rejects.toMatchObject({ status: 403 });
+        await expect(mergeAsShown(B, from, { intoId: into, planId: 'x' })).rejects.toEqual(refusal('LAND_OWNER_NOT_FOUND'));
         await expect(previewLandOwnerMerge(B, from, into)).rejects.toEqual(refusal('LAND_OWNER_NOT_FOUND'));
         const abroad = (await createLandOwner(B, { fullName: 'Синт Чужд' })).id;
         await expect(mergeLandOwners(A, from, abroad)).rejects.toEqual(refusal('LAND_OWNER_NOT_FOUND'));

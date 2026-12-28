@@ -26,8 +26,11 @@ are refused for the same reasons.
   register each time, so a moved payout remembers the old entry
   (`receiptOwnerId`, set once: a second merge does not overwrite it).
 - **The register has no ЕГН or ЕИК field** (owner 2026-10-24, 2026-12-20). What
-  can be compared is a number typed into the name, address or notes; two texts
-  with different valid numbers are refused.
+  can be compared is a number typed into free text: ЕГН with ЕГН and ЕИК with
+  ЕИК. Different ones are refused. An ЕГН on one and an ЕИК on the other may be
+  a sole trader entered both ways, so that is a warning.
+- **What is confirmed is what happens.** The merge sends back the plan's id and
+  is refused when the records have changed since.
 - **Different names are a warning, not a refusal**: a misspelt name is a common
   reason for the second entry. Two dates of death, one inheriting from the
   other, and two different lists of heirs are refused.

@@ -38,6 +38,8 @@ export const LandOwnerHeirsSchema = z.object({
 export const LandOwnerMergeSchema = z.object({
     /** The entry that is kept. The one in the path is merged into it. */
     intoId: z.string().min(1).max(64),
+    /** From the preview: what was shown is what is confirmed. */
+    planId: z.string().min(1).max(64),
 });
 
 export type LandOwnerMergeInput = z.infer<typeof LandOwnerMergeSchema>;

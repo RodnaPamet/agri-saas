@@ -20053,6 +20053,10 @@ exports[`API contract — per-schema snapshots schema: LandOwnerMergePreview 1`]
     "namesDiffer": {
       "type": "boolean"
     },
+    "idsUnlike": {
+      "type": "boolean",
+      "description": "One carries an ЕГН in its text and the other an ЕИК."
+    },
     "becomesDeceased": {
       "type": "boolean",
       "description": "Only one of the two has a date of death; the kept entry will have it."
@@ -20068,6 +20072,10 @@ exports[`API contract — per-schema snapshots schema: LandOwnerMergePreview 1`]
         ]
       },
       "description": "Details the two say differently: the kept entry's stay."
+    },
+    "planId": {
+      "type": "string",
+      "description": "Send it back with the merge, which is refused when the plan has changed."
     }
   },
   "required": [
@@ -20076,8 +20084,10 @@ exports[`API contract — per-schema snapshots schema: LandOwnerMergePreview 1`]
     "inherits",
     "payouts",
     "namesDiffer",
+    "idsUnlike",
     "becomesDeceased",
-    "droppedDetails"
+    "droppedDetails",
+    "planId"
   ]
 }"
 `;

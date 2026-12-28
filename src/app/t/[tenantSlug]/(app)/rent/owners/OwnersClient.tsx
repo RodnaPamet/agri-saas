@@ -217,7 +217,7 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
                     person={merging}
                     owners={visible}
                     onClose={() => setMerging(null)}
-                    onMerged={() => { setMerging(null); setError(null); void ownersQ.mutate(); void propertiesQ.mutate(); }}
+                    refresh={() => { setError(null); return Promise.all([ownersQ.mutate(), propertiesQ.mutate()]); }}
                 />
             ) : null}
             {sharesFor ? (
