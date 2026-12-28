@@ -11,9 +11,12 @@ jest.mock('next/navigation', () => ({
     useSearchParams: () => new URLSearchParams(),
 }));
 
+import { PwaIntegration } from '@/components/pwa/PwaIntegration';
 import { WhatsNewSheet } from '@/components/pwa/WhatsNewSheet';
 import { WHATS_NEW_ENTRIES, whatsNewStorageKey } from '@/lib/pwa/whats-new';
 import { restoreViewport, setViewport } from './viewport';
+
+jest.mock('@/components/pwa/AppBadgeSync', () => ({ AppBadgeSync: () => null }));
 
 const LATEST = WHATS_NEW_ENTRIES[0];
 
@@ -54,4 +57,17 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         await act(async () => {});
         expect(screen.queryByText(LATEST.en[0])).not.toBeInTheDocument();
     });
+});
+
+it('is not shown to a machine operator, whose screens it is not about, nor counted as seen', async () => {
+    setViewport('mobile');
+    window.localStorage.setItem(whatsNewStorageKey('u1'), '2000-01-01');
+    const { unmount } = render(<PwaIntegration userId="u1" operator />);
+    await act(async () => {});
+    expect(screen.queryByText(LATEST.en[0])).not.toBeInTheDocument();
+    expect(window.localStorage.getItem(whatsNewStorageKey('u1'))).toBe('2000-01-01');
+    unmount();
+    // Control: the same person with another role.
+    render(<PwaIntegration userId="u1" operator={false} />);
+    expect(await screen.findByText(LATEST.en[0])).toBeInTheDocument();
 });

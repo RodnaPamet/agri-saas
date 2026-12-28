@@ -13,11 +13,15 @@ import { WhatsNewSheet } from './WhatsNewSheet';
  * switching the flag off removes both on the next navigation, and
  * `<AppBadgeSync>`'s unmount clears the icon.
  */
-export function PwaIntegration({ userId }: { userId: string }) {
+export function PwaIntegration({ userId, operator }: {
+    userId: string;
+    /** A machine operator opens none of the screens «Какво ново» is about. */
+    operator: boolean;
+}) {
     return (
         <>
             <AppBadgeSync />
-            <WhatsNewSheet userId={userId} />
+            {operator ? null : <WhatsNewSheet userId={userId} />}
         </>
     );
 }

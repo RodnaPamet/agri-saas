@@ -133,7 +133,8 @@ request or in one just after it: today's date as `id`, the same lines in `bg`
 and `en`, short, in the words the screens use. Without a new entry nobody is
 shown anything. It is shown only while `pwa.app-integration` is on for the
 person. Somebody who has already opened Agrent on that device sees, once, every
-entry added since; on a first visit from a device nothing is shown.
+entry added since; on a first visit from a device nothing is shown. A
+«Механизатор» is never shown it: they cannot open the screens it is about.
 
 Write only what is on for everybody. A feature behind a flag waits until
 `api GET /api/admin/feature-flags` shows its row `enabled: true, cohorts: []`.
