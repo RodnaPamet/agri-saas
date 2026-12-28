@@ -48,6 +48,8 @@ export interface OutgoingMessage {
     /** Who wrote it. It is never sent for anybody else. */
     readonly userId: string;
     readonly conversationId: string;
+    /** Where its form sends it. */
+    readonly url: string;
     /** Who it is to, for the list of conversations. */
     readonly to: string;
     readonly body: string;
@@ -191,7 +193,7 @@ const UNWORDED = new Set(['UNKNOWN', 'UNAUTHORIZED', 'FORBIDDEN', 'NOT_FOUND', '
 async function attempt(m: OutgoingMessage): Promise<Attempt> {
     try {
         const sent = await apiPost<{ messageId?: string }>(
-            `/api/social/conversations/${encodeURIComponent(m.conversationId)}/messages`,
+            m.url,
             {
                 body: m.body,
                 idempotencyKey: m.key,

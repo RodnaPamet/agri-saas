@@ -617,6 +617,7 @@ export function DmConversationClient({
                     key,
                     userId: myUserId,
                     conversationId,
+                    url: `${path}/messages`,
                     to: theirName,
                     body,
                     // The server makes the card, and one it cannot make does
@@ -648,7 +649,7 @@ export function DmConversationClient({
                 setSending(false);
             }
         },
-        [conversationId, myUserId, theirName, mutate, replyingTo, tenantSlug, refusedText, clearPhoto],
+        [conversationId, path, myUserId, theirName, mutate, replyingTo, tenantSlug, refusedText, clearPhoto],
     );
 
     const respond = React.useCallback(
