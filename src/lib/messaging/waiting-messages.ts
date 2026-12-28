@@ -88,7 +88,12 @@ type Attempt =
     | { kind: 'sent'; messageId: string | null }
     | { kind: 'offline' }
     | { kind: 'unclear' }
-    | { kind: 'refused'; refusal: SendRefusal };
+    | {
+        kind: 'refused';
+        refusal: SendRefusal;
+        /** The conversation is refused too, so the screen with the box is about to go. */
+        closed?: boolean;
+    };
 
 const NOTHING: readonly WaitingMessage[] = [];
 let entries: readonly Entry[] = [];
@@ -213,6 +218,9 @@ async function attempt(m: OutgoingMessage): Promise<Attempt> {
         if (err.status === 429) return { kind: 'refused', refusal: { kind: 'tooMany' } };
         return {
             kind: 'refused',
+            // Blocked, declined, suspended or signed out: the page's next
+            // read gets the same answer and takes the box off the screen.
+            closed: [401, 403, 404].includes(err.status),
             refusal: { kind: 'refused', message: UNWORDED.has(err.code) ? null : err.message },
         };
     }
@@ -321,9 +329,9 @@ async function drain(): Promise<void> {
  * Send what the person has just written, or keep it.
  *
  * `kept` means the message is in the list now, so the box may be emptied.
- * `refused` means the server said no and the words are still the caller's;
- * when the screen they were on is gone (`stillHere` is false), they are kept
- * in the list instead, marked as not sent.
+ * `refused` means the server said no and the words are still the caller's.
+ * When the screen they were on is gone (`stillHere` is false) or about to be
+ * (`closed`), they are kept in the list instead, marked as not sent.
  */
 export async function sendOrKeep(
     message: OutgoingMessage,
@@ -364,9 +372,12 @@ export async function sendOrKeep(
         return { kind: 'sent' };
     }
     if (result.kind === 'refused') {
-        if (stillHere()) remove(message.key);
-        else handBack(entry, result.refusal);
-        return result;
+        if (stillHere() && !result.closed) {
+            remove(message.key);
+            return result;
+        }
+        handBack(entry, result.refusal);
+        return { kind: 'kept' };
     }
     settle(message.key, result);
     void drain();

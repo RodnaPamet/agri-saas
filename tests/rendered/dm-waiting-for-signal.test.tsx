@@ -60,6 +60,7 @@ jest.mock('@/lib/pwa/web-push-device', () => ({ unsubscribeWebPush: async () => 
 
 import { DmConversationClient } from '@/app/t/[tenantSlug]/(app)/exchange/threads/dm/[conversationId]/DmConversationClient';
 import { ThreadsClient } from '@/app/t/[tenantSlug]/(app)/exchange/threads/ThreadsClient';
+import { ApiClientError } from '@/lib/api-client';
 import { purgeDeviceCaches, signOutAndPurge } from '@/lib/auth/sign-out';
 import { dropWaitingMessages, waitingMessages } from '@/lib/messaging/waiting-messages';
 
@@ -385,10 +386,9 @@ describe('order and one key', () => {
 
 describe('a refusal is not «no signal»', () => {
     it.each<[string, Answer, string]>([
-        ['blocked or declined', { status: 404, code: 'CONVERSATION_NOT_FOUND', message: 'Този разговор не беше намерен.' }, 'Този разговор не беше намерен.'],
-        ['suspended', { status: 403, code: 'ACCOUNT_SUSPENDED', message: 'Профилът Ви е спрян.' }, 'Профилът Ви е спрян.'],
         ['too many messages', { status: 429, code: 'RATE_LIMITED', message: 'Too many requests' }, 'Изпратихте много съобщения за кратко време. Опитайте отново по-късно.'],
-        ['signed out', { status: 401, code: 'UNAUTHORIZED', message: 'Unauthorized' }, 'Изпращането не бе успешно. Опитайте отново.'],
+        ['a second message in a request', { status: 400, code: 'DM_REQUEST_AWAITING_REPLY', message: 'Можете да изпратите едно съобщение.' }, 'Можете да изпратите едно съобщение.'],
+        ['no reason given', { status: 400 }, 'Изпращането не бе успешно. Опитайте отново.'],
     ])('%s: the words stay in the box, with the reason, and nothing is tried again', async (_name, answer, said) => {
         open();
         net.answers = [answer];
@@ -399,6 +399,22 @@ describe('a refusal is not «no signal»', () => {
         await wait(600_000);
         expect(net.posts).toHaveLength(1);
         expect(asks()).toBe(false);
+    });
+
+    it.each<[string, Answer, string]>([
+        ['blocked or declined', { status: 404, code: 'CONVERSATION_NOT_FOUND', message: 'Този разговор не беше намерен.' }, 'Съобщението не е изпратено. Този разговор не беше намерен.'],
+        ['suspended', { status: 403, code: 'ACCOUNT_SUSPENDED', message: 'Профилът Ви е спрян.' }, 'Съобщението не е изпратено. Профилът Ви е спрян.'],
+        ['signed out', { status: 401, code: 'UNAUTHORIZED', message: 'Unauthorized' }, 'Съобщението не е изпратено.'],
+    ])('%s: the words outlive the box, which the next reading of the conversation takes away', async (_name, answer, said) => {
+        const { poll } = open();
+        net.answers = [answer];
+        await write('Имам 20 тона');
+        loadError = new ApiClientError('x', 'X', (answer as { status: number }).status);
+        poll();
+        expect(screen.queryByRole('textbox')).toBeNull();
+        expect(within(rowOf('Имам 20 тона')).getByRole('status').textContent).toBe(said);
+        await wait(600_000);
+        expect(net.posts).toHaveLength(1);
     });
 
     it('of a message that waited gives it back with the reason, and the ones behind it', async () => {
