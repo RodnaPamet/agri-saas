@@ -31,7 +31,6 @@ playwright.config.*
 
 # Documentation
 docs/
-README.md
 ARCHITECTURE.md
 
 # Environment files (secrets — never bake into image)
