@@ -55,3 +55,12 @@ it('is silent when nothing stands in the way, and asks nothing without a field o
     rerender(<WaitingPeriodNotice parcelIds={['p1']} on={null} />);
     expect(asked).toHaveBeenLastCalledWith(null);
 });
+
+it('a missing period beside a known one: the title gives no day as allowed (#4060)', () => {
+    answer = { ...NOTHING, waiting: [SPRAY], unknown: [{ ...SPRAY, product: 'Препарат Б', periodDays: null, harvestFrom: null }] };
+    const { container } = render(<WaitingPeriodNotice parcelIds={['p1']} on={new Date('2026-06-10T09:00:00Z')} />);
+    const text = container.textContent!;
+    expect(text).toMatch(/Не по-рано от 22\.06\.2026, а за друго пръскане няма записан срок|Not before .*another spraying has no period recorded/);
+    expect(text).not.toMatch(/Прибиране от|може да се прибира|Harvest from|harvest from/);
+    expect(text).toContain('Препарат Б');
+});

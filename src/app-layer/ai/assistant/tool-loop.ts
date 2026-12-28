@@ -39,6 +39,7 @@ import { boundByRules } from '../safety/rule-bound-answer';
 import { farmToday } from '@/lib/calendar-day-key';
 import { endingEvent } from './endings';
 import type { HarvestAnswer } from './waiting';
+import type { FieldConclusion } from '@/lib/rules/field-conclusions';
 import { mergeLinks, type AssistantLink } from './links';
 import type { AssistantProposal, PreparedProposal } from './propose';
 import type { ScreenTarget } from './open-screen';
@@ -355,7 +356,7 @@ export async function runToolLoop(
             const outcome = outcomes[i] as (typeof outcomes)[number];
             if (outcome.truncated) truncatedAny = true;
             if (outcome.ok) answeredReads.push(call);
-            if (outcome.ok && call.name === 'harvest_waiting_period') {
+            if (outcome.ok && (call.name === 'harvest_waiting_period' || call.name === 'field_conclusions')) {
                 const answer = harvestAnswerOf(outcome.content);
                 if (answer) harvestAnswers.push(answer);
             }
@@ -534,8 +535,23 @@ function alreadyPrepared(
 /** The rule's own answer back from what the model was sent. Null when it was cut. */
 function harvestAnswerOf(content: string): HarvestAnswer | null {
     try {
-        const answer = JSON.parse(content) as Partial<HarvestAnswer> | null;
-        return answer && typeof answer.answer === 'string' ? (answer as HarvestAnswer) : null;
+        const answer = JSON.parse(content) as (Partial<HarvestAnswer> & { conclusions?: readonly FieldConclusion[] }) | null;
+        if (!answer || typeof answer.answer !== 'string') return null;
+        if (answer.conclusions === undefined) return answer as HarvestAnswer;
+        // What follows for a field says the same of its harvest, in its own words.
+        const held = answer.conclusions.find((one) => one.code === 'HARVEST_WAITS') ?? answer.conclusions.find((one) => one.code === 'PERIOD_NOT_RECORDED');
+        const sprays = (held?.because ?? []).flatMap((reason) => (reason.kind === 'SPRAY' ? [{ product: reason.product, sprayedOn: reason.day, periodDays: reason.periodDays }] : []));
+        const missing = sprays.filter((spray) => spray.periodDays === null);
+        const waits = held?.code === 'HARVEST_WAITS' ? held : null;
+        return {
+            answer: waits ? 'WAIT' : held ? 'UNKNOWN' : 'NOTHING_RECORDED',
+            day: answer.day,
+            fields: answer.fields,
+            harvestFrom: waits && !waits.periodUnknown ? waits.from : null,
+            ...(waits?.periodUnknown ? { notBefore: waits.from } : {}),
+            because: sprays.filter((spray) => spray.periodDays !== null),
+            ...(missing.length > 0 ? { periodNotRecorded: missing } : {}),
+        };
     } catch {
         return null;
     }

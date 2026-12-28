@@ -41,4 +41,13 @@ export const FIELD_RULES: readonly Rule[] = [
         then: { is: 'holds', of: [v('into'), v('spray'), v('from')] },
         when: [{ is: 'holds', of: [v('lot'), v('spray'), v('from')] }, { is: 'blended', of: [v('lot'), v('into')] }],
     },
+    // The same of grain nobody can say it of: a spray with no period recorded.
+    {
+        then: { is: 'mayHold', of: [v('lot'), v('spray'), v('lot')] },
+        when: [{ is: 'harvested', of: [v('lot'), v('parcel'), v('day')] }, { is: 'unsure', of: [v('parcel'), v('day'), v('spray')] }],
+    },
+    {
+        then: { is: 'mayHold', of: [v('into'), v('spray'), v('from')] },
+        when: [{ is: 'mayHold', of: [v('lot'), v('spray'), v('from')] }, { is: 'blended', of: [v('lot'), v('into')] }],
+    },
 ];

@@ -166,7 +166,7 @@ describeFn('a harvest inside a waiting period', () => {
         const first = await blend([[early.lotId, 10], [fine.lotId, 10]]);
         const second = await blend([[first, 5], [fine.lotId, 5]]);
 
-        const said = [{ lotId: early.lotId, parcel: `E1-${TAG}`, harvestedOn: '2026-07-10', from: '2026-07-22', because: [expect.objectContaining({ product: poison.name, day: '2026-07-01', periodDays: 21 })] }];
+        const said = [{ lotId: early.lotId, parcel: `E1-${TAG}`, harvestedOn: '2026-07-10', from: '2026-07-22', periodUnknown: false, because: [expect.objectContaining({ product: poison.name, day: '2026-07-01', periodDays: 21 })] }];
         for (const lot of [early.lotId, first, second]) expect((await trace(farm, lot)).earlyHarvests).toEqual(said);
         expect((await trace(farm, fine.lotId)).earlyHarvests).toEqual([]);
         expect((await trace(farm, second)).earlyHarvestsTruncated).toBe(false);

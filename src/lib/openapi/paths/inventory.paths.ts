@@ -681,7 +681,7 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
                     earlyHarvests: z
                         .array(
                             z.object({
-                                lotId: z.string(), parcel: z.string(), harvestedOn: z.string(), from: z.string(),
+                                lotId: z.string(), parcel: z.string(), harvestedOn: z.string(), from: z.string(), periodUnknown: z.boolean(),
                                 because: z.array(z.object({
                                     kind: z.literal('SPRAY'), entryId: z.string().nullable(), product: z.string(), day: z.string(),
                                     periodDays: z.number().int().nullable(), parcels: z.array(z.string()),
@@ -691,7 +691,22 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
                         .optional()
                         .openapi({
                             description:
-                                'Harvests in the traced lot, its own or blended into it however far, made before a recorded spray’s waiting period (карантинен срок) had ended: `from` is the first day it might have been. `because` names the sprays. A harvest with no field, and a spray with no period, are not judged. Not asked of a seed the lot was grown from. Absent from servers that predate it, which a client must read as UNKNOWN.',
+                                'Harvests in the traced lot, its own or blended into it however far, made before a recorded spray’s waiting period (карантинен срок) had ended: `from` is the earliest it might have been. `periodUnknown: true`: another spray before it has no period recorded, so `from` is a «not before». `because` names the sprays. A harvest with no field is not judged. Not asked of a seed the lot was grown from. Absent from servers that predate it, which a client must read as UNKNOWN.',
+                        }),
+                    unclearHarvests: z
+                        .array(
+                            z.object({
+                                lotId: z.string(), parcel: z.string(), harvestedOn: z.string(),
+                                because: z.array(z.object({
+                                    kind: z.literal('SPRAY'), entryId: z.string().nullable(), product: z.string(), day: z.string(),
+                                    periodDays: z.number().int().nullable(), parcels: z.array(z.string()),
+                                })),
+                            }),
+                        )
+                        .optional()
+                        .openapi({
+                            description:
+                                'Harvests in the traced lot after a spray with no waiting period recorded, and with no known one broken: nobody can say that they were late enough. Say so; never that they are fine. Absent from servers that predate it.',
                         }),
                     earlyHarvestsTruncated: z.boolean().optional().openapi({ description: '`true` when not all of it was worked out.' }),
                 })

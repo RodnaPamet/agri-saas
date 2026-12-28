@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 
 import { InlineNotice } from '@/components/ui/inline-notice';
-import type { WaitingPeriods, WaitingSpray } from '@/lib/agriculture/waiting-period';
+import { earliestOf, type WaitingPeriods, type WaitingSpray } from '@/lib/agriculture/waiting-period';
 import { dayKeyInTz, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
@@ -32,6 +32,7 @@ export function WaitingPeriodNotice({ parcelIds = [], locationIds = [], on }: {
     );
     if (!data || data.waiting.length + data.unknown.length === 0) return null;
 
+    const earliest = earliestOf(data.waiting);
     const line = (spray: WaitingSpray) => {
         const words = { product: spray.product, sprayedOn: formatDate(spray.sprayedOn), parcels: spray.parcels.map((p) => p.name).join(', ') };
         return (
@@ -45,7 +46,7 @@ export function WaitingPeriodNotice({ parcelIds = [], locationIds = [], on }: {
     return (
         <InlineNotice
             variant="warning"
-            title={data.harvestFrom ? t('title', { from: formatDate(data.harvestFrom) }) : t('titleUnknown')}
+            title={earliest === null ? t('titleUnknown') : t(data.unknown.length > 0 ? 'titleNotBefore' : 'title', { from: formatDate(earliest) })}
             data-testid="waiting-period-notice"
         >
             <ul className="space-y-tight">
