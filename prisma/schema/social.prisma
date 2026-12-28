@@ -690,6 +690,11 @@ model Conversation {
   /// stamping it would silently let a stranger send without limit.
   lastMessageAt DateTime?
 
+  /// ACCEPTED because the opener's farm is verified (OD13, #3859), not because
+  /// the other person said yes. While they have written nothing, the opener is
+  /// shown no «Видяно».
+  openedDirectly Boolean @default(false)
+
   participants ConversationParticipant[]
   messages     DirectMessage[]
 

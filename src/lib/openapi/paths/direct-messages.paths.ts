@@ -90,7 +90,7 @@ const MessageIdParam = z.object({
 const OpenedSchema = z.object({
     conversationId: z.string(),
     state: z.enum(['REQUEST', 'ACCEPTED', 'DECLINED']).openapi({
-        description: 'A conversation with a stranger starts as REQUEST, which admits exactly ONE message until the other person accepts. An existing conversation is returned with whatever state it already had, so a client must read this rather than assume REQUEST.',
+        description: 'A conversation with a stranger starts as REQUEST, which admits exactly ONE message until the other person accepts. It starts as ACCEPTED when `tenantSlug` names a VERIFIED farm the caller is an active member of: then there is nothing to accept. An existing conversation is returned with whatever state it already had, so a client must read this rather than assume REQUEST.',
     }),
 });
 
@@ -194,7 +194,7 @@ const ConversationSchema = z.object({
         }),
         readAt: z.string().datetime({ offset: true }).openapi({ description: 'When they saw it, by the server\'s clock.' }),
     }).nullable().openapi({
-        description: 'Show «Видяно 14:32» under that ONE message; everything the caller sent before it has been seen too. NULL never says why: nothing seen yet, either person has receipts off, a block either way, or a request not accepted. Do not guess a reason. It is recorded when a message is seen for the first time, so it never tells when somebody was last online.',
+        description: 'Show «Видяно 14:32» under that ONE message; everything the caller sent before it has been seen too. NULL never says why: nothing seen yet, either person has receipts off, a block either way, a request not accepted, or a conversation a member of a verified farm opened directly that the other person has not written in yet. Do not guess a reason. It is recorded when a message is seen for the first time, so it never tells when somebody was last online.',
     }),
     messages: z.array(MessageSchema).openapi({
         description: 'ONE PAGE, oldest-first within the page even though the page returned first is the NEWEST — a client renders upward from the bottom. Capped at 100 (#2820); the first version of this endpoint returned every message and decrypted every one of them.',
@@ -265,7 +265,7 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         operationId: 'openDirectConversation',
         summary: 'Open a direct conversation with a farm',
         description:
-            'Resolves a farm HANDLE to the person who should receive the message — that farm\'s active owner — and returns the conversation, creating it if there is none. Idempotent: pressing it twice returns the same conversation, which is also what makes a REQUEST unrepeatable, since there is no second thread to open. Limited to 5 per hour per caller: the abusable act in a DM system is opening threads with people who never asked, and the default 60/min mutation tier does not bound that.',
+            'Resolves a farm HANDLE to the person who should receive the message — that farm\'s active owner — and returns the conversation, creating it if there is none. Idempotent: pressing it twice returns the same conversation, which is also what makes a REQUEST unrepeatable, since there is no second thread to open. A member of a verified farm who sends `tenantSlug` writes directly, and pressing it again on their own unanswered request turns it into a direct conversation. Limited to 5 per hour per caller: the abusable act in a DM system is opening threads with people who never asked, and the default 60/min mutation tier does not bound that.',
         tags: TAGS,
         body: OpenConversationSchema,
         extraResponses: codedErrorResponses({

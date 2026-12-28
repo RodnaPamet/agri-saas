@@ -2115,7 +2115,8 @@ export const OpenConversationSchema = z.object({
      * absent value records nothing rather than guessing. Checked server-side
      * against an ACTIVE membership, refused otherwise with
      * `NOT_A_MEMBER_OF_THAT_FARM`. Recorded ONCE per conversation: a later
-     * value never replaces it.
+     * value never replaces it. When that farm is VERIFIED the conversation
+     * needs no acceptance (OD13); without this field it always does.
      */
     tenantSlug: z.string().min(1).max(100).optional(),
 }).strip().openapi('OpenConversation', {

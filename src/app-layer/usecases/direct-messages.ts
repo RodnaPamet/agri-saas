@@ -93,6 +93,8 @@ import { translateFor } from '@/lib/i18n/server-messages';
 import { logger } from '@/lib/observability/logger';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 
+import { isFarmVerifiedById } from '@/lib/farm-identity/verification-status';
+
 import { personBlockExists, amIBlockedByAnyOf } from './person-blocks';
 import { fetchLinkCard } from './direct-message-link-cards';
 import {
@@ -529,7 +531,7 @@ async function readReceiptFor(me: string, conversationId: string): Promise<ReadR
     const conversation = await prisma.conversation.findUnique({
         where: { id: conversationId },
         select: {
-            state: true,
+            state: true, openedDirectly: true, initiatedByUserId: true,
             participants: { select: { userId: true, receiptThroughAt: true, receiptAt: true } },
         },
     });
@@ -537,6 +539,15 @@ async function readReceiptFor(me: string, conversationId: string): Promise<ReadR
     if (!conversation || !theirs?.receiptThroughAt || !theirs.receiptAt) return null;
     const members = conversation.participants.map((p) => p.userId);
     if (!(await receiptsShared(conversation.state, me, members))) return null;
+    // Written to directly (OD13), they never agreed to this conversation. It
+    // tells its opener nothing until they have answered, as a request would not.
+    if (conversation.openedDirectly && conversation.initiatedByUserId === me) {
+        const answered = await prisma.directMessage.findFirst({
+            where: { conversationId, senderUserId: theirs.userId },
+            select: { id: true },
+        });
+        if (!answered) return null;
+    }
 
     const seen = await prisma.directMessage.findFirst({
         where: {
@@ -757,6 +768,11 @@ export async function recordActingFarmOnce(
  * existing-conversation lookup is what makes a REQUEST unrepeatable — a
  * stranger cannot escape the one-message rule by opening a second thread,
  * because there is no second thread to open.
+ *
+ * OD13 (#3859): a member of a VERIFIED farm, speaking as it, asks nobody. The
+ * conversation simply starts ACCEPTED, so neither the send path nor
+ * `direct_message_insert` has a second rule to keep in step. Blocks and the
+ * hourly limit are asked before any of this and apply to everybody.
  */
 export async function openConversationFromHandle(
     ctx: UserContext,
@@ -789,6 +805,8 @@ export async function openConversationFromHandle(
     // After the block check, so a blocked caller learns nothing new from a
     // membership refusal; before the transaction, for #1191.
     const openerFarmId = await resolveActingFarmId(ctx.userId, tenantSlug);
+    // Read here, outside the transaction, for #1191.
+    const direct = openerFarmId !== null && (await isFarmVerifiedById(openerFarmId));
 
     return prisma.$transaction(async (tx) => {
         // SERIALISE opens for this PAIR, then look. Without the lock this was
@@ -810,7 +828,10 @@ export async function openConversationFromHandle(
                 userId: ctx.userId,
                 conversation: { participants: { some: { userId: recipientUserId } } },
             },
-            select: { conversation: { select: { id: true, state: true } } },
+            select: {
+                farmTenantId: true,
+                conversation: { select: { id: true, state: true, initiatedByUserId: true } },
+            },
         });
         if (existing) {
             // REOPENING CHANGES NO RECORDED FARM — the opener's own row is
@@ -819,6 +840,21 @@ export async function openConversationFromHandle(
             // through a different farm's handle must not relabel what they
             // already said.
             await recordActingFarmOnce(tx, existing.conversation.id, ctx.userId, openerFarmId);
+            // Their OWN unanswered request becomes direct once the farm it was
+            // sent as is verified. Never a request somebody else opened (that
+            // answer is a person's to give), never one that was declined, and
+            // never through a farm other than the one the reader was shown.
+            if (
+                direct
+                && existing.conversation.initiatedByUserId === ctx.userId
+                && (existing.farmTenantId ?? openerFarmId) === openerFarmId
+            ) {
+                const { count } = await tx.conversation.updateMany({
+                    where: { id: existing.conversation.id, state: 'REQUEST' },
+                    data: { state: 'ACCEPTED', openedDirectly: true },
+                });
+                if (count > 0) return { conversationId: existing.conversation.id, state: 'ACCEPTED' };
+            }
             return {
                 conversationId: existing.conversation.id,
                 state: existing.conversation.state,
@@ -827,7 +863,8 @@ export async function openConversationFromHandle(
 
         const conversation = await tx.conversation.create({
             data: {
-                state: 'REQUEST',
+                state: direct ? 'ACCEPTED' : 'REQUEST',
+                openedDirectly: direct,
                 initiatedByUserId: ctx.userId,
                 participants: {
                     create: [

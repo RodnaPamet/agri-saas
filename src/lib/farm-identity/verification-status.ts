@@ -57,6 +57,16 @@ export async function isFarmVerified(ctx: RequestContext): Promise<boolean> {
 }
 
 /**
+ * Is THIS farm verified, asked by a caller with no tenant context — OD13
+ * (#3859). A direct message is person-scoped, so there is no `RequestContext`
+ * to give `isFarmVerified`. The caller must already have shown that the person
+ * is an ACTIVE member of the farm; this answers only the second half.
+ */
+export async function isFarmVerifiedById(tenantId: string): Promise<boolean> {
+    return (await prisma.farmIdentityClaim.count({ where: { tenantId, status: 'VERIFIED' } })) > 0;
+}
+
+/**
  * Does this PERSON belong to any verified farm? — P9.3d (#2937).
  *
  * Here rather than in the auto-hide job because this module is already the one

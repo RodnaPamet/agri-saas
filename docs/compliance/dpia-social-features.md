@@ -46,9 +46,15 @@ specifically.
   `MessageReaction` in `prisma/schema/social.prisma`). A message may carry text,
   one photo (`attachmentKey`/`attachmentMime`), and a link card fetched by the
   server (`linkUrl`, `linkTitle`, `linkDescription`).
-- **Who:** members of verified farms may message directly; everyone else lands
+- **Who:** members of verified farms, writing as that farm, may message directly
+  (since #3859; such a conversation shows its opener no «Видяно» until the other
+  person has written in it); everyone else lands
   in a request bucket and gets one message until accepted (OD13). Exactly two
   participants per conversation (`p8-9-hardening` asserts it).
+- **Read receipts:** «Видяно» with its hour, on by default and symmetric (OD19):
+  whoever turns it off in «Профил» neither shows nor sees it. Recorded once per
+  message read, only while both have it on; never for a request or across a
+  block, and never when somebody was last online.
 - **Gate:** runtime flag `social.direct-messages`, default OFF.
 - **Storage:** Postgres on the `agrent` VM; photos on the VM's disk
   (`STORAGE_PROVIDER: local` in `deploy/docker-compose.vm.yml`).

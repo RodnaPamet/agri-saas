@@ -148,7 +148,7 @@
     {
       "path": "/api/account/read-receipts",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/account/sessions",
