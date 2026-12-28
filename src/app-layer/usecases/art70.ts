@@ -12,7 +12,7 @@ import type { RequestContext } from '../types';
 import { assertCanRead } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
 import {
-    art70Gaps, contractNumber,
+    art70Gaps, contractNumber, distinctContracts,
     type Art70Applicant, type Art70Choice, type Art70Data, type Art70Property, type Art70Settlement,
 } from '@/lib/arenda/art70';
 import { carriesEgn } from '@/lib/arenda/identity-numbers';
@@ -117,7 +117,8 @@ export async function getArt70Data(ctx: RequestContext, farmingYear: number): Pr
             const ekatte = ekatteOf(row.cadastralId);
             if (!ekatte) continue; // unreachable: the register stores checked КИ numbers only
             const at = settlements.get(ekatte) ?? { ekatte, name: null, properties: [] };
-            at.properties.push({ ...row, gaps: art70Gaps(row, farmingYear) });
+            const property = { ...row, contracts: distinctContracts(row.contracts) };
+            at.properties.push({ ...property, gaps: art70Gaps(property, farmingYear) });
             settlements.set(ekatte, at);
         }
         const names = await db.cadastreSettlementFolder.findMany({

@@ -102,6 +102,20 @@ export function wholeYears(startsOn: string, endsOn: string): number | null {
 export const contractNumber = (documentRef: string | null) =>
     documentRef?.trim().replace(/^(договор(\s+за\s+(аренда|наем))?\s*)?(№\s*)?/i, '') || null;
 
+/**
+ * One имот's contracts as the paper lists them. A contract is entered once per
+ * field, so an имот that lies in two fields has the same one twice.
+ */
+export function distinctContracts(contracts: Art70Contract[]): Art70Contract[] {
+    const seen = new Set<string>();
+    return contracts.filter((c) => {
+        // With no number there is nothing to say two are one.
+        if (!c.number) return true;
+        const key = JSON.stringify([c.lessorName, c.kind, c.number, c.startsOn, c.endsOn]);
+        return !seen.has(key) && seen.add(key);
+    });
+}
+
 /** What the paper leaves empty for one имот, and what to check on it. */
 export function art70Gaps(property: Pick<Art70Property, 'areaDca' | 'contracts'>, farmingYear: number): Art70Gap[] {
     const gaps: Art70Gap[] = [];

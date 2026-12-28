@@ -5,7 +5,7 @@
  */
 import PDFDocument from 'pdfkit';
 import {
-    art70Gaps, contractNumber, upcomingFarmingYear, wholeYears,
+    art70Gaps, contractNumber, distinctContracts, upcomingFarmingYear, wholeYears,
     type Art70Contract, type Art70Property,
 } from '@/lib/arenda/art70';
 import { art70Rows, generateArt70Pdf } from '@/app-layer/reports/pdf/art70-application';
@@ -49,6 +49,16 @@ describe('a contract', () => {
         expect(contractNumber('А-15')).toBe('А-15');
         expect(contractNumber('Договор № ')).toBeNull();
         expect(contractNumber(null)).toBeNull();
+    });
+});
+
+describe('an имот on several contracts', () => {
+    it('has one contract once, and two that only look alike twice', () => {
+        const other = [{ lessorName: 'Синт Друг' }, { number: '13' }, { kind: 'NAEM' as const }, { endsOn: '2030-09-30' }];
+        expect(distinctContracts([contract(), contract({ leaseId: 'l2' })])).toEqual([contract()]);
+        for (const o of other) expect(distinctContracts([contract(), contract({ leaseId: 'l2', ...o })])).toHaveLength(2);
+        // Without a number nothing says they are one.
+        expect(distinctContracts([contract({ number: null }), contract({ leaseId: 'l2', number: null })])).toHaveLength(2);
     });
 });
 
