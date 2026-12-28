@@ -128,8 +128,8 @@ export async function runChannelDigest(
      * the bound would leave people unsent, which the reading would show as
      * `candidates` pinned at the cap rather than as silence.
      */
-    const found = await runWithoutRls({ reason: 'channel-digest' }, (db) =>
-        db.user.findMany({
+    const { found, bans } = await runWithoutRls({ reason: 'channel-digest' }, async (db) => {
+        const found = await db.user.findMany({
             where: {
                 suspendedAt: null,
                 /*
@@ -183,8 +183,18 @@ export async function runChannelDigest(
                 tenantMemberships: { where: { status: 'ACTIVE' }, select: { tenantId: true } },
             },
             take: 5_000,
-        }),
-    );
+        });
+        // A banned member gets no push about that channel (#3785), and the
+        // digest is one. «За Вас» still lists the activity: a ban leaves
+        // reading alone.
+        const bans = await db.channelMembership.findMany({
+            where: { userId: { in: found.map((p) => p.id) }, bannedAt: { not: null } },
+            select: { userId: true, channelId: true },
+            // guardrail-allow: unbounded — the channel bans of one batch of people.
+        });
+        return { found, bans };
+    });
+    const bannedFrom = new Set(bans.map((b) => `${b.userId} ${b.channelId}`));
     // A choice made for a farm counts while they are in it, the rule
     // `resolvePersonDelivery` applies. Prisma cannot correlate the two
     // relations in one `where`.
@@ -230,15 +240,6 @@ export async function runChannelDigest(
         });
         return reading;
     }
-
-    // A banned member gets no push about that channel (#3785), and the digest is
-    // one. «За Вас» still lists the activity: a ban leaves reading alone.
-    const bans = await runWithoutRls({ reason: 'channel-digest' }, (db) => db.channelMembership.findMany({
-        where: { userId: { in: candidates.map((c) => c.id) }, bannedAt: { not: null } },
-        select: { userId: true, channelId: true },
-        // guardrail-allow: unbounded — the channel bans of one batch of people.
-    }));
-    const bannedFrom = new Set(bans.map((b) => `${b.userId} ${b.channelId}`));
 
     for (const person of candidates) {
         // Already sent today. A DATE comparison, so a person whose digest went

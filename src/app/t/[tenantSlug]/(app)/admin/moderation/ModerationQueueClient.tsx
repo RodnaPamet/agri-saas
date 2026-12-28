@@ -133,6 +133,7 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
     const [refusal, setRefusal] = React.useState<string | null>(null);
 
     const [limit, setLimit] = React.useState(PAGE);
+    const showMore = () => setLimit((n) => n + PAGE);
     const { data, error, isLoading, mutate } = useTenantSWR<{ notices: NoticeWire[] }>(
         `/admin/moderation/notices?status=${status}&limit=${limit}`,
     );
@@ -461,7 +462,7 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                         </div>
                     ))}
                     {notices.length >= limit && limit < MAX_LISTED ? (
-                        <Button variant="secondary" onClick={() => setLimit((n) => n + PAGE)}>
+                        <Button variant="secondary" onClick={showMore}>
                             {t('showMore')}
                         </Button>
                     ) : null}
