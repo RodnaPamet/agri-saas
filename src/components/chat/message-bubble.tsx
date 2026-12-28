@@ -91,7 +91,7 @@ import { IconAction } from '@/components/ui/icon-action';
 // nucleo, not the legacy icon package — see the note in
 // `message-composer.tsx`. `MessageSmile` rather than `FaceSmile`: the
 // control reacts to THIS message.
-import { ArrowTurnLeft, Flag, MessageSmile, Trash, UserXmark } from '@/components/ui/icons/nucleo';
+import { ArrowTurnLeft, Flag, MessageSmile, Pen2, Trash, UserXmark } from '@/components/ui/icons/nucleo';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { cn } from '@/lib/cn';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
@@ -215,6 +215,14 @@ export interface MessageBubbleProps {
     /** Accessible name for the delete control. Required when it renders. */
     readonly deleteLabel?: string;
     /**
+     * Correct the words of THIS message (#3859). Only on your OWN, never on a
+     * deleted one, and never on a photograph sent without words: the API has
+     * no empty text to start from. Omitted ⇒ no control.
+     */
+    readonly onRequestEdit?: () => void;
+    /** Accessible name for the edit control. Required when it renders. */
+    readonly editLabel?: string;
+    /**
      * Quote THIS message in the composer (#2829). The composer's quoted state
      * belongs to the page, as the reaction picker and the report dialog do.
      * Omitted ⇒ neither the gesture nor the button renders.
@@ -271,6 +279,8 @@ export function MessageBubble({
     blockLabel,
     onRequestDelete,
     deleteLabel,
+    onRequestEdit,
+    editLabel,
     onRequestReply,
     replyLabel,
     replyTo,
@@ -290,6 +300,7 @@ export function MessageBubble({
     // The same two exclusions, for the same reasons — see the prop.
     const canBlock = Boolean(onRequestBlock) && !isDeleted && !mine;
     const canDelete = Boolean(onRequestDelete) && !isDeleted && mine;
+    const canEdit = Boolean(onRequestEdit) && !isDeleted && mine && Boolean(body);
     // Own messages INCLUDED — see the prop's docblock for why this one
     // differs from `canReport`.
     const canReply = Boolean(onRequestReply) && !isDeleted;
@@ -512,12 +523,17 @@ export function MessageBubble({
                         // In the DOM always, so Tab reaches it; revealed on
                         // hover or focus so a thread is not a wall of buttons.
                         // `opacity-0` keeps it focusable — `hidden` would not.
+                        //
+                        // VISIBLE on a coarse pointer although the hold exists:
+                        // Android takes a long press on text for selecting it
+                        // and cancels the pointer, so the hold cannot be the
+                        // only way in on the one Android client there is.
                         <IconAction
                             icon={<MessageSmile />}
                             label={reactionsLabel ?? t('addReaction')}
                             variant="ghost"
                             onClick={onRequestReactions}
-                            className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+                            className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
                         />
                     ) : null}
                     {canReply ? (
@@ -547,9 +563,9 @@ export function MessageBubble({
                         // already means reactions, and two gestures on one
                         // bubble is a guess about which the operator made.
                         //
-                        // VISIBLE on a coarse pointer, unlike the reaction and
-                        // reply controls. Those two have a gesture on a phone
-                        // (long press, swipe); this one deliberately has none,
+                        // VISIBLE on a coarse pointer, unlike the reply
+                        // control, which has a swipe there; this one
+                        // deliberately has no gesture,
                         // so `group-hover` — which a touch screen never
                         // satisfies — left it an invisible tap target. On
                         // Android the web is the only client (pre-launch
@@ -571,6 +587,15 @@ export function MessageBubble({
                             label={blockLabel ?? t('blockSender')}
                             variant="ghost"
                             onClick={onRequestBlock}
+                            className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
+                        />
+                    ) : null}
+                    {canEdit ? (
+                        <IconAction
+                            icon={<Pen2 />}
+                            label={editLabel ?? t('editMessage')}
+                            variant="ghost"
+                            onClick={onRequestEdit}
                             className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
                         />
                     ) : null}

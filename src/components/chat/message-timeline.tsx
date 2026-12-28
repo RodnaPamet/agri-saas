@@ -280,6 +280,10 @@ export interface MessageTimelineProps {
     onRequestDelete?: (messageId: string) => void;
     /** Accessible name for the delete control, forwarded to each bubble. */
     deleteLabel?: string;
+    /** Edit one of the reader's OWN messages. The bubble decides on which it is offered. */
+    onRequestEdit?: (messageId: string) => void;
+    /** Accessible name for the edit control, forwarded to each bubble. */
+    editLabel?: string;
     /** Clock for "today"/"yesterday". Injected so a test can fix it. */
     now?: Date;
     /** `false` forces plain DOM, `{ threshold }` overrides the default. */
@@ -361,6 +365,8 @@ export const MessageTimeline = React.forwardRef<
     blockLabel,
     onRequestDelete,
     deleteLabel,
+    onRequestEdit,
+    editLabel,
     onRequestReply,
     replyLabel,
     now,
@@ -498,6 +504,12 @@ export const MessageTimeline = React.forwardRef<
                             : undefined
                     }
                     deleteLabel={deleteLabel}
+                    onRequestEdit={
+                        onRequestEdit
+                            ? () => onRequestEdit(row.message.id)
+                            : undefined
+                    }
+                    editLabel={editLabel}
                     onRequestReply={
                         onRequestReply
                             ? () => onRequestReply(row.message.id)
@@ -520,8 +532,9 @@ export const MessageTimeline = React.forwardRef<
         // and are deliberately NOT in the deps, matching `onRequestReactions`'
         // own omission: a caller passing an inline arrow would otherwise
         // rebuild this callback on every render and defeat the memo. The
-        // handlers are called, never compared.
-        [now, senderLabel, onRequestReactions],
+        // handlers are called, never compared. `onRequestEdit` IS here: it
+        // comes and goes with the conversation's state.
+        [now, senderLabel, onRequestReactions, onRequestEdit],
     );
 
     const newestEnd = newestEndRef

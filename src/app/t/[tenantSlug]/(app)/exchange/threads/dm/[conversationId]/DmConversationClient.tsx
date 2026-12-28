@@ -89,6 +89,7 @@ import { useTranslations } from 'next-intl';
 import * as React from 'react';
 import useSWR from 'swr';
 
+import { EditMessageDialog } from '@/components/chat/edit-message-dialog';
 import { MessageComposer } from '@/components/chat/message-composer';
 import {
     MessageTimeline,
@@ -96,6 +97,7 @@ import {
     type TimelineAnchor,
     type TimelineMessage,
 } from '@/components/chat/message-timeline';
+import { ReactionPicker } from '@/components/chat/reaction-picker';
 import { useNewestInView } from '@/components/chat/use-newest-in-view';
 import { usePhotoAttach } from '@/components/chat/use-photo-attach';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
@@ -107,7 +109,7 @@ import { ErrorState } from '@/components/ui/error-state';
 import { useToast, useToastWithUndo } from '@/components/ui/hooks';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Heading } from '@/components/ui/typography';
-import { ApiClientError, apiDelete, apiGet, apiPost, parseApiError } from '@/lib/api-client';
+import { ApiClientError, apiDelete, apiGet, apiPatch, apiPost, parseApiError } from '@/lib/api-client';
 import { useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
 import { makeAuthorLabel } from '@/lib/channels/author-label';
 
@@ -341,6 +343,62 @@ export function DmConversationClient({
         },
         [mutate, t, tExchange, toast, triggerUndoToast],
     );
+
+    /**
+     * Change messages this screen already holds. Both halves: an older page is
+     * never fetched again, so without the second an edit there would show the
+     * old words until the person left and came back.
+     */
+    const patchMessages = React.useCallback(
+        (change: (m: MessageWire) => MessageWire) => {
+            void mutate(
+                (now) => (now ? { ...now, messages: now.messages.map(change) } : now),
+                { revalidate: false },
+            );
+            setOlder((prev) => (prev ? { ...prev, rows: prev.rows.map(change) } : prev));
+        },
+        [mutate],
+    );
+
+    const [reactingToId, setReactingToId] = React.useState<string | null>(null);
+    const [editingId, setEditingId] = React.useState<string | null>(null);
+
+    /** Shown at once, put back when the server refuses. */
+    const setReaction = async (id: string, emoji: string, on: boolean) => {
+        const show = (given: boolean) => patchMessages((m) => {
+            if (m.id !== id) return m;
+            const others = m.reactions.filter((r) => r.userId !== myUserId || r.emoji !== emoji);
+            return { ...m, reactions: given ? [...others, { userId: myUserId, emoji }] : others };
+        });
+        show(on);
+        const url = `/api/social/messages/${encodeURIComponent(id)}/reactions`;
+        try {
+            if (on) await apiPost(url, { emoji });
+            else {
+                await apiDelete(url, {
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ emoji }),
+                });
+            }
+        } catch (err) {
+            // Already taken back, from another device: what was asked for.
+            if (!(!on && err instanceof ApiClientError && err.status === 404)) {
+                show(!on);
+                toast.error(t('reactionFailed'));
+            }
+        }
+        void mutate();
+    };
+
+    const saveEdit = async (id: string, body: string) => {
+        await apiPatch(`/api/social/messages/${encodeURIComponent(id)}`, { body });
+        const editedAt = new Date().toISOString();
+        patchMessages((m) => {
+            if (m.id === id) return { ...m, body, editedAt };
+            return m.replyTo?.id === id ? { ...m, replyTo: { ...m.replyTo, body } } : m;
+        });
+        void mutate();
+    };
 
     // Who a quote is from. The person's name is already the heading, so the
     // messages themselves carry none (`senderLabel: ''` below).
@@ -594,6 +652,10 @@ export function DmConversationClient({
     const theirRequest = data.state === 'REQUEST' && data.initiatedByUserId !== myUserId;
     const myRequest = data.state === 'REQUEST' && data.initiatedByUserId === myUserId;
     const declined = data.state === 'DECLINED';
+    // The server refuses both in a request and across a block.
+    const mayAmend = data.state === 'ACCEPTED' && !(counterpartyUserId && ownBlocks.isBlocked(counterpartyUserId));
+    const reactingTo = messages.find((m) => m.id === reactingToId);
+    const editing = messages.find((m) => m.id === editingId);
     const closedReason = declined
         ? t('conversationDeclined')
         : myRequest
@@ -668,6 +730,26 @@ export function DmConversationClient({
                 />
             ) : null}
 
+            {mayAmend && reactingTo ? (
+                <ReactionPicker
+                    mine={(reactingTo.reactions ?? []).filter((r) => r.userId === myUserId).map((r) => r.emoji)}
+                    onChoose={(emoji) => void setReaction(
+                        reactingTo.id,
+                        emoji,
+                        !reactingTo.reactions?.some((r) => r.userId === myUserId && r.emoji === emoji),
+                    )}
+                    onClose={() => setReactingToId(null)}
+                />
+            ) : null}
+            {editing ? (
+                <EditMessageDialog
+                    key={editing.id}
+                    initialBody={editing.body}
+                    onSave={(body) => saveEdit(editing.id, body)}
+                    onClose={() => setEditingId(null)}
+                />
+            ) : null}
+
             <MessageTimeline
                 ref={timeline}
                 messages={messages}
@@ -685,6 +767,9 @@ export function DmConversationClient({
                         }
                 }
                 replyLabel={t('replyToMessage')}
+                onRequestReactions={mayAmend ? setReactingToId : undefined}
+                onRequestEdit={mayAmend ? setEditingId : undefined}
+                editLabel={t('editMessage')}
                 onRequestDelete={removeMessage}
                 deleteLabel={t('deleteMessage')}
                 senderLabel={quoteAuthor}
