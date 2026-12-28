@@ -14,6 +14,10 @@
             "why": "Top-level prose for humans, and MEASURED rather than assumed: no test reads SECURITY.md or CHANGELOG.md from disk. README.md was in here on the same claim and is READ by b8-landing-no-passwords-grc (`const README = read('README.md')`), which checks the landing copy carries no credentials — so editing it derived NOTHING and read as a pass, which is the failure #2018 exists to prevent, inside these rules. The file itself is gone since 2026-12-28. CLAUDE.md was already the acknowledged exception."
         },
         {
+            "when": "^LICENSE$",
+            "why": "The copyright notice (owner, 2026-12-28): prose for people and for GitHub's page. Measured: no test and no script reads it from disk, and it is not copied into the image's bundle."
+        },
+        {
             "when": "^\\.(gitignore|gitattributes|editorconfig)$",
             "why": "Tooling config with no test surface, and the three that remain are measured: no test reads .gitignore, .gitattributes or .editorconfig from disk. `.nvmrc` and `.npmrc` were in here on the same claim and both ARE read — deterministic-install reads .nvmrc, engine-strict-is-ci-only reads .npmrc — so they have a path rule now. `generated-artifacts-have-no-merge-driver` asserts .gitattributes has no merge driver, and that guard is reached by the content rule on the driver syntax itself, not by a path rule."
         },
