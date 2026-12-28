@@ -19,7 +19,7 @@ All windows are nationwide: the bulletins' tables are totals for the country.
 
 | Window | Card (МЗХ, 2024) | Added | Cited |
 |---|---|---|---|
-| Watermelon, planting | 1–30 May for the hand work at planting; 1–30 April for the machine row on the same page | 1–30 May | bulletins of 15.05.2019 and 05.06.2019, p. 4; card p. 46 |
+| Watermelon, planting | 1–30 April for the machine sowing; 1–30 May for the helping work at planting, on the same page | 1–30 May | bulletins of 15.05.2019 and 05.06.2019, p. 4; card p. 46 |
 | Watermelon, harvest | 15 June – 30 August | 10 July – 30 August | bulletins of 17.07.2019, p. 4 and 08.09.2021, p. 5; card p. 46 |
 | Melon, planting | as watermelon | 1–30 May | the same two, p. 4; card p. 37 |
 | Melon, harvest | 15 June – 30 August | 10 July – 30 August | the same two, pp. 4 and 5; card p. 37 |
@@ -56,14 +56,29 @@ median over the years that can be read. Rounded to five days.
   30 September for raspberries (five of the eleven years pass 90% only in
   October). Its start is what the bulletins correct.
 - **For peas and lentil the year's total is taken at 15 September.** Later
-  figures move by corrections, not by harvest: in 2016 the pea area rises from
-  88 079 to 104 303 дка between 15 and 29 September.
+  figures are read as corrections rather than harvest: in 2016 the pea area
+  rises from 88 079 to 104 303 дка between 15 and 29 September. For lentil this
+  changes nothing. For peas it does: against the December total the 90% day is
+  about 7 September (24 August and 27 August in 2017 and 2019, second half of
+  September in 2016 and 2018), so 20 August is the end of the main harvest and
+  not of the last field.
 - **The bulletins stop listing peas and lentil after 2019**, so those two rest
   on 2016–2019.
-- **Planting was checked, not derived**: in 2018 and 2019, 10–34% of the
-  area is planted by 9–10 May and 97–100% by 30–31 May (share of the early-June
-  total). By 25–26 April it is at most 9%. That confirms the card's May row and
-  not its April one.
+- **Planting was checked, not derived.** The card contradicts itself on one
+  page: machine sowing 1–30 April, helping work at planting 1–30 May. The
+  bulletins of 2016–2019 (share of the mid-June total) put most of it in May,
+  so the window is the May row:
+
+  | Year | Watermelon, late April | end of May | Melon, late April | end of May |
+  |---|---|---|---|---|
+  | 2016 | 26% (21.04) | 94% (26.05) | 20% (21.04) | 90% (26.05) |
+  | 2017 | 2% (27.04) | 67% (01.06) | 2% (27.04) | 95% (01.06) |
+  | 2018 | 9% (26.04) | 98% (31.05) | 6% (26.04) | 99% (31.05) |
+  | 2019 | 5% (25.04) | 97% (30.05) | none reported | 100% (30.05) |
+
+  In an early year such as 2016 a quarter is in the ground in April. The window
+  is the main time, not the first possible day, and the note in the calendar
+  names the card's April row too.
 
 ## Decisions
 

@@ -40,6 +40,14 @@ describe('what the last search confirmed', () => {
         expect(new Set(cited.filter(isBulletin)).size).toBeGreaterThanOrEqual(2);
         expect(cited.some((s) => s.startsWith('mzh-tk-'))).toBe(withCard);
     });
+
+    it.each(['watermelon.plant', 'melon.plant'])('%s tells the reader the card has April too', (id) => {
+        // One page of the card gives April for the machine and May for the
+        // hands. Quoting only the row that agrees would hide the other.
+        const note = windows.get(id)?.note;
+        expect(note?.bg).toMatch(/1–30 април.*1–30 май/);
+        expect(note?.en).toMatch(/1–30 April.*1–30 May/);
+    });
 });
 
 describe('what no source confirmed stays out', () => {
