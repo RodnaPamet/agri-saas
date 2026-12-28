@@ -22,8 +22,16 @@ describe('cropSeasonLine', () => {
         expect(now('sunflower', '2027-06-01')).toMatch(/^in the ground and growing/);
     });
 
+    it('follows peas and lentils to their harvest', () => {
+        expect(now('peas', '2027-05-20')).toBe('in the ground and growing, harvest is about 5 weeks away');
+        expect(now('peas', '2027-07-05')).toBe('harvest time');
+        expect(now('lentils', '2027-06-10')).toBe('in the ground and growing, harvest is about 4 weeks away');
+        expect(now('lentils', '2027-08-01')).toBe('harvest time');
+    });
+
     it('states only the dates it has, and nothing for a crop without any', () => {
-        expect(cropSeasonLine('peas', '2026-12-26')).toBe('peas: sown 02-01 to 03-30');
+        // Oats: the calendar has no harvest window for them.
+        expect(cropSeasonLine('oats', '2026-12-26')).toMatch(/^oats: sown \d\d-\d\d to \d\d-\d\d$/);
         expect(cropSeasonLine('grass', '2026-12-26')).toBeNull();
     });
 });
