@@ -5,10 +5,10 @@ import { Button } from '@/components/ui/button';
 import { ImageIcon, Trash, CloudUpload, NucleoPhoto } from '@/components/ui/icons/nucleo';
 import { EmptyState } from '@/components/ui/empty-state';
 import { apiDelete } from '@/lib/api-client';
-import { downscalePhoto } from '@/lib/image/downscale-photo';
 import { readAsDataUrl } from '@/lib/image/read-as-data-url';
 import { useOfflineSync } from '@/lib/offline/use-offline-sync';
-import { PhotoTooLargeError, newOutboxId, outboxHeaders } from '@/lib/offline/outbox';
+import { PhotoTooLargeError } from '@/lib/offline/outbox';
+import { sendJournalPhoto } from '@/lib/journal/send-photo';
 import { OfflineSyncBar } from '@/components/offline/OfflineSyncBar';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { haptic } from '@/lib/haptics';
@@ -68,33 +68,6 @@ export function JournalPhotosTab({ entryId, photos, apiUrl, canWrite, onChanged 
     const onPick = () => fileInputRef.current?.click();
     const onPickCamera = () => cameraInputRef.current?.click();
 
-    // Direct multipart POST — the fallback when IndexedDB (the only store
-    // that can hold a Blob) is unavailable, so the photo still uploads.
-    const directUpload = async (toUpload: File) => {
-        const fd = new FormData();
-        fd.append('file', toUpload);
-        // Carries an idempotency handle even though it never queues (#924).
-        // The route reads the header, and this path runs precisely where the
-        // outbox cannot: no IndexedDB, so a lost response has no replay to
-        // dedupe against — but the operator retrying by hand does, and without
-        // a key that attaches the same photo twice.
-        const res = await fetch(apiUrl(`/journal/${entryId}/files`), {
-            method: 'POST',
-            headers: outboxHeaders({ id: newOutboxId(), photo: true }),
-            body: fd,
-        });
-        if (!res.ok) {
-            let msg = `Upload failed (${res.status})`;
-            try {
-                const body = await res.json();
-                msg = body?.error?.message || body?.error || msg;
-            } catch {
-                /* keep default */
-            }
-            throw new Error(typeof msg === 'string' ? msg : 'Upload failed');
-        }
-    };
-
     const uploadFile = async (file: File) => {
         setUploading(true);
         setError(null);
@@ -104,29 +77,13 @@ export function JournalPhotosTab({ entryId, photos, apiUrl, canWrite, onChanged 
             // a few hundred KB instead of megabytes. Non-images (PDFs) and
             // already-small photos pass through untouched, and any failure
             // falls back to the original File, so the upload never breaks.
-            const toUpload = await downscalePhoto(file);
-            let queued = false;
-            try {
-                // Offline-first: submitPhoto sends when online, else queues the
-                // downscaled BYTES in the outbox for background-sync replay.
-                const result = await submitPhoto({
+            const queued =
+                (await sendJournalPhoto({
+                    submitPhoto,
                     url: apiUrl(`/journal/${entryId}/files`),
-                    blob: toUpload,
-                    fileName: toUpload.name || 'photo.jpg',
-                    fileType: toUpload.type || 'application/octet-stream',
+                    file,
                     label: t('photoQueuedLabel'),
-                });
-                queued = result === 'queued';
-            } catch (err) {
-                // No IndexedDB (jsdom / private mode) — fall back to a direct
-                // upload rather than silently dropping the photo. A terminal
-                // 4xx from submitPhoto propagates.
-                if (err instanceof Error && err.message.includes('no IndexedDB')) {
-                    await directUpload(toUpload);
-                } else {
-                    throw err;
-                }
-            }
+                })) === 'queued';
             haptic('success');
             // Only refetch when the photo actually reached the server; a queued
             // photo isn't linked yet (it uploads on reconnect).

@@ -227,8 +227,8 @@ export const EXCLUDED_PAGES: readonly ExcludedPages[] = [
     },
     {
         why:
-            'Where a photo sent from the phone\'s share sheet lands. In the app the same thing is '
-            + 'knowledge.photo-hint.',
+            'Where a photo, text or link sent from the phone\'s share sheet lands. In the app the same '
+            + 'things are done from the photo hint, the diary and a channel.',
         pages: ['/share', '/t/[tenantSlug]/share'],
     },
     {

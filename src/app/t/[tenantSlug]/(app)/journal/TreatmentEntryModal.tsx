@@ -73,6 +73,7 @@ import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import dynamic from 'next/dynamic';
+import Image from 'next/image';
 import type { MapParcel } from '@/components/ui/map/MapCanvas';
 
 /**
@@ -133,16 +134,17 @@ interface UnitOption {
 /**
  * What the page learns from a save.
  *
- * Deliberately NOT the treatment handle. The write goes through the offline
- * outbox, whose `submit` answers an OUTCOME and discards the response body —
- * a queued write has no response to carry one. That is not a loss here: the
- * «Изтегли PDF» button lives on the folded ДНЕВНИК row and reads the handle
- * the SERVER put there, so no client ever needs to know it. A queued
- * treatment therefore shows as a row with no document until it is delivered,
- * which is the owner's ruling of 2026-10-14 stated exactly.
+ * The treatment handle is there only when the server answered at once. A queued
+ * write has no answer to carry one, so a queued treatment shows as a row with
+ * no document until it is delivered, which is the owner's ruling of 2026-10-14
+ * stated exactly. The journal page does not use it: its «Изтегли PDF» reads the
+ * handle the SERVER put on the row. The share page does (#3684), to find the
+ * entry a shared photo goes on.
  */
 export interface TreatmentSaved {
     delivery: 'sent' | 'queued' | 'conflict';
+    /** Null unless `delivery` is 'sent'. */
+    treatmentGroupId: string | null;
     /** For the optimistic row a queued write needs; the server composes the real title. */
     productName: string | null;
     occurredOn: string;
@@ -160,6 +162,17 @@ interface Props {
     onSaved: (saved: TreatmentSaved) => void;
     /** What the assistant prepared (#3903). The person still chooses the parcels. */
     start?: DailyValues<'treatment'> | null;
+    /**
+     * A photo the page attaches to the entry AFTER the save (#3684). Shown here
+     * so the person sees what goes with the record; this form never sends it.
+     */
+    photoUrl?: string | null;
+}
+
+/** The handle in the 201, or null when the answer has none. */
+function handleIn(body: unknown): string | null {
+    const handle = (body as { treatmentGroupId?: unknown } | null | undefined)?.treatmentGroupId;
+    return typeof handle === 'string' && handle !== '' ? handle : null;
 }
 
 /** The start is forgotten when the form closes, not when it is filled. */
@@ -239,7 +252,7 @@ function parcelsOfOneCrop(said: Said) {
     return parcels.every((p) => p.crop !== undefined && p.crop === parcels[0].crop) ? parcels : [];
 }
 
-export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, start = null }: Props) {
+export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, start = null, photoUrl = null }: Props) {
     const t = useTranslations('journal.treatmentForm');
     const apiUrl = useTenantApiUrl();
 
@@ -599,6 +612,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
         setSubmitting(true);
         setError(null);
         try {
+            let treatmentGroupId: string | null = null;
             /**
              * Through the OUTBOX, not straight to the network (#1830).
              *
@@ -675,11 +689,15 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
                               field: 'parcelCount',
                               equals: payload.parcelIds.length,
                           } as const,
+                          onDelivered: (body: unknown) => {
+                              treatmentGroupId = handleIn(body);
+                          },
                       }
                     : {}),
             });
             onSaved({
                 delivery,
+                treatmentGroupId,
                 productName,
                 occurredOn: draft.occurredOn,
                 parcelCount: selected.length,
@@ -723,6 +741,19 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
                 }}
             >
                 <Modal.Body>
+                {photoUrl && step !== 2 ? (
+                    <div className="mb-4 flex items-center gap-default" id="treatment-photo">
+                        <Image
+                            src={photoUrl}
+                            alt={t('photoAlt')}
+                            width={64}
+                            height={64}
+                            unoptimized
+                            className="size-16 shrink-0 rounded-md object-cover"
+                        />
+                        <p className="text-sm text-content-muted">{t('photoWillAttach')}</p>
+                    </div>
+                ) : null}
                 {step === 1 ? (
                     <div className="space-y-default">
                         <FilledByAssistant shown={start !== null} left={left} />

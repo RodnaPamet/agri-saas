@@ -14,7 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { PHOTO_HINT_MEDIA } from '@/app-layer/ai/photo-hint-reader';
-import { discardSharedPhoto, readSharedPhoto, SHARE_STASH_MAX_AGE_MS } from '@/lib/pwa/share-stash';
+import { DM_PHOTO_TYPES } from '@/lib/image/dm-photo-limits';
+import { composeSharedText, discardShared, readShared, SHARE_STASH_MAX_AGE_MS } from '@/lib/pwa/share-stash';
 import { FakeCacheStorage } from './fake-cache-storage';
 import { blankNonCode } from '../../helpers/blank-non-code';
 
@@ -38,7 +39,7 @@ const MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/manifest.web
         action: string;
         method: string;
         enctype: string;
-        params: { files: { name: string; accept: string[] }[] };
+        params: { title: string; text: string; url: string; files: { name: string; accept: string[] }[] };
     };
 };
 const ORIGIN = 'https://app.agrent.bg';
@@ -88,6 +89,17 @@ function sharePost(file: File | null, field = MANIFEST.share_target.params.files
     return new Request(new URL(MANIFEST.share_target.action, ORIGIN), { method: 'POST', body: fd });
 }
 
+/** A share with words in it, under the names the MANIFEST gives them. */
+function shareText(words: { title?: string; text?: string; url?: string }, file?: File): Request {
+    const { params, action } = MANIFEST.share_target;
+    const fd = new FormData();
+    for (const part of ['title', 'text', 'url'] as const) {
+        if (words[part] !== undefined) fd.append(params[part], words[part]);
+    }
+    if (file) fd.append(params.files[0].name, file);
+    return new Request(new URL(action, ORIGIN), { method: 'POST', body: fd });
+}
+
 async function dispatch(handlers: Record<string, FetchHandler>, request: Request): Promise<Response | null> {
     let answered: Promise<Response> | null = null;
     handlers.fetch({
@@ -118,18 +130,18 @@ describe('public/sw.js — the share target POST', () => {
         expect(res?.status).toBe(303);
         expect(new URL(res!.headers.get('location')!).pathname).toBe('/share');
 
-        const shared = await readSharedPhoto();
+        const shared = await readShared();
         expect(shared).not.toBeNull();
-        expect(shared!.file.name).toBe('нива 3.jpg');
-        expect(shared!.file.type).toBe('image/jpeg');
-        expect(new Uint8Array(await shared!.file.arrayBuffer())).toEqual(JPEG);
+        expect(shared!.file!.name).toBe('нива 3.jpg');
+        expect(shared!.file!.type).toBe('image/jpeg');
+        expect(new Uint8Array(await shared!.file!.arrayBuffer())).toEqual(JPEG);
     });
 
     it('keeps ONE share: a second replaces the first', async () => {
         const handlers = loadWorker(storage);
         await dispatch(handlers, sharePost(new File([JPEG], 'first.jpg', { type: 'image/jpeg' })));
         await dispatch(handlers, sharePost(new File([JPEG], 'second.jpg', { type: 'image/jpeg' })));
-        expect((await readSharedPhoto())!.file.name).toBe('second.jpg');
+        expect((await readShared())!.file!.name).toBe('second.jpg');
         const [bucket] = await storage.keys();
         expect((await (await storage.open(bucket)).keys()).length).toBe(1);
     });
@@ -139,7 +151,7 @@ describe('public/sw.js — the share target POST', () => {
         await dispatch(handlers, sharePost(new File([JPEG], 'old.jpg', { type: 'image/jpeg' })));
         const res = await dispatch(handlers, sharePost(null));
         expect(res!.headers.get('location')).toContain('/share?state=empty');
-        expect(await readSharedPhoto()).toBeNull();
+        expect(await readShared()).toBeNull();
     });
 
     it('CONTROL: a field name the manifest does not declare is not picked up', async () => {
@@ -159,7 +171,7 @@ describe('public/sw.js — the share target POST', () => {
         await dispatch(handlers, sharePost(new File([JPEG], 'old.jpg', { type: 'image/jpeg' })));
         const res = await dispatch(handlers, sharePost(file));
         expect(res!.headers.get('location')).toContain('/share?state=unsupported');
-        expect(await readSharedPhoto()).toBeNull();
+        expect(await readShared()).toBeNull();
     });
 
     it('refuses a photo larger than the photo hint accepts', async () => {
@@ -167,7 +179,7 @@ describe('public/sw.js — the share target POST', () => {
         const big = new File([new Uint8Array(PHOTO_HINT_MAX_BYTES + 1)], 'big.jpg', { type: 'image/jpeg' });
         const res = await dispatch(handlers, sharePost(big));
         expect(res!.headers.get('location')).toContain('/share?state=unsupported');
-        expect(await readSharedPhoto()).toBeNull();
+        expect(await readShared()).toBeNull();
     });
 
     it('CONTROL: a photo of exactly the maximum size, of every accepted type, is stashed', async () => {
@@ -176,7 +188,7 @@ describe('public/sw.js — the share target POST', () => {
             const edge = new File([new Uint8Array(PHOTO_HINT_MAX_BYTES)], 'edge', { type });
             const res = await dispatch(handlers, sharePost(edge));
             expect(res!.headers.get('location')).not.toContain('state=');
-            expect((await readSharedPhoto())!.file.size).toBe(PHOTO_HINT_MAX_BYTES);
+            expect((await readShared())!.file!.size).toBe(PHOTO_HINT_MAX_BYTES);
         }
     });
 
@@ -194,15 +206,102 @@ describe('public/sw.js — the share target POST', () => {
     it('the page refuses a stash older than its window, and discards it', async () => {
         const handlers = loadWorker(storage);
         await dispatch(handlers, sharePost(new File([JPEG], 'x.jpg', { type: 'image/jpeg' })));
-        expect(await readSharedPhoto(Date.now() + SHARE_STASH_MAX_AGE_MS + 1_000)).toBeNull();
-        expect(await readSharedPhoto()).toBeNull();
+        expect(await readShared(Date.now() + SHARE_STASH_MAX_AGE_MS + 1_000)).toBeNull();
+        expect(await readShared()).toBeNull();
     });
 
-    it('discardSharedPhoto removes the stash', async () => {
+    it('discardShared removes the stash', async () => {
         const handlers = loadWorker(storage);
         await dispatch(handlers, sharePost(new File([JPEG], 'x.jpg', { type: 'image/jpeg' })));
-        await discardSharedPhoto();
-        expect(await readSharedPhoto()).toBeNull();
+        await discardShared();
+        expect(await readShared()).toBeNull();
+    });
+});
+
+describe('a share with text or a link (#3685)', () => {
+    let storage: FakeCacheStorage;
+    beforeEach(() => {
+        storage = new FakeCacheStorage();
+        (globalThis as unknown as { caches: FakeCacheStorage }).caches = storage;
+    });
+    afterEach(() => {
+        delete (globalThis as unknown as { caches?: FakeCacheStorage }).caches;
+    });
+
+    it('carries all three to the page, in Bulgarian, with no photo', async () => {
+        const res = await dispatch(
+            loadWorker(storage),
+            shareText({ title: 'Цени на пшеницата', text: 'Вижте „това“ 🌾', url: 'https://example.test/a?b=1' }),
+        );
+        expect(new URL(res!.headers.get('location')!).search).toBe('');
+        const shared = await readShared();
+        expect(shared!.file).toBeNull();
+        expect(shared!.text).toBe('Цени на пшеницата\nВижте „това“ 🌾\nhttps://example.test/a?b=1');
+    });
+
+    it('carries the text beside the photo, in the same ONE entry', async () => {
+        const handlers = loadWorker(storage);
+        await dispatch(handlers, shareText({ text: 'стар' }));
+        await dispatch(handlers, shareText({ text: 'Ръжда?' }, new File([JPEG], 'leaf.jpg', { type: 'image/jpeg' })));
+        const shared = await readShared();
+        expect(shared).toMatchObject({ text: 'Ръжда?' });
+        expect(new Uint8Array(await shared!.file!.arrayBuffer())).toEqual(JPEG);
+        const [bucket] = await storage.keys();
+        expect((await (await storage.open(bucket)).keys()).length).toBe(1);
+    });
+
+    it('a photo that cannot be used is still refused when text came with it', async () => {
+        const res = await dispatch(
+            loadWorker(storage),
+            shareText({ text: 'x' }, new File([JPEG], 'x.svg', { type: 'image/svg+xml' })),
+        );
+        expect(res!.headers.get('location')).toContain('state=unsupported');
+        expect(await readShared()).toBeNull();
+    });
+
+    it('blank words are nothing', async () => {
+        const res = await dispatch(loadWorker(storage), shareText({ title: ' ', text: '\n' }));
+        expect(res!.headers.get('location')).toContain('state=empty');
+    });
+
+    it('a text longer than any post is bounded, even when the cut falls inside an emoji, and still reads as too long', async () => {
+        const res = await dispatch(loadWorker(storage), shareText({ text: 'a' + '🌾'.repeat(20_000) }));
+        expect(res!.headers.get('location')).not.toContain('state=');
+        const { length } = (await readShared())!.text;
+        expect(length).toBeGreaterThan(4000);
+        expect(length).toBeLessThanOrEqual(8000);
+    });
+
+    it('the text goes when the photo would: after its window, and when discarded', async () => {
+        const handlers = loadWorker(storage);
+        await dispatch(handlers, shareText({ text: 'x' }));
+        expect(await readShared(Date.now() + SHARE_STASH_MAX_AGE_MS + 1_000)).toBeNull();
+        await dispatch(handlers, shareText({ text: 'x' }));
+        await discardShared();
+        expect(await readShared()).toBeNull();
+    });
+
+    it('a photo stashed by a worker that knows nothing of text is still read', async () => {
+        const handlers = loadWorker(storage);
+        await dispatch(handlers, sharePost(new File([JPEG], 'leaf.jpg', { type: 'image/jpeg' })));
+        const cache = await storage.open((await storage.keys())[0]);
+        const [key] = await cache.keys();
+        const old = (await cache.match(key))!;
+        const headers = new Headers(old.headers);
+        headers.delete('x-agrent-share-text');
+        await cache.put(key, new Response(await old.blob(), { headers }));
+        expect(await readShared()).toMatchObject({ text: '', file: { name: 'leaf.jpg' } });
+    });
+
+    it.each([
+        [{ text: 'https://example.test/a', title: 'Новина' }, 'Новина\nhttps://example.test/a'],
+        [{ text: 'Новина https://example.test/a', title: 'Новина', url: 'https://example.test/a' }, 'Новина https://example.test/a'],
+        [{ url: 'https://example.test/a' }, 'https://example.test/a'],
+        [{ text: 'https://example.test/12', url: 'https://example.test/1' }, 'https://example.test/12\nhttps://example.test/1'],
+        [{ title: 'Само заглавие' }, 'Само заглавие'],
+        [{ text: 5, title: null }, ''],
+    ])('writes nothing twice: %j', (parts, expected) => {
+        expect(composeSharedText(parts)).toBe(expected);
     });
 });
 
@@ -214,8 +313,9 @@ describe('the manifest declares a share target the destination can accept', () =
     });
 
     it('accepts exactly the image types the photo hint accepts', () => {
-        // Offering a type the only destination refuses would land a farmer on a
-        // page that can do nothing with their photo.
+        // The strictest destination. A type some choice refuses would land a
+        // farmer on a page that offers less than it seems to.
+        expect([...DM_PHOTO_TYPES].sort()).toEqual([...PHOTO_HINT_MEDIA].sort());
         expect([...MANIFEST.share_target.params.files[0].accept].sort()).toEqual([...PHOTO_HINT_MEDIA].sort());
     });
 

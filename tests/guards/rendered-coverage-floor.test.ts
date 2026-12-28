@@ -562,7 +562,11 @@ const ROOT = path.resolve(__dirname, '../..');
 // what a screen counts and names, and an error page with no message provider.
 // 366 → 369 (#3858): `channel-mentions`, `channel-settings-console` and
 // `channel-helpful` — naming a person, slowing or closing a channel, «Полезно».
-const RENDERED_TEST_FLOOR = 379;
+// 366 → 367 (#3684): `share-to-diary` — a shared photo records nothing by
+// itself, and follows the entry the person saved.
+// 367 → 368 (#3685): `share-to-channel` — nothing is posted before a question
+// that names the channel is answered.
+const RENDERED_TEST_FLOOR = 381;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

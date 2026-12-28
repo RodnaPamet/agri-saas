@@ -26,11 +26,12 @@ jest.mock('@/lib/tenant-context-provider', () => ({
 }));
 jest.mock('@/lib/telemetry/usage-client', () => ({ recordUsageEvent: jest.fn() }));
 jest.mock('@/lib/pwa/share-stash', () => ({
-    readSharedPhoto: jest.fn(async () => ({
+    readShared: jest.fn(async () => ({
         file: new File([new Uint8Array([0xff, 0xd8, 0xff])], 'leaf.jpg', { type: 'image/jpeg' }),
+        text: '',
         sharedAt: 1,
     })),
-    discardSharedPhoto: jest.fn().mockResolvedValue(undefined),
+    discardShared: jest.fn().mockResolvedValue(undefined),
 }));
 
 import { FieldBriefingCard } from '@/app/t/[tenantSlug]/(app)/dashboard/FieldBriefingCard';
@@ -146,7 +147,7 @@ const SURFACES: Record<string, Surface> = {
         },
     },
     'the share landing': {
-        ui: <ShareClient tenantSlug="acme" photoHint={{ available: true }} arrival={null} />,
+        ui: <ShareClient tenantSlug="acme" photoHint={{ available: true }} diary={false} channels={false} arrival={null} />,
         open: async () => {
             await screen.findByRole('button', { name: messages.pwa.share.askHint });
         },

@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useTranslations } from 'next-intl';
 
 import { EmptyState } from '@/components/ui/empty-state';
-import { discardSharedPhoto } from '@/lib/pwa/share-stash';
+import { discardShared } from '@/lib/pwa/share-stash';
 
 /**
  * What a share lands on while `pwa.app-integration` is off for this person
@@ -19,7 +19,7 @@ export function ShareUnavailable({ backHref }: { backHref: string }) {
     const t = useTranslations('pwa.share');
 
     useEffect(() => {
-        void discardSharedPhoto();
+        void discardShared();
     }, []);
 
     return (
