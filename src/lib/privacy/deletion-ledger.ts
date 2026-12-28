@@ -46,10 +46,13 @@ export const DELETION_LEDGER_KINDS = [
     'FARM_ERASED',
 ] as const;
 
-/** The kinds that say which earlier deletion or request they are about. */
-const NAMES_AN_EARLIER_ONE: readonly DeletionLedgerKind[] = ['DELETION_CANCELLED', 'FARM_RESTORED', 'FARM_ERASED'];
-
 export type DeletionLedgerKind = (typeof DELETION_LEDGER_KINDS)[number];
+
+/** Taking a deletion back. Safe to apply outside the operator's window, and dangerous to leave out. */
+export const TAKES_BACK: readonly DeletionLedgerKind[] = ['DELETION_CANCELLED', 'FARM_RESTORED'];
+
+/** The kinds that say which earlier deletion or request they are about. */
+const NAMES_AN_EARLIER_ONE: readonly DeletionLedgerKind[] = [...TAKES_BACK, 'FARM_ERASED'];
 
 /** An entry is useful only while a backup older than it exists; one day spare. */
 export const DELETION_LEDGER_DAYS = BACKUP_COPY_MAX_DAYS + 1;

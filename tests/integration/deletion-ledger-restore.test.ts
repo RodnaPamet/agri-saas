@@ -359,6 +359,8 @@ describeFn('#3762 — a restore, and the deletions made after it', () => {
         // `moved` was a moderator's closure in the copy, reversed since.
         await prisma.user.update({ where: { id: id('moved') }, data: { deletionRequestedBy: 'MODERATION' } });
         await prisma.$transaction((tx) => deleteFarmOnTx(tx, farmId('unseen'), ago(3)));
+        // The copy was taken while this erasure was under way.
+        await prisma.tenant.update({ where: { id: farmId('erased') }, data: { erasureStartedAt: new Date() } });
         await takeCopy();
         await cancelAccountDeletion(id('unseen'));
         await giveBack(farmId('unseen'));
@@ -383,7 +385,9 @@ describeFn('#3762 — a restore, and the deletions made after it', () => {
         await deleteExchangeMessage(seller, trade.retracted);
 
         await prisma.$transaction((tx) => deleteFarmOnTx(tx, farmId('deleted'), new Date()));
-        await giveBack(farmId('restored'));
+        // An operator who left `updatedAt` out: dated long before the window.
+        await prisma.$executeRawUnsafe(
+            `UPDATE "Tenant" SET "deletedAt" = NULL, "updatedAt" = $2 WHERE "id" = $1`, farmId('restored'), ago(10));
         // Given back and deleted again: only the later date counts.
         await giveBack(farmId('moved'));
         await prisma.$transaction((tx) => deleteFarmOnTx(tx, farmId('moved'), new Date()));
@@ -460,6 +464,13 @@ describeFn('#3762 — a restore, and the deletions made after it', () => {
         expect(restored).not.toEqual({ ...after, users: after.users.filter((u) => u.id !== id('newcomer')) });
         expect(restored.users.some((u) => u.erased)).toBe(false);
 
+        // The bucket has let this one go, and the copy still knows it was sent.
+        const pendingFarm = fs.readdirSync(folder, { recursive: true, encoding: 'utf8' })
+            .filter((f) => f.endsWith('.json'))
+            .filter((f) => fs.readFileSync(path.join(folder, f), 'utf8').includes(farmId('pending')));
+        expect(pendingFarm).toHaveLength(1);
+        fs.rmSync(path.join(folder, pendingFarm[0]!));
+
         const { code, out } = await command('--dir', folder, '--since', recoveryPoint);
         expect(out).toContain(`would erase\t${id('erased')}`);
         expect(out).toContain(`would erase\t${id('erased-unasked')}`);
@@ -486,6 +497,13 @@ describeFn('#3762 — a restore, and the deletions made after it', () => {
         expect(out).not.toMatch(new RegExp(`would [^\\n]*${id('unseen')}`));
         expect(code).toBe(1);
         expect(await stateOf(copy)).toEqual(restored);
+    });
+
+    it('a window that ends early never leaves out what was taken back', async () => {
+        const { out } = await command('--dir', folder, '--since', recoveryPoint, '--until', recoveryPoint);
+        expect(out).toContain(`would restore-farm\t${farmId('restored')}`);
+        expect(out).toContain(`would cancel\t${id('cancelled')}`);
+        expect(out).not.toContain(`would delete-farm\t${farmId('deleted')}`);
     });
 
     it('--write makes the copy equal to the database that was lost', async () => {
@@ -624,6 +642,27 @@ describeFn('#3762 — how long an entry is kept', () => {
                 `UPDATE "Tenant" SET "erasureStartedAt" = $2, "erasedAt" = $2 WHERE "id" = $1`, farm, ago(50));
             await noteMissingDeletions(new Date());
             expect(await farmKinds()).toEqual([]);
+        } finally {
+            await prisma.deletionLedgerEntry.deleteMany({ where: { subjectId: farm } });
+            await prisma.$executeRawUnsafe(`DELETE FROM "Tenant" WHERE "id" = $1`, farm);
+        }
+    });
+
+    it('a farm given back in the same instant is noted once, and both entries go', async () => {
+        const farm = `f-dlb-${TAG}`;
+        const all = async () => (await prisma.deletionLedgerEntry.findMany({ where: { subjectId: farm } })).map((e) => e.kind).sort();
+        try {
+            await prisma.$executeRawUnsafe(
+                `INSERT INTO "Tenant"("id","name","slug","updatedAt","deletedAt") VALUES ($1,$1,$1,$2,$2)`, farm, ago(60));
+            await noteMissingDeletions(new Date());
+            await prisma.$executeRawUnsafe(`UPDATE "Tenant" SET "deletedAt" = NULL WHERE "id" = $1`, farm);
+            await noteMissingDeletions(new Date());
+            expect(await all()).toEqual(['FARM_DELETED', 'FARM_RESTORED']);
+            await prisma.deletionLedgerEntry.updateMany({ where: { subjectId: farm }, data: { sentAt: new Date() } });
+            for (let run = 0; run < 3; run += 1) {
+                await noteMissingDeletions(new Date());
+                expect(await all()).toEqual([]);
+            }
         } finally {
             await prisma.deletionLedgerEntry.deleteMany({ where: { subjectId: farm } });
             await prisma.$executeRawUnsafe(`DELETE FROM "Tenant" WHERE "id" = $1`, farm);

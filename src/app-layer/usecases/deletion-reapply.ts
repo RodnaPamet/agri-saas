@@ -111,6 +111,20 @@ export async function planReapply(events: readonly DeletionLedgerEvent[]): Promi
 }
 
 /**
+ * What the record knows of one kind. The copy's own list of what had been sent
+ * counts too: the bucket keeps an object for 45 days, and a deletion can wait
+ * longer than that for its erasure.
+ */
+async function known(
+    records: readonly DeletionLedgerEvent[], kind: 'DELETION_REQUESTED' | 'FARM_DELETED',
+): Promise<Set<string>> {
+    const sent = await prisma.deletionLedgerEntry.findMany({
+        where: { kind, sentAt: { not: null } }, select: { subjectId: true, at: true },
+    });
+    return new Set([...records.filter((e) => e.kind === kind), ...sent].map((e) => `${e.subjectId} ${e.at.getTime()}`));
+}
+
+/**
  * Requests pending in the restored database that no record mentions. The ledger
  * notes every pending request it sees, so one it never saw was probably
  * withdrawn while the ledger was off or behind, and leaving it would erase
@@ -120,9 +134,7 @@ export async function planReapply(events: readonly DeletionLedgerEvent[]): Promi
  * its newest record is left out: it is from the last moments before the loss.
  */
 export async function findUnconfirmedRequests(records: readonly DeletionLedgerEvent[]): Promise<string[]> {
-    const confirmed = new Set(
-        records.filter((e) => e.kind === 'DELETION_REQUESTED').map((e) => `${e.subjectId} ${e.at.getTime()}`),
-    );
+    const confirmed = await known(records, 'DELETION_REQUESTED');
     const newest = new Date(Math.max(...records.map((e) => e.at.getTime())));
     const pending = await prisma.user.findMany({
         where: { deletionRequestedAt: { lte: newest }, pseudonymisedAt: null },
@@ -137,9 +149,7 @@ export async function findUnconfirmedRequests(records: readonly DeletionLedgerEv
  * left out, because the database never lets that one back.
  */
 export async function findUnconfirmedFarms(records: readonly DeletionLedgerEvent[]): Promise<string[]> {
-    const confirmed = new Set(
-        records.filter((e) => e.kind === 'FARM_DELETED').map((e) => `${e.subjectId} ${e.at.getTime()}`),
-    );
+    const confirmed = await known(records, 'FARM_DELETED');
     const newest = new Date(Math.max(...records.map((e) => e.at.getTime())));
     const deleted = await prisma.tenant.findMany({
         where: { deletedAt: { lte: newest }, erasureStartedAt: null, erasedAt: null },

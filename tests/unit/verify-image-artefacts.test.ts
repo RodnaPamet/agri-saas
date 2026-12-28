@@ -30,7 +30,7 @@ const REAL_SIZES: Record<string, number> = {
     'zarnoborsa-fetch.mjs': 7_490,
     'redact-audit-log.mjs': 315_387,
     'farm-diary.mjs': 2_531_756,
-    'reapply-deletions.mjs': 2_955_921,
+    'reapply-deletions.mjs': 3_040_757,
 };
 
 /**

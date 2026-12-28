@@ -811,7 +811,7 @@ Read these in the output (a line that starts with `{` is a log line, not part of
   exists. If that settles nothing, start their 30 days again, which leaves them
   time to say so: `UPDATE "User" SET "deletionRequestedAt" = (now() AT TIME ZONE
   'UTC') WHERE id = '<id>';`. For a farm: `UPDATE "Tenant" SET "deletedAt" = (now()
-  AT TIME ZONE 'UTC') WHERE id = '<id>' AND "erasureStartedAt" IS NULL;`. Then run
+  AT TIME ZONE 'UTC'), "updatedAt" = now() WHERE id = '<id>' AND "erasureStartedAt" IS NULL;`. Then run
   step 4 once more.
 - **`FAILED erase-farm`** also gives the reason, which
   [the farm runbook](runbooks/farm-restore.md) explains. The farm is deleted
@@ -823,7 +823,8 @@ Read these in the output (a line that starts with `{` is a log line, not part of
   could not be read. Make sure that both containers are stopped and wait. Add
   `--worker-is-stopped` only if you have checked with `docker ps`.
 - **`not in this database`** counts accounts, farms and messages created after `T`. They
-  need nothing.
+  need nothing, except the diary of a farm made after `T` and already erased:
+  bring it over from the old cluster (below).
 
 What it applies: erased accounts, deletion requests (with their ORIGINAL date,
 so the 30 days are not restarted), withdrawn requests, direct messages, channel
@@ -832,6 +833,9 @@ back within the 30 days, or erased for good. An erased farm's diary is printed
 again and its three years are still counted from the original deletion. What it
 does not:
 
+- what an erased farm recorded after `T`. The copy does not have it, so the diary
+  printed again ends at `T`. The original is in the old cluster: bring it over
+  BEFORE step 4, which then keeps it (below);
 - a farm deleted AND given back after `T`. It stays as the copy has it, so its
   page and listings, which that deletion took down, are up again;
 - who closed an account. A closure by a moderator comes back as an ordinary
@@ -865,9 +869,22 @@ SELECT id FROM "ChannelPost"   WHERE "deletedAt" > :T;
 SELECT id FROM "ExchangeMessage" WHERE "deletedAt" > :T;
 -- For a farm set its original "deletedAt", and withdraw its page and listings.
 -- One with "erasedAt" is erased again by the nightly job. A farm deleted in the
--- RESTORED cluster and not in the old one was given back: clear its "deletedAt".
+-- RESTORED cluster and not in the old one was given back: set
+-- "deletedAt" = NULL and "updatedAt" = now(), as docs/runbooks/farm-restore.md does.
 SELECT id, "deletedAt", "erasedAt" FROM "Tenant" WHERE "deletedAt" > :T OR "erasedAt" > :T;
 ```
+
+**The diaries of farms erased after `T`** are documents a farmer may have to show
+at an inspection, so bring the originals over before `--write` or any erasure
+runs. With `psql` on the old cluster and then on the restored one:
+
+```sql
+\copy (SELECT * FROM "FarmDiaryArchive" WHERE "createdAt" > '<T>') TO 'diaries.csv' CSV
+\copy "FarmDiaryArchive" FROM 'diaries.csv' CSV
+```
+
+They stay encrypted in the file. Delete it afterwards. If the old cluster is gone,
+write down that those diaries end at `T`.
 
 Rows the retention sweeps deleted after `T` need nothing by hand: each sweep
 selects by age, so its next run deletes them again. Run each once before

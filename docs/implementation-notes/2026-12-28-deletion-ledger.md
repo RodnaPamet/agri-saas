@@ -63,7 +63,8 @@ DeletionLedgerEntry  ──►  one small object per deletion, in its own bucket
   and the latest deletion not taken back wins. It is derived from `deletedAt`
   being empty again, so the operator's SQL needs no extra step that could be
   forgotten. Its time comes from `updatedAt`, which that SQL writes by hand, so
-  the command does not leave one out for being dated before the window.
+  the command applies what takes a deletion back whatever its time, and with it
+  every withdrawal: `--until` must not cut between a deletion and its taking back.
 - **`FARM_ERASED` also carries the deletion date.** The diary is kept for three
   years counted from it, and the farm's own entry may be older than the bucket.
 - **Farms go last.** Erasing one can take messages with it, and prints a diary
