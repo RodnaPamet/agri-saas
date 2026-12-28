@@ -549,7 +549,7 @@ const ROOT = path.resolve(__dirname, '../..');
 // 359 → 360 (#4012): `soil-analyses` — a figure keeps the unit of its report.
 // 359 → 360: `explained` — a folded explanation opens, closes and names its title.
 // 360 → 361: `onboarding-tour-on-a-phone`.
-const RENDERED_TEST_FLOOR = 366;
+const RENDERED_TEST_FLOOR = 367;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

@@ -19,6 +19,7 @@ import { VOICE_NOTE_MAX_MS, VOICE_WAV_MIME, VOICE_WAV_RATE, voiceWavDurationMs, 
 
 const canRecord = () =>
     typeof MediaRecorder !== 'undefined' && typeof OfflineAudioContext !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
+const neverChanges = () => () => undefined;
 
 const MAX_SECONDS = VOICE_NOTE_MAX_MS / 1000;
 /** «0:07». */
@@ -52,8 +53,7 @@ export function useVoiceNote({ sending, open }: {
 }) {
     const t = useTranslations('chat');
     // Known only in the browser, so the server's page has no button to differ on.
-    const [offered, setOffered] = React.useState(false);
-    React.useEffect(() => setOffered(canRecord()), []);
+    const offered = React.useSyncExternalStore(neverChanges, canRecord, () => false);
     const [step, setStep] = React.useState<Step>(IDLE);
     const [problem, setProblem] = React.useState<string | null>(null);
     /** Moves with every start and cancel, so what a cancelled one brings back is dropped. */
@@ -194,7 +194,7 @@ export function useVoiceNote({ sending, open }: {
                 ) : null}
                 {step.kind === 'recording' ? (
                     <div className="flex flex-wrap items-center gap-tight">
-                        <span aria-hidden="true" className="size-3 rounded-full bg-content-error motion-safe:animate-pulse" />
+                        <span aria-hidden="true" className="size-3 rounded-full bg-content-error" />
                         {/* The clock is not in the live words, or it would be read out every second. */}
                         <p className="flex-1 text-sm">
                             <span role="status">{t('voiceRecording')}</span>{' '}

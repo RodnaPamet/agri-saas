@@ -93,7 +93,7 @@ beforeEach(() => {
         return answer();
     });
     apiPost.mockResolvedValue({ postId: 'p1' });
-    setViewport('mobile');
+    setViewport('desktop');
 });
 afterEach(() => {
     jest.useRealTimers();
