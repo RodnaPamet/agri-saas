@@ -28,7 +28,7 @@ import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { env } from '@/env';
 import { codedBadRequest } from '@/lib/errors/types';
 
-import { composeStatementBody } from './statement-body';
+import { composeStatementBody, type ChannelName } from './statement-body';
 
 /**
  * Queue a DSA Art 17 statement of reasons.
@@ -239,6 +239,32 @@ export async function queueStatementForAction(input: {
         });
         return null;
     }
+}
+
+/**
+ * The channel each ban decision is about, keyed by action id (#3785).
+ *
+ * A person may be in many channels, so «you may no longer post in a channel»
+ * without its name would not say what was decided. ONE query however many are
+ * asked for; every other kind of decision is absent from the map, unread.
+ */
+export async function channelNamesForActions(
+    actions: ReadonlyArray<{ id: string; actionKind: string; subjectId: string }>,
+): Promise<Map<string, ChannelName>> {
+    const bans = actions.filter(
+        (a) => a.actionKind === 'CHANNEL_BANNED' || a.actionKind === 'CHANNEL_BAN_LIFTED',
+    );
+    if (bans.length === 0) return new Map();
+    const posts = await prisma.channelPost.findMany({
+        where: { id: { in: bans.map((b) => b.subjectId) } },
+        select: { id: true, channel: { select: { nameBg: true, nameEn: true } } },
+        take: bans.length,
+    });
+    const byPost = new Map(posts.map((p) => [p.id, p.channel]));
+    return new Map(bans.flatMap((b) => {
+        const channel = byPost.get(b.subjectId);
+        return channel ? [[b.id, channel] as const] : [];
+    }));
 }
 
 /**

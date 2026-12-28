@@ -121,7 +121,7 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             + '`GET /api/t/{tenantSlug}/admin/moderation/unexplained-decisions` (#2996). '
             + 'This sentence read "Nothing answers that; it is a separate gap" until that '
             + 'view landed.'
-            + '\n\n**Dispatch\u2019s failure record (#2574).** `deliveryAttempts`, `lastAttemptAt`, `lastFailureReason` and `deliveryFailedAt` say whether a row is waiting its turn or has stopped being tried. A row with `deliveryFailedAt` set is TERMINAL — its recipient or action is gone, the account has no mailbox, or the send failed five times — and stays here on purpose, because it was never delivered. `lastFailureReason` is a code (`no_recipient`, `no_recipient_mailbox`, `action_missing`, `send_failed`), never a provider message.'
+            + '\n\n**Dispatch\u2019s failure record (#2574).** `deliveryAttempts`, `lastAttemptAt`, `lastFailureReason` and `deliveryFailedAt` say whether a row is waiting its turn or has stopped being tried. A row with `deliveryFailedAt` set is TERMINAL — its recipient or action is gone, the account has no mailbox, or the send failed five times — and stays here on purpose, because it was never delivered. `lastFailureReason` is a code (`no_recipient`, `no_recipient_mailbox`, `action_missing`, `action_unreadable`, `send_failed`), never a provider message.'
             + TWO_DOORS,
         tags: ['Admin'],
         params: TenantParams,

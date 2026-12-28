@@ -63,12 +63,18 @@ export async function composeStatementBody(
     locale: Locale,
     actionKind: string,
     rationale: string,
+    channel?: ChannelName,
 ): Promise<StatementBody> {
     const address = resolveRedressAddress();
-    const [subject, intro, actionLine, reasonLabel, redress] = await Promise.all([
+    const [subject, intro, actionLine, channelLine, reasonLabel, redress] = await Promise.all([
         translateFor(locale, 'statementOfReasons.subject'),
         translateFor(locale, 'statementOfReasons.intro'),
         translateFor(locale, `statementOfReasons.action.${actionKind}`),
+        channel
+            ? translateFor(locale, 'statementOfReasons.channelLine', {
+                channel: locale === 'bg' ? channel.nameBg : channel.nameEn,
+            })
+            : null,
         translateFor(locale, 'statementOfReasons.reasonLabel'),
         // #1667 ruling 2, SECOND attempt — see `resolveRedressAddress`.
         address
@@ -78,8 +84,17 @@ export async function composeStatementBody(
 
     return {
         subject,
-        body: [intro, '', actionLine, '', reasonLabel, rationale, '', redress].join('\n'),
+        body: [
+            intro, '', actionLine, ...(channelLine ? [channelLine] : []), '',
+            reasonLabel, rationale, '', redress,
+        ].join('\n'),
     };
+}
+
+/** A channel's name in both languages; the statement picks the recipient's. */
+export interface ChannelName {
+    readonly nameBg: string;
+    readonly nameEn: string;
 }
 
 /**

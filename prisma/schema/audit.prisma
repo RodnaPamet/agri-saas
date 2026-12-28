@@ -110,6 +110,8 @@ enum PlatformAuditAction {
   // argument four lines up: a moderation history that recorded only removals
   // would show every removed listing as still removed.
   MODERATION_CONTENT_RESTORED
+  // #3785: a channel ban lifted. Its own value by the same pairing argument.
+  MODERATION_CHANNEL_BAN_LIFTED
   // #3758 — a moderator opened the saved copy of a reported item. Written
   // BEFORE the text is returned and the text is withheld when it cannot be:
   // reading a private message with nothing recording who did is what this

@@ -8516,6 +8516,7 @@
     "statementOfReasons": {
         "subject": "A decision about your content on Agrent",
         "intro": "We are writing because we took a decision about something you posted on Agrent. This notice sets out what we did and why, as required by Article 17 of the EU Digital Services Act.",
+        "channelLine": "Channel: {channel}",
         "reasonLabel": "Why:",
         "redress": "If you believe this decision is wrong, you can ask for a person to review it again by writing to {address}. You may also take the matter to an out-of-court dispute settlement body, or to a court.",
         "redressNoContact": "If you believe this decision is wrong, you may take the matter to an out-of-court dispute settlement body, or to a court.",
@@ -8524,6 +8525,8 @@
             "CONTENT_REMOVED": "We removed the content.",
             "CONTENT_AUTO_HIDDEN": "We have temporarily hidden the content after several reports from verified farms. A person will review it. This is not a final decision, and nothing you wrote has been deleted.",
             "CONTENT_RESTORED": "We have restored the content. The decision to remove it has been reversed.",
+            "CHANNEL_BANNED": "We banned you from posting in the channel named below. You can still read the posts in it, but not open photos and recordings. The ban lasts until a moderator lifts it.",
+            "CHANNEL_BAN_LIFTED": "We lifted the ban on posting in the channel named below. If you are a member of the channel, you can post in it again. If you are not, join it first.",
             "ACCOUNT_SUSPENDED": "We suspended your account. While the suspension is in force you cannot open your farm, and other people cannot see your active listings in the exchange. Everything already recorded is kept.",
             "ACCOUNT_TERMINATED": "We closed your account."
         }
