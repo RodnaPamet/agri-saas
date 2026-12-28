@@ -309,7 +309,10 @@ describe('Infrastructure Regression Guards', () => {
             // 53 -> 54 by #3806: `farm-media-retention`, 04:45 UTC daily —
             // public-page images unused for 30 days; a dry run until
             // `farms.unused-media-deletion` is on.
-            expect(SCHEDULED_JOBS).toHaveLength(54);
+            // 54 -> 55 by #3762: `deletion-ledger`, every minute — deletions
+            // recorded outside the database, for a restore. Off until its
+            // bucket is configured.
+            expect(SCHEDULED_JOBS).toHaveLength(55);
         });
 
         test('scheduled job names match expected set', () => {
@@ -343,6 +346,8 @@ describe('Infrastructure Regression Guards', () => {
                 // PracticeTestPlan and enqueuing runner jobs.
                 'daily-evidence-expiry',
                 'data-lifecycle',
+                // #3762 — deletions recorded outside the database.
+                'deletion-ledger',
                 // #3549 — daily fetch of the elevation tiles new fields need.
                 'dem-tile-sync',
                 // #2495 step 5 — daily 03:45 UTC purge of farm documents whose

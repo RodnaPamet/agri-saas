@@ -540,6 +540,9 @@ export interface FarmErasureSweepPayload {
     limit?: number;
 }
 
+/** Notes and sends whatever is missing; there is nothing to choose (#3762). */
+export type DeletionLedgerPayload = Record<string, never>;
+
 /** Deletes public-page images unused for `FARM_MEDIA_UNUSED_DAYS`, once its flag is on (#3806). */
 export interface FarmMediaRetentionPayload {
     /** Images for this run. Defaults to 200. */
@@ -1231,6 +1234,7 @@ export interface JobPayloadMap {
     'account-erasure-sweep': AccountErasureSweepPayload;
     'farm-erasure-sweep': FarmErasureSweepPayload;
     'farm-media-retention': FarmMediaRetentionPayload;
+    'deletion-ledger': DeletionLedgerPayload;
     'usage-event-retention': UsageEventRetentionPayload;
     'personal-data-retention': PersonalDataRetentionPayload;
     'dsa-record-retention': DsaRecordRetentionPayload;
@@ -1785,6 +1789,13 @@ export const JOB_DEFAULTS: Record<JobName, {
     // ONE attempt, as above: the queue is the absence of `Tenant.erasedAt`, and
     // tomorrow's run continues where this one stopped.
     'farm-erasure-sweep': {
+        attempts: 1,
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 200,
+        removeOnFail: 500,
+    },
+    // ONE attempt: what a run leaves unsent is taken by the next, a minute on.
+    'deletion-ledger': {
         attempts: 1,
         backoff: { type: 'exponential', delay: 10000 },
         removeOnComplete: 200,

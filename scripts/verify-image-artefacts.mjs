@@ -109,6 +109,8 @@ const ARTEFACTS = [
     { file: 'redact-audit-log.mjs', floor: 150_000, measured: 315_387, why: 'the operator command in docs/runbooks/audit-log-cleanup.md' },
     // Local build, 2026-12-24. Re-measure in the image.
     { file: 'farm-diary.mjs', floor: 1_200_000, measured: 2_531_756, why: 'the only way to read a diary kept from an erased farm (docs/runbooks/farm-restore.md)' },
+    // Local build, 2026-12-28. Re-measure in the image.
+    { file: 'reapply-deletions.mjs', floor: 1_400_000, measured: 2_955_921, why: 'the only way to apply recorded deletions after a restore (docs/backup-restore.md)' },
     { file: 'zarnoborsa-fetch.mjs', floor: 3_500, measured: 7_490, why: '#3081 — the bundle that was never built, with no symptom but absent prices' },
 ];
 

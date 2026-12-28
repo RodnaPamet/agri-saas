@@ -1324,6 +1324,8 @@ export async function requestAccountDeletionOnTx(
      * possible reminder.
      */
     initiator: DeletionInitiator,
+    /** When it was asked. Another time only for a request re-applied after a restore (#3762). */
+    now: Date = new Date(),
 ): Promise<DeletionRequestResult> {
     const existing = await tx.user.findUnique({
         where: { id: userId },
@@ -1347,7 +1349,6 @@ export async function requestAccountDeletionOnTx(
         };
     }
 
-    const now = new Date();
     await tx.user.update({
         where: { id: userId },
         data: {
