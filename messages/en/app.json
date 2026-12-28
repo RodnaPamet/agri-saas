@@ -9503,6 +9503,7 @@
         "voiceCancel": "Cancel recording",
         "voiceDone": "Done",
         "voiceListen": "Listen before you send it",
+        "voiceFull": "The recording stopped: {minutes} minutes at most.",
         "removeVoice": "Remove recording",
         "voiceDenied": "The browser cannot use the microphone. Allow it in the settings for this site.",
         "voiceNoMicrophone": "No microphone was found.",

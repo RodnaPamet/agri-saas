@@ -43,7 +43,6 @@ let decode: () => Promise<unknown>;
 
 class Recorder {
     static last: Recorder;
-    static isTypeSupported = (type: string) => type.startsWith('audio/webm');
     state = 'inactive';
     ondataavailable: ((e: { data: Blob }) => void) | null = null;
     onstop: (() => void) | null = null;
@@ -135,6 +134,7 @@ it('records after the press, plays it back, and sends that very file with the wo
     await press(W.voiceDone);
     expect(track.stop).toHaveBeenCalled();
     expect(await screen.findByLabelText(W.voiceListen)).toHaveAttribute('src', 'blob:note');
+    expect(screen.getByLabelText(W.voiceListen)).toHaveFocus();
     expect(sent).toHaveLength(0);
 
     await press(messages.channels.send);
@@ -154,6 +154,7 @@ it('records after the press, plays it back, and sends that very file with the wo
 });
 
 it('stops by itself at the phone\'s two minutes', async () => {
+    decoded = VOICE_NOTE_MAX_MS / 1000 + 1;
     await mount();
     jest.useFakeTimers();
     await press(W.recordVoice);
@@ -164,6 +165,23 @@ it('stops by itself at the phone\'s two minutes', async () => {
     expect(Recorder.last.state).toBe('inactive');
     expect(track.stop).toHaveBeenCalled();
     expect(screen.getByLabelText(W.voiceListen)).toBeInTheDocument();
+    expect(screen.getByText('The recording stopped: 2 minutes at most.')).toBeInTheDocument();
+});
+
+it('a browser\'s question nobody answers does not hold the words being typed', async () => {
+    let allow!: (stream: unknown) => void;
+    getUserMedia.mockReturnValue(new Promise((resolve) => (allow = resolve)));
+    await mount();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Здравейте' } });
+    await press(W.recordVoice);
+    expect(send()).toBeDisabled();
+    await press(W.voiceCancel);
+    expect(send()).toBeEnabled();
+    expect(screen.getByRole('textbox')).toHaveValue('Здравейте');
+    // Allowed after all: too late, and nothing is recorded.
+    await act(async () => allow({ getTracks: () => [track] }));
+    expect(track.stop).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(W.voiceRecording)).toBeNull();
 });
 
 it('cancelled or removed, nothing is kept and the microphone is off', async () => {
@@ -174,11 +192,12 @@ it('cancelled or removed, nothing is kept and the microphone is off', async () =
     // The browser finishes the recording afterwards; nobody wants it.
     await act(async () => Recorder.last.stop());
     expect(screen.queryByLabelText(W.voiceListen)).toBeNull();
-    expect(button(W.recordVoice)).toBeEnabled();
+    expect(button(W.recordVoice)).toHaveFocus();
 
     await press(W.recordVoice);
     await press(W.voiceDone);
     await press(W.removeVoice);
+    expect(button(W.recordVoice)).toHaveFocus();
     expect(screen.queryByLabelText(W.voiceListen)).toBeNull();
     expect(send()).toBeDisabled();
     expect(sent).toHaveLength(0);

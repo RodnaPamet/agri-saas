@@ -17,12 +17,8 @@ import { IconAction } from '@/components/ui/icon-action';
 import { MicrophoneFill, Xmark } from '@/components/ui/icons/nucleo';
 import { VOICE_NOTE_MAX_MS, VOICE_WAV_MIME, VOICE_WAV_RATE, voiceWavDurationMs, writeVoiceWav } from '@/lib/channels/voice-note-wav';
 
-/** What browsers record in. The recording is read back here, so any of them will do. */
-const TYPES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
-const typeHere = () =>
-    typeof MediaRecorder === 'undefined' || typeof OfflineAudioContext === 'undefined' || !navigator.mediaDevices?.getUserMedia
-        ? undefined
-        : TYPES.find((type) => MediaRecorder.isTypeSupported(type));
+const canRecord = () =>
+    typeof MediaRecorder !== 'undefined' && typeof OfflineAudioContext !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
 
 const MAX_SECONDS = VOICE_NOTE_MAX_MS / 1000;
 /** «0:07». */
@@ -45,7 +41,7 @@ type Step =
     /** The browser is asking for the microphone, or the recording is being read. */
     | { readonly kind: 'waiting' }
     | { readonly kind: 'recording'; readonly seconds: number }
-    | { readonly kind: 'ready'; readonly file: File; readonly url: string; readonly durationMs: number };
+    | { readonly kind: 'ready'; readonly file: File; readonly url: string; readonly durationMs: number; readonly full: boolean };
 const IDLE: Step = { kind: 'idle' };
 
 export function useVoiceNote({ sending, open }: {
@@ -57,7 +53,7 @@ export function useVoiceNote({ sending, open }: {
     const t = useTranslations('chat');
     // Known only in the browser, so the server's page has no button to differ on.
     const [offered, setOffered] = React.useState(false);
-    React.useEffect(() => setOffered(typeHere() !== undefined), []);
+    React.useEffect(() => setOffered(canRecord()), []);
     const [step, setStep] = React.useState<Step>(IDLE);
     const [problem, setProblem] = React.useState<string | null>(null);
     /** Moves with every start and cancel, so what a cancelled one brings back is dropped. */
@@ -65,6 +61,10 @@ export function useVoiceNote({ sending, open }: {
     const recorder = React.useRef<MediaRecorder | null>(null);
     const tick = React.useRef<ReturnType<typeof setInterval> | undefined>(undefined);
     const done = React.useRef<HTMLButtonElement>(null);
+    const player = React.useRef<HTMLAudioElement>(null);
+    const microphone = React.useRef<HTMLButtonElement>(null);
+    /** Thrown away by hand: the microphone's button has the focus again. */
+    const refocus = React.useRef(false);
 
     const letGo = React.useCallback(() => {
         clearInterval(tick.current);
@@ -81,11 +81,17 @@ export function useVoiceNote({ sending, open }: {
 
     const url = step.kind === 'ready' ? step.url : null;
     React.useEffect(() => (url ? () => URL.revokeObjectURL(url) : undefined), [url]);
-    // The microphone's button has gone from under the person's hand.
-    const recording = step.kind === 'recording';
+    // Each step takes away the button that was pressed, so the focus goes on by hand.
     React.useEffect(() => {
-        if (recording) done.current?.focus();
-    }, [recording]);
+        if (step.kind === 'recording') done.current?.focus();
+        else if (step.kind === 'ready') player.current?.focus();
+        else if (step.kind === 'idle' && refocus.current) microphone.current?.focus();
+        refocus.current = false;
+    }, [step.kind]);
+    const discard = () => {
+        refocus.current = true;
+        clear();
+    };
 
     /** «Готово», or two minutes. */
     const finish = () => {
@@ -93,8 +99,6 @@ export function useVoiceNote({ sending, open }: {
         if (recorder.current?.state === 'recording') recorder.current.stop();
     };
     const start = async () => {
-        const type = typeHere();
-        if (type === undefined) return;
         clear();
         const mine = round.current;
         const failed = (sentence: string) => {
@@ -121,7 +125,8 @@ export function useVoiceNote({ sending, open }: {
         }
         try {
             const pieces: Blob[] = [];
-            const making = new MediaRecorder(stream, { mimeType: type });
+            // In whatever the browser records by itself: it reads that back best.
+            const making = new MediaRecorder(stream);
             recorder.current = making;
             making.ondataavailable = (event) => void pieces.push(event.data);
             // Pressed, out of time, or the microphone was unplugged: the same end.
@@ -130,12 +135,12 @@ export function useVoiceNote({ sending, open }: {
                 letGo();
                 setStep({ kind: 'waiting' });
                 try {
-                    const bytes = await asVoiceWav(new Blob(pieces, { type }));
+                    const bytes = await asVoiceWav(new Blob(pieces));
                     const durationMs = voiceWavDurationMs(bytes);
                     if (durationMs === null) throw new Error('nothing was recorded');
                     if (mine !== round.current) return;
                     const file = new File([bytes], 'voice-note.wav', { type: VOICE_WAV_MIME });
-                    setStep({ kind: 'ready', file, url: URL.createObjectURL(file), durationMs });
+                    setStep({ kind: 'ready', file, url: URL.createObjectURL(file), durationMs, full: durationMs >= VOICE_NOTE_MAX_MS });
                 } catch {
                     failed(t('voiceFailed'));
                 }
@@ -169,6 +174,7 @@ export function useVoiceNote({ sending, open }: {
         fail: setProblem,
         button: (disabled: boolean) => offered ? (
             <IconAction
+                ref={microphone}
                 icon={<MicrophoneFill />}
                 label={t('recordVoice')}
                 variant="ghost"
@@ -180,7 +186,11 @@ export function useVoiceNote({ sending, open }: {
             <>
                 {refusal}
                 {step.kind === 'waiting' ? (
-                    <p role="status" className="text-sm text-content-muted">{t('voiceWaiting')}</p>
+                    // The browser's question can go unanswered for ever, so there is a way out.
+                    <div className="flex flex-wrap items-center gap-tight">
+                        <p role="status" className="flex-1 text-sm text-content-muted">{t('voiceWaiting')}</p>
+                        <Button type="button" variant="ghost" onClick={discard} text={t('voiceCancel')} />
+                    </div>
                 ) : null}
                 {step.kind === 'recording' ? (
                     <div className="flex flex-wrap items-center gap-tight">
@@ -190,17 +200,20 @@ export function useVoiceNote({ sending, open }: {
                             <span role="status">{t('voiceRecording')}</span>{' '}
                             <span className="tabular-nums text-content-muted">{clock(step.seconds)} / {clock(MAX_SECONDS)}</span>
                         </p>
-                        <Button type="button" variant="ghost" onClick={clear} text={t('voiceCancel')} />
+                        <Button type="button" variant="ghost" onClick={discard} text={t('voiceCancel')} />
                         <Button ref={done} type="button" variant="primary" onClick={finish} text={t('voiceDone')} />
                     </div>
                 ) : null}
                 {step.kind === 'ready' ? (
-                    <div className="flex items-center gap-tight">
-                        <audio controls src={step.url} aria-label={t('voiceListen')} className="block w-full max-w-xs" />
+                    <div className="flex flex-wrap items-center gap-tight">
+                        {step.full ? (
+                            <p role="status" className="w-full text-xs text-content-muted">{t('voiceFull', { minutes: MAX_SECONDS / 60 })}</p>
+                        ) : null}
+                        <audio ref={player} tabIndex={0} controls src={step.url} aria-label={t('voiceListen')} className="block w-full max-w-xs" />
                         {sending ? (
                             <p role="status" className="text-xs text-content-muted">{t('photoSending')}</p>
                         ) : (
-                            <IconAction icon={<Xmark />} label={t('removeVoice')} variant="ghost" onClick={clear} />
+                            <IconAction icon={<Xmark />} label={t('removeVoice')} variant="ghost" onClick={discard} />
                         )}
                     </div>
                 ) : null}

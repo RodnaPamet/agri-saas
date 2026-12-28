@@ -191,8 +191,8 @@ export function ChannelFeedClient({
     const onRead = React.useCallback(() => patchChannel({ unreadCount: 0 }, false), [patchChannel]);
     const [newestEnd, setNewestEnd] = React.useState<HTMLElement | null>(null);
     const newestInView = useNewestInView(newestEnd);
-    // An empty page is marked too: the count takes in posts it leaves out, by
-    // people the reader blocked, and nothing else would ever clear it.
+    // An empty page is marked too: a count from before a post was hidden or its
+    // author blocked would otherwise stay.
     const newest = data && !error && channel?.joined && !channel.banned
         ? data.posts[0]?.createdAt ?? EMPTY_FEED
         : null;

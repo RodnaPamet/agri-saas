@@ -9,7 +9,7 @@ the microphone and records; a red dot and «0:07 / 2:00» show it. «Готов�
 minutes end it, «Откажи записа» throws it away. The finished note is listened to
 before it is sent, and what is played is the very file that will be sent.
 
-Browsers record WebM (Chrome, Firefox) or MP4 (Safari). The page decodes its own
+Browsers record WebM or Ogg (Chrome, Firefox) or MP4 (Safari). The page decodes its own
 recording with `OfflineAudioContext` and writes one fixed file from the samples:
 WAV, mono, 12 000 one-byte µ-law samples a second (`src/lib/channels/voice-note-wav.ts`).
 
@@ -36,5 +36,6 @@ file is scanned like the others.
 
 ## Not checked
 
-Playing on a real iPhone. Apple lists µ-law among what iOS plays and WAV as a
+Recording in Safari and Firefox: each records in its own usual format, which the
+page then reads back. Playing on a real iPhone. Apple lists µ-law among what iOS plays and WAV as a
 file that holds it; the file was played in Chromium and read by ffmpeg.
