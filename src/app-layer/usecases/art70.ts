@@ -5,8 +5,8 @@
  * is filed per землище.
  *
  * Nothing is guessed. What the register does not hold is returned as a gap and
- * printed as an empty line, and a contract with no имот in the register, which
- * can be on no application, is named.
+ * printed as an empty line. A contract with no имот in the register and an имот
+ * with no contract that year, which can be on no application, are named.
  */
 import type { RequestContext } from '../types';
 import { assertCanRead } from '../policies/common';
@@ -20,7 +20,9 @@ import { isValidEik } from '@/lib/bg-identifiers';
 import { ekatteOf } from '@/lib/cadastre/identifier';
 import { dayKeyInTz, farmDayRange, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
 import { codedBadRequest } from '@/lib/errors/types';
+import type { Prisma } from '@prisma/client';
 import type { Art70DocumentInput } from '../schemas/land-rent.schemas';
+import { MAX_PROPERTIES } from './land-properties';
 import { RENT_LEASE_CAP } from './land-rent';
 
 const day = (d: Date | null) => (d ? dayKeyInTz(d, FARM_TIME_ZONE) : null);
@@ -56,22 +58,23 @@ export async function getArt70Data(ctx: RequestContext, farmingYear: number): Pr
     // A contract «до 01.10» ends as the farming year begins, so it is not in it.
     const endsAfter = farmDayRange(`${farmingYear}-10-02`).start;
     const startsBy = farmDayRange(`${farmingYear + 1}-09-30`).end;
+    const inForce = {
+        tenantId: ctx.tenantId,
+        deletedAt: null,
+        AND: [
+            { OR: [{ startDate: null }, { startDate: { lt: startsBy } }] },
+            { OR: [{ endDate: null }, { endDate: { gte: endsAfter } }] },
+        ],
+    } satisfies Prisma.ParcelLeaseWhereInput;
 
     return runInTenantContext(ctx, async (db) => {
-        const [profile, found] = await Promise.all([
+        const [profile, found, uncontracted] = await Promise.all([
             db.farmProfile.findUnique({
                 where: { tenantId: ctx.tenantId },
                 select: { producerName: true, eik: true, address: true, settlement: true, municipality: true, oblast: true },
             }),
             db.parcelLease.findMany({
-                where: {
-                    tenantId: ctx.tenantId,
-                    deletedAt: null,
-                    AND: [
-                        { OR: [{ startDate: null }, { startDate: { lt: startsBy } }] },
-                        { OR: [{ endDate: null }, { endDate: { gte: endsAfter } }] },
-                    ],
-                },
+                where: inForce,
                 select: {
                     id: true, lessorName: true, kind: true, documentRef: true, startDate: true, endDate: true,
                     parcel: { select: { name: true } },
@@ -82,6 +85,13 @@ export async function getArt70Data(ctx: RequestContext, farmingYear: number): Pr
                 },
                 orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
                 take: RENT_LEASE_CAP + 1,
+            }),
+            // A contract that ran out and was not renewed here takes its имоти
+            // off the paper, so they are named.
+            db.landProperty.findMany({
+                where: { tenantId: ctx.tenantId, deletedAt: null, leases: { none: { lease: inForce } } },
+                select: { cadastralId: true },
+                take: MAX_PROPERTIES,
             }),
         ]);
 
@@ -135,6 +145,7 @@ export async function getArt70Data(ctx: RequestContext, farmingYear: number): Pr
             applicant: applicantOf(profile),
             settlements: [...settlements.values()].sort((a, b) => inOrder.compare(a.ekatte, b.ekatte)),
             contractsWithoutProperties,
+            propertiesWithoutContract: uncontracted.map((p) => p.cadastralId).sort(inOrder.compare),
             truncated: found.length > RENT_LEASE_CAP,
             leaseCap: RENT_LEASE_CAP,
         };

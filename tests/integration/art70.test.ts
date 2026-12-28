@@ -78,7 +78,7 @@ describeFn('art70 — real database', () => {
         const loc = await globalPrisma.location.create({ data: { tenantId: TENANT_A, name: 'Loc' } });
         parcelId = (await globalPrisma.parcel.create({ data: { tenantId: TENANT_A, locationId: loc.id, name: 'SYNTH-70', areaHa: 5 } })).id;
         for (const [key, cadastralId, areaDca] of [
-            ['p2', '99871-1-2', 20], ['p10', '99871-1-10', 10], ['bare', '99871-1-3', null], ['other', '99872-4-4', 7],
+            ['p2', '99871-1-2', 20], ['p10', '99871-1-10', 10], ['bare', '99871-1-3', null], ['other', '99872-4-4', 7], ['lapsed', '99871-1-20', 3], ['none', '99871-1-4', 3],
         ] as const) ids[key] = (await createLandProperty(A, { cadastralId, areaDca })).id;
 
         await lease('Синт Пълен', { documentRef: 'Договор №12/2024', startDate: d('2024-10-01'), endDate: d('2034-09-30') }, [ids.p2, ids.p10]);
@@ -86,6 +86,9 @@ describeFn('art70 — real database', () => {
         await lease('Синт Друго землище', { documentRef: '5', startDate: d('2027-10-01'), endDate: d('2028-10-01') }, [ids.other]);
         // On the edges: over as the year begins, and starting as it ends.
         await lease('Синт Изтекъл', { startDate: d('2020-10-01'), endDate: d('2027-10-01') }, [ids.p2]);
+        await lease('Синт Изтекъл', { startDate: d('2020-10-01'), endDate: d('2027-09-30') }, [ids.lapsed]);
+        // The same contract, entered on the second field the имот lies in.
+        await lease('Синт Пълен', { documentRef: '№ 12/2024', startDate: d('2024-10-01'), endDate: d('2034-09-30') }, [ids.p10]);
         await lease('Синт Бъдещ', { startDate: d('2028-10-01'), endDate: d('2038-09-30') }, [ids.p2]);
         await lease('Синт Несвързан', { startDate: d('2024-10-01'), endDate: d('2034-09-30') }, []);
         await globalPrisma.cadastreSettlementFolder.upsert({
@@ -136,6 +139,18 @@ describeFn('art70 — real database', () => {
         expect(data.truncated).toBe(false);
     });
 
+    it('names the имоти left without a contract that year, and only then', async () => {
+        expect((await getArt70Data(A, YEAR)).propertiesWithoutContract).toEqual(['99871.1.4', '99871.1.20']);
+        // Control: the year before, the contract that ran out still covers one of them.
+        expect((await getArt70Data(A, YEAR - 1)).propertiesWithoutContract).toEqual(['99871.1.4', '99872.4.4']);
+    });
+
+    it('lists a contract entered on two fields once', async () => {
+        const p10 = (await getArt70Data(A, YEAR)).settlements[0].properties[2];
+        expect(p10.contracts).toHaveLength(1);
+        expect(p10.gaps).toEqual([]);
+    });
+
     it('takes the applicant from the farm\'s details, and no ЕГН with it', async () => {
         await profile({ producerName: 'Синт Стопанство ЕООД', eik: EIK, address: 'ул. Синтетична 1', settlement: 'с. Синтово', municipality: 'Синт', oblast: 'Синтска' });
         expect((await getArt70Data(A, YEAR)).applicant).toEqual({
@@ -149,7 +164,7 @@ describeFn('art70 — real database', () => {
     });
 
     it('shows another farm nothing', async () => {
-        expect(await getArt70Data(B, YEAR)).toMatchObject({ settlements: [], contractsWithoutProperties: [], applicant: { name: null, eik: null } });
+        expect(await getArt70Data(B, YEAR)).toMatchObject({ settlements: [], contractsWithoutProperties: [], propertiesWithoutContract: [], applicant: { name: null, eik: null } });
     });
 
     const choose = (choice: 'WISH' | 'NOT_WISH' | 'LEAVE_OUT', ...keys: string[]) => keys.map((k) => ({ propertyId: ids[k], choice }));

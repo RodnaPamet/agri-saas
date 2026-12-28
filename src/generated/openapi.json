@@ -3042,6 +3042,13 @@
             },
             "description": "In force that year but listing no имот from the register, so they are on no application."
           },
+          "propertiesWithoutContract": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "КИ numbers on the register with no contract in force that year, so they are on no application."
+          },
           "truncated": {
             "type": "boolean"
           },
@@ -3054,6 +3061,7 @@
           "applicant",
           "settlements",
           "contractsWithoutProperties",
+          "propertiesWithoutContract",
           "truncated",
           "leaseCap"
         ]

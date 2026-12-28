@@ -6,7 +6,7 @@
  */
 import { readCatalogue } from '../helpers/catalogue';
 import * as React from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
 jest.mock('next/navigation', () => ({
     useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn(), prefetch: jest.fn() }),
@@ -42,6 +42,7 @@ const DATA: Art70Data = {
         ] },
     ],
     contractsWithoutProperties: [{ leaseId: 'l9', lessorName: 'Синт Несвързан', parcelName: 'SYNTH-70' }],
+    propertiesWithoutContract: ['99871.1.4', '99871.1.20'],
     truncated: false,
     leaseCap: 2000,
 };
@@ -85,7 +86,7 @@ afterEach(() => { restoreViewport(); global.fetch = realFetch; });
 describe('before the download', () => {
     it('says in plain sight what stays empty', () => {
         mount();
-        for (const line of [COPY.handEgn, COPY.handEik, COPY.handAddress, COPY.handAlways, COPY.handColumns]) {
+        for (const line of [COPY.handEgn, COPY.handEik, COPY.handAddress, COPY.handAlways, COPY.handColumns, COPY.beforePasture]) {
             expect(screen.getByText(line)).toBeVisible();
         }
         // The farm's name and this землище's are known.
@@ -103,6 +104,19 @@ describe('before the download', () => {
         pick('art70-settlement', /99872/);
         expect(screen.getByText(COPY.handSettlement.replace('{ekatte}', '99872'))).toBeVisible();
         expect(screen.queryByText('99871.1.1')).toBeNull();
+    });
+
+    it('names the parcels without a contract, and says how many it did not list', () => {
+        mount();
+        expect(document.getElementById('art70-uncontracted')).toHaveTextContent('99871.1.4, 99871.1.20');
+        cleanup();
+        served = { ...DATA, propertiesWithoutContract: Array.from({ length: 62 }, (_, i) => `99871.9.${i + 1}`) };
+        mount();
+        expect(document.getElementById('art70-uncontracted')).toHaveTextContent(/99871\.9\.60 and 2 more$/);
+        cleanup();
+        served = { ...DATA, propertiesWithoutContract: [] };
+        mount();
+        expect(document.getElementById('art70-uncontracted')).toBeNull();
     });
 
     it('marks no parcel for the farmer, and waits for each', () => {

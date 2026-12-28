@@ -89,6 +89,9 @@ const Art70DataSchema = z
         contractsWithoutProperties: z.array(z.object({ leaseId: z.string(), lessorName: z.string(), parcelName: z.string() })).openapi({
             description: 'In force that year but listing no имот from the register, so they are on no application.',
         }),
+        propertiesWithoutContract: z.array(z.string()).openapi({
+            description: 'КИ numbers on the register with no contract in force that year, so they are on no application.',
+        }),
         truncated: z.boolean(),
         leaseCap: z.number().int(),
     })

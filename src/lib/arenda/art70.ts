@@ -66,6 +66,8 @@ export interface Art70Data {
     settlements: Art70Settlement[];
     /** In force that year with no имот from the register: on no application. */
     contractsWithoutProperties: Array<{ leaseId: string; lessorName: string; parcelName: string }>;
+    /** On the register, on no contract in force that year: on no application either. */
+    propertiesWithoutContract: string[];
     truncated: boolean;
     leaseCap: number;
 }

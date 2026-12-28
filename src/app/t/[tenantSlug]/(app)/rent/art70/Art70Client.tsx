@@ -41,6 +41,7 @@ import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { usePermissions, useTenantApiUrl, useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
 
 const UNLINKED_SHOWN = 20;
+const UNCONTRACTED_SHOWN = 60;
 
 const CHOICE_KEY = { WISH: 'choiceWish', NOT_WISH: 'choiceNotWish', LEAVE_OUT: 'choiceLeaveOut' } as const satisfies Record<Art70Choice, string>;
 const GAP_KEY = {
@@ -270,6 +271,7 @@ export function Art70Client() {
                     <li>{t('beforeDeadline', { year })}</li>
                     <li>{t('beforeRegistered', { year })}</li>
                     <li>{t('beforeDebtors')}</li>
+                    <li>{t('beforePasture')}</li>
                     <li>{t('beforeOwned')}</li>
                 </ul>
             </section>
@@ -288,6 +290,19 @@ export function Art70Client() {
                             <li>{t('unlinkedMore', { count: data.contractsWithoutProperties.length - UNLINKED_SHOWN })}</li>
                         ) : null}
                     </ul>
+                </section>
+            ) : null}
+
+            {data && data.propertiesWithoutContract.length > 0 ? (
+                <section className={cn(cardVariants(), 'space-y-tight')} id="art70-uncontracted">
+                    <Heading level={2}>{t('uncontractedTitle')}</Heading>
+                    <p className="text-sm">{t('uncontractedBody')}</p>
+                    <p className="text-sm tabular-nums">
+                        {data.propertiesWithoutContract.slice(0, UNCONTRACTED_SHOWN).join(', ')}
+                        {data.propertiesWithoutContract.length > UNCONTRACTED_SHOWN
+                            ? ` ${t('unlinkedMore', { count: data.propertiesWithoutContract.length - UNCONTRACTED_SHOWN })}`
+                            : null}
+                    </p>
                 </section>
             ) : null}
 
