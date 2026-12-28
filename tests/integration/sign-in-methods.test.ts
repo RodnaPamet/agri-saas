@@ -143,7 +143,7 @@ async function webCode(actor: Actor, provider: 'google' | 'apple', sub: string):
     const back = await answerConnectCallback({
         provider, state, code, providerError: null, browserSecret: started.browserSecret,
     });
-    if (!('code' in back.result)) throw new Error(back.result.error);
+    if (!('code' in back.result)) throw new Error(JSON.stringify(back.result));
     return back.result.code;
 }
 
