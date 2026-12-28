@@ -1,7 +1,7 @@
 # Local development on macOS (Apple silicon)
 
 Verified 2026-09-09 against `origin/main`. The Linux path is covered by
-`README.md` and `docs/ci-local.md`; this page exists because five things behave
+`docs/ci-local.md`; this page exists because five things behave
 differently on a Mac, and four of them fail in ways that do not name their cause.
 
 For the iOS device work itself, see **`docs/runbooks/offline-device-probes.md`** —
@@ -149,9 +149,3 @@ For E2E, `cp .env.e2e.example .env.e2e`. The example's database URL matches
 for long enough that the script's own fallback inherited the wrong values.
 
 ---
-
-## Known-stale documentation
-
-`README.md` still describes the project under its former name and org. The repo
-moved to `RodnaPamet/agri-saas`; `CLAUDE.md` is the current source of truth for
-architecture and conventions.
