@@ -1825,7 +1825,9 @@ model LandOwner {
   heirs    LandOwnerHeir[]  @relation("deceased")
   inherits LandOwnerHeir[]  @relation("heir")
 
-  rentPayouts OwnerRentPayout[]
+  rentPayouts  OwnerRentPayout[] @relation("payoutOwner")
+  /// Payouts whose receipt was issued to this entry before it was merged.
+  rentReceipts OwnerRentPayout[] @relation("payoutReceiptOwner")
 
   @@unique([id, tenantId])
   @@index([tenantId, deletedAt])
@@ -1953,6 +1955,10 @@ model OwnerRentPayout {
   id               String            @id @default(cuid())
   tenantId         String
   ownerId          String
+  /// Set when the person it was paid to was merged into another entry (#3765):
+  /// the entry the receipt was issued to. A reprint names that one, so it says
+  /// what the paper says. Null: the receipt is `ownerId`'s own.
+  receiptOwnerId   String?
   seasonYear       Int
   number           Int
   amountEur        Decimal           @default(0) @db.Decimal(14, 2)
@@ -1978,14 +1984,16 @@ model OwnerRentPayout {
   updatedAt        DateTime          @updatedAt
   deletedAt        DateTime?
 
-  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  owner  LandOwner @relation(fields: [ownerId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  tenant       Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner        LandOwner  @relation("payoutOwner", fields: [ownerId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  receiptOwner LandOwner? @relation("payoutReceiptOwner", fields: [receiptOwnerId, tenantId], references: [id, tenantId], onDelete: Cascade)
 
   @@unique([id, tenantId])
   @@unique([tenantId, number])
   @@unique([tenantId, clientMutationId])
   @@index([tenantId, seasonYear])
   @@index([tenantId, ownerId])
+  @@index([tenantId, receiptOwnerId])
 }
 
 /// The plant-protection diary of an erased farm, printed once before the
