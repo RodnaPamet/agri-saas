@@ -221,6 +221,7 @@ export async function queueStatementForAction(input: {
             locale,
             input.actionKind,
             input.rationale,
+            await channelNameFor(input.actionId, input.actionKind),
         );
         return await queueStatement({
             actionId: input.actionId,
@@ -265,6 +266,18 @@ export async function channelNamesForActions(
         const channel = byPost.get(b.subjectId);
         return channel ? [[b.id, channel] as const] : [];
     }));
+}
+
+/** The channel a ban is about (#3785); nothing is read for any other decision. */
+async function channelNameFor(actionId: string, actionKind: string) {
+    if (!actionKind.startsWith('CHANNEL_BAN')) return undefined;
+    const action = await prisma.moderationAction.findUnique({
+        where: { id: actionId },
+        select: { subjectId: true },
+    });
+    return action
+        ? (await channelNamesForActions([{ id: actionId, actionKind, ...action }])).get(actionId)
+        : undefined;
 }
 
 /**

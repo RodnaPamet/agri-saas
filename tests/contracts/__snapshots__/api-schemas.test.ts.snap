@@ -325,6 +325,7 @@ exports[`API contract — per-schema snapshots schema: ActOnNotice 1`] = `
       "enum": [
         "NONE",
         "CONTENT_REMOVED",
+        "CHANNEL_BANNED",
         "ACCOUNT_SUSPENDED",
         "ACCOUNT_TERMINATED"
       ]
@@ -345,7 +346,7 @@ exports[`API contract — per-schema snapshots schema: ActOnNotice 1`] = `
     "actionKind",
     "rationale"
   ],
-  "description": "A moderation decision on a notice. The moderator is taken from the verified platform key and is never read from this body; the subject is denormalised from the notice.\\n\\n\`suspendUserId\` is REQUIRED when \`actionKind\` is \`ACCOUNT_SUSPENDED\` or \`ACCOUNT_TERMINATED\`, and rejected as \`SUSPEND_TARGET_REQUIRED\` otherwise. It is supplied rather than derived for the same reason \`recipientUserId\` is on a statement: a notice names CONTENT, a reported listing belongs to a farm, and which member to lock out is a judgement rather than a lookup."
+  "description": "A moderation decision on a notice. The moderator is taken from the verified platform key and is never read from this body; the subject is denormalised from the notice.\\n\\n\`suspendUserId\` is REQUIRED when \`actionKind\` is \`ACCOUNT_SUSPENDED\` or \`ACCOUNT_TERMINATED\`, and rejected as \`SUSPEND_TARGET_REQUIRED\` otherwise. It is supplied rather than derived for the same reason \`recipientUserId\` is on a statement: a notice names CONTENT, a reported listing belongs to a farm, and which member to lock out is a judgement rather than a lookup.\\n\\n\`CHANNEL_BANNED\` (#3785) is accepted only on a \`CHANNEL_POST\` notice and takes no account: it bans the post’s author from the post’s channel, and leaves the post itself up."
 }"
 `;
 
@@ -4475,6 +4476,29 @@ exports[`API contract — per-schema snapshots schema: AvatarUploadResult 1`] = 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: BanFromChannel 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "reportId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "rationale": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000
+    }
+  },
+  "required": [
+    "reportId",
+    "rationale"
+  ],
+  "description": "The notice whose post’s author to ban, and why. Both required."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: BlendLotsResult 1`] = `
 "{
   "type": "object",
@@ -6987,7 +7011,7 @@ exports[`API contract — per-schema snapshots schema: ChannelListItem 1`] = `
     },
     "banned": {
       "type": "boolean",
-      "description": "Returned so a ban is not a silent refusal — a banned member sees why posting fails before they try."
+      "description": "A moderator banned the caller from this channel (#3785). They still read the posts and the channel stays in their list; posting, replying, leaving and opening attachments are refused. Show it in place of the composer. \`joined\` is true beside it, even for somebody banned after they had left."
     }
   },
   "required": [
@@ -20918,6 +20942,29 @@ exports[`API contract — per-schema snapshots schema: LiftAccountSuspension 1`]
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: LiftChannelBan 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "actionId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "rationale": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000
+    }
+  },
+  "required": [
+    "actionId",
+    "rationale"
+  ],
+  "description": "The \`CHANNEL_BANNED\` action to reverse, and why. The reason is required: the person is told the ban was lifted, and this is the text of that statement."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: LocationBulkDeleteRequest 1`] = `
 "{
   "type": "object",
@@ -32186,6 +32233,36 @@ exports[`API contract — per-schema snapshots schema: QueuedModerationNotice 1`
         "actionKind"
       ],
       "description": "The newest decision recorded on this notice, or NULL while it is undecided. Its \`id\` is the action id the restore and statement forms ask for."
+    },
+    "channelBan": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "channelNameBg": {
+          "type": "string"
+        },
+        "channelNameEn": {
+          "type": "string"
+        },
+        "banned": {
+          "type": "boolean"
+        },
+        "banActionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "channelNameBg",
+        "channelNameEn",
+        "banned",
+        "banActionId"
+      ],
+      "description": "For a CHANNEL_POST notice, whether the post’s author is banned from its channel now, by any decision (#3785). \`banActionId\` is the newest ban decision, which is what lifting it names. NULL for every other kind, and when there is nobody to ban: an automatic card, or an author whose account was erased."
     }
   },
   "required": [
@@ -32200,7 +32277,8 @@ exports[`API contract — per-schema snapshots schema: QueuedModerationNotice 1`
     "snapshot",
     "subjectNoticeCount",
     "farm",
-    "latestAction"
+    "latestAction",
+    "channelBan"
   ]
 }"
 `;
@@ -32315,6 +32393,36 @@ exports[`API contract — per-schema snapshots schema: QueuedNotice 1`] = `
         "actionKind"
       ],
       "description": "The newest decision recorded on this notice, or NULL while it is undecided. Its \`id\` is the action id the restore and statement forms ask for."
+    },
+    "channelBan": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "channelNameBg": {
+          "type": "string"
+        },
+        "channelNameEn": {
+          "type": "string"
+        },
+        "banned": {
+          "type": "boolean"
+        },
+        "banActionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "channelNameBg",
+        "channelNameEn",
+        "banned",
+        "banActionId"
+      ],
+      "description": "For a CHANNEL_POST notice, whether the post’s author is banned from its channel now, by any decision (#3785). \`banActionId\` is the newest ban decision, which is what lifting it names. NULL for every other kind, and when there is nobody to ban: an automatic card, or an author whose account was erased."
     }
   },
   "required": [
@@ -32328,7 +32436,8 @@ exports[`API contract — per-schema snapshots schema: QueuedNotice 1`] = `
     "detail",
     "snapshot",
     "farm",
-    "latestAction"
+    "latestAction",
+    "channelBan"
   ],
   "description": "A notice as the triage queue shows it."
 }"

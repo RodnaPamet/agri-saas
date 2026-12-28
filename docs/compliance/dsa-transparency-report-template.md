@@ -77,7 +77,8 @@
 
 **Мерки по вид:** без действие {2.1:NONE}; премахнато съдържание
 {2.1:CONTENT_REMOVED}; временно скрито автоматично {2.1:CONTENT_AUTO_HIDDEN};
-възстановено съдържание {2.1:CONTENT_RESTORED}; спрян профил
+възстановено съдържание {2.1:CONTENT_RESTORED}; забрана в канал
+{2.1:CHANNEL_BANNED}; отменена забрана {2.1:CHANNEL_BAN_LIFTED}; спрян профил
 {2.1:ACCOUNT_SUSPENDED}; закрит профил {2.1:ACCOUNT_TERMINATED}.
 
 **Автоматизирани средства.** Единственото автоматизирано средство временно
@@ -162,7 +163,8 @@ By Member State and type of illegal content: ____
 
 **Measures by type:** no action {2.1:NONE}; content removed
 {2.1:CONTENT_REMOVED}; temporarily hidden automatically
-{2.1:CONTENT_AUTO_HIDDEN}; content restored {2.1:CONTENT_RESTORED}; account
+{2.1:CONTENT_AUTO_HIDDEN}; content restored {2.1:CONTENT_RESTORED};
+channel ban {2.1:CHANNEL_BANNED}; channel ban lifted {2.1:CHANNEL_BAN_LIFTED}; account
 suspended {2.1:ACCOUNT_SUSPENDED}; account closed {2.1:ACCOUNT_TERMINATED}.
 
 **Automated means.** The only automated measure temporarily hides a channel

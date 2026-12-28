@@ -155,6 +155,24 @@ is 503 `MODERATION_EVIDENCE_UNRECORDED` and no text: retry. A notice with no
 copy answers `state: "not_captured"` and the reason; it still has to be
 answered. Photos and voice notes are not captured (#3758, part 2).
 
+## Banning somebody from a channel
+
+A ban is from ONE channel: the person reads the posts there but cannot post,
+answer, leave or open photos and recordings (#3785). Two ways, both on a notice
+about a channel post:
+
+- **The ban is the whole answer.** Decide the notice with «Забрана в канала».
+  The post stays visible.
+- **The post should go too.** Decide it with «Премахване на съдържанието», open the
+  «С решение» tab and press «Забрани на автора да публикува в канала …».
+
+To lift a ban, open any notice about a post of theirs in that channel and press
+«Отмени забраната». Each step needs a reason: it is the text the person is sent.
+An appeal arrives in this mailbox. By key it is `POST` (`reportId`, `rationale`)
+and `DELETE` (`actionId`, `rationale`) on `/api/admin/moderation/channel-bans`;
+the notices list gives the id as `channelBan.banActionId`. Decided notices are
+listed newest first, 50 at a time, up to 200 («Покажи още»).
+
 ## Documents about a УРН arrive in the same mailbox
 
 A farmer who submits a УРН is asked to reply with a photo of a document that

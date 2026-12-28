@@ -382,6 +382,12 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // `moderatorRef` comes from the verified key generation and the
         // subject is denormalised from the notice.
         'moderation.ts',
+        // #3785 — a channel ban and its lift. `moderation.ts`'s exemption and
+        // reason: `ModerationAction` denies `app_user`, and the trigger on
+        // `ChannelMembership` refuses `bannedAt` to every session but the
+        // privileged one. It takes a notice or action id and never a user id:
+        // the channel and the person are read off the post.
+        'channel-bans.ts',
         // #1667 — `statement-queue.ts` is the half of `moderation.ts` that
         // writes a `StatementOfReasons`. It was IN `moderation.ts` and carries
         // the same exemption for the same reason: a statement is addressed to

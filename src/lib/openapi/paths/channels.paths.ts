@@ -63,8 +63,11 @@ const ChannelListItemSchema = z
         joined: z.boolean(),
         banned: z.boolean().openapi({
             description:
-                'Returned so a ban is not a silent refusal — a banned member sees why '
-                + 'posting fails before they try.',
+                'A moderator banned the caller from this channel (#3785). They still read '
+                + 'the posts and the channel stays in their list; posting, replying, '
+                + 'leaving and opening attachments are refused. Show it in place of the '
+                + 'composer. `joined` is true beside it, even for somebody banned after '
+                + 'they had left.',
         }),
     })
     .openapi('ChannelListItem');

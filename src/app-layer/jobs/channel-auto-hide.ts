@@ -73,6 +73,8 @@
  */
 import { randomUUID } from 'crypto';
 
+import { Prisma } from '@prisma/client';
+
 import type { ChannelAutoHidePayload, JobRunResult } from './types';
 
 import { distinctVerifiedFarms, verifiedFarmsByMember } from '@/lib/farm-identity/verification-status';
@@ -96,6 +98,18 @@ export const AUTO_HIDE_THRESHOLD = 3;
  * the literal it replaces, so rows already written are unaffected.
  */
 const AUTO_ACTOR: ModerationActor = { kind: 'automatic', rule: 'report-threshold' };
+
+/**
+ * Whether action `a` is a channel ban ADDED to a notice decided earlier (#3785).
+ * The ban that IS a notice's decision reviewed the post and left it up; one
+ * added later, perhaps to an old notice, looked at the person. This job's own
+ * hide is not an earlier decision: a ban on the notice that hid the post is that
+ * notice's decision, taken by somebody who read the post.
+ */
+const addedBan = Prisma.sql`(a."actionKind" = 'CHANNEL_BANNED' AND EXISTS (
+    SELECT 1 FROM "ModerationAction" d
+     WHERE d."reportId" = a."reportId" AND d."createdAt" < a."createdAt"
+       AND d."actionKind" <> 'CONTENT_AUTO_HIDDEN'))`;
 
 /** How many candidate posts one run considers. */
 const DEFAULT_BATCH = 50;
@@ -148,11 +162,14 @@ export async function runChannelAutoHide(
            -- hide, and the notices filed BEFORE that decision were part of
            -- what they looked at. Only notices filed after the newest human
            -- decision (any action but this job's own) can hide it again.
+           -- Lifting a channel ban, or adding one to a notice decided earlier
+           -- (#3785), judges the person, not the post.
            AND NOT EXISTS (
                 SELECT 1 FROM "ModerationAction" a
                  WHERE a."subjectKind" = 'CHANNEL_POST'
                    AND a."subjectId" = cr."subjectId"
-                   AND a."actionKind" <> 'CONTENT_AUTO_HIDDEN'
+                   AND a."actionKind" NOT IN ('CONTENT_AUTO_HIDDEN', 'CHANNEL_BAN_LIFTED')
+                   AND NOT ${addedBan}
                    AND a."createdAt" >= cr."createdAt")
          GROUP BY cr."subjectId"
         HAVING LEAST(COUNT(DISTINCT m."tenantId"), COUNT(DISTINCT cr."reporterUserId")) >= ${AUTO_HIDE_THRESHOLD}
@@ -178,16 +195,14 @@ export async function runChannelAutoHide(
     // The same "reviewed already" rule as the candidate query, for the
     // in-memory recount below: ONE read of the human decisions on these posts,
     // and a notice filed at or before the newest one is dropped.
-    const decisions = candidateIds.length === 0 ? [] : await prisma.moderationAction.findMany({
-        where: {
-            subjectKind: 'CHANNEL_POST',
-            subjectId: { in: candidateIds },
-            actionKind: { not: 'CONTENT_AUTO_HIDDEN' },
-        },
-        select: { subjectId: true, createdAt: true },
-        // guardrail-allow: unbounded — at most one row per human decision on
-        // `take` posts, which is a handful.
-    });
+    const decisions = candidateIds.length === 0 ? [] : await prisma.$queryRaw<
+        Array<{ subjectId: string; createdAt: Date }>
+    >`
+        SELECT a."subjectId", a."createdAt" FROM "ModerationAction" a
+         WHERE a."subjectKind" = 'CHANNEL_POST'
+           AND a."subjectId" IN (${Prisma.join(candidateIds)})
+           AND a."actionKind" NOT IN ('CONTENT_AUTO_HIDDEN', 'CHANNEL_BAN_LIFTED')
+           AND NOT ${addedBan}`;
     const reviewedAt = new Map<string, number>();
     for (const d of decisions) {
         const t = d.createdAt.getTime();
