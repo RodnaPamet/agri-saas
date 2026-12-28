@@ -79,6 +79,12 @@ export interface PushRecheck<T extends PushItem> {
     kept: T[];
     /** How many items each reason dropped, for the caller's log line. */
     dropped: Partial<Record<PushDropReason, number>>;
+    /**
+     * The direct conversations among them that are ACCEPTED, which is the one
+     * state `sendDirectMessage` takes an answer in. A request is accepted
+     * first, on its own screen; writing back into one is refused.
+     */
+    acceptedConversationIds: ReadonlySet<string>;
 }
 
 /** Bounds the reads. A night holds a few dozen items; see the callers. */
@@ -90,7 +96,7 @@ export async function recheckPushItems<T extends PushItem>(
     recipientUserId: string,
     items: readonly T[],
 ): Promise<PushRecheck<T>> {
-    if (items.length === 0) return { kept: [], dropped: {} };
+    if (items.length === 0) return { kept: [], dropped: {}, acceptedConversationIds: new Set() };
 
     // Terminating an account also sets `suspendedAt`. No row is not a refusal,
     // the reading both helpers give a missing user.
@@ -99,7 +105,7 @@ export async function recheckPushItems<T extends PushItem>(
         select: { suspendedAt: true, deletionRequestedAt: true, pseudonymisedAt: true },
     });
     if (account?.suspendedAt || account?.deletionRequestedAt || account?.pseudonymisedAt) {
-        return { kept: [], dropped: { account: items.length } };
+        return { kept: [], dropped: { account: items.length }, acceptedConversationIds: new Set() };
     }
 
     const isPost = (i: PushItem) => i.kind !== 'DIRECT_MESSAGE' && !!i.channelId && !!i.postId;
@@ -138,7 +144,7 @@ export async function recheckPushItems<T extends PushItem>(
                 state: { not: 'DECLINED' },
                 participants: { some: { userId: recipientUserId, leftAt: null } },
             },
-            select: { id: true, participants: { select: { userId: true } } },
+            select: { id: true, state: true, participants: { select: { userId: true } } },
             take: MAX_RECHECK_ITEMS,
         }),
         // Only a message KNOWN to be retracted is dropped: an instant that
@@ -193,5 +199,11 @@ export async function recheckPushItems<T extends PushItem>(
         if (reason === null) kept.push(item);
         else dropped[reason] = (dropped[reason] ?? 0) + 1;
     }
-    return { kept, dropped };
+    return {
+        kept,
+        dropped,
+        acceptedConversationIds: new Set(
+            conversations.filter((c) => c.state === 'ACCEPTED').map((c) => c.id),
+        ),
+    };
 }

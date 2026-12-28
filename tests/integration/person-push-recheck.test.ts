@@ -23,6 +23,12 @@ jest.mock('@/lib/notifications/web-push', () => ({
     sendWebPushToPerson: (...a: unknown[]) => sentWeb(...a),
 }));
 
+const sentApns = jest.fn().mockResolvedValue({ sent: 1, retryable: 0 });
+jest.mock('@/lib/notifications/apns', () => ({
+    ...(jest.requireActual('@/lib/notifications/apns') as object),
+    sendApnsToPerson: (...a: unknown[]) => sentApns(...a),
+}));
+
 /** The Redis half of the throttle has its own suite; here it only answers. */
 const mockHeld: { items: Array<{ postId: string; reason: 'mention' | 'reply' }> } = { items: [] };
 const mockCleared = jest.fn();
@@ -310,6 +316,35 @@ describeFn('#3793 — a social push is checked again when it is sent', () => {
             await change(c, messageId);
             expect((await runPersonPushSend(payload)).delivered).toBe(0);
             expect(sentWeb).not.toHaveBeenCalled();
+        }, 60_000);
+
+        it('offers «Отговори» on the phone only where writing back is taken (#4079)', async () => {
+            const phone = await prisma.pushSubscription.create({
+                data: {
+                    tenantId: FARM, userId: READER, platform: 'IOS',
+                    deviceToken: randomUUID().replaceAll('-', ''), apnsEnvironment: 'DEVELOPMENT',
+                },
+                select: { id: true },
+            });
+            try {
+                const categories: Record<string, unknown> = {};
+                for (const state of ['ACCEPTED', 'REQUEST'] as const) {
+                    sentApns.mockClear();
+                    const id = await conversation(state);
+                    const { payload } = await directMessage(id);
+                    await runPersonPushSend(payload);
+                    const sent = sentApns.mock.calls[0]?.[1] as { category?: string; link: string };
+                    expect(sent.link).toMatch(new RegExp(`/exchange/threads/dm/${id}$`));
+                    categories[state] = sent.category;
+                    // The rule itself: what the other person's own answer meets.
+                    const answer = sendDirectMessage(ctxFor(READER), { conversationId: id, body: 'Да' });
+                    if (state === 'ACCEPTED') await expect(answer).resolves.toBeDefined();
+                    else await expect(answer).rejects.toThrow();
+                }
+                expect(categories).toEqual({ ACCEPTED: 'DM_MESSAGE', REQUEST: undefined });
+            } finally {
+                await prisma.pushSubscription.delete({ where: { id: phone.id } });
+            }
         }, 60_000);
 
         it('a queued job from an older image, with no commit instant, is still sent', async () => {
