@@ -100,7 +100,7 @@ const SURVIVES_A_RESET: readonly string[] = [
     'AiUsageEvent', 'AssetKeySequence', 'AssistantConversation', 'AssistantStageTiming',
     'AssistantTurn', 'BillingAccount', 'BillingEvent', 'ComplianceSnapshot',
     'Contract', 'CropType', 'CropVariety', 'EpordNotice', 'FarmBrand', 'FarmMarker',
-    'FarmIdentityClaim', 'FarmProfile', 'GoogleOAuthState', 'GrainDelivery',
+    'FarmClaimRegisterEntry', 'FarmIdentityClaim', 'FarmProfile', 'GoogleOAuthState', 'GrainDelivery',
     'IntegrationConnection', 'IntegrationExecution', 'IntegrationSyncMapping', 'IntegrationWebhookEvent',
     'Item', 'KnowledgeAcknowledgement', 'KnowledgeArticle', 'KnowledgeArticleVersion',
     'KnowledgeChunk', 'LandOwner', 'LandOwnerHeir', 'LandOwnerShare', 'LandProperty', 'NativeAuthCode', 'NativeRefreshToken', 'Notification',

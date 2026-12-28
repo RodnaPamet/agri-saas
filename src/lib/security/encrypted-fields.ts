@@ -216,6 +216,11 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
     // farm's own key no longer exists.
     FarmDiaryArchive: ['farmName', 'pdfBase64'],
 
+    // The company's name beside an ЕИК claim (OD21). Public in itself, but it
+    // leads back to the number the claim deliberately keeps only as a hash.
+    // Staff read it in each farm's own context.
+    FarmClaimRegisterEntry: ['name'],
+
     // ─── Tenant security settings ──────────────────────
     //  Epic C.4 — audit-stream HMAC secret. URL stays plaintext so DBAs
     //  can audit which tenants are forwarding to which SIEM without

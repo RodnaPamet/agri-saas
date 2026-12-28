@@ -10562,7 +10562,7 @@
               "string",
               "null"
             ],
-            "description": "The registered company name, or null.\n\n**`null` deliberately conflates three different situations** and a client must not distinguish them: no registry provider is configured in this deployment, the provider was asked and had no entry, or the entry carries no name. They are merged because telling an anonymous caller WHICH applies turns this endpoint into a probe for which numbers exist in the register — a distinction worth more to an enumerator than to the form it serves. So render null as \"we could not confirm the name\", never as \"this company does not exist\"."
+            "description": "The registered company name, or null.\n\n**`null` deliberately conflates three different situations** and a client must not distinguish them: nobody holds the number, our copy of the register does not have the company, or the number is a sole trader’s, whose registered name is a person’s own and is never kept. They are merged because telling an anonymous caller WHICH applies turns this endpoint into a probe for which numbers exist in the register — a distinction worth more to an enumerator than to the form it serves. So render null as \"we could not confirm the name\", never as \"this company does not exist\"."
           }
         },
         "required": [
@@ -13606,6 +13606,32 @@
             ],
             "description": "The kind of document the reviewer saw, on a VERIFIED claim of `kind: URN`. Null on every other claim."
           },
+          "registeredCompany": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "closed": {
+                "type": "boolean",
+                "description": "The register has closed the company’s file."
+              },
+              "asOf": {
+                "type": "string",
+                "format": "date-time",
+                "description": "The day of the last register file that mentions the company."
+              }
+            },
+            "required": [
+              "name",
+              "closed",
+              "asOf"
+            ],
+            "description": "What the commercial register calls the company whose ЕИК was claimed, to compare with `tenantName`. A hint: verifying still takes the ЕИК the reviewer found. Null for a УРН claim and whenever there is no name to show, which does not mean the number is wrong: sole traders are left out of our copy on purpose."
+          },
           "claimedByUserId": {
             "type": "string"
           },
@@ -13680,6 +13706,7 @@
           "status",
           "kind",
           "documentSeen",
+          "registeredCompany",
           "claimedByUserId",
           "claimant",
           "owners",

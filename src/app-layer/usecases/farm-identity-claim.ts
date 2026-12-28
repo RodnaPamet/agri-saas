@@ -24,6 +24,7 @@ import { assertCanAdmin } from '@/app-layer/policies/common';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { codedConflict } from '@/lib/errors/types';
 import { afterCommit } from '@/lib/db/after-commit';
+import { noteRegisteredCompanyOnClaim } from '@/app-layer/usecases/company-register';
 import { tellSubmitterUrnReceived } from '@/app-layer/usecases/farm-claim-notices';
 import { assertUsableEik } from '@/lib/farm-identity/eik-input';
 import { usableUrn } from '@/lib/farm-identity/urn-input';
@@ -90,6 +91,7 @@ export async function submitFarmEik(
                 'This farm has already submitted its ЕИК.',
             );
         }
+        afterCommit('farm-eik.registered-name', () => noteRegisteredCompanyOnClaim({ tenantId: ctx.tenantId, eik }));
     });
     return { identityVerification: 'pending_review' };
 }

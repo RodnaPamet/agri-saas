@@ -63,6 +63,7 @@ import { SecondFactorOwedNotice } from '@/components/account/SecondFactorOwed';
 import { holdPageFor } from './hold-pages';
 import { remintSession } from '@/lib/auth/remint-session';
 import { proposedHandle, publishFarmProfile } from '@/lib/public-profile/publish-client';
+import { FARM_NAME_MAX } from '@/lib/schemas/farm-limits';
 import { recordUsageEvent, setUsageTelemetryEnabled } from '@/lib/telemetry/usage-client';
 import { TurnstileWidget } from '@/components/auth/TurnstileWidget';
 
@@ -188,7 +189,10 @@ export function FarmWizard({
     const [eik, setEik] = useState('');
     const [verdict, setVerdict] = useState<EikVerdict>({ state: 'idle' });
     const [urn, setUrn] = useState('');
-    const [farmName, setFarmName] = useState('');
+    // `fromRegister`: put there by the ЕИК check, and not touched since.
+    const [{ text: farmName }, setFarmName] = useState({ text: '', fromRegister: false });
+    /** Once the number is no longer that one, its company's name must go too. */
+    const dropRegisterName = () => setFarmName((prev) => (prev.fromRegister ? { text: '', fromRegister: false } : prev));
 
     // Step 6
     const [identity, setIdentity] = useState<IdentityResult>('not_requested');
@@ -250,11 +254,11 @@ export function FarmWizard({
     const checkSeq = useRef(0);
     useEffect(() => {
         const trimmed = eik.trim();
+        const seq = ++checkSeq.current;
         if (step !== 'eik' || trimmed.length < 9) {
             setVerdict({ state: 'idle' });
             return;
         }
-        const seq = ++checkSeq.current;
         setVerdict({ state: 'checking' });
         const timer = setTimeout(async () => {
             try {
@@ -285,8 +289,13 @@ export function FarmWizard({
                     // also keeps `farmName` out of the dependency list
                     // honestly, instead of suppressing the lint rule that
                     // would have demanded it.
-                    const suggested = data.registryName;
-                    if (suggested) setFarmName((prev) => (prev ? prev : suggested));
+                    //
+                    // A registered name too long for a farm's is only shown:
+                    // cut short it would be nobody's.
+                    const full: string = data.registryName ?? '';
+                    const registered = full.length > FARM_NAME_MAX ? '' : full;
+                    setFarmName((prev) => (prev.text === '' || prev.fromRegister
+                        ? { text: registered, fromRegister: registered !== '' } : prev));
                 } else setVerdict({ state: 'invalid' });
             } catch {
                 if (seq === checkSeq.current) setVerdict({ state: 'invalid' });
@@ -733,7 +742,7 @@ export function FarmWizard({
                             {t('typeCompany')}
                         </Button>
                         <p className="text-xs text-content-muted">{t('typeCompanyHelp')}</p>
-                        <Button variant="secondary" size="sm" className="w-full" onClick={() => { setKind('individual'); setStep('name'); }}>
+                        <Button variant="secondary" size="sm" className="w-full" onClick={() => { setKind('individual'); dropRegisterName(); setStep('name'); }}>
                             {t('typeIndividual')}
                         </Button>
                         <p className="text-xs text-content-muted">{t('typeIndividualHelp')}</p>
@@ -744,7 +753,7 @@ export function FarmWizard({
                     <>
                         <div>
                             <label htmlFor="w-eik" className="input-label">{t('eikLabel')}</label>
-                            <input id="w-eik" className="input" inputMode="numeric" maxLength={13} value={eik} onChange={(e) => setEik(e.target.value.replace(/[^0-9]/g, ''))} placeholder={t('eikPlaceholder')} />
+                            <input id="w-eik" className="input" inputMode="numeric" maxLength={13} value={eik} onChange={(e) => { setEik(e.target.value.replace(/[^0-9]/g, '')); dropRegisterName(); }} placeholder={t('eikPlaceholder')} />
                             <p className="text-xs text-content-muted mt-1">{t('eikHelp')}</p>
                         </div>
                         <div aria-live="polite">
@@ -768,7 +777,7 @@ export function FarmWizard({
                 {step === 'name' && (
                     <>
                         <FormField label={t('farmNameLabel')} explains={t('farmNameHelp')}>
-                            <Input id="w-farm-name" value={farmName} onChange={(e) => setFarmName(e.target.value)} />
+                            <Input id="w-farm-name" value={farmName} maxLength={FARM_NAME_MAX} onChange={(e) => setFarmName({ text: e.target.value, fromRegister: false })} />
                         </FormField>
                         {!sendsEik && (
                             <FormField label={t('urnLabel')} description={t('urnHelp')}>

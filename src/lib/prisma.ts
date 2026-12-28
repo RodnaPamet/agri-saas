@@ -69,6 +69,10 @@ const EXCLUDED_MODELS = new Set([
     // take the farm's chain lock each time. The readings carry their own time
     // and stream, and setting a stream up or changing it is still audited.
     'DataStreamReading',
+    // What a public register calls the company behind an ЕИК claim, kept for
+    // Agrent's staff. Nobody at the farm wrote it, and the claim and its review
+    // have audit entries of their own.
+    'FarmClaimRegisterEntry',
 ]);
 
 /**

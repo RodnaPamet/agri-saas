@@ -51,7 +51,7 @@ const EikCheckResult = z
         }),
         registryName: z.string().nullable().openapi({
             description:
-                'The registered company name, or null.\n\n**`null` deliberately conflates three different situations** and a client must not distinguish them: no registry provider is configured in this deployment, the provider was asked and had no entry, or the entry carries no name. They are merged because telling an anonymous caller WHICH applies turns this endpoint into a probe for which numbers exist in the register — a distinction worth more to an enumerator than to the form it serves. So render null as "we could not confirm the name", never as "this company does not exist".',
+                'The registered company name, or null.\n\n**`null` deliberately conflates three different situations** and a client must not distinguish them: nobody holds the number, our copy of the register does not have the company, or the number is a sole trader’s, whose registered name is a person’s own and is never kept. They are merged because telling an anonymous caller WHICH applies turns this endpoint into a probe for which numbers exist in the register — a distinction worth more to an enumerator than to the form it serves. So render null as "we could not confirm the name", never as "this company does not exist".',
         }),
     })
     .openapi('EikCheckResult', {
