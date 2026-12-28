@@ -72,6 +72,7 @@ import {
     firstInterestedCommodity,
 } from './trends-helpers';
 import { SeriesProvenance } from './SeriesProvenance';
+import { useSeriesWords } from './use-series-words';
 
 const RANGES = ['1m', '3m', '1y', 'all'] as const;
 type Commodity = TrendCommodity;
@@ -185,6 +186,7 @@ function UnitGroupChart({
     commodityLabel: string;
 }) {
     const t = useTranslations('trends');
+    const words = useSeriesWords();
     const chartSeries = useMemo<Series<Record<string, number>>[]>(
         () =>
             series.map((s) => {
@@ -211,7 +213,7 @@ function UnitGroupChart({
                 {/* Currency/unit rides the axis caption — units never mix on
                     one axis, so each group's chart declares its own. */}
                 <span className="text-xs font-medium text-content-muted tabular-nums">
-                    {unit}
+                    {words.unit(unit)}
                 </span>
             </div>
 
@@ -228,7 +230,7 @@ function UnitGroupChart({
                             <span className="text-content-muted">
                                 {t(`sources.${sourceLabelKey(s.source)}`)}
                             </span>
-                            <span className="font-medium text-content-default">{s.region}</span>
+                            <span className="font-medium text-content-default">{words.region(s.region)}</span>
                         </li>
                     );
                 })}
@@ -237,7 +239,7 @@ function UnitGroupChart({
             <div
                 className="h-56"
                 role="img"
-                aria-label={t('chartAria', { commodity: commodityLabel, unit })}
+                aria-label={t('chartAria', { commodity: commodityLabel, unit: words.unit(unit) })}
             >
                 <TimeSeriesChart<Record<string, number>>
                     type="area"

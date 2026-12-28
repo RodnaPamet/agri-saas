@@ -103,7 +103,7 @@ const app = (children: React.ReactNode, dedupingInterval = 60_000) => (
     </SWRConfig>
 );
 const strip = (channelKey: string | undefined) => <PricesTodayStrip tenantSlug="acme" channelKey={channelKey} />;
-const shown = () => screen.findByRole('region', { name: 'Цени днес' });
+const shown = () => screen.findByRole('region', { name: /^(Цени днес|Последна цена)$/ });
 const settled = () => waitFor(() => expect(apiGet).toHaveBeenCalled()).then(() => new Promise((r) => setTimeout(r, 0)));
 
 describe('the price is the one on «Тенденции» and on the dashboard card', () => {
@@ -125,7 +125,7 @@ describe('the price is the one on «Тенденции» and on the dashboard ca
             const here = await shown();
             expect(within(here).getByText(`${inBulgarian} EUR/t`)).toBeInTheDocument();
             expect(within(here).getByText(source)).toBeInTheDocument();
-            const tile = screen.getByText(bg.trends.tiles.latestPrice).parentElement!;
+            const tile = within(screen.getByTestId('trends')).getByText(bg.trends.tiles.latestPrice).parentElement!;
             expect(within(tile).getByText(`${plain} EUR`)).toBeInTheDocument();
             expect(within(screen.getByTestId('card')).getByText(`${plain} EUR`)).toBeInTheDocument();
             // One line of provenance: the source, the stage, the date, the age.
@@ -152,6 +152,48 @@ describe('the price is the one on «Тенденции» and on the dashboard ca
 });
 
 describe('what the strip says', () => {
+    it.each([
+        ['2026-12-28', 'Цени днес'],
+        ['2026-12-21', 'Цени днес'],
+        ['2026-12-20', 'Последна цена'],
+        ['2026-11-18', 'Последна цена'],
+    ])('a price of %s stands under «%s», with its date', async (date, heading) => {
+        // A phone a year behind must not call an old price today's.
+        jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2025-12-28T09:00:00Z'));
+        stored = [mzh(188, date)];
+        render(app(strip('crop:wheat')));
+        expect(await screen.findByRole('region', { name: heading })).toHaveTextContent(/2026/);
+        jest.restoreAllMocks();
+    });
+
+    const urea = () => series({ source: 'world-bank', stage: null, price: 480, date: '2026-11-30', region: 'GLOBAL', unit: 'USD/mt' });
+    it.each([
+        ['bg', 'Последна цена', '480 USD за тон (световна цена)'],
+        ['en', 'Latest price', '480 USD per tonne (world price)'],
+    ] as const)('a monthly fertiliser price, in words (%s)', async (locale, heading, words) => {
+        mockLocale = locale;
+        search = 'commodity=urea';
+        stored = [urea()];
+        const { container } = render(app(<>{strip('input:urea')}<PricesTab /></>));
+        expect(await screen.findByRole('region', { name: heading })).toHaveTextContent(words);
+        // The chart of «Тенденции» says the same, its spoken name included.
+        expect(screen.getByText(words.slice(4, words.indexOf(' (')))).toBeInTheDocument();
+        expect(container.innerHTML).not.toMatch(/GLOBAL|USD\/mt/);
+    });
+
+    it.each([
+        ['bg', 'with-tax', 'с данъци и акцизи'],
+        ['bg', 'without-tax', 'без данъци и акцизи'],
+        ['en', 'with-tax', 'including duties and taxes'],
+        ['en', 'without-tax', 'excluding duties and taxes'],
+    ] as const)('diesel says whether tax is in the price (%s, %s)', async (locale, stage, words) => {
+        mockLocale = locale;
+        stored = [series({ source: 'oil-bulletin', stage, price: 1310.25, date: '2026-12-21', unit: 'EUR/1000l' })];
+        render(app(strip('input:diesel')));
+        expect(await screen.findByText(words)).toBeInTheDocument();
+        expect(screen.queryByText(new RegExp(stage))).not.toBeInTheDocument();
+    });
+
     it('dates a current price, and says when an old one was last updated', async () => {
         stored = [mzh(188, '2026-12-23')];
         const { unmount } = render(app(strip('crop:wheat')));
@@ -286,7 +328,7 @@ describe.each(['mobile', 'desktop'] as const)('in the channel itself, on %s', (v
         open('oblast:BG-16');
         await screen.findByRole('heading', { level: 1, name: 'Канал' });
         await screen.findByText(bg.channels.feedEmpty);
-        expect(screen.queryByText('Цени днес')).not.toBeInTheDocument();
+        expect(screen.queryByText(/^(Цени днес|Последна цена)$/)).not.toBeInTheDocument();
         expect(priceRequests).toEqual([]);
     });
 });

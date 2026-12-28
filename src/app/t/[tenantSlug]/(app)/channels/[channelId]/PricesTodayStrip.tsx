@@ -29,6 +29,7 @@ import {
     type TrendPricesResponse,
     type TrendSeries,
 } from '@/components/trends/trends-helpers';
+import { useSeriesWords } from '@/components/trends/use-series-words';
 import { Heading, textLinkVariants } from '@/components/ui/typography';
 import { apiGet, type ApiClientError } from '@/lib/api-client';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
@@ -37,6 +38,15 @@ import { CACHE_KEYS } from '@/lib/swr-keys';
 
 /** The range «Тенденции» opens on and the dashboard card reads. */
 const RANGE = '3m';
+
+/** Up to this age a price is «Цени днес»; after it, «Последна цена». */
+const TODAY_FOR_DAYS = 7;
+
+/** By the server's clock: a phone's may be days off. */
+function isTodaysPrice(date: string, generatedAt: string): boolean {
+    const age = Date.parse(generatedAt) - Date.parse(`${date}T00:00:00Z`);
+    return Math.floor(age / 86_400_000) <= TODAY_FOR_DAYS;
+}
 
 /**
  * The commodity a channel is about, when it has a price series. The `crop:` /
@@ -65,6 +75,7 @@ export function PricesTodayStrip({
 }) {
     const t = useTranslations('channels');
     const tTrends = useTranslations('trends');
+    const words = useSeriesWords();
     const { formatFixed } = useNumberFormat();
     const commodity = channelPriceCommodity(channelKey);
     const { data, error, mutate } = useSWR<TrendPricesResponse, Partial<ApiClientError>>(
@@ -93,7 +104,9 @@ export function PricesTodayStrip({
         >
             <div className="flex items-center justify-between gap-default">
                 <Heading level={3} as="h2" id="channel-prices-today">
-                    {t('pricesToday')}
+                    {isTodaysPrice(latest.date, data.generatedAt)
+                        ? t('pricesToday')
+                        : tTrends('tiles.latestPrice')}
                 </Heading>
                 <Link
                     href={`/t/${tenantSlug}/trends?commodity=${commodity}`}
@@ -105,9 +118,9 @@ export function PricesTodayStrip({
             <div className="flex flex-wrap items-baseline gap-x-default">
                 <p className="text-sm font-semibold text-content-emphasis tabular-nums">
                     {/* A served unit names its currency: `EUR/t`, `EUR/1000l`. */}
-                    {formatFixed(latest.price, Number.isInteger(latest.price) ? 0 : 2)} {series.unit}
+                    {formatFixed(latest.price, Number.isInteger(latest.price) ? 0 : 2)} {words.unit(series.unit)}
                     {/* An EU or world figure is not the local one. */}
-                    {series.region !== BENCHMARK_REGION ? ` (${series.region})` : null}
+                    {series.region !== BENCHMARK_REGION ? ` (${words.region(series.region)})` : null}
                 </p>
                 <SeriesProvenance series={series} generatedAt={data.generatedAt} />
             </div>

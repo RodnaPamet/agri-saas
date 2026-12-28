@@ -36,6 +36,7 @@ import {
     sourceLabelKey,
     type TrendSeries,
 } from './trends-helpers';
+import { useSeriesWords } from './use-series-words';
 
 export interface SeriesProvenanceProps {
     series: Pick<TrendSeries, 'source' | 'stage' | 'lastObservedAt'>;
@@ -54,6 +55,7 @@ export function SeriesProvenance({
 }: SeriesProvenanceProps) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('trends');
+    const words = useSeriesWords();
     const sourceKey = sourceLabelKey(series.source);
     const own = isOwnMarketplaceSource(series.source);
     const delayed = isDelayedSource(series.source);
@@ -70,9 +72,7 @@ export function SeriesProvenance({
             {/* The stage matters: ex-farm and delivered-to-port are materially
                 different prices for the same grain in the same week. */}
             {series.stage && (
-                <span className="text-content-subtle">
-                    {t('provenance.stageLabel', { stage: series.stage })}
-                </span>
+                <span className="text-content-subtle">{words.stage(series.stage)}</span>
             )}
 
             {series.lastObservedAt && (
