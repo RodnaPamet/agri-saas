@@ -187,5 +187,15 @@ describeFn('company names from the register', () => {
             await importCompanyRegister(file([company(A, 'ЕДНО')]), { force: true });
             expect((await claimOf(tenantId))?.registeredCompany).toBeNull();
         });
+
+        it('a disputed claim keeps up as well, since it can be reopened', async () => {
+            await importCompanyRegister(file([company(D, 'СТАРО'), company(A, 'ЕДНО')]));
+            const { tenantId } = await farm(D);
+            const claim = await claimOf(tenantId);
+            await raw.farmIdentityClaim.update({ where: { id: claim!.id }, data: { status: 'DISPUTED' } });
+            await importCompanyRegister(file([company(A, 'ЕДНО')]), { force: true });
+            await raw.farmIdentityClaim.update({ where: { id: claim!.id }, data: { status: 'PENDING' } });
+            expect((await claimOf(tenantId))?.registeredCompany).toBeNull();
+        });
     });
 });

@@ -159,6 +159,33 @@ describe('the ЕИК check travels in a BODY, never a query string', () => {
         expect((await nameAfter('999000022', null)).value).toBe('');
     });
 
+    it('the name goes with the number: cleared, or a farm without an ЕИК', async () => {
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        chooseCompany();
+        await nameAfter('831641791', 'ЧУЖДА ЕООД');
+        back();
+        fireEvent.change(screen.getByLabelText('eikLabel'), { target: { value: '' } });
+        fireEvent.click(screen.getByRole('button', { name: 'eikSkip' }));
+        const field = () => document.getElementById('w-farm-name') as HTMLInputElement;
+        expect(field().value).toBe('');
+        back();
+        await nameAfter('831641791', 'ЧУЖДА ЕООД');
+        back();
+        back();
+        fireEvent.click(screen.getByRole('button', { name: /typeIndividual/ }));
+        expect(field().value).toBe('');
+    });
+
+    it('keeps what the person wrote even when it is the register’s own words', async () => {
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        chooseCompany();
+        const field = await nameAfter('831641791', 'МОЯТА ЕООД');
+        fireEvent.change(field, { target: { value: 'МОЯТА' } });
+        fireEvent.change(field, { target: { value: 'МОЯТА ЕООД' } });
+        back();
+        expect((await nameAfter('999000015', 'ДРУГА ЕООД')).value).toBe('МОЯТА ЕООД');
+    });
+
     it('never touches a name the person wrote', async () => {
         render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
         chooseCompany();

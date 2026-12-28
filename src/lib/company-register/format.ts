@@ -38,8 +38,11 @@ export interface CompanyRecord {
     asOf: string;
 }
 
-/** A sole trader filed under another form, or a personal number inside the name. */
-const NAMES_A_PERSON = /^[\s"'„“”«]*(?:ЕТ|ET)[\s"'„“”«\-–.]|\d{10}|ЕГН|ЛНЧ/iu;
+/**
+ * A sole trader filed under another form («ЕТ», in either alphabet, with dots or
+ * without, anywhere in the name), or a personal number inside the name.
+ */
+const NAMES_A_PERSON = /(?<!\p{L})[ЕE][.\s]*[ТT](?!\p{L})|\d{9}|ЕГН|ЛНЧ/iu;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 

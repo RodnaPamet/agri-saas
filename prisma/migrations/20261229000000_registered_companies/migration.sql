@@ -18,6 +18,7 @@ CREATE TABLE "RegisteredCompany" (
 );
 
 CREATE TABLE "FarmClaimRegisterEntry" (
+    "id"       TEXT NOT NULL,
     "claimId"  TEXT NOT NULL,
     "tenantId" TEXT NOT NULL,
     "eikHash"  TEXT NOT NULL,
@@ -25,11 +26,12 @@ CREATE TABLE "FarmClaimRegisterEntry" (
     "closed"   BOOLEAN NOT NULL,
     "asOf"     DATE NOT NULL,
 
-    CONSTRAINT "FarmClaimRegisterEntry_pkey" PRIMARY KEY ("claimId"),
+    CONSTRAINT "FarmClaimRegisterEntry_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "FarmClaimRegisterEntry_claimId_fkey" FOREIGN KEY ("claimId")
         REFERENCES "FarmIdentityClaim"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
+CREATE UNIQUE INDEX "FarmClaimRegisterEntry_claimId_key" ON "FarmClaimRegisterEntry"("claimId");
 CREATE INDEX "FarmClaimRegisterEntry_tenantId_idx" ON "FarmClaimRegisterEntry"("tenantId");
 
 ALTER TABLE "RegisteredCompany" ENABLE ROW LEVEL SECURITY;

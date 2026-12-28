@@ -162,7 +162,8 @@ model RegisteredCompany {
 /// deliberately does not keep. It decides nothing: the reviewer still types the
 /// ЕИК they found.
 model FarmClaimRegisterEntry {
-  claimId  String            @id
+  id       String            @id @default(cuid())
+  claimId  String            @unique
   /// The claim's farm.
   tenantId String
   claim    FarmIdentityClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)

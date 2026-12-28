@@ -54,7 +54,7 @@ export interface ImportReport {
     companies: number;
     removed: number;
     changed: number;
-    /** ЕИК claims waiting for staff whose registered name was looked up again. */
+    /** Unconfirmed ЕИК claims whose registered name was looked up again. */
     claims: number;
 }
 
@@ -66,11 +66,11 @@ export async function importCompanyRegister(
     path: string,
     { force = false }: { force?: boolean } = {},
 ): Promise<ImportReport> {
-    // Claims waiting for staff keep only a hash, so their numbers are recognised
-    // while the file goes by. A claim made before the first import gets its name
+    // Claims staff have not confirmed keep only a hash, so their numbers are
+    // recognised while the file goes by. Disputed ones too: they can be reopened. A claim made before the first import gets its name
     // this way.
     const waiting = await prisma.farmIdentityClaim.findMany({
-        where: { kind: 'EIK', status: 'PENDING' },
+        where: { kind: 'EIK', status: { in: ['PENDING', 'DISPUTED'] } },
         select: { id: true, tenantId: true, eikHash: true },
         take: 10_000,
     });
@@ -155,14 +155,14 @@ export async function importCompanyRegister(
                    "status" = EXCLUDED."status", "asOf" = EXCLUDED."asOf"
              WHERE ("RegisteredCompany"."name", "RegisteredCompany"."legalForm", "RegisteredCompany"."status", "RegisteredCompany"."asOf")
                    IS DISTINCT FROM (EXCLUDED."name", EXCLUDED."legalForm", EXCLUDED."status", EXCLUDED."asOf")`;
+        // A company this file no longer has must not go on being named to staff.
+        await tx.farmClaimRegisterEntry.deleteMany({
+            where: { claimId: { in: waiting.filter((c) => !recognisedHashes.has(c.eikHash)).map((c) => c.id) } },
+        });
         return { through: through ?? '', companies, removed, changed };
     }, { timeout: TIMEOUT_MS, maxWait: 10_000 });
 
     for (const claim of recognised) await noteRegisteredCompanyOnClaim(claim);
-    // A company this file no longer has must not go on being named to staff.
-    await prisma.farmClaimRegisterEntry.deleteMany({
-        where: { claimId: { in: waiting.filter((c) => !recognisedHashes.has(c.eikHash)).map((c) => c.id) } },
-    });
     logger.info('company-register.imported', { component: 'company-register', ...report, claims: recognised.length });
     return { ...report, claims: recognised.length };
 }

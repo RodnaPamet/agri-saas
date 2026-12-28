@@ -30,7 +30,7 @@ async function main(): Promise<number> {
         const r = await importCompanyRegister(file, { force: flags.includes('--force') });
         imported = true;
         console.log(`Imported ${r.companies} companies, up to ${r.through}: ${r.changed} new or changed, ${r.removed} removed.`);
-        console.log(`${r.claims} waiting claims matched a company.`);
+        console.log(`${r.claims} unconfirmed claims matched a company.`);
     }
     const s = await companyRegisterStatus();
     console.log(`We hold ${s.companies} companies, the latest from ${s.latest ?? 'never'}; ${(s.bytes / 1e6).toFixed(0)} MB.`);

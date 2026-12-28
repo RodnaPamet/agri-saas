@@ -89,6 +89,21 @@ describe('what comes out', () => {
         expect(Object.keys(companies())).toEqual([B]);
     });
 
+    it('takes a new name only from a record that states its form', async () => {
+        day('2025-01-02T00:05:00+02:00', deed(A, 'EOOD', 'ФИРМА') + deed(B, 'EOOD', 'ДРУГА') + deed(C, 'EOOD', 'ТРЕТА'));
+        day('2025-01-03T00:05:00+02:00', deed(A, '', PERSON) + deed(B, '', '', 'L') + deed(C, 'OOD', ''));
+        await extractCompanies(dir, out);
+        expect(companies()).toEqual({
+            [B]: ['ДРУГА', 'EOOD', 'L', '2025-01-03'], [C]: ['ТРЕТА', 'OOD', 'N', '2025-01-03'],
+        });
+    });
+
+    it('says which files it did not read', async () => {
+        day('2025-01-02T00:05:00+02:00', deed(A, 'EOOD', 'ФИРМА'));
+        writeFileSync(join(dir, 'more.zip'), 'zip');
+        expect((await extractCompanies(dir, out)).ignored).toEqual(['more.zip']);
+    });
+
     it('reads a message published twice once', async () => {
         day('2025-01-02T00:05:00+02:00', deed(A, 'EOOD', 'ФИРМА'), { message: 'same' });
         day('2025-01-02T00:05:00+02:00', deed(A, 'EOOD', 'ФИРМА'), { message: 'same' });
@@ -122,10 +137,12 @@ describe('the rule', () => {
             expect(NAMEABLE_LEGAL_FORMS.has(legalForm)).toBe(false);
             expect(mayKeepCompany({ ...company, legalForm })).toBe(false);
         }
-        for (const name of ['', 'ЕТ ПРИМЕР', '„ET-ПРИМЕР“', 'ПРИМЕР, ЕГН', 'ПРИМЕР 0000000000']) {
+        for (const name of ['', 'ЕТ ПРИМЕР', '„ET-ПРИМЕР“', 'EТ ПРИМЕР', 'Е.Т. ПРИМЕР', 'Е. Т. ПРИМЕР', 'ПРИМЕР ЕТ', 'л.к. №000000000', 'ПРИМЕР, ЕГН', 'ПРИМЕР 0000000000']) {
             expect(mayKeepCompany({ ...company, name })).toBe(false);
         }
-        expect(mayKeepCompany({ ...company, name: 'ЕТАЛОН' })).toBe(true);
+        for (const name of ['ЕТАЛОН', 'СОВЕТ', 'НОВЕ ТРАК', 'ПРИМЕР 2005']) {
+            expect(mayKeepCompany({ ...company, name })).toBe(true);
+        }
     });
 
     it('writes the name the way people do, once', () => {

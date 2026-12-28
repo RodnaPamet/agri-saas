@@ -30,8 +30,11 @@ from the notes of another project that reads the same files
 ## Steps
 
 1. **Download**, from a Bulgarian address, every XML file into one folder outside
-   the repository. Keep the folder. Files may stay as `.xml` or `.xml.gz`; their
-   names do not matter.
+   the repository. Keep the folder. There were about 1,800 files by November
+   2026, so do it with a script, not by hand; the second project named above has
+   one (`backend/scripts/fetch_bg_tr.py`), which is not ours: read it before you
+   run it. Files must end in `.xml` or `.xml.gz`; unpack a `.zip` first. The rest
+   of the name does not matter.
 2. **Take the companies out**, on your own computer, in a checkout of this
    repository after `npm ci`:
 
@@ -39,9 +42,9 @@ from the notes of another project that reads the same files
    npx tsx scripts/company-register-extract.ts <folder> companies.ndjson.gz
    ```
 
-   It prints how many companies were written and left out, and the days with no
-   file between them. Weekends and holidays are normal; a missing month is not.
-   Zero companies, or an error, means the real format differs from the published
+   It prints how many companies were written and left out, which files it did not
+   read, and the gaps of more than a week. A gap means files are missing from the
+   folder, or a long holiday. Zero companies, or an error, means the real format differs from the published
    one: stop and send the message to whoever maintains the code, not the file.
 3. **Look at it** before it leaves your computer. It must hold companies only:
 
@@ -55,7 +58,7 @@ from the notes of another project that reads the same files
    gcloud compute ssh agrent --zone europe-west1-b
    cd /opt/agrent
    sudo docker compose -f docker-compose.vm.yml exec -T app sh -c 'cat > /tmp/companies.ndjson.gz' < /tmp/companies.ndjson.gz
-   sudo docker compose -f docker-compose.vm.yml exec -T app node dist/company-register.mjs import /tmp/companies.ndjson.gz
+   sudo docker compose -f docker-compose.vm.yml exec -T app node --max-old-space-size=200 dist/company-register.mjs import /tmp/companies.ndjson.gz
    ```
 5. **Remove both copies:**
 
@@ -79,16 +82,16 @@ Measured on one million made-up companies. The real number is not known.
 | | |
 |---|---|
 | The file | 15 MB |
-| The table | 115 MB |
+| The table | 115 MB; up to about 310 MB after several imports that change most names |
 | Extra disk while importing | about 450 MB, the table included |
 | Time | 10 seconds |
-| Memory | under 200 MB |
+| Memory | 330 MB at most, with the limit in step 4 (555 MB without it). It runs inside the `app` container, which may use 2 GB |
 
 Each import that changes many names also adds to the backups.
 
 ## If it says no
 
-Whatever it says, the names held before are unchanged.
+The names held before are unchanged, unless it says «The import itself was done».
 
 | Message | Meaning |
 |---|---|

@@ -57,7 +57,9 @@ async function parse(
         if (at.uic) {
             onDeed({
                 eik: at.uic,
-                name: (at.companyname ?? '').replace(/\s+/g, ' '),
+                // Copied, because a name cut out of a chunk keeps the whole
+                // chunk of the file in memory.
+                name: Buffer.from((at.companyname ?? '').replace(/\s+/g, ' ')).toString(),
                 legalForm: at.legalform ?? '',
                 status: at.deedstatus ?? '',
             });
@@ -96,6 +98,8 @@ export interface ExtractReport {
     through: string;
     companies: number;
     leftOut: number;
+    /** Files in the folder that are neither `.xml` nor `.xml.gz`. */
+    ignored: string[];
     /** More than a week with no file, as [before, after]. */
     gaps: [string, string][];
     bytes: number;
@@ -107,7 +111,8 @@ export interface ExtractReport {
  * would quietly keep an old name.
  */
 export async function extractCompanies(dir: string, out: string): Promise<ExtractReport> {
-    const names = (await readdir(dir)).filter((n) => /\.xml(\.gz)?$/i.test(n)).sort();
+    const all = (await readdir(dir)).filter((n) => !n.startsWith('.')).sort();
+    const names = all.filter((n) => /\.xml(\.gz)?$/i.test(n));
     const read = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
         try {
             return await fn();
@@ -143,10 +148,13 @@ export async function extractCompanies(dir: string, out: string): Promise<Extrac
             onDeed: (deed) => {
                 const before = companies.get(deed.eik);
                 const legalForm = deed.legalForm || before?.legalForm || '';
+                // A new name counts only with its form beside it: under a form
+                // from an older record it could be anybody's.
+                const name = deed.legalForm || deed.name === before?.name ? deed.name || before?.name : !deed.name && before?.name;
                 companies.set(deed.eik, {
                     eik: deed.eik,
                     legalForm,
-                    name: NAMEABLE_LEGAL_FORMS.has(legalForm) ? deed.name || before?.name || '' : '',
+                    name: (NAMEABLE_LEGAL_FORMS.has(legalForm) && name) || '',
                     status: deed.status || before?.status || null,
                     asOf,
                 });
@@ -174,6 +182,7 @@ export async function extractCompanies(dir: string, out: string): Promise<Extrac
     }
     return {
         files: files.length, repeated, from: dayOf(files[0].at), through, companies: kept,
+        ignored: all.filter((n) => !names.includes(n)),
         leftOut: companies.size - kept, gaps, bytes: (await stat(out)).size,
     };
 }

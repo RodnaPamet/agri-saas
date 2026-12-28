@@ -18,6 +18,7 @@ async function main(): Promise<number> {
     const r = await extractCompanies(dir, out);
     console.log(`${r.files} files, ${r.from} to ${r.through}${r.repeated ? ` (${r.repeated} repeated, skipped)` : ''}`);
     console.log(`${r.companies} companies written, ${r.leftOut} left out (sole traders, partnerships and others)`);
+    if (r.ignored.length > 0) console.log(`${r.ignored.length} files were not read, only .xml and .xml.gz are: ${r.ignored.slice(0, 5).join(', ')}`);
     for (const [a, b] of r.gaps) console.log(`No file between ${a} and ${b}: check that none is missing`);
     console.log(`${out}: ${(r.bytes / 1e6).toFixed(1)} MB`);
     return 0;

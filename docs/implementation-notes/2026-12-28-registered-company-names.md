@@ -38,5 +38,10 @@ one transaction, so a failure anywhere leaves the old names.
 - **The console shows «closed» and nothing finer.** Of the register's four status
   codes only C and L (closed) are explained in public.
 - **Batches of 500.** Prisma keeps the arguments of its last hundred queries for
-  its debug log. At 5,000 rows a batch, one million companies did not fit in
-  200 MB; at 500 they do.
+  its debug log. At 5,000 rows a batch, one million companies did not fit in a
+  200 MB heap; at 500 they do.
+- **A later record that states no legal form cannot rename a company.** Under the
+  form of an older record the new name could be anybody's, so the company is left
+  out until a record states both.
+- **The extract copies each name.** A name cut out of a chunk of the file keeps
+  the whole chunk in memory: 851 MB against 141 MB on the same kind of input.
