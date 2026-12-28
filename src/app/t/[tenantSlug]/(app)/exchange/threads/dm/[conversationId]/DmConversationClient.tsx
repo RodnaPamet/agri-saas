@@ -96,6 +96,7 @@ import {
     type TimelineAnchor,
     type TimelineMessage,
 } from '@/components/chat/message-timeline';
+import { useNewestInView } from '@/components/chat/use-newest-in-view';
 import { usePhotoAttach } from '@/components/chat/use-photo-attach';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { BlockPersonButton } from '@/components/trust-safety/BlockPersonButton';
@@ -109,6 +110,8 @@ import { Heading } from '@/components/ui/typography';
 import { ApiClientError, apiDelete, apiGet, apiPost, parseApiError } from '@/lib/api-client';
 import { useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
 import { makeAuthorLabel } from '@/lib/channels/author-label';
+
+import { useMarkConversationRead } from './use-mark-conversation-read';
 
 interface MessageWire {
     id: string;
@@ -141,6 +144,8 @@ interface ConversationWire {
     counterparty?: { userId: string | null; displayName: string | null; farmName: string | null } | null;
     lastMessageAt: string | null;
     lastReadAt: string | null;
+    /** «Видяно»: the newest of my messages they have seen. Optional like the above. */
+    readReceipt?: { messageId: string; readAt: string } | null;
     messages: MessageWire[];
     olderCursor: string | null;
     hasOlder: boolean;
@@ -347,6 +352,7 @@ export function DmConversationClient({
         [myUserId, theirShortName, tExchange],
     );
 
+    const receipt = data?.readReceipt;
     const messages: TimelineMessage[] = React.useMemo(
         () =>
             [
@@ -363,6 +369,7 @@ export function DmConversationClient({
                 deleted: deletedIds.has(m.id),
                 senderLabel: '',
                 reactions: m.reactions,
+                seenAt: receipt?.messageId === m.id ? receipt.readAt : null,
                 // The route that asks whether the reader is in the
                 // conversation, never the stored file.
                 attachment: m.attachment
@@ -377,7 +384,7 @@ export function DmConversationClient({
                     ? { ...m.replyTo, deleted: m.replyTo.deleted || deletedIds.has(m.replyTo.id) }
                     : null,
             })),
-        [data?.messages, data?.id, older, deletedIds, t],
+        [data?.messages, data?.id, receipt, older, deletedIds, t],
     );
 
     // The newest message from the other party names them. Searched from the
@@ -391,17 +398,16 @@ export function DmConversationClient({
 
     const ownBlocks = useOwnBlocks(personBlocksEnabled);
 
-    // Mark read once per loaded conversation. `readAt` is an INSTANT, not a
-    // message id, and the server moves the cursor FORWARD only — so a stale
-    // call cannot rewind somebody's place.
-    const markedFor = React.useRef<string | null>(null);
-    React.useEffect(() => {
-        if (!data || markedFor.current === data.id) return;
-        markedFor.current = data.id;
-        // Best-effort: failing to move a read cursor must not surface as an
-        // error on a screen that otherwise loaded. The next visit retries.
-        void apiPost(`${path}/read`, { readAt: new Date().toISOString() }).catch(() => undefined);
-    }, [data, path]);
+    // Opens at the newest message and says when it is on the screen, which is
+    // the only time this conversation counts as read.
+    const [newestEnd, setNewestEnd] = React.useState<HTMLElement | null>(null);
+    const newestInView = useNewestInView(newestEnd);
+    useMarkConversationRead({
+        path: data ? path : null,
+        state: data?.state,
+        newestAt: data?.messages.at(-1)?.createdAt ?? null,
+        inView: newestInView,
+    });
 
     /**
      * The message being answered (#2829), held HERE rather than in the
@@ -667,6 +673,7 @@ export function DmConversationClient({
                 messages={messages}
                 myUserId={myUserId}
                 firstUnreadId={frozenUnread?.id ?? null}
+                newestEndRef={setNewestEnd}
                 onRequestReport={setReportingMessageId}
                 reportLabel={tReport('triggerAria')}
                 onRequestReply={

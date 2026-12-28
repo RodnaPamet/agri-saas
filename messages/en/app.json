@@ -6431,6 +6431,12 @@
             "emails": "Emails do not depend on this choice, including those about tasks, deadlines and your account, and legal notices.",
             "saveFailed": "Your choice was not saved. Please try again."
         },
+        "readReceipts": {
+            "title": "“Seen” in direct messages",
+            "description": "When you read a message, the other person sees “Seen” and the time. If you turn this off, nobody sees when you have read a message, and you do not see when yours are read.",
+            "label": "Show “Seen”",
+            "saveFailed": "The setting was not saved. Please try again."
+        },
         "channelDigest": {
             "title": "Daily channel digest",
             "description": "One message each morning at 07:15 with what happened in your channels. It does not replace the individual notifications: your choice under “When to notify you” decides about those. If that is “Off” for any of your farms, the digest does not come. If none is, and any is “Once a day”, it comes even with this switch off.",
@@ -8899,6 +8905,7 @@
 
         "INVALID_NAV_TRIAL_LAYOUT": "Choose one of the two layouts.",
         "INVALID_EPORD_REMINDER": "The ЕПОРД reminder setting must be on or off.",
+        "INVALID_READ_RECEIPTS": "The read-receipts setting must be on or off.",
         "INVALID_DIGEST_OPT_IN": "The daily-digest setting must be on or off.",
         "VOICE_NOTE_TOO_LONG": "That recording is longer than two minutes.",
         "VOICE_NOTE_DURATION_REQUIRED": "That recording has no length.",
@@ -9505,6 +9512,7 @@
         "replyingTo": "Replying to",
         "edited": "edited",
         "messageDeleted": "Message deleted",
+        "seenAt": "Seen {time}",
         "newMessages": "New messages",
         "today": "Today",
         "yesterday": "Yesterday"

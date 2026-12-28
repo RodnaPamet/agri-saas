@@ -96,6 +96,8 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { cn } from '@/lib/cn';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 
+import { chatDayKey } from './day-pill';
+
 export interface MessageBubbleProps {
     readonly body: string | null;
     /**
@@ -159,6 +161,8 @@ export interface MessageBubbleProps {
      * with `deletedAt` rather than replacing it, so the DM path is untouched.
      */
     readonly deleted?: boolean;
+    /** When the other person saw this message (OD19). Only on one's own. */
+    readonly seenAt?: Date | null;
     /** Written by the reader themselves. Decides the side and the tone. */
     readonly mine: boolean;
     /** The message above is from the same sender — drop the sender line. */
@@ -254,6 +258,7 @@ export function MessageBubble({
     editedAt,
     deletedAt,
     deleted,
+    seenAt,
     mine,
     grouped = false,
     senderLabel,
@@ -271,7 +276,7 @@ export function MessageBubble({
     replyTo,
 }: MessageBubbleProps) {
     const t = useTranslations('chat');
-    const { formatDateTime } = useDateFormat();
+    const { formatDateTime, formatTime } = useDateFormat();
     // Either shape counts. A channel post carries the boolean and no date; a
     // direct message carries the date and no boolean.
     const isDeleted = Boolean(deletedAt) || deleted === true;
@@ -478,6 +483,17 @@ export function MessageBubble({
                       */}
                     <time dateTime={createdAt.toISOString()} className="whitespace-nowrap">{formatDateTime(createdAt)}</time>
                     {editedAt && !isDeleted ? <span>{t('edited')}</span> : null}
+                    {seenAt && mine && !isDeleted ? (
+                        // The hour alone on the day the message was written,
+                        // which its own time already names; else the date too.
+                        <span className="whitespace-nowrap">
+                            {t('seenAt', {
+                                time: chatDayKey(seenAt) === chatDayKey(createdAt)
+                                    ? formatTime(seenAt)
+                                    : formatDateTime(seenAt),
+                            })}
+                        </span>
+                    ) : null}
                     {thread ? (
                         <Link
                             href={thread.href}

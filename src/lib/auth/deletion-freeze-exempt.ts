@@ -63,6 +63,8 @@ export const DELETION_FREEZE_EXEMPT_ACCOUNT_ROUTES: ReadonlyArray<
     ['/api/account/bottom-tabs', ['PUT']],
     ['/api/account/channel-digest', ['PUT']],
     ['/api/account/epord-reminder', ['PUT']],
+    // Turning it off only shrinks what the other person is shown.
+    ['/api/account/read-receipts', ['PUT']],
     ['/api/account/notification-preferences', ['PUT']],
     // AI-processing consent (owner ruling 2026-12-21): a private setting, and
     // WITHDRAWING it must never be refused — it is a way out of a data flow.

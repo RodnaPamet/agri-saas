@@ -186,7 +186,15 @@ const ConversationSchema = z.object({
         description: 'Whether an older page exists. Computed from a `limit + 1` probe row rather than a second COUNT.',
     }),
     lastReadAt: z.string().datetime({ offset: true }).nullable().openapi({
-        description: "The CALLER's own read cursor, never the counterparty's. The participant read policy admits only the caller's own row, so the other person's cursor is not available here — «Видяно» is P8.3's own problem and not solved by this field.",
+        description: "The CALLER's own read cursor, never the counterparty's. The participant read policy admits only the caller's own row, so the other person's cursor is not available here. «Видяно» is `readReceipt`.",
+    }),
+    readReceipt: z.object({
+        messageId: z.string().openapi({
+            description: 'The newest of the CALLER\'s own messages the other person has seen. It may be on an older page than this one; then show nothing.',
+        }),
+        readAt: z.string().datetime({ offset: true }).openapi({ description: 'When they saw it, by the server\'s clock.' }),
+    }).nullable().openapi({
+        description: 'Show «Видяно 14:32» under that ONE message; everything the caller sent before it has been seen too. NULL never says why: nothing seen yet, either person has receipts off, a block either way, or a request not accepted. Do not guess a reason. It is recorded when a message is seen for the first time, so it never tells when somebody was last online.',
     }),
     messages: z.array(MessageSchema).openapi({
         description: 'ONE PAGE, oldest-first within the page even though the page returned first is the NEWEST — a client renders upward from the bottom. Capped at 100 (#2820); the first version of this endpoint returned every message and decrypted every one of them.',
@@ -347,7 +355,7 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         operationId: 'markDirectConversationRead',
         summary: 'Move the caller\'s read cursor',
         description:
-            'Forward only. A cursor already at or past the given instant is left alone and the call still answers 204 — a client that double-taps has not done anything wrong.',
+            'Forward only. A cursor already at or past the given instant is left alone and the call still answers 204 — a client that double-taps has not done anything wrong.\n\nThis is also what records «Видяно» for the other person, so send the `createdAt` of the newest message actually ON THE SCREEN rather than the device\'s clock, only while the conversation is open in the foreground, again when a new message appears there, and once after accepting a request. Nothing is recorded while either person has receipts off.',
         tags: TAGS,
         params: ConversationIdParam,
         body: MarkConversationReadSchema,

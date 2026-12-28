@@ -476,6 +476,8 @@ export interface DateFormatters {
     formatDate: (value: string | Date | null | undefined, fallback?: string) => string;
     formatDateTime: (value: string | Date | null | undefined, fallback?: string) => string;
     formatDateTimeLong: (value: string | Date | null | undefined, fallback?: string) => string;
+    /** The hour alone, «14:32», where the day is already on the screen. */
+    formatTime: (value: string | Date | null | undefined, fallback?: string) => string;
     formatDateShort: (value: string | Date | null | undefined, fallback?: string) => string;
     formatDateLong: (value: string | Date | null | undefined, fallback?: string) => string;
     formatDateCompact: (value: string | Date | null | undefined, fallback?: string) => string;
@@ -552,6 +554,7 @@ export function createDateFormatters(locale: Locale): DateFormatters {
         minute: '2-digit',
         second: '2-digit',
     });
+    const timeFmt = compact({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     const dateShortFmt = compact({ day: '2-digit', month: '2-digit', year: 'numeric' });
     const dateLongFmt = compact({ day: 'numeric', month: 'long', year: 'numeric' });
     const dateCompactFmt = compact({ day: 'numeric', month: 'short' });
@@ -576,6 +579,7 @@ export function createDateFormatters(locale: Locale): DateFormatters {
     const built: DateFormatters = {
         formatDate: short(dateFmt),
         formatDateTime: short(dateTimeFmt),
+        formatTime: short(timeFmt),
         formatDateShort: short(dateShortFmt),
         formatDateCompact: short(dateCompactFmt),
         formatDateTimeLong: formal(dateTimeLongFmt),

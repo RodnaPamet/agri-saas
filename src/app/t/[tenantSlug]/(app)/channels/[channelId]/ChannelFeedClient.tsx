@@ -80,7 +80,7 @@ import { ComposerOption, PostingNotice, postingState, questionBadge, useChannelS
 import { ChannelMuteSwitch } from './ChannelMuteSwitch';
 import { DisplayNamePrompt } from './DisplayNamePrompt';
 import { EMPTY_FEED, useMarkChannelRead } from './use-mark-channel-read';
-import { useNewestInView } from './use-newest-in-view';
+import { useNewestInView } from '@/components/chat/use-newest-in-view';
 
 interface PostWire {
     id: string;

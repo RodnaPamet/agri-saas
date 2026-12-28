@@ -2197,8 +2197,9 @@ export const MarkConversationReadSchema = z.object({
     readAt: z.string().datetime({ offset: true }),
 }).strip().openapi('MarkConversationRead', {
     description:
-        'Move the caller\'s read cursor to this instant. Forward only — a '
-        + 'cursor already at or past it is left alone.',
+        'Move the caller\'s read cursor to this instant: the `createdAt` of the '
+        + 'newest message on the screen. Forward only — a cursor already at or '
+        + 'past it is left alone.',
 });
 
 export const MessageReactionSchema = z.object({

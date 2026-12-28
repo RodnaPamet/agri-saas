@@ -441,6 +441,19 @@
       ]
     },
     {
+      "key": "account.read-receipts",
+      "title": "Показвай «Видяно»",
+      "words": [
+        "спри видяното",
+        "да не се вижда, че съм прочел"
+      ],
+      "way": "SCREEN",
+      "web": "/account/profile",
+      "covers": [
+        "PUT /api/account/read-receipts"
+      ]
+    },
+    {
       "key": "account.register",
       "title": "Създаване на профил",
       "words": [

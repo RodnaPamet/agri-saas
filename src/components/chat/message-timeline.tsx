@@ -138,6 +138,8 @@ export interface TimelineMessage {
      */
     blockable?: boolean;
     reactions?: MessageBubbleProps['reactions'];
+    /** See `MessageBubbleProps.seenAt`. Set on ONE message, the newest seen. */
+    seenAt?: Date | string | null;
     /**
      * `DirectMessageView.replyTo`, as the API returns it — the SENDER's id
      * rather than a label, because this component already owns the one
@@ -472,6 +474,7 @@ export const MessageTimeline = React.forwardRef<
                     attachment={row.message.attachment}
                     linkCard={row.message.linkCard}
                     reactions={row.message.reactions}
+                    seenAt={row.message.seenAt ? asDate(row.message.seenAt) : null}
                     onRequestReactions={
                         onRequestReactions
                             ? () => onRequestReactions(row.message.id)

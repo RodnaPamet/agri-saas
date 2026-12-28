@@ -247,6 +247,16 @@ export interface DirectMessageView {
     readonly replyTo: MessageReplyView | null;
 }
 
+/**
+ * «Видяно» (OD19, #3859): the newest of the CALLER's own messages the other
+ * person has seen, and when. One message rather than a cursor, so a client
+ * compares no clocks: it shows the time under that message and nothing else.
+ */
+export interface ReadReceiptView {
+    readonly messageId: string;
+    readonly readAt: Date;
+}
+
 export interface ConversationView {
     readonly id: string;
     readonly state: 'REQUEST' | 'ACCEPTED' | 'DECLINED';
@@ -260,6 +270,8 @@ export interface ConversationView {
     readonly counterparty: CounterpartyView | null;
     readonly lastMessageAt: Date | null;
     readonly lastReadAt: Date | null;
+    /** Null whenever there is nothing to show, and never says which reason. */
+    readonly readReceipt: ReadReceiptView | null;
     /**
      * ONE PAGE, oldest-first for display — #2820.
      *
@@ -484,6 +496,57 @@ export async function assertMaySeeConversation(
     const members = await conversationMembers(conversationId);
     if (!members.includes(ctx.userId)) onRefused();
     if (await amIBlockedByAnyOf(prisma as unknown as PrismaTx, ctx.userId, members)) onRefused();
+}
+
+/**
+ * May these two people see each other's receipts now? OD19's whole rule, asked
+ * when a reading is RECORDED and again when it is SHOWN:
+ *
+ *   - both have «Видяно» on, so whoever turns it off neither shows nor sees;
+ *   - the conversation is ACCEPTED, so an unanswered request tells nothing;
+ *   - no block stands either way;
+ *   - neither is waiting to be deleted: they were told they stop being visible
+ *     to others at once (#1655).
+ *
+ * Asking at recording time as well is what keeps a reading done with the
+ * switch off private after it is turned on again.
+ *
+ * Privileged, outside any user-context transaction (#1191), and only after the
+ * caller is known to be in the conversation.
+ */
+async function receiptsShared(state: string, me: string, members: readonly string[]): Promise<boolean> {
+    const others = members.filter((m) => m !== me);
+    if (state !== 'ACCEPTED' || others.length !== 1 || !members.includes(me)) return false;
+    const willing = await prisma.user.count({
+        where: { id: { in: [me, others[0]] }, readReceiptsEnabled: true, deletionRequestedAt: null },
+    });
+    if (willing !== 2) return false;
+    return !(await blockStandsBetween(prisma as unknown as PrismaTx, me, others));
+}
+
+/** The receipt the caller may be shown. Call only after the visibility check. */
+async function readReceiptFor(me: string, conversationId: string): Promise<ReadReceiptView | null> {
+    const conversation = await prisma.conversation.findUnique({
+        where: { id: conversationId },
+        select: {
+            state: true,
+            participants: { select: { userId: true, receiptThroughAt: true, receiptAt: true } },
+        },
+    });
+    const theirs = conversation?.participants.find((p) => p.userId !== me);
+    if (!conversation || !theirs?.receiptThroughAt || !theirs.receiptAt) return null;
+    const members = conversation.participants.map((p) => p.userId);
+    if (!(await receiptsShared(conversation.state, me, members))) return null;
+
+    const seen = await prisma.directMessage.findFirst({
+        where: {
+            conversationId, senderUserId: me, deletedAt: null,
+            createdAt: { lte: theirs.receiptThroughAt },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true },
+    });
+    return seen ? { messageId: seen.id, readAt: theirs.receiptAt } : null;
 }
 
 /**
@@ -1276,6 +1339,7 @@ export async function readConversation(
     // AFTER the visibility check and outside the transaction — see
     // `resolveConversationIdentities`.
     const people = (await resolveConversationIdentities([conversationId])).get(conversationId);
+    const readReceipt = await readReceiptFor(ctx.userId, conversationId);
     return runInUserContext(ctx, async (db) => {
         const conversation = await db.conversation.findUnique({
             where: { id: conversationId },
@@ -1367,6 +1431,7 @@ export async function readConversation(
             counterparty: counterpartyOf(people, ctx.userId, conversation.initiatedByUserId),
             lastMessageAt: conversation.lastMessageAt,
             lastReadAt: mine?.lastReadAt ?? null,
+            readReceipt,
             olderCursor:
                 hasOlder && oldestOnPage
                     ? encodeCursor({ at: oldestOnPage.createdAt, id: oldestOnPage.id })
@@ -1534,6 +1599,12 @@ export async function deleteDirectMessage(ctx: UserContext, messageId: string): 
  * nothing needs it: «Нови съобщения» is computed from the cursor, so the
  * client that wants to re-show the divider re-renders rather than rewinding
  * the server.
+ *
+ * It also records «Видяно» (OD19, #3859), when a message from the other person
+ * is passed for the first time. A second visit to the same messages records
+ * nothing, so the other person never learns when somebody was merely here. The
+ * time is the server's: the caller's instant only says WHICH messages were
+ * seen, because a phone's clock may be wrong.
  */
 export async function markConversationRead(
     ctx: UserContext,
@@ -1564,6 +1635,45 @@ export async function markConversationRead(
     if (count === 0) {
         logger.debug('dm.read_cursor_not_moved', { component: 'direct-messages' });
     }
+    await recordReceipt(ctx, conversationId, at, now);
+}
+
+/** The «Видяно» half of {@link markConversationRead}. */
+async function recordReceipt(
+    ctx: UserContext,
+    conversationId: string,
+    seenUpTo: Date,
+    now: Date,
+): Promise<void> {
+    const conversation = await prisma.conversation.findUnique({
+        where: { id: conversationId },
+        select: { state: true, participants: { select: { userId: true } } },
+    });
+    if (!conversation) return;
+    const members = conversation.participants.map((p) => p.userId);
+    if (!(await receiptsShared(conversation.state, ctx.userId, members))) return;
+
+    // Under the caller's own context, so the policies decide whose messages
+    // are read and whose row is written.
+    await runInUserContext(ctx, async (db) => {
+        const newest = await db.directMessage.findFirst({
+            where: {
+                conversationId, senderUserId: { not: ctx.userId }, deletedAt: null,
+                createdAt: { lte: seenUpTo },
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            select: { createdAt: true },
+        });
+        if (!newest) return;
+        await db.conversationParticipant.updateMany({
+            where: {
+                conversationId,
+                userId: ctx.userId,
+                OR: [{ receiptThroughAt: null }, { receiptThroughAt: { lt: newest.createdAt } }],
+            },
+            data: { receiptThroughAt: newest.createdAt, receiptAt: now },
+        });
+    });
 }
 
 /**

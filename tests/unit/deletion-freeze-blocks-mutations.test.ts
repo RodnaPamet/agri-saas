@@ -137,6 +137,7 @@ describe('the way OUT is never frozen', () => {
             ['/api/account/bottom-tabs', 'PUT'],
             ['/api/account/channel-digest', 'PUT'],
             ['/api/account/epord-reminder', 'PUT'],
+            ['/api/account/read-receipts', 'PUT'],
             ['/api/account/notification-preferences', 'PUT'],
             ['/api/account/push-device', 'PUT'],
             ['/api/account/push-device', 'DELETE'],

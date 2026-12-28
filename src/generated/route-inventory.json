@@ -146,6 +146,11 @@
       "documented": true
     },
     {
+      "path": "/api/account/read-receipts",
+      "status": "live",
+      "documented": false
+    },
+    {
       "path": "/api/account/sessions",
       "status": "live",
       "documented": true
