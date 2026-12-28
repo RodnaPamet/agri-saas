@@ -84,6 +84,8 @@ const weedStore: WeedRow[] = [];
 
 /** A tenant-bound Prisma double that REMEMBERS. */
 const mockDb = {
+    // Whose task it is, asked for a machine operator: not the stranger's below.
+    task: { findFirst: jest.fn(async () => null) },
     parcel: {
         findFirst: jest.fn(async () => ({ id: 'p-1', name: 'Нива 1', cropType: 'wheat' })),
     },

@@ -138,7 +138,8 @@ export function registerTaskPaths(registry: OpenAPIRegistry): void {
             ' Filters: `status`, `type`, `severity`, `priority`, `assigneeUserId`, `due`, `q`, ' +
             '`linkedEntityType`, `linkedEntityId`. These two surfaces are single-select and the ' +
             'route wraps each into the array the repository takes — do not send a ' +
-            'comma-separated list here expecting the farm-tasks behaviour.',
+            'comma-separated list here expecting the farm-tasks behaviour. A MECHANISATOR gets ' +
+            'only the tasks assigned to them.',
         tags: ['Tasks'],
         params: TenantParams,
         success: {
@@ -172,6 +173,9 @@ export function registerTaskPaths(registry: OpenAPIRegistry): void {
         path: '/api/t/{tenantSlug}/tasks/{taskId}',
         operationId: 'getTask',
         summary: 'Get one task',
+        description:
+            'A MECHANISATOR opens their own tasks and any task on a parcel; another answers '
+            + '`TASK_NOT_FOUND`, here and on every path under it.',
         tags: ['Tasks'],
         params: TaskParams,
         success: {
@@ -496,7 +500,7 @@ export function registerTaskPaths(registry: OpenAPIRegistry): void {
             'Backs the tasks dashboard. Live and **undocumented until now** (#3080).'
             + '\n\n**Every count is tenant-wide, not filtered.** It ignores whatever filters '
             + 'the list page has applied, so a client must not present these numbers as '
-            + 'describing the rows on screen.'
+            + 'describing the rows on screen. A MECHANISATOR gets the counts of their own tasks.'
             + '\n\n`byStatus`, `bySeverity` and `byType` are OPEN MAPS built from the rows '
             + 'that exist — a status with no tasks is **absent, not zero**. Read them with a '
             + '`?? 0` fallback rather than assuming every enum member is a key.'

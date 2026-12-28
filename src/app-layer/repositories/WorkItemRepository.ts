@@ -24,6 +24,12 @@ export interface TaskFilters {
     q?: string;
     linkedEntityType?: string;
     linkedEntityId?: string;
+    /**
+     * Only this person's tasks, whatever else is asked for. ANDed with
+     * `assigneeUserId` rather than replacing it, so asking for a colleague's
+     * finds nothing instead of quietly answering with one's own.
+     */
+    onlyAssignedTo?: string;
 }
 
 export interface TaskListParams {
@@ -310,6 +316,8 @@ export class WorkItemRepository {
             and.push(viaLink);
         }
 
+        if (filters.onlyAssignedTo !== undefined) and.push({ assigneeUserId: filters.onlyAssignedTo });
+
         if (and.length) where.AND = and;
         return where;
     }
@@ -530,8 +538,10 @@ export class WorkItemRepository {
 
     // ─── Metrics ───
 
-    static async metrics(db: PrismaTx, ctx: RequestContext) {
+    static async metrics(db: PrismaTx, ctx: RequestContext, onlyAssignedTo?: string) {
         const tenantId = ctx.tenantId;
+        const assignee = onlyAssignedTo === undefined ? {} : { assigneeUserId: onlyAssignedTo };
+        const whose = { tenantId, ...assignee };
         const now = new Date();
         const in7d = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
         const in30d = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
@@ -540,21 +550,21 @@ export class WorkItemRepository {
         const openFilter = { notIn: [...TERMINAL_WORK_ITEM_STATUSES] as WorkItemStatus[] };
 
         const [byStatus, bySeverity, byType, overdueCount, due7dCount, due30dCount, total, recentCreated, recentResolved] = await Promise.all([
-            db.task.groupBy({ by: ['status'], where: { tenantId }, _count: true }),
-            db.task.groupBy({ by: ['severity'], where: { tenantId }, _count: true }),
-            db.task.groupBy({ by: ['type'], where: { tenantId }, _count: true }),
-            db.task.count({ where: { tenantId, dueAt: { lt: now }, status: openFilter } }),
-            db.task.count({ where: { tenantId, dueAt: { gte: now, lte: in7d }, status: openFilter } }),
-            db.task.count({ where: { tenantId, dueAt: { gte: now, lte: in30d }, status: openFilter } }),
-            db.task.count({ where: { tenantId } }),
-            db.task.count({ where: { tenantId, createdAt: { gte: ago30d } } }),
+            db.task.groupBy({ by: ['status'], where: whose, _count: true }),
+            db.task.groupBy({ by: ['severity'], where: whose, _count: true }),
+            db.task.groupBy({ by: ['type'], where: whose, _count: true }),
+            db.task.count({ where: { ...whose, dueAt: { lt: now }, status: openFilter } }),
+            db.task.count({ where: { ...whose, dueAt: { gte: now, lte: in7d }, status: openFilter } }),
+            db.task.count({ where: { ...whose, dueAt: { gte: now, lte: in30d }, status: openFilter } }),
+            db.task.count({ where: whose }),
+            db.task.count({ where: { ...whose, createdAt: { gte: ago30d } } }),
             // `resolved30d`. Reads the timestamp rather than the status so a
             // task resolved in-window and closed later still counts once, on
             // the day it was finished. Correct ONLY because `setStatus` /
             // `bulkSetStatus` stamp `completedAt` on COMPLETED statuses and
             // clear it otherwise — a CANCELED task has no timestamp and so
             // never lands in this count.
-            db.task.count({ where: { tenantId, completedAt: { gte: ago30d } } }),
+            db.task.count({ where: { ...whose, completedAt: { gte: ago30d } } }),
         ]);
 
         // GRC teardown: the "top practices with most open tasks" block
@@ -573,7 +583,7 @@ export class WorkItemRepository {
             where: {
                 tenantId,
                 entityType: { in: [TaskLinkEntityType.ASSET] },
-                task: { status: openFilter },
+                task: { ...assignee, status: openFilter },
             },
             _count: true,
             orderBy: { _count: { entityId: 'desc' } },
