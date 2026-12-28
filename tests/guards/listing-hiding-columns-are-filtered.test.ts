@@ -127,7 +127,7 @@ function listingReads(): Site[] {
         // Comments blanked: a read named in a docblock is not a read, and a
         // commented-out filter is not a filter (#1774).
         const code = blankNonCode(raw, { strings: true });
-        const call = /exchangeListing\.(?:findMany|findUnique|findUniqueOrThrow|findFirst|count|aggregate)\s*\(/g;
+        const call = /exchangeListing\.(?:findMany|findUnique|findUniqueOrThrow|findFirst|count|aggregate|groupBy)\s*\(/g;
         let m: RegExpExecArray | null;
         while ((m = call.exec(code)) !== null) {
             // Keyed relative to `src/`, which is what the exemption map spells

@@ -69,7 +69,7 @@ const port = (price: number, date: string) => series({ source: 'zarnoborsa', sta
 const typed = (price: number, date: string) => series({ source: 'platform', stage: null, price, date });
 const mzh = (price: number, date: string) => series({ source: 'mzh', stage: 'PURCHASE', price, date });
 const ec = (price: number, date: string, region = 'BG') =>
-    series({ source: 'ec-agrifood', stage: 'National Average', price, date, region });
+    series({ source: 'ec-agrifood', stage: 'National Average - Not Specified', price, date, region });
 
 let stored: ReturnType<typeof series>[] | Error;
 let priceRequests: string[];
@@ -226,16 +226,16 @@ describe('what the strip says', () => {
 
     it('takes the EU\'s average over its delivery points, as the tile does', async () => {
         const at = (stage: string, price: number) => series({ source: 'ec-agrifood', stage, price, date: '2026-12-21', region: 'EU' });
-        stored = [at('FGATE', 205), at('National Average', 214)];
+        stored = [at('FGATE', 205), at('National Average - Not Specified', 214)];
         render(app(<>{strip('crop:wheat')}<PricesTab /></>));
-        expect(await shown()).toHaveTextContent('214 EUR/t (EU)');
+        expect(await shown()).toHaveTextContent('214 EUR/t (ЕС)');
         expect(screen.getByText('214 EUR')).toBeInTheDocument();
     });
 
     it('names the region of a figure that is not Bulgarian', async () => {
         stored = [ec(214, '2026-12-21', 'EU')];
         render(app(strip('crop:wheat')));
-        expect(await shown()).toHaveTextContent('214 EUR/t (EU)');
+        expect(await shown()).toHaveTextContent('214 EUR/t (ЕС)');
     });
 
     it('is in English for an English reader', async () => {

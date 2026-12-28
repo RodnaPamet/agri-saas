@@ -4801,7 +4801,8 @@ before merge** (owner ruling 2026-12-22). «Табло» already shows prices in
 see two different wheat prices, or "3 tasks today" under a greeting saying
 there are none. They were also taken out of the PAYLOAD, not only the page:
 removing a field after iOS decodes it is a breaking change. Extend the
-existing card; do not add a second.
+existing card; do not add a second. (`ListingPricesStrip` is not one: it shows
+asking prices from the exchange, by the owner's ruling of 2026-12-28.)
 
 **Every block carries a `state`, and a failing block never fails the read.**
 `off` (a flag says the block does not exist for this person — render NOTHING),
@@ -5098,6 +5099,13 @@ warning all read it, through `isPriceCurrent` / `currentForDays`; each had
 numbers of its own before. And **a typed price is served whatever the chosen
 range**: entered before it, the price arrives with its one newest point, or the
 feed it replaces would be drawn in its place.
+
+**The dashboard card never falls back to asking prices from our own exchange**
+(owner ruling 2026-12-28): where Bulgaria has no price it shows the EU's, named
+as such. Asking prices have their own strip on «Табло», `ListingPricesStrip`:
+the LOWEST open sell offer per crop from `GET /exchange/lowest-prices`, absent
+when nothing is on offer. It is named for the exchange because it is not a
+market price. Feed codes are put into words in `use-series-words.ts` alone.
 
 ### WHO DECIDED is never a value the caller chose
 

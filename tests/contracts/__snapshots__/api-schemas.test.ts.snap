@@ -13258,6 +13258,43 @@ exports[`API contract — per-schema snapshots schema: ExchangeListingShareTarge
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: ExchangeLowestPrices 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "prices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "commodity": {
+            "type": "string",
+            "example": "wheat"
+          },
+          "pricePerTonne": {
+            "type": "string",
+            "description": "A DECIMAL STRING.",
+            "example": "188.5"
+          },
+          "priceCurrency": {
+            "type": "string",
+            "example": "EUR"
+          }
+        },
+        "required": [
+          "commodity",
+          "pricePerTonne",
+          "priceCurrency"
+        ]
+      }
+    }
+  },
+  "required": [
+    "prices"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ExchangeMessage 1`] = `
 "{
   "type": "object",

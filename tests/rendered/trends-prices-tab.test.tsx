@@ -223,7 +223,7 @@ describe('PricesTab — one chart, whichever regions the feed carries', () => {
         });
         renderTab();
         expect(screen.getAllByTestId('ts-chart')).toHaveLength(1);
-        expect(screen.getByText('EU')).toBeInTheDocument();
+        expect(screen.getByText('words.region.eu')).toBeInTheDocument();
     });
 
     it('draws ONE line for the twelve series production actually has', () => {

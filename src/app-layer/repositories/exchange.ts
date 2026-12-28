@@ -277,6 +277,38 @@ export class ExchangeRepository {
         };
     }
 
+    /**
+     * The lowest price a crop is offered at right now, one row per crop: the
+     * browse feed's own conditions, over the whole table rather than one page.
+     * Euro only, because a minimum over mixed currencies is no price, and above
+     * zero, because the form accepts 0 and «from 0» offers nothing.
+     */
+    static async lowestSellPrices(
+        db: PrismaTx,
+        filters: { commodities: string[]; currency: string; excludeSellerTenantIds: string[] },
+    ) {
+        const rows = await db.exchangeListing.groupBy({
+            by: ['commodity'],
+            where: {
+                status: ExchangeListingStatus.ACTIVE,
+                side: ExchangeSide.SELL,
+                kind: ExchangeKind.CULTURE,
+                commodity: { in: filters.commodities },
+                priceCurrency: filters.currency,
+                pricePerTonne: { gt: 0 },
+                suppressedForDeletionAt: null,
+                hiddenForSuspensionAt: null,
+                removedByModerationAt: null,
+                sellerTenantId: { notIn: filters.excludeSellerTenantIds },
+                OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+            },
+            _min: { pricePerTonne: true },
+        });
+        return rows.flatMap((r) =>
+            r._min.pricePerTonne ? [{ commodity: r.commodity, pricePerTonne: r._min.pricePerTonne }] : [],
+        );
+    }
+
     /** GLOBAL read of a single listing by id (any tenant's). */
     static async getListing(db: PrismaTx, id: string) {
         return db.exchangeListing.findUnique({ where: { id } });

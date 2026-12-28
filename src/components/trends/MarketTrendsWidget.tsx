@@ -32,16 +32,16 @@ import { Card } from '@/components/ui/card';
 import { Heading } from '@/components/ui/typography';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MiniAreaChart } from '@/components/ui/mini-area-chart';
-import { choosePriceSeries } from '@/lib/market/price-choice';
+import { BENCHMARK_REGION } from '@/lib/market/price-choice';
 import {
     type TrendPricesResponse,
-    findListingsSeries,
-    findReferenceSeries,
+    isOwnMarketplaceSource,
     latestPoint,
     weekOverWeekDelta,
     formatPriceWithCurrency,
     formatDelta,
 } from './trends-helpers';
+import { headlineSeries } from './headline-series';
 import { SeriesProvenance } from './SeriesProvenance';
 import { useSeriesWords } from './use-series-words';
 
@@ -93,13 +93,12 @@ export function MarketTrendsWidget() {
         CACHE_KEYS.trends.prices(commodity, WIDGET_RANGE),
     );
 
-    // The price every other screen shows; then our listings, then the reference.
+    // The price «Тенденции» shows, down to the EU's where Bulgaria has none.
+    // Never the asking prices on our own exchange (owner, 2026-12-28): those
+    // have their own strip on «Табло».
     const headline = useMemo(() => {
         if (!data) return null;
-        const s =
-            choosePriceSeries(data.series, data.generatedAt) ??
-            findListingsSeries(data.series) ??
-            findReferenceSeries(data.series);
+        const s = headlineSeries({ ...data, series: data.series.filter((x) => !isOwnMarketplaceSource(x.source)) });
         if (!s) return null;
         const latest = latestPoint(s);
         if (!latest) return null;
@@ -114,6 +113,7 @@ export function MarketTrendsWidget() {
             lastObservedAt: s.lastObservedAt,
             currency: s.currency,
             unit: s.unit,
+            region: s.region,
             price: latest.price,
             delta,
             points: s.points.map((p) => ({
@@ -210,7 +210,11 @@ export function MarketTrendsWidget() {
                             <p className="metric-gradient font-display text-2xl font-semibold tabular-nums">
                                 {formatPriceWithCurrency(headline.price, headline.currency)}
                             </p>
-                            <p className="text-xs text-content-muted tabular-nums">{words.unit(headline.unit)}</p>
+                            <p className="text-xs text-content-muted tabular-nums">
+                                {words.unit(headline.unit)}
+                                {/* An EU or world figure is not the local one. */}
+                                {headline.region !== BENCHMARK_REGION ? ` (${words.region(headline.region)})` : null}
+                            </p>
                             {headline.delta != null && (
                                 <p className={`text-xs tabular-nums ${deltaTone}`}>
                                     {formatDelta(headline.delta)}

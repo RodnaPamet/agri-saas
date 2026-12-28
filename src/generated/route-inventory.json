@@ -2050,6 +2050,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/exchange/lowest-prices",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/exchange/messages/{messageId}",
       "status": "live",
       "documented": true

@@ -128,6 +128,10 @@
         "ageDeclarationLabel": "I confirm that I am 18 or older"
     },
     "dashboard": {
+        "listingPrices": {
+            "title": "Lowest prices on the Exchange",
+            "from": "from {price} {currency}/t"
+        },
         "publicProfilePrompt": {
             "title": "Publish your farm",
             "body": "A public page with your farm’s name, crops and region lets buyers and partners find you, and share the link on Viber or as a QR code.",
@@ -7456,7 +7460,8 @@
                 "average": "average price"
             },
             "region": {
-                "world": "world price"
+                "world": "world price",
+                "eu": "EU"
             },
             "unit": {
                 "usdPerTonne": "USD per tonne"

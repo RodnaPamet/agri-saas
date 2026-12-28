@@ -557,7 +557,8 @@ const ROOT = path.resolve(__dirname, '../..');
 // `dm-react-and-edit` — both over the real cache, and with no signal.
 // 366 → 367 (#3863): `moderation-unexplained-decisions` — a decision nobody was
 // told about is listed, and reaches the form that explains it.
-const RENDERED_TEST_FLOOR = 373;
+// 367 → 368: `listing-prices-strip` — no strip on «Табло» without an offer.
+const RENDERED_TEST_FLOOR = 374;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

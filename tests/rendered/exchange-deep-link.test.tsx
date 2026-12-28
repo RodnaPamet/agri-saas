@@ -10,11 +10,13 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
+let mockQuery = 'listing=lst-deep';
+const mockAsked: string[] = [];
 jest.mock('next/navigation', () => ({
     useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn(), prefetch: jest.fn() }),
     usePathname: () => '/t/acme/exchange',
     // The deep-link param under test.
-    useSearchParams: () => new URLSearchParams('listing=lst-deep'),
+    useSearchParams: () => new URLSearchParams(mockQuery),
     useParams: () => ({ tenantSlug: 'acme' }),
 }));
 jest.mock('@/lib/tenant-context-provider', () => ({
@@ -25,7 +27,7 @@ jest.mock('@/lib/tenant-context-provider', () => ({
 }));
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({
     // Empty feed — the deep-linked listing is NOT on the page, forcing the fetch.
-    useTenantSWR: () => ({ data: { rows: [], nextCursor: null }, isLoading: false, mutate: jest.fn() }),
+    useTenantSWR: (path: string) => (mockAsked.push(path), { data: { rows: [], nextCursor: null }, isLoading: false, mutate: jest.fn() }),
     usePrefetchTenant: () => () => {},
 }));
 
@@ -65,4 +67,17 @@ it('fetches the deep-linked listing and opens its detail Sheet', async () => {
     // …and the Sheet (with the offer detail + a cross-tenant inquiry CTA) opens.
     expect(await screen.findByRole('button', { name: /express interest/i })).toBeInTheDocument();
     expect(screen.getAllByText('DeepWheat').length).toBeGreaterThan(0);
+});
+
+it('a crop tapped on «Табло» opens the exchange already filtered to its offers', () => {
+    mockQuery = 'side=SELL&kind=CULTURE&commodity=wheat';
+    mockAsked.length = 0;
+    render(
+        <QueryClientProvider client={new QueryClient()}>
+            <TooltipProvider><main><ExchangeClient publicProfileEnabled /></main></TooltipProvider>
+        </QueryClientProvider>,
+    );
+    // The first request, not a later one: an unfiltered list must not flash by.
+    expect(mockAsked[0]).toMatch(/^\/exchange\/listings\?side=SELL&kind=CULTURE&commodity=wheat&/);
+    mockQuery = 'listing=lst-deep';
 });

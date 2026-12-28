@@ -190,6 +190,8 @@ export const CACHE_KEYS = {
         ag: () => '/dashboard/ag' as const,
         /** P10.4 — the two person blocks on «Табло», one read. NOT persisted: it carries DM text. */
         homeBlocks: () => '/dashboard/home' as const,
+        /** The lowest asking price per crop on the exchange, for the strip on «Табло». */
+        listingPrices: () => '/exchange/lowest-prices' as const,
         // Farm-task "created vs completed" daily trend. Read by <TasksTrendCard>.
         taskTrend: () => '/dashboard/task-trend' as const,
     },
