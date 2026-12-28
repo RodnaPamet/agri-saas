@@ -5558,6 +5558,15 @@ something — and it enqueues `person-push-send`, so a person with the app CLOSE
 is told as well. `direct-messages.ts` enqueues the same job; the two are the
 only producers.
 
+**A person is named with the «@» picker, or by answering them (#3858).**
+`GET /api/social/channels/{id}/mentionable?q=` is a PRIVILEGED read whose
+`WHERE` is the whole fence: unbanned members of that channel with a PUBLISHED
+name, never the caller, never anybody blocked in either direction, nobody
+suspended or leaving; two letters at least, eight people at most, 30 a minute.
+It finds a person and must not become a member list. The web writes «@Име» into
+the text and sends only the ids whose name still stands in it
+(`channel-mentions.tsx`), so deleting the name takes the mention back.
+
 Three sentences that stood here are retired rather than deleted, because each
 was true when written and the dates are the point. *"A background push needs a
 person-scoped transport that does not exist yet"* — #2987 built it: every other
@@ -5601,9 +5610,10 @@ reading before changing a policy.
 
 ### P9.2 — the channel catalogue, and why the KEY PREFIX decides a query
 
-`dist/seed.mjs channels` (#2936) writes **43** channels: 10 `CROP` from
+`dist/seed.mjs channels` (#2936) writes **49** channels: 10 `CROP` from
 `CANONICAL_COMMODITIES`, 5 `TOPIC` from `INPUT_COMMODITIES`, 28 `OBLAST` from
-`src/lib/geo/bulgaria-regions.ts`. A fifth subcommand on the existing CLI, in
+`src/lib/geo/bulgaria-regions.ts`, and since #3858 the 6 `topic:` channels OD17
+decided (`TOPIC_CHANNELS`), which no card rule and no suggestion names. A fifth subcommand on the existing CLI, in
 `all` as well, because it is idempotent and needs neither a tenant nor an
 embeddings backend.
 
@@ -5632,6 +5642,17 @@ join path, `slowModeSeconds` is an operator throttling a flooded channel, and
 create-shape every run would reset all three on every deploy, silently undoing
 an operator's action. Idempotence itself is the UNIQUE INDEX on `Channel.key`,
 not a flag — so a renamed channel keeps its membership.
+
+**The suggestion is `suggested` on `GET /api/social/channels?tenantSlug=`
+(#3858).** `channel-suggestions.ts` reads the named farm's crops
+(`CropType.commodityCanonical`, or the crop's NAME through the same vocabulary,
+because nothing writes that column for a crop added after its backfill; plus the
+crops on its parcels) and the oblast its blocks are in, falling back to the
+oblast on the diary cover for a farm with nothing drawn. The slug comes from the
+client, so `resolveActingFarmId` refuses a farm the caller is not an ACTIVE
+member of. The path stays person-scoped; the farm read runs under the farm's own
+RLS, before the user transaction opens. The web spells the path once
+(`directory-path.ts`), because it is also the shared SWR key.
 
 **NOTHING joins anybody**, which is the clause this phase is actually about:
 *"Channels are suggested from the farm's crops and oblast, never joined
@@ -5691,6 +5712,15 @@ after commit. A copy already in `ReportSnapshot` is kept, but that copy is TEXT:
 a reported photograph is destroyed with its post (#3758, part 2). Banned
 members, archived channels and already-hidden posts are allowed on purpose.
 
+**Slow mode and archiving are set in the moderation console (#3858)** —
+`/api/t/{slug}/admin/moderation/channels`, the session door: `admin.manage` plus
+`assertModerationConsolePerson`. Until then both columns were enforced and only
+a database write could set them. The waits are `SLOW_MODE_STEPS` (0/30/60/300)
+and nothing between. A change that changes nothing writes nothing; a real one
+appends `CHANNEL_SETTINGS_CHANGED` (from, to, who) to the `moderation` chain
+after the commit, best-effort like #1619. Reopening clears `archivedAt` and
+touches no post.
+
 `Channel.archivedAt` is a FOURTH state and not a fourth removal: it drops the
 channel from the directory and refuses joins, posts and replies, while
 everything already written stays readable. Retiring a channel is not a
@@ -5727,6 +5757,17 @@ erasure runs privileged. Until then RLS was disabled and the
 `published: true` clause in `resolveAuthors` was the only thing withholding an
 unpublished name. That clause stays — the test still asserts an unpublished
 profile is not rendered — but the database is the backstop again.
+
+**«Полезно» is the one reaction (#3858), and it tells nobody.** `PUT` /
+`DELETE /api/social/channel-posts/{postId}/helpful` write `ChannelPostReaction`
+rows with ONE emoji (`HELPFUL_EMOJI`), and the read path is `helpful: { count,
+mine }` on every `ChannelPostView`, through `toPostView`, so a hidden post
+answers zero. Never WHO: no route lists the people, and adding one is a
+disclosure decision. No event, push or «За Вас» line either; an alert per press
+would be a way to reach a person without writing anything they would read. Not
+on your own post. Giving one needs membership (and no ban, no closed channel);
+taking your own back always works. A second emoji needs a decision, because
+every read counts this one.
 
 **The entry point is part of the feature, not a nicety.** Production held
 **zero** `PersonProfile` rows because nothing ever wrote one, so without a way
@@ -5946,7 +5987,7 @@ entered through the console's usecase is enough to wake it.
 data.** LISTING is the ONLY route to the 28 oblast channels — the news
 vocabulary carries no regional tag — and keys on `ExchangeListing.regionCode`,
 whose value is the `oblast:` key's suffix verbatim (measured, not assumed).
-SCHEME goes to the 15 crop and topic channels and NEVER the oblast ones (owner
+SCHEME goes to the 15 `crop:` and `input:` channels and NEVER the oblast ones (owner
 ruling 2026-11-15), following the precedent NEWS set when it declined to show
 one national item in every regional channel; `SupportScheme.measureCode` is
 NULL on both production rows, so there is nothing to narrow a national scheme

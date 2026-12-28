@@ -75,6 +75,8 @@ import {
     type ChannelAttachmentWire,
 } from '@/lib/channels/attachment-view';
 
+import { useHelpful } from '../channel-helpful';
+import { useMentions } from '../channel-mentions';
 import { useChannelPostSafety } from '../channel-post-safety';
 import { useChannelPostText } from '../channel-post-text';
 import { ComposerOption, PostingNotice, postingState, questionBadge, useChannelSend } from '../channel-posting';
@@ -83,6 +85,7 @@ import { DisplayNamePrompt } from './DisplayNamePrompt';
 import { PricesTodayStrip } from './PricesTodayStrip';
 import { EMPTY_FEED, useMarkChannelRead } from './use-mark-channel-read';
 import { useNewestInView } from '@/components/chat/use-newest-in-view';
+import { channelDirectoryPath } from '../directory-path';
 
 interface PostWire {
     id: string;
@@ -100,6 +103,7 @@ interface PostWire {
     deleted: boolean;
     resolvedAt: string | null;
     replyCount: number;
+    helpful?: { count: number; mine: boolean };
     /**
      * P9.4's machine-written card, or null for a post somebody wrote.
      *
@@ -172,7 +176,7 @@ export function ChannelFeedClient({
     // returns posts, and widening it to carry membership would make every
     // poll re-read a row that changes when the person presses a button.
     const directory = useSWR<{ channels: ChannelWire[] }>(
-        '/api/social/channels',
+        channelDirectoryPath(tenantSlug),
         (url: string) => apiGet<{ channels: ChannelWire[] }>(url),
     );
     const mutateDir = directory.mutate;
@@ -317,6 +321,7 @@ export function ChannelFeedClient({
     );
     const posting = postingState(directory, channelId);
     const canPost = posting === 'open';
+    const { helpfulFor, ...helpful } = useHelpful({ posts: allPosts, myUserId, canPress: canPost });
 
     const messages: TimelineMessage[] = React.useMemo(() => {
         const newestFirst = allPosts;
@@ -346,6 +351,7 @@ export function ChannelFeedClient({
                 attachment: channelAttachmentView(p, membership, attachmentLabels),
                 blockable: isBlockable(p),
                 badge: questionBadge(p, t),
+                helpful: helpfulFor(p),
                 // Answers live on the post's own page (#3857). With none yet
                 // the same link is the way to give the first one.
                 thread:
@@ -358,7 +364,7 @@ export function ChannelFeedClient({
             }));
     }, [
         allPosts, postText, membership, attachmentLabels, isBlockable, isDeletedHere,
-        canPost, t, tenantSlug, channelId,
+        canPost, t, tenantSlug, channelId, helpfulFor,
     ]);
 
     const sending = useChannelSend(`${feedPath}/posts`, () => {
@@ -371,16 +377,18 @@ export function ChannelFeedClient({
     // One attachment a post: while there is one, the other's button waits.
     const voice = useVoiceNote({ sending: sending.pending, open: canPost });
     const photo = usePhotoAttach({ sending: sending.pending || voice.active });
+    const { mentionsFor, clearMentions, ...mentions } = useMentions(channelId, sending.pending);
     const send = async (body: string) => {
         const { file, fail } = voice.file ? voice : photo;
         const sent = await sending.send(
-            { body, tenantSlug, ...(asQuestion ? { kind: 'QUESTION' } : {}) },
+            { body, tenantSlug, ...(asQuestion ? { kind: 'QUESTION' } : {}), ...mentionsFor(body) },
             file ? { path: `${feedPath}/media`, file, fail, voiceMs: voice.durationMs } : undefined,
         );
         // Both: what one of them said went wrong is over as well.
         if (sent) {
             voice.clear();
             photo.clear();
+            clearMentions();
         }
         return sent;
     };
@@ -443,8 +451,10 @@ export function ChannelFeedClient({
                             className="min-h-0 flex-1"
                             newestEndRef={setNewestEnd}
                             {...safety.timelineProps}
+                            onToggleHelpful={helpful.onToggleHelpful}
                         />
                     )}
+                    {helpful.notice}
                     {safety.dialogs}
                     {canPost ? (
                         <div className="shrink-0 space-y-default pt-default">
@@ -466,7 +476,10 @@ export function ChannelFeedClient({
                                 disabled={sending.pending}
                                 error={sending.error}
                             />
+                            {mentions.notice}
                             <MessageComposer
+                                handle={mentions.composer}
+                                leading={mentions.button}
                                 onSend={send}
                                 pending={sending.pending || photo.preparing || voice.busy}
                                 photo={{

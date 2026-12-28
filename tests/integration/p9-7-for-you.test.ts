@@ -214,6 +214,23 @@ describeFn('#2941 — «За Вас» shows what happened to the caller', () => 
         expect(items[0]!.reason).toBe('mention');
     }, 60_000);
 
+    it('leaves out somebody I blocked, as the feed does (#3858)', async () => {
+        const parent = await postToChannel(ctxFor(ME), channelId, { body: 'Моята публикация' });
+        await postToChannel(ctxFor(STRANGER), channelId, { body: 'Питам Вас', mentionUserIds: [ME] });
+        await replyToPost(ctxFor(STRANGER), parent.postId, { body: 'Отговор' });
+        await replyToPost(ctxFor(OTHER), parent.postId, { body: 'Друг отговор' });
+        expect((await mine()).items).toHaveLength(3);
+
+        const block = { blockerUserId: ME, blockedUserId: STRANGER };
+        await prisma.userBlock.create({ data: block });
+        try {
+            const { items } = await mine();
+            expect(items.map((i) => i.post.body)).toEqual(['Друг отговор']);
+        } finally {
+            await prisma.userBlock.deleteMany({ where: block });
+        }
+    }, 60_000);
+
     it('never shows activity between two OTHER people', async () => {
         const theirs = await postToChannel(ctxFor(STRANGER), channelId, { body: 'Тяхна' });
         await replyToPost(ctxFor(OTHER), theirs.postId, { body: 'Техен отговор' });

@@ -220,6 +220,17 @@ export const MESSAGES_ACTIONS: readonly AssistantAction[] = [
         covers: ['PUT /api/social/channel-posts/[postId]/resolved'],
     },
     {
+        key: 'messages.channel-helpful',
+        title: 'Полезно',
+        words: ['отбележи публикацията като полезна', 'този съвет ми помогна'],
+        way: 'SCREEN',
+        web: '/t/[tenantSlug]/channels/[channelId]/posts/[postId]',
+        covers: [
+            'PUT /api/social/channel-posts/[postId]/helpful',
+            'DELETE /api/social/channel-posts/[postId]/helpful',
+        ],
+    },
+    {
         key: 'messages.channel-post-remove',
         title: 'Изтрий публикация',
         words: ['махни публикацията ми', 'изтрий въпроса ми от канала'],

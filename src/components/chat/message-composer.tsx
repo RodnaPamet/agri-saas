@@ -69,7 +69,18 @@ export const COMPOSER_MAX_LENGTH = 4000;
  */
 const MAX_AUTOSIZE_PX = 112;
 
+/** What a page can do to the text from outside: put a name in it (#3858). */
+export interface MessageComposerHandle {
+    text(): string;
+    /** At the caret, with one space either side of it. The whole text after, or null if it does not fit. */
+    insert(text: string): string | null;
+    focus(): void;
+}
+
 export interface MessageComposerProps {
+    handle?: React.Ref<MessageComposerHandle>;
+    /** A control beside the text, before the box. */
+    leading?: React.ReactNode;
     /**
      * Called with the trimmed body.
      *
@@ -119,6 +130,8 @@ export interface MessageComposerProps {
 }
 
 export function MessageComposer({
+    handle,
+    leading,
     onSend,
     pending = false,
     disabledReason,
@@ -175,6 +188,29 @@ export function MessageComposer({
     }, [trimmed, canSend, onSend]);
 
     const { handleKeyDown } = useEnterSubmit({ onSubmit: send });
+
+    React.useImperativeHandle(handle, () => ({
+        text: () => textareaRef.current?.value ?? '',
+        insert(text) {
+            const el = textareaRef.current;
+            if (!el) return null;
+            const from = el.selectionStart ?? el.value.length;
+            const before = el.value.slice(0, from);
+            const after = el.value.slice(el.selectionEnd ?? from);
+            const added =
+                (before && !/\s$/.test(before) ? ' ' : '') + text.trim() + (/^\s/.test(after) ? '' : ' ');
+            const next = before + added + after;
+            if (next.length > COMPOSER_MAX_LENGTH) return null;
+            setBody(next);
+            // After React has written the new text.
+            window.setTimeout(() => {
+                el.focus();
+                el.setSelectionRange(from + added.length, from + added.length);
+            }, 0);
+            return next;
+        },
+        focus: () => textareaRef.current?.focus(),
+    }), []);
 
     // Autosize. Reset to `auto` first — without that, `scrollHeight` is
     // bounded by the height already set and the box can only ever grow.
@@ -252,6 +288,7 @@ export function MessageComposer({
             {photo?.preview}
             <div className="flex items-end gap-tight">
             {photo?.button}
+            {leading}
             <Textarea
                 ref={textareaRef}
                 value={body}

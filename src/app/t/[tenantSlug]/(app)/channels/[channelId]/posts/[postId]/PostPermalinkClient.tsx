@@ -62,6 +62,8 @@ import {
 } from '@/lib/channels/attachment-view';
 import type { CardView } from '@/lib/channels/card-text';
 
+import { useHelpful } from '../../../channel-helpful';
+import { useMentions } from '../../../channel-mentions';
 import { useChannelPostSafety } from '../../../channel-post-safety';
 import { useChannelPostText } from '../../../channel-post-text';
 import {
@@ -73,6 +75,7 @@ import {
     useChannelSend,
 } from '../../../channel-posting';
 import { DisplayNamePrompt } from '../../DisplayNamePrompt';
+import { channelDirectoryPath } from '../../../directory-path';
 
 interface PostWire {
     id: string;
@@ -84,6 +87,7 @@ interface PostWire {
     deleted: boolean;
     resolvedAt: string | null;
     replyCount: number;
+    helpful?: { count: number; mine: boolean };
     /** A machine-written card, or null for a post somebody wrote. */
     card?: CardView | null;
     /** P9.6 — metadata only; the bytes are behind membership. */
@@ -111,6 +115,11 @@ interface RepliesResponse {
 
 /** Pages read in one go, so a runaway thread cannot loop. */
 const MAX_PAGES_AT_ONCE = 20;
+
+/** What to call the author in the text: their published name, else their farm. */
+function nameOf(p: PostWire): string | null {
+    return p.card ? null : p.author?.displayName ?? p.author?.farmName ?? null;
+}
 
 export function PostPermalinkClient({
     tenantSlug,
@@ -181,7 +190,7 @@ export function PostPermalinkClient({
     // Membership decides whether attachment BYTES are requested at all — the
     // same directory read the feed makes, so SWR serves it from one cache.
     const directory = useSWR<{ channels: ChannelWire[] }>(
-        '/api/social/channels',
+        channelDirectoryPath(tenantSlug),
         (url: string) => apiGet<{ channels: ChannelWire[] }>(url),
     );
     const channel = directory.data?.channels.find((c) => c.id === channelId);
@@ -260,6 +269,12 @@ export function PostPermalinkClient({
     });
     const { isBlockable, isDeletedHere } = safety;
 
+    const isReply = Boolean(data?.parentPostId);
+    const gone = !data || data.post.deleted || isDeletedHere(data.post.id) || parentHidden;
+    const posting = postingState(directory, channelId);
+    const canAnswer = !isReply && !gone && posting === 'open';
+    const { helpfulFor, ...helpful } = useHelpful({ posts, myUserId, canPress: posting === 'open' });
+
     const messages: TimelineMessage[] = React.useMemo(() => {
         // NO reversal — see the header. The post, then its answers in the
         // order they were given.
@@ -276,11 +291,15 @@ export function PostPermalinkClient({
             attachment: channelAttachmentView(p, membership, attachmentLabels),
             blockable: isBlockable(p),
             badge: questionBadge(p, t),
+            helpful: helpfulFor(p),
+            // Answering a person by name needs a name, and somewhere to write.
+            replyable: canAnswer && p.authorUserId !== myUserId && nameOf(p) !== null,
         }));
-    }, [posts, postText, membership, attachmentLabels, isBlockable, isDeletedHere, t]);
+    }, [
+        posts, postText, membership, attachmentLabels, isBlockable, isDeletedHere, t,
+        canAnswer, myUserId, helpfulFor,
+    ]);
 
-    const isReply = Boolean(data?.parentPostId);
-    const gone = !data || data.post.deleted || isDeletedHere(data.post.id) || parentHidden;
     // The LIST, not `replyCount`: that counts answers from people the reader
     // has blocked, which the thread read leaves out.
     const noAnswers =
@@ -289,7 +308,6 @@ export function PostPermalinkClient({
 
     // ── Answering ──
     const [alsoToChannel, setAlsoToChannel] = React.useState(false);
-    const posting = postingState(directory, channelId);
     const sending = useChannelSend(`${postPath}/replies`, async (sentId) => {
         // An audience is chosen for one answer, never remembered for the next.
         setAlsoToChannel(false);
@@ -298,6 +316,24 @@ export function PostPermalinkClient({
         await mutate();
         await mutateThread();
     });
+    const { mention, mentionsFor, clearMentions, ...mentions } = useMentions(channelId, sending.pending);
+    const send = async (body: string) => {
+        const sent = await sending.send({ body, tenantSlug, alsoToChannel, ...mentionsFor(body) });
+        if (sent) clearMentions();
+        return sent;
+    };
+    // The answers hang off one post, so answering an ANSWER tells its author
+    // only by naming them. A ref: the timeline keeps the first function it got.
+    const postsNow = React.useRef(posts);
+    React.useEffect(() => {
+        postsNow.current = posts;
+    }, [posts]);
+    const answerPerson = React.useCallback((id: string) => {
+        const post = postsNow.current.find((p) => p.id === id);
+        const name = post ? nameOf(post) : null;
+        if (post && name) mention({ userId: post.authorUserId, name });
+    }, [mention]);
+
     const shownIds = messages.map((m) => m.id).join();
     React.useEffect(() => {
         const id = ownAnswer.current;
@@ -398,7 +434,11 @@ export function PostPermalinkClient({
                         myUserId={myUserId}
                         className="min-h-0 flex-1"
                         {...safety.timelineProps}
+                        onRequestReply={answerPerson}
+                        replyLabel={t('mention.reply')}
+                        onToggleHelpful={helpful.onToggleHelpful}
                     />
+                    {helpful.notice}
 
                     {parentHidden ? (
                         <p className="shrink-0 pt-default text-sm text-content-muted">{t('parentHidden')}</p>
@@ -468,8 +508,11 @@ export function PostPermalinkClient({
                                 disabled={sending.pending}
                                 error={sending.error}
                             />
+                            {mentions.notice}
                             <MessageComposer
-                                onSend={(body) => sending.send({ body, tenantSlug, alsoToChannel })}
+                                handle={mentions.composer}
+                                leading={mentions.button}
+                                onSend={send}
                                 pending={sending.pending}
                                 placeholder={t('replyPlaceholder')}
                                 sendLabel={tChat('send')}

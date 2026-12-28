@@ -158,7 +158,8 @@ model Channel {
   /// Seconds rather than a boolean because P5.5a's rule is that slow mode is a
   /// reduced BUDGET and the per-channel knob is the operator's. A column rather
   /// than a constant so a channel that is being flooded can be slowed without a
-  /// deploy — the same reasoning that makes feature flags a table.
+  /// deploy — the same reasoning that makes feature flags a table. Set, with
+  /// `archivedAt`, from the moderation console (#3858).
   slowModeSeconds Int @default(0)
 
   /// Archived channels stay readable and stop accepting posts. A delete would

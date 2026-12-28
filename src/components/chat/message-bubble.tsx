@@ -87,11 +87,12 @@ import { composeHandlers, useLongPress, useSwipeAction } from '@/components/ui/h
 import Image from 'next/image';
 import Link from 'next/link';
 
+import { Button } from '@/components/ui/button';
 import { IconAction } from '@/components/ui/icon-action';
 // nucleo, not the legacy icon package — see the note in
 // `message-composer.tsx`. `MessageSmile` rather than `FaceSmile`: the
 // control reacts to THIS message.
-import { ArrowTurnLeft, Flag, MessageSmile, Pen2, Trash, UserXmark } from '@/components/ui/icons/nucleo';
+import { ArrowTurnLeft, Flag, MessageSmile, Pen2, ThumbsUp, Trash, UserXmark } from '@/components/ui/icons/nucleo';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { cn } from '@/lib/cn';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
@@ -119,6 +120,13 @@ export interface MessageBubbleProps {
      * answers are other people's words and are still there to read.
      */
     readonly thread?: { label: string; href: string } | null;
+    /**
+     * «Полезно» on a channel post (#3858). `label` carries the word and the
+     * count. Without `onToggleHelpful` it is words, not a button — a reader who
+     * may not press it still sees the count. Never on a deleted message.
+     */
+    readonly helpful?: { readonly label: string; readonly mine: boolean } | null;
+    readonly onToggleHelpful?: () => void;
     /**
      * A photograph or a voice note carried by this message (channel posts,
      * P9.6; pre-launch ruling 2026-12-21).
@@ -260,6 +268,8 @@ export function MessageBubble({
     action,
     badge,
     thread,
+    helpful,
+    onToggleHelpful,
     attachment,
     linkCard,
     createdAt,
@@ -512,6 +522,27 @@ export function MessageBubble({
                         >
                             {thread.label}
                         </Link>
+                    ) : null}
+                    {!isDeleted && helpful ? (
+                        onToggleHelpful ? (
+                            // Always visible: it has no gesture to stand in for it.
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                icon={<ThumbsUp />}
+                                aria-pressed={helpful.mine}
+                                onClick={onToggleHelpful}
+                                className={helpful.mine ? 'text-content-link' : undefined}
+                            >
+                                {helpful.label}
+                            </Button>
+                        ) : (
+                            <span className="inline-flex items-center gap-tight whitespace-nowrap">
+                                <ThumbsUp aria-hidden="true" className="size-[15px]" />
+                                {helpful.label}
+                            </span>
+                        )
                     ) : null}
                     {canReact ? (
                         // `IconAction`, not a hand-rolled icon button: it sets

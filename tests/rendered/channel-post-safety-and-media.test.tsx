@@ -108,7 +108,7 @@ function mountFeed(
 ) {
     const mutate = jest.fn();
     plainSwr.mockImplementation((key: string) => {
-        if (key === '/api/social/channels') {
+        if (key === '/api/social/channels?tenantSlug=acme') {
             return {
                 data: { channels: [channelRow(opts)] },
                 error: undefined, isLoading: false, mutate: jest.fn(),
@@ -351,7 +351,7 @@ describe('the permalink and thread view', () => {
         const mutate = jest.fn();
         const mutateThread = jest.fn();
         plainSwr.mockImplementation((key: string | null) => {
-            if (key === '/api/social/channels') {
+            if (key === '/api/social/channels?tenantSlug=acme') {
                 return { data: { channels: [channelRow(opts)] }, error: undefined, isLoading: false, mutate: jest.fn() };
             }
             if (key === '/api/social/channel-posts/root/replies') {

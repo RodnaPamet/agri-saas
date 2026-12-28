@@ -182,6 +182,15 @@ and `DELETE` (`actionId`, `rationale`) on `/api/admin/moderation/channel-bans`;
 the notices list gives the id as `channelBan.banActionId`. Decided notices are
 listed newest first, 50 at a time, up to 200 («Покажи още»).
 
+## Slowing or closing a whole channel
+
+When the problem is a channel rather than one post: «Канали» in the same
+console. «Изчакване между две публикации» makes each member wait 30 seconds,
+a minute or five minutes. «Затвори канала» takes it out of the directory and
+refuses new members, posts and replies; everything written stays readable.
+«Отвори канала отново» undoes it. Both are recorded with who did it and what it
+was before (`CHANNEL_SETTINGS_CHANGED`, #3858).
+
 ## Documents about a УРН arrive in the same mailbox
 
 A farmer who submits a УРН is asked to reply with a photo of a document that

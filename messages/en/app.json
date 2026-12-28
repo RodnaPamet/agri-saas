@@ -8782,6 +8782,17 @@
             "hintOn": "You will not be notified when somebody mentions you or replies to you in this channel. Applies from the next post.",
             "failed": "Notifications could not be changed. Try again."
         },
+        "helpful": "Useful",
+        "helpfulCount": "Useful: {count}",
+        "mention": {
+            "open": "Mention someone",
+            "search": "Search by name…",
+            "hint": "Type at least two letters of the name. Only people in this channel who have set a display name are found.",
+            "none": "Nobody found with that name. Only people in this channel who have set a display name are found.",
+            "failed": "The search failed. Try again.",
+            "full": "One post can mention at most five people.",
+            "reply": "Reply to this person"
+        },
         "search": {
             "label": "Search channels",
             "placeholder": "Search channels…",
@@ -8827,8 +8838,10 @@
         "bannedHere": "A moderator banned you from posting in this channel. You can still read the posts, but not open photos and recordings. We send the reason to your email.",
         "bannedAppeal": "How to ask for a review",
         "group": {
+            "suggested": "Suggested for you",
             "crop": "Crops",
             "oblast": "Regions",
+            "topic": "Topics",
             "input": "Fuels and fertilisers",
             "other": "Other"
         },
@@ -9195,7 +9208,8 @@
         "CHANNEL_NOT_FOUND": "That channel does not exist.",
         "CHANNEL_NOT_THE_ASKER": "Only the person who asked can mark a question answered.",
         "CHANNEL_NOT_THE_AUTHOR": "Only the author can delete this post.",
-        "CHANNEL_POST_DELETED": "That post was removed, so it cannot be replied to.",
+        "CHANNEL_OWN_POST_HELPFUL": "You cannot mark your own post as useful.",
+        "CHANNEL_POST_DELETED": "That post was removed.",
         "CHANNEL_POST_IS_A_REPLY": "That post is a reply, so it has no replies of its own.",
         "CHANNEL_POST_NOT_FOUND": "That post does not exist.",
         "CHANNEL_POST_REQUIRED": "A post cannot be empty.",
@@ -9735,6 +9749,33 @@
         "yesterday": "Yesterday"
     },
     "moderationQueue": {
+        "channels": {
+            "title": "Channels",
+            "intro": "Slow down a channel where too much is being posted, or close it. The change applies to everybody at once.",
+            "loadFailed": "The channels could not be loaded.",
+            "allNormal": "Every channel is open, with no wait between posts.",
+            "pickLabel": "Channel",
+            "pickPlaceholder": "Choose a channel",
+            "pickSearch": "Search channels…",
+            "closed": "closed",
+            "slowed": "{wait} wait",
+            "waitLabel": "Wait between two posts",
+            "waitHint": "For each member separately, for posts and replies alike.",
+            "noWait": "No wait",
+            "seconds": "{count} s",
+            "minutes": "{count} min",
+            "saveWait": "Save the wait",
+            "waitSaved": "The wait has been changed.",
+            "close": "Close the channel",
+            "closeTitle": "Close the channel “{channel}”",
+            "closeBody": "The channel leaves the list and nobody can write in it. What is written and its members are kept, and you can open it again.",
+            "closeConfirm": "Close the channel",
+            "cancel": "Cancel",
+            "closedDone": "The channel is closed.",
+            "reopen": "Open the channel again",
+            "reopened": "The channel is open.",
+            "failed": "The change was not saved. Try again."
+        },
         "title": "Notices",
         "breadcrumbAdmin": "Admin",
         "status": {

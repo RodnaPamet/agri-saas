@@ -130,6 +130,10 @@ const ADMIN_ONLY_ROUTES = [
     'admin/moderation/notices/[noticeId]/snapshot/route.ts',
     // …and its photo or voice note, on the same terms.
     'admin/moderation/notices/[noticeId]/snapshot/media/route.ts',
+    // #3858 — a channel's slow mode, closing and reopening. Tenantless again:
+    // one farm's ADMIN could otherwise close a channel for the whole country.
+    'admin/moderation/channels/route.ts',
+    'admin/moderation/channels/[channelId]/route.ts',
     'admin/companies/route.ts',
     'admin/companies/[id]/route.ts',
     // Platform-tenant gated: a price typed here renders in every tenant's

@@ -5,9 +5,10 @@
  *
  * PERSON-scoped (`getUserCtx`), not tenant-scoped, because channel policies
  * key on `app.user_id` and only `runInUserContext` sets it. A tenant-context
- * read would return zero rows with no error (#1664). The one tenant-scoped
- * piece of P9.2's rule — suggesting channels from a farm's crops and oblast —
- * is a separate tenant route for exactly that reason.
+ * read would return zero rows with no error (#1664). `?tenantSlug=`
+ * names the farm the caller has open and changes one field: `suggested`, from
+ * that farm's crops and oblast. The usecase checks it against an ACTIVE
+ * membership.
  *
  * Readable by a NON-MEMBER: P9.2 cannot suggest a channel nobody can read, and
  * nobody joins one they cannot look into first.
@@ -24,6 +25,8 @@ export const GET = withApiErrorHandling(async (req: NextRequest) => {
     const ctx = await getUserCtx(req, { surface: 'social' });
     await assertFeatureEnabled('social.channels', ctx.userId);
 
-    const channels = await listChannels(ctx);
+    const channels = await listChannels(ctx, {
+        tenantSlug: req.nextUrl.searchParams.get('tenantSlug'),
+    });
     return jsonResponse({ channels });
 });

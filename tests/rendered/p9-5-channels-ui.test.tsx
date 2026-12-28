@@ -207,20 +207,22 @@ describe('the directory', () => {
             channel({ id: 'b', key: 'oblast:plovdiv', nameEn: 'Plovdiv', kind: 'OBLAST' }),
             channel({ id: 'c', key: 'input:diesel', nameEn: 'Diesel', kind: 'TOPIC' }),
             // THE DISCRIMINATOR: a `TOPIC` whose key is not `input:`. Grouping
-            // on `kind` would file it under «Горива и торове» beside diesel;
-            // the prefix puts it in «Други». Without this row the two rules
-            // are indistinguishable, because every TOPIC seeded today is an
-            // input.
+            // on `kind` would file it under «Горива и торове» beside diesel.
             channel({ id: 'd', key: 'topic:weather', nameEn: 'Weather', kind: 'TOPIC' }),
+            // And a prefix nobody has named yet, which must still be shown.
+            channel({ id: 'e', key: 'later:thing', nameEn: 'Later', kind: 'TOPIC' }),
         ]);
         const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-        expect(headings).toEqual(['group.crop', 'group.oblast', 'group.input', 'group.other']);
+        expect(headings).toEqual([
+            'group.crop', 'group.oblast', 'group.topic', 'group.input', 'group.other',
+        ]);
 
-        // And «Други» holds the TOPIC that is not an input — asserted by
-        // POSITION, because a heading list alone would pass if every channel
-        // had landed in one group.
+        // Asserted by POSITION, because a heading list alone would pass if
+        // every channel had landed in one group.
+        const topic = screen.getByText('group.topic').closest('section')!;
+        expect(topic.textContent).toContain('Weather');
         const other = screen.getByText('group.other').closest('section')!;
-        expect(other.textContent).toContain('Weather');
+        expect(other.textContent).toContain('Later');
         expect(other.textContent).not.toContain('Diesel');
 
         // THE DISCRIMINATOR, and the first draft did not have it: grouping by
@@ -235,6 +237,25 @@ describe('the directory', () => {
         // And no channel is rendered TWICE — which is the shape the surviving
         // mutation actually produced.
         expect(screen.getAllByText('Weather')).toHaveLength(1);
+    });
+
+    it('shows «Предложени за Вас» first, and a suggested channel only there', () => {
+        setViewport('mobile');
+        mountDirectory([
+            channel({ id: 'a', key: 'crop:maize', nameEn: 'Maize' }),
+            channel({ id: 'b', key: 'crop:wheat', nameEn: 'Wheat', suggested: true }),
+            channel({ id: 'c', key: 'oblast:BG-08', nameEn: 'Dobrich', kind: 'OBLAST', suggested: true }),
+        ]);
+        const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+        expect(headings).toEqual(['group.suggested', 'group.crop']);
+        const first = screen.getByText('group.suggested').closest('section')!;
+        expect(first.textContent).toContain('Wheat');
+        expect(first.textContent).toContain('Dobrich');
+        expect(first.textContent).not.toContain('Maize');
+        expect(screen.getAllByText('Wheat')).toHaveLength(1);
+        // Suggested, not joined: nothing was sent, and the press is still offered.
+        expect(apiPost).not.toHaveBeenCalled();
+        expect(screen.getAllByRole('button', { name: 'join' })).toHaveLength(3);
     });
 
     it('a BANNED channel shows a badge and NO button', () => {
@@ -324,7 +345,7 @@ describe('the directory', () => {
         // than the path, and would break the next time a `refreshInterval` is
         // added for a reason that has nothing to do with tenancy.
         expect(plainSwr.mock.calls.map((c: unknown[]) => c[0]))
-            .toContain('/api/social/channels');
+            .toContain('/api/social/channels?tenantSlug=acme');
         expect(plainSwr.mock.calls.every((c: unknown[]) => !String(c[0]).startsWith('/api/t/')))
             .toBe(true);
     });
@@ -337,7 +358,7 @@ describe('the feed', () => {
     ) {
         const mutate = jest.fn();
         plainSwr.mockImplementation((key: string) => {
-            if (key === '/api/social/channels') {
+            if (key === '/api/social/channels?tenantSlug=acme') {
                 return {
                     data: {
                         channels: [channel({

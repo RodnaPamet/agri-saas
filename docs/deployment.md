@@ -285,7 +285,7 @@ re-run, reporting skips instead of creating duplicates:
 [knowledge] OK — tenant <id>: 0 created, 8 already present.
 [satellite] OK — GLOBAL: 0 created, 10 already present.
 [corpus] OK — GLOBAL: 0 created, 44 already present (0 corrected), 0 withdrawn, 0 embedded that had no vector.
-[channels] OK — GLOBAL: 0 created, 43 already present (43 in the catalogue).
+[channels] OK — GLOBAL: 0 created, 49 already present (49 in the catalogue).
 
 4/4 step(s) OK.
 ```

@@ -10,6 +10,7 @@
  */
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
+import { SLOW_MODE_STEPS } from '@/lib/channels/slow-mode';
 import { z } from '@/lib/openapi/zod';
 import { BanFromChannelSchema, LiftChannelBanSchema } from '@/lib/schemas';
 
@@ -18,6 +19,18 @@ import { codedErrorResponses, op } from './helpers';
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' } }),
 });
+
+const ChannelSettings = z
+    .object({
+        id: z.string(),
+        key: z.string(),
+        nameBg: z.string(),
+        nameEn: z.string(),
+        memberCount: z.number().int(),
+        slowModeSeconds: z.number().int(),
+        archivedAt: z.string().datetime({ offset: true }).nullable(),
+    })
+    .openapi('ChannelSettings');
 
 const QueuedNotice = z
     .object({
@@ -371,6 +384,52 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             description: 'The outcome, including whether it had been suspended.',
             schema: z.object({ applied: z.boolean(), wasSuspended: z.boolean() }),
         },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/admin/moderation/channels',
+        operationId: 'listChannelSettingsFromConsole',
+        summary: 'Every channel, with its slow mode and whether it is closed',
+        description:
+            'The closed channels too, which `GET /api/social/channels` leaves out (#3858). '
+            + 'For a person on the platform tenant; every other farm gets a 404.',
+        tags: ['Admin'],
+        params: TenantParams,
+        extraResponses: codedErrorResponses({ 404: 'Not the platform-support tenant.' }),
+        success: {
+            status: 200,
+            description: 'Every channel, by key.',
+            schema: z.object({ channels: z.array(ChannelSettings) }),
+        },
+    });
+
+    op(registry, {
+        method: 'patch',
+        path: '/api/t/{tenantSlug}/admin/moderation/channels/{channelId}',
+        operationId: 'updateChannelSettingsFromConsole',
+        summary: 'Slow a channel down, close it, or open it again',
+        description:
+            'Send `slowModeSeconds`, `archived`, or both (#3858). A closed channel leaves the '
+            + 'directory and takes no posts, answers or new members (`CHANNEL_ARCHIVED`); its '
+            + 'posts stay readable and its members stay members, so `archived: false` gives '
+            + 'back the same channel. Idempotent: closing it twice keeps the first '
+            + '`archivedAt`. A change is recorded in the platform audit trail with the person '
+            + 'who made it.',
+        tags: ['Admin'],
+        params: TenantParams.extend({ channelId: z.string() }),
+        body: z.object({
+            slowModeSeconds: z.number().int().optional().openapi({
+                enum: [...SLOW_MODE_STEPS],
+                description: 'How long a member waits between two posts. 0 is no wait.',
+            }),
+            archived: z.boolean().optional().openapi({ description: 'True closes the channel, false reopens it.' }),
+        }),
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_BODY.',
+            404: 'CHANNEL_NOT_FOUND, or not the platform-support tenant.',
+        }),
+        success: { status: 200, description: 'The channel as it is now.', schema: ChannelSettings },
     });
 
     op(registry, {

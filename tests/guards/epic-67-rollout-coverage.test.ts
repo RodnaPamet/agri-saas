@@ -326,6 +326,13 @@ describe('Epic 67 — every destructive flow answers for itself (#2193)', () => 
                 'through again and removes nothing else. The same switch sets it back, so ' +
                 'an undo window would only delay the first alert.',
         },
+        {
+            file: 'src/app/t/[tenantSlug]/(app)/channels/channel-helpful.tsx',
+            reason:
+                'Its only DELETE takes back the person\'s own «Полезно» (#3858). The same ' +
+                'button gives it again and the row holds nothing else, so there is nothing ' +
+                'an undo window could save, and it would leave a wrong count on screen.',
+        },
     ];
 
     const classified = (() => {

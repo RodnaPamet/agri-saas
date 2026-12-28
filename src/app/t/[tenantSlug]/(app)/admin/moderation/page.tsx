@@ -4,6 +4,7 @@ import { getTenantCtx } from '@/app-layer/context';
 import { isPlatformTenant } from '@/lib/auth/platform-support';
 
 import { AccountActionsClient } from './AccountActionsClient';
+import { ChannelSettings } from './ChannelSettings';
 import { HandlingStatsClient } from './HandlingStatsClient';
 import { ModerationQueueClient } from './ModerationQueueClient';
 
@@ -66,6 +67,7 @@ export default async function ModerationQueuePage({
               * are not one query (#2735, PR 3).
               */}
             <AccountActionsClient />
+            <ChannelSettings />
         </>
     );
 }

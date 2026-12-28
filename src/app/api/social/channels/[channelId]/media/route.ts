@@ -102,8 +102,12 @@ export const POST = withApiErrorHandling(
             throw codedBadRequest('INVALID_BODY', '`kind` is `POST` or `QUESTION`.');
         }
         const slug = form.get('tenantSlug');
+        // One field per person, as `mentionUserIds` is a list on the JSON post.
+        const mentionUserIds = form.getAll('mentionUserIds')
+            .filter((v): v is string => typeof v === 'string' && v.length > 0 && v.length <= 100);
         const postAs = {
             idempotencyKey,
+            mentionUserIds,
             ...(kind ? { kind } : {}),
             // Longer than any slug names no farm, and is ignored as the direct
             // message photo route does.

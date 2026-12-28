@@ -127,6 +127,8 @@ export interface TimelineMessage {
     /** See `MessageBubbleProps.badge` and `.thread` — a channel question and its answers. */
     badge?: MessageBubbleProps['badge'];
     thread?: MessageBubbleProps['thread'];
+    /** `pressable: false` shows the count and no button. See `MessageBubbleProps.helpful`. */
+    helpful?: { label: string; mine: boolean; pressable: boolean } | null;
     /** See `MessageBubbleProps.attachment`. */
     attachment?: MessageBubbleProps['attachment'];
     /** See `MessageBubbleProps.linkCard`. */
@@ -137,6 +139,8 @@ export interface TimelineMessage {
      * to the bubble's own rules (not mine, not deleted).
      */
     blockable?: boolean;
+    /** FALSE where this message gets no reply control, though others do. */
+    replyable?: boolean;
     reactions?: MessageBubbleProps['reactions'];
     /** See `MessageBubbleProps.seenAt`. Set on ONE message, the newest seen. */
     seenAt?: Date | string | null;
@@ -261,6 +265,8 @@ export interface MessageTimelineProps {
     onRequestReply?: (messageId: string) => void;
     /** Accessible name for the reply control. */
     replyLabel?: string;
+    /** «Полезно» pressed on one message. Must stay the same function, like the others. */
+    onToggleHelpful?: (messageId: string) => void;
     /** Accessible name for the report control, forwarded to each bubble. */
     reportLabel?: string;
     /**
@@ -369,6 +375,7 @@ export const MessageTimeline = React.forwardRef<
     editLabel,
     onRequestReply,
     replyLabel,
+    onToggleHelpful,
     now,
     virtualize,
     height,
@@ -477,6 +484,12 @@ export const MessageTimeline = React.forwardRef<
                     action={row.message.action}
                     badge={row.message.badge}
                     thread={row.message.thread}
+                    helpful={row.message.helpful}
+                    onToggleHelpful={
+                        onToggleHelpful && row.message.helpful?.pressable
+                            ? () => onToggleHelpful(row.message.id)
+                            : undefined
+                    }
                     attachment={row.message.attachment}
                     linkCard={row.message.linkCard}
                     reactions={row.message.reactions}
@@ -511,7 +524,7 @@ export const MessageTimeline = React.forwardRef<
                     }
                     editLabel={editLabel}
                     onRequestReply={
-                        onRequestReply
+                        onRequestReply && row.message.replyable !== false
                             ? () => onRequestReply(row.message.id)
                             : undefined
                     }

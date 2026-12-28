@@ -48,6 +48,7 @@ describeFn('P9.2 — seeding the channel catalogue (#2936)', () => {
                     { key: { startsWith: 'crop:' } },
                     { key: { startsWith: 'input:' } },
                     { key: { startsWith: 'oblast:' } },
+                    { key: { startsWith: 'topic:' } },
                 ],
             },
         });
@@ -69,6 +70,7 @@ describeFn('P9.2 — seeding the channel catalogue (#2936)', () => {
                     { key: { startsWith: 'crop:' } },
                     { key: { startsWith: 'input:' } },
                     { key: { startsWith: 'oblast:' } },
+                    { key: { startsWith: 'topic:' } },
                 ],
             },
         });

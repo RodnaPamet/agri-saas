@@ -12,6 +12,7 @@
  * convention is documented in `src/lib/openapi/registry.ts`. Add
  * `.openapi(...)` to every NEW request schema when you add it.
  */
+import { SLOW_MODE_STEPS } from '@/lib/channels/slow-mode';
 import { z } from '@/lib/openapi/zod';
 import { httpsUrl } from '@/lib/schemas/url';
 import { normaliseTechnique } from '@/lib/agro/application-techniques';
@@ -2590,6 +2591,12 @@ export const LiftChannelBanSchema = z.object({
         'The `CHANNEL_BANNED` action to reverse, and why. The reason is required: the '
         + 'person is told the ban was lifted, and this is the text of that statement.',
 });
+
+/** Slow a channel down, close it or reopen it (#3858): one of the two, or both. */
+export const ChannelSettingsSchema = z.object({
+    slowModeSeconds: z.literal([...SLOW_MODE_STEPS]).optional(),
+    archived: z.boolean().optional(),
+}).strip().refine((v) => v.slowModeSeconds !== undefined || v.archived !== undefined);
 
 export const QueueStatementSchema = z.object({
     actionId: z.string().min(1).max(200),

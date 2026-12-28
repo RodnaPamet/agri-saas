@@ -210,7 +210,7 @@ describe.each([['mobile'], ['desktop']] as const)('a channel post, on %s', (view
     };
     const open = async (over: Partial<typeof post> = {}, props: object = {}) => {
         apiGet.mockImplementation(async (url: string) =>
-            url === '/api/social/channels'
+            url === '/api/social/channels?tenantSlug=acme'
                 ? { channels: [] }
                 : { post: { ...post, ...over }, channelId: 'c', parentPostId: null },
         );

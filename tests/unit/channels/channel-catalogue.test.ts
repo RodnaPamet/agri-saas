@@ -13,13 +13,19 @@
  * fertiliser rather than crops. So "15 crops" was 10 + 5.
  *
  * Owner ruling 2026-11-09: seed all fifteen, the inputs as channels of their
- * own. 43 total. These assertions pin that reading so a future reader does not
+ * own: 43. The six topic channels OD17 decided make 49. These assertions pin that reading so a future reader does not
  * have to re-derive it from two exports and a plan.
  */
 import {
     channelCatalogue,
     EXPECTED_CHANNEL_COUNT,
+    TOPIC_CHANNELS,
 } from '../../../scripts/channels/seed-channels';
+import {
+    channelTakesSchemeCard,
+    newsTagForChannelKey,
+    oblastRegionForChannelKey,
+} from '../../../src/app-layer/jobs/channel-cards';
 
 describe('the channel catalogue', () => {
     const rows = channelCatalogue();
@@ -34,7 +40,7 @@ describe('the channel catalogue', () => {
             + Object.entries(byKind).map(([k, n]) => `${k}=${n}`).join(' '),
         );
         expect(rows).toHaveLength(EXPECTED_CHANNEL_COUNT);
-        expect(byKind).toEqual({ CROP: 10, TOPIC: 5, OBLAST: 28 });
+        expect(byKind).toEqual({ CROP: 10, TOPIC: 11, OBLAST: 28 });
     });
 
     it('gives every key a distinct value — the identity the upsert turns on', () => {
@@ -50,13 +56,27 @@ describe('the channel catalogue', () => {
         // such join because every arable farm buys diesel and fertiliser. The
         // prefix is what lets one query tell them apart without a second
         // column.
-        const inputs = rows.filter((r) => r.kind === 'TOPIC');
+        const inputs = rows.filter((r) => r.key.startsWith('input:'));
         expect(inputs).toHaveLength(5);
-        for (const row of inputs) {
-            expect(row.key.startsWith('input:')).toBe(true);
-        }
+        for (const row of inputs) expect(row.kind).toBe('TOPIC');
         expect(rows.filter((r) => r.key.startsWith('crop:'))).toHaveLength(10);
         expect(rows.filter((r) => r.key.startsWith('oblast:'))).toHaveLength(28);
+    });
+
+    it('seeds the six topic channels OD17 decided, under a prefix of their own', () => {
+        const topics = rows.filter((r) => r.key.startsWith('topic:'));
+        expect(topics.map((r) => r.nameBg)).toEqual([
+            'Субсидии', 'Техника', 'Вредители и болести', 'Пазар', 'Времето', 'Помощ',
+        ]);
+        expect(topics).toHaveLength(TOPIC_CHANNELS.length);
+        for (const row of topics) {
+            expect(row.kind).toBe('TOPIC');
+            expect(row.key).toMatch(/^topic:[a-z]+(-[a-z]+)*$/);
+            // No generated card: the prefix is not one a card rule names.
+            expect(newsTagForChannelKey(row.key)).toBeNull();
+            expect(oblastRegionForChannelKey(row.key)).toBeNull();
+            expect(channelTakesSchemeCard(row.key)).toBe(false);
+        }
     });
 
     it('carries a REAL Bulgarian name for every channel, not the English one', () => {
@@ -91,7 +111,7 @@ describe('the channel catalogue', () => {
     it('spells no oblast code it did not read from the region list', () => {
         // The oblast half must be DERIVED. A hand-typed `BG-29` would seed a
         // channel for an oblast that does not exist, and the count would still
-        // read as 43 if somebody had also dropped a real one.
+        // read as 49 if somebody had also dropped a real one.
         const codes = rows
             .filter((r) => r.kind === 'OBLAST')
             .map((r) => r.key.replace('oblast:', ''));

@@ -842,6 +842,11 @@
       "documented": true
     },
     {
+      "path": "/api/social/channel-posts/{postId}/helpful",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/social/channel-posts/{postId}/replies",
       "status": "live",
       "documented": true
@@ -873,6 +878,11 @@
     },
     {
       "path": "/api/social/channels/{channelId}/media",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/social/channels/{channelId}/mentionable",
       "status": "live",
       "documented": true
     },
@@ -1229,6 +1239,16 @@
     },
     {
       "path": "/api/t/{tenantSlug}/admin/moderation/channel-bans",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/moderation/channels",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/moderation/channels/{channelId}",
       "status": "live",
       "documented": true
     },

@@ -117,6 +117,9 @@ enum PlatformAuditAction {
   // reading a private message with nothing recording who did is what this
   // entry exists to prevent. Notice id and subject kind only, never the text.
   MODERATION_EVIDENCE_OPENED
+  // #3858 — a channel slowed, closed or reopened. One value, with `from` and
+  // `to` in `detailsJson`, so a reopening shows as clearly as a closing.
+  CHANNEL_SETTINGS_CHANGED
   // #1656 — a suspended account's attempt to act was REFUSED. In the same
   // `moderation` scope: a platform admin reading "what has this suspension
   // done" needs the consequences next to the decision, and an attempt to join

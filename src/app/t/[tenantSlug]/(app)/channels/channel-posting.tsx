@@ -96,7 +96,9 @@ async function postMedia(
     form.set(voiceMs === null ? 'photo' : 'voice', file);
     if (voiceMs !== null) form.set('durationMs', String(voiceMs));
     for (const [name, value] of Object.entries(payload)) {
-        if (value) form.set(name, String(value));
+        // A list is one field per item, as the route reads it.
+        if (Array.isArray(value)) value.forEach((item) => form.append(name, String(item)));
+        else if (value) form.set(name, String(value));
     }
     const res = await fetch(path, { method: 'POST', headers: { 'Idempotency-Key': key }, body: form });
     if (!res.ok) {

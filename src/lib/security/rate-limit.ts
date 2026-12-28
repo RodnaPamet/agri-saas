@@ -564,6 +564,18 @@ export const CHANNEL_POST_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * The «@» picker's lookup — 30 per minute per person (#3858).
+ *
+ * Every answer names up to eight members of a channel, so this bounds how fast
+ * a channel's published names can be read off two letters at a time. A typed
+ * search waits for a pause in the typing, and stays far under it.
+ */
+export const CHANNEL_MENTION_LOOKUP_LIMIT: RateLimitConfig = {
+    maxAttempts: 30,
+    windowMs: 60 * 1000,
+};
+
+/**
  * Photo / voice uploads into a channel or a direct conversation — 30 per HOUR
  * per person (P11.9, owner ruling 2026-12-21).
  *

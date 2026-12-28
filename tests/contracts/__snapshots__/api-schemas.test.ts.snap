@@ -325,7 +325,6 @@ exports[`API contract — per-schema snapshots schema: ActOnNotice 1`] = `
       "enum": [
         "NONE",
         "CONTENT_REMOVED",
-        "CHANNEL_BANNED",
         "ACCOUNT_SUSPENDED",
         "ACCOUNT_TERMINATED"
       ]
@@ -346,7 +345,7 @@ exports[`API contract — per-schema snapshots schema: ActOnNotice 1`] = `
     "actionKind",
     "rationale"
   ],
-  "description": "A moderation decision on a notice. The moderator is taken from the verified platform key and is never read from this body; the subject is denormalised from the notice.\\n\\n\`suspendUserId\` is REQUIRED when \`actionKind\` is \`ACCOUNT_SUSPENDED\` or \`ACCOUNT_TERMINATED\`, and rejected as \`SUSPEND_TARGET_REQUIRED\` otherwise. It is supplied rather than derived for the same reason \`recipientUserId\` is on a statement: a notice names CONTENT, a reported listing belongs to a farm, and which member to lock out is a judgement rather than a lookup.\\n\\n\`CHANNEL_BANNED\` (#3785) is accepted only on a \`CHANNEL_POST\` notice and takes no account: it bans the post’s author from the post’s channel, and leaves the post itself up."
+  "description": "A moderation decision on a notice. The moderator is taken from the verified platform key and is never read from this body; the subject is denormalised from the notice.\\n\\n\`suspendUserId\` is REQUIRED when \`actionKind\` is \`ACCOUNT_SUSPENDED\` or \`ACCOUNT_TERMINATED\`, and rejected as \`SUSPEND_TARGET_REQUIRED\` otherwise. It is supplied rather than derived for the same reason \`recipientUserId\` is on a statement: a notice names CONTENT, a reported listing belongs to a farm, and which member to lock out is a judgement rather than a lookup."
 }"
 `;
 
@@ -4476,29 +4475,6 @@ exports[`API contract — per-schema snapshots schema: AvatarUploadResult 1`] = 
 }"
 `;
 
-exports[`API contract — per-schema snapshots schema: BanFromChannel 1`] = `
-"{
-  "type": "object",
-  "properties": {
-    "reportId": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 200
-    },
-    "rationale": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 8000
-    }
-  },
-  "required": [
-    "reportId",
-    "rationale"
-  ],
-  "description": "The notice whose post’s author to ban, and why. Both required."
-}"
-`;
-
 exports[`API contract — per-schema snapshots schema: BlendLotsResult 1`] = `
 "{
   "type": "object",
@@ -6986,7 +6962,7 @@ exports[`API contract — per-schema snapshots schema: ChannelListItem 1`] = `
     },
     "key": {
       "type": "string",
-      "description": "The topic key — \`crop:wheat\`, \`input:urea\`, \`oblast:BG-16\`. The PREFIX is meaningful: a crop channel is suggested to a farm that grows that crop, while an input channel has no such join because every arable farm buys diesel and fertiliser, so it is offered to everybody or to nobody."
+      "description": "The topic key — \`crop:wheat\`, \`input:urea\`, \`oblast:BG-16\`, \`topic:help\`. The PREFIX is meaningful: a crop channel is suggested to a farm that grows that crop, while an input channel has no such join because every arable farm buys diesel and fertiliser, so it is offered to everybody or to nobody."
     },
     "nameBg": {
       "type": "string"
@@ -7011,7 +6987,25 @@ exports[`API contract — per-schema snapshots schema: ChannelListItem 1`] = `
     },
     "banned": {
       "type": "boolean",
-      "description": "A moderator banned the caller from this channel (#3785). They still read the posts and the channel stays in their list; posting, replying, leaving and opening attachments are refused. Show it in place of the composer. \`joined\` is true beside it, even for somebody banned after they had left."
+      "description": "Returned so a ban is not a silent refusal — a banned member sees why posting fails before they try."
+    },
+    "muted": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "Whether the caller has muted it. Null when they have not joined."
+    },
+    "unreadCount": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Top-level posts since the caller last read the channel. Null, never 0, when they have not joined."
+    },
+    "suggested": {
+      "type": "boolean",
+      "description": "True when this channel fits the farm named by \`tenantSlug\` — a crop it grows, or the oblast its blocks are in — and the caller has not joined it. Always false without \`tenantSlug\`, and never true for an \`input:\` or \`topic:\` channel. A hint for the screen: nothing joins anybody."
     }
   },
   "required": [
@@ -7023,7 +7017,10 @@ exports[`API contract — per-schema snapshots schema: ChannelListItem 1`] = `
     "memberCount",
     "slowModeSeconds",
     "joined",
-    "banned"
+    "banned",
+    "muted",
+    "unreadCount",
+    "suggested"
   ]
 }"
 `;
@@ -7122,6 +7119,9 @@ exports[`API contract — per-schema snapshots schema: ChannelPost 1`] = `
       ],
       "description": "Who wrote it — «Иван Петров, ЗК Победа» (#2989). NULL on a deleted post: the body is already empty, and naming somebody above content nobody can read attributes an accusation to them. Both halves are independently null and all four states are normal. \`displayName\` is null until the person has set one AND published it, which is why \`PUT /api/social/profile\` exists; the fallback is the FARM ALONE, never an id or a placeholder. \`farmName\` is null when the post recorded no farm — a post predating the column, one whose author sent no \`tenantSlug\`, or an author in no farm. Clients render whichever half exists and show nothing when neither does; \`authorUserId\` stays beside this so a reply or a report has a stable key with no name to show. \`farmHandle\` (#3043) is the handle of the farm the author posted AS, present only where that farm has a PUBLISHED page — it is what makes a direct message startable from a post, since the open route takes a handle. It is NOT an address for the AUTHOR: a DM to a farm reaches that farm's ACTIVE OWNER, who may be somebody else entirely, so a client offering it should word the control so it does not promise otherwise. It lives INSIDE this object on purpose, so a hidden post offers no handle either — a handle beside a suppressed author would let a client offer to message somebody about content nobody can read. Decided by the same authority the exchange uses to attribute a listing, so the two surfaces cannot disagree about whether a farm is publicly reachable."
     },
+    "helpful": {
+      "$ref": "#/components/schemas/ChannelPostHelpful"
+    },
     "replyCount": {
       "type": "integer",
       "description": "How many replies hang off this post, so a feed can show that a thread exists without a request per post. Always 0 on a reply, since threads are one level deep. It counts HIDDEN replies too, matching how a hidden post is reported rather than omitted — a count that shrank when a moderator hid one reply would tell every reader that something had been removed."
@@ -7137,7 +7137,71 @@ exports[`API contract — per-schema snapshots schema: ChannelPost 1`] = `
     "card",
     "resolvedAt",
     "author",
+    "helpful",
     "replyCount"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ChannelPostHelpful 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "count": {
+      "type": "integer",
+      "description": "How many people. Never who."
+    },
+    "mine": {
+      "type": "boolean",
+      "description": "Whether the caller is one of them."
+    }
+  },
+  "required": [
+    "count",
+    "mine"
+  ],
+  "description": "«Полезно» (#3858). Zero and false on a deleted post."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ChannelSettings 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "key": {
+      "type": "string"
+    },
+    "nameBg": {
+      "type": "string"
+    },
+    "nameEn": {
+      "type": "string"
+    },
+    "memberCount": {
+      "type": "integer"
+    },
+    "slowModeSeconds": {
+      "type": "integer"
+    },
+    "archivedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "key",
+    "nameBg",
+    "nameEn",
+    "memberCount",
+    "slowModeSeconds",
+    "archivedAt"
   ]
 }"
 `;
@@ -10273,10 +10337,6 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
           "type": "boolean",
           "description": "«Напомняне за ЕПОРД» (#3654): whether a planned spraying entering ЕПОРД's 3–15 day window notifies the caller. ON by default; write it with \`setEpordReminder\`."
         },
-        "readReceipts": {
-          "type": "boolean",
-          "description": "«Видяно» in direct messages: whether the caller shows and sees read receipts. ON by default and symmetric. Write it with \`setReadReceipts\`."
-        },
         "navTrialLayout": {
           "type": [
             "string",
@@ -10348,7 +10408,6 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
         "bottomTabOrder",
         "channelDigestOptIn",
         "epordReminder",
-        "readReceipts",
         "navTrialLayout",
         "ageConfirmedAt",
         "agePending",
@@ -11070,7 +11129,7 @@ exports[`API contract — per-schema snapshots schema: EikCheckResult 1`] = `
         "string",
         "null"
       ],
-      "description": "The registered company name, or null.\\n\\n**\`null\` deliberately conflates three different situations** and a client must not distinguish them: nobody holds the number, our copy of the register does not have the company, or the number is a sole trader’s, whose registered name is a person’s own and is never kept. They are merged because telling an anonymous caller WHICH applies turns this endpoint into a probe for which numbers exist in the register — a distinction worth more to an enumerator than to the form it serves. So render null as \\"we could not confirm the name\\", never as \\"this company does not exist\\"."
+      "description": "The registered company name, or null.\\n\\n**\`null\` deliberately conflates three different situations** and a client must not distinguish them: no registry provider is configured in this deployment, the provider was asked and had no entry, or the entry carries no name. They are merged because telling an anonymous caller WHICH applies turns this endpoint into a probe for which numbers exist in the register — a distinction worth more to an enumerator than to the form it serves. So render null as \\"we could not confirm the name\\", never as \\"this company does not exist\\"."
     }
   },
   "required": [
@@ -13258,43 +13317,6 @@ exports[`API contract — per-schema snapshots schema: ExchangeListingShareTarge
 }"
 `;
 
-exports[`API contract — per-schema snapshots schema: ExchangeLowestPrices 1`] = `
-"{
-  "type": "object",
-  "properties": {
-    "prices": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "commodity": {
-            "type": "string",
-            "example": "wheat"
-          },
-          "pricePerTonne": {
-            "type": "string",
-            "description": "A DECIMAL STRING.",
-            "example": "188.5"
-          },
-          "priceCurrency": {
-            "type": "string",
-            "example": "EUR"
-          }
-        },
-        "required": [
-          "commodity",
-          "pricePerTonne",
-          "priceCurrency"
-        ]
-      }
-    }
-  },
-  "required": [
-    "prices"
-  ]
-}"
-`;
-
 exports[`API contract — per-schema snapshots schema: ExchangeMessage 1`] = `
 "{
   "type": "object",
@@ -14361,32 +14383,6 @@ exports[`API contract — per-schema snapshots schema: FarmIdentityClaimForRevie
       ],
       "description": "The kind of document the reviewer saw, on a VERIFIED claim of \`kind: URN\`. Null on every other claim."
     },
-    "registeredCompany": {
-      "type": [
-        "object",
-        "null"
-      ],
-      "properties": {
-        "name": {
-          "type": "string"
-        },
-        "closed": {
-          "type": "boolean",
-          "description": "The register has closed the company’s file."
-        },
-        "asOf": {
-          "type": "string",
-          "format": "date-time",
-          "description": "The day of the last register file that mentions the company."
-        }
-      },
-      "required": [
-        "name",
-        "closed",
-        "asOf"
-      ],
-      "description": "What the commercial register calls the company whose ЕИК was claimed, to compare with \`tenantName\`. A hint: verifying still takes the ЕИК the reviewer found. Null for a УРН claim and whenever there is no name to show, which does not mean the number is wrong: sole traders are left out of our copy on purpose."
-    },
     "claimedByUserId": {
       "type": "string"
     },
@@ -14461,7 +14457,6 @@ exports[`API contract — per-schema snapshots schema: FarmIdentityClaimForRevie
     "status",
     "kind",
     "documentSeen",
-    "registeredCompany",
     "claimedByUserId",
     "claimant",
     "owners",
@@ -15215,17 +15210,10 @@ exports[`API contract — per-schema snapshots schema: FarmsLeftWithoutOwner 1`]
       "items": {
         "$ref": "#/components/schemas/FarmLeftWithoutOwner"
       }
-    },
-    "organizations": {
-      "type": "array",
-      "items": {
-        "$ref": "#/components/schemas/OrgLeftWithoutAdmin"
-      }
     }
   },
   "required": [
-    "farms",
-    "organizations"
+    "farms"
   ]
 }"
 `;
@@ -15474,9 +15462,6 @@ exports[`API contract — per-schema snapshots schema: FieldConclusion 1`] = `
         "from": {
           "type": "string"
         },
-        "periodUnknown": {
-          "type": "boolean"
-        },
         "because": {
           "type": "array",
           "items": {
@@ -15487,7 +15472,6 @@ exports[`API contract — per-schema snapshots schema: FieldConclusion 1`] = `
       "required": [
         "code",
         "from",
-        "periodUnknown",
         "because"
       ]
     },
@@ -15506,9 +15490,6 @@ exports[`API contract — per-schema snapshots schema: FieldConclusion 1`] = `
         "from": {
           "type": "string"
         },
-        "periodUnknown": {
-          "type": "boolean"
-        },
         "because": {
           "type": "array",
           "items": {
@@ -15520,7 +15501,6 @@ exports[`API contract — per-schema snapshots schema: FieldConclusion 1`] = `
         "code",
         "planned",
         "from",
-        "periodUnknown",
         "because"
       ]
     },
@@ -15574,7 +15554,7 @@ exports[`API contract — per-schema snapshots schema: FieldConclusion 1`] = `
       ]
     }
   ],
-  "description": "\`HARVEST_WAITS\`: not to be harvested on \`day\`, and \`from\` when it may be. \`PLAN_TOO_EARLY\`: a planned harvest falls inside a waiting period. \`periodUnknown: true\` on either: another spray there has no period recorded, so \`from\` is a «not before» and never permission. \`PERIOD_NOT_RECORDED\`: sprayed, with no period recorded. \`NOT_IN_REGISTER\`: a recent spraying does not agree with the БАБХ register. Leave out a code you do not know."
+  "description": "\`HARVEST_WAITS\`: not to be harvested on \`day\`, and \`from\` when it may be. \`PLAN_TOO_EARLY\`: a planned harvest falls inside a waiting period. \`PERIOD_NOT_RECORDED\`: sprayed, with no period recorded. \`NOT_IN_REGISTER\`: a recent spraying does not agree with the БАБХ register. Leave out a code you do not know."
 }"
 `;
 
@@ -17029,28 +17009,6 @@ exports[`API contract — per-schema snapshots schema: HandOverFarmRequest 1`] =
 }"
 `;
 
-exports[`API contract — per-schema snapshots schema: HandOverOrganizationRequest 1`] = `
-"{
-  "type": "object",
-  "properties": {
-    "orgSlug": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 200
-    },
-    "newAdminUserId": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 200
-    }
-  },
-  "required": [
-    "orgSlug",
-    "newAdminUserId"
-  ]
-}"
-`;
-
 exports[`API contract — per-schema snapshots schema: HandoverCandidate 1`] = `
 "{
   "type": "object",
@@ -17119,10 +17077,7 @@ exports[`API contract — per-schema snapshots schema: HomeAwaitingAnswerBlock 1
               "string",
               "null"
             ],
-            "description": "The newest message text. Null when it was deleted or is a photo with no text; \`newestDeleted\` says which."
-          },
-          "newestDeleted": {
-            "type": "boolean"
+            "description": "The newest message text, or null when it was deleted."
           },
           "from": {
             "$ref": "#/components/schemas/DmPersonIdentity"
@@ -17131,8 +17086,7 @@ exports[`API contract — per-schema snapshots schema: HomeAwaitingAnswerBlock 1
         "required": [
           "conversationId",
           "lastMessageAt",
-          "preview",
-          "newestDeleted"
+          "preview"
         ]
       }
     },
@@ -20074,230 +20028,6 @@ exports[`API contract — per-schema snapshots schema: LandOwner 1`] = `
 }"
 `;
 
-exports[`API contract — per-schema snapshots schema: LandOwnerMergePreview 1`] = `
-"{
-  "type": "object",
-  "properties": {
-    "shares": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "propertyId": {
-            "type": "string"
-          },
-          "cadastralId": {
-            "type": "string"
-          },
-          "moving": {
-            "type": "object",
-            "properties": {
-              "numerator": {
-                "type": "integer"
-              },
-              "denominator": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "numerator",
-              "denominator"
-            ]
-          },
-          "existing": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "numerator": {
-                "type": "integer"
-              },
-              "denominator": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "numerator",
-              "denominator"
-            ],
-            "description": "The kept entry's own share of the same имот."
-          },
-          "total": {
-            "type": "object",
-            "properties": {
-              "numerator": {
-                "type": "integer"
-              },
-              "denominator": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "numerator",
-              "denominator"
-            ],
-            "description": "What the kept entry will have: the sum of the two."
-          }
-        },
-        "required": [
-          "propertyId",
-          "cadastralId",
-          "moving",
-          "existing",
-          "total"
-        ]
-      }
-    },
-    "heirs": {
-      "type": "integer",
-      "description": "Heirs recorded for the entry that goes."
-    },
-    "inherits": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "deceasedId": {
-            "type": "string"
-          },
-          "fullName": {
-            "type": "string"
-          },
-          "moving": {
-            "type": "object",
-            "properties": {
-              "numerator": {
-                "type": "integer"
-              },
-              "denominator": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "numerator",
-              "denominator"
-            ]
-          },
-          "existing": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "numerator": {
-                "type": "integer"
-              },
-              "denominator": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "numerator",
-              "denominator"
-            ],
-            "description": "The kept entry's own part of the same estate."
-          },
-          "total": {
-            "type": "object",
-            "properties": {
-              "numerator": {
-                "type": "integer"
-              },
-              "denominator": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "numerator",
-              "denominator"
-            ]
-          }
-        },
-        "required": [
-          "deceasedId",
-          "fullName",
-          "moving",
-          "existing",
-          "total"
-        ]
-      },
-      "description": "Estates the entry that goes is an heir to."
-    },
-    "payouts": {
-      "type": "object",
-      "properties": {
-        "count": {
-          "type": "integer"
-        },
-        "eur": {
-          "type": "number"
-        },
-        "kg": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "count",
-        "eur",
-        "kg"
-      ]
-    },
-    "namesDiffer": {
-      "type": "boolean"
-    },
-    "idsUnlike": {
-      "type": "boolean",
-      "description": "One carries an ЕГН in its text and the other an ЕИК."
-    },
-    "becomesDeceased": {
-      "type": "boolean",
-      "description": "Only one of the two has a date of death; the kept entry will have it."
-    },
-    "filledDetails": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "enum": [
-          "address",
-          "phone",
-          "notes"
-        ]
-      },
-      "description": "Details the kept entry does not have and takes from the one that goes."
-    },
-    "droppedDetails": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "enum": [
-          "address",
-          "phone",
-          "notes"
-        ]
-      },
-      "description": "Details the two say differently: the kept entry's stay."
-    },
-    "planId": {
-      "type": "string",
-      "description": "Send it back with the merge, which is refused when the plan has changed."
-    }
-  },
-  "required": [
-    "shares",
-    "heirs",
-    "inherits",
-    "payouts",
-    "namesDiffer",
-    "idsUnlike",
-    "becomesDeceased",
-    "filledDetails",
-    "droppedDetails",
-    "planId"
-  ]
-}"
-`;
-
 exports[`API contract — per-schema snapshots schema: LandProperty 1`] = `
 "{
   "type": "object",
@@ -21137,14 +20867,6 @@ exports[`API contract — per-schema snapshots schema: LibraryBookChapter 1`] = 
       ],
       "description": "The chapter’s title in the ORIGINAL language where there is one — e.g. 始計 beside «Планиране». Null for a book written in its own language. For display, never for matching."
     },
-    "originalLocale": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "The language \`originalTitle\` is in, as a BCP 47 tag (\`zh-Hant\`, \`en\`), so a screen reader pronounces it. NOT the book’s \`locale\`, which is the language of the translation. Null when nobody has said: set no language then rather than guessing one.",
-      "example": "zh-Hant"
-    },
     "paragraphs": {
       "type": "array",
       "items": {
@@ -21157,7 +20879,6 @@ exports[`API contract — per-schema snapshots schema: LibraryBookChapter 1`] = 
     "number",
     "title",
     "originalTitle",
-    "originalLocale",
     "paragraphs"
   ]
 }"
@@ -21274,29 +20995,6 @@ exports[`API contract — per-schema snapshots schema: LiftAccountSuspension 1`]
     "userId"
   ],
   "description": "The account to reinstate."
-}"
-`;
-
-exports[`API contract — per-schema snapshots schema: LiftChannelBan 1`] = `
-"{
-  "type": "object",
-  "properties": {
-    "actionId": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 200
-    },
-    "rationale": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 8000
-    }
-  },
-  "required": [
-    "actionId",
-    "rationale"
-  ],
-  "description": "The \`CHANNEL_BANNED\` action to reverse, and why. The reason is required: the person is told the ban was lifted, and this is the text of that statement."
 }"
 `;
 
@@ -23354,7 +23052,7 @@ exports[`API contract — per-schema snapshots schema: MarkConversationRead 1`] 
   "required": [
     "readAt"
   ],
-  "description": "Move the caller's read cursor to this instant: the \`createdAt\` of the newest message on the screen. Forward only — a cursor already at or past it is left alone."
+  "description": "Move the caller's read cursor to this instant. Forward only — a cursor already at or past it is left alone."
 }"
 `;
 
@@ -24799,60 +24497,6 @@ exports[`API contract — per-schema snapshots schema: NoticeEvidence 1`] = `
         "type": "string"
       },
       "description": "User ids of the live accounts that answer for the reported item: a listing's seller, an exchange message's sender, a channel post's author, a farm page's ACTIVE owners. What \`suspendUserId\` takes. Empty for every other kind, and whenever the capture did not read the item."
-    },
-    "media": {
-      "type": [
-        "object",
-        "null"
-      ],
-      "properties": {
-        "kind": {
-          "type": "string",
-          "enum": [
-            "photo",
-            "voice"
-          ]
-        },
-        "mime": {
-          "type": "string"
-        },
-        "sizeBytes": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "durationMs": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "description": "A voice note's length; NULL for a photo."
-        },
-        "sha256": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Of the original, as recorded when it was uploaded."
-        },
-        "captureError": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "NULL when the copy can be opened at \`…/snapshot/media\`. \`MEDIA_COPY_FAILED\`: the original was already gone, or storage refused. \`MEDIA_COPY_PENDING\`: still being copied, or cut short. \`MEDIA_COPY_OVER_LIMIT\`: 1 GiB of this author's media is already kept as copies."
-        }
-      },
-      "required": [
-        "kind",
-        "mime",
-        "sizeBytes",
-        "durationMs",
-        "sha256",
-        "captureError"
-      ],
-      "description": "The photo or voice note the item carried when it was reported. NULL when it had none, and on notices from before media was copied. Only a channel post and a direct message can carry one. The storage key is never returned."
     }
   },
   "required": [
@@ -24863,8 +24507,7 @@ exports[`API contract — per-schema snapshots schema: NoticeEvidence 1`] = `
     "capturedAt",
     "captureError",
     "body",
-    "accountIds",
-    "media"
+    "accountIds"
   ],
   "description": "One notice's saved copy. Never the reporter's identity, never the surrounding conversation."
 }"
@@ -25800,31 +25443,6 @@ exports[`API contract — per-schema snapshots schema: OrgDeprovisionResult 1`] 
 }"
 `;
 
-exports[`API contract — per-schema snapshots schema: OrgHandoverCandidate 1`] = `
-"{
-  "type": "object",
-  "properties": {
-    "userId": {
-      "type": "string"
-    },
-    "name": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "email": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "userId",
-    "name",
-    "email"
-  ]
-}"
-`;
-
 exports[`API contract — per-schema snapshots schema: OrgInvite 1`] = `
 "{
   "type": "object",
@@ -25853,39 +25471,6 @@ exports[`API contract — per-schema snapshots schema: OrgInvite 1`] = `
     "role",
     "expiresAt",
     "createdAt"
-  ]
-}"
-`;
-
-exports[`API contract — per-schema snapshots schema: OrgLeftWithoutAdmin 1`] = `
-"{
-  "type": "object",
-  "properties": {
-    "orgSlug": {
-      "type": "string"
-    },
-    "orgName": {
-      "type": "string"
-    },
-    "otherMembers": {
-      "type": "integer"
-    },
-    "needsSecondFactor": {
-      "type": "boolean"
-    },
-    "candidates": {
-      "type": "array",
-      "items": {
-        "$ref": "#/components/schemas/OrgHandoverCandidate"
-      }
-    }
-  },
-  "required": [
-    "orgSlug",
-    "orgName",
-    "otherMembers",
-    "needsSecondFactor",
-    "candidates"
   ]
 }"
 `;
@@ -26016,24 +25601,6 @@ exports[`API contract — per-schema snapshots schema: OrgSummary 1`] = `
     "slug",
     "name",
     "createdAt"
-  ]
-}"
-`;
-
-exports[`API contract — per-schema snapshots schema: OrganizationHandedOver 1`] = `
-"{
-  "type": "object",
-  "properties": {
-    "orgSlug": {
-      "type": "string"
-    },
-    "newAdminUserId": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "orgSlug",
-    "newAdminUserId"
   ]
 }"
 `;
@@ -30218,64 +29785,6 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
       ],
       "description": "Art 17 statements addressed to this person. \`actionId\` is omitted, so nothing here reaches another party’s moderation record."
     },
-    "aiConsentHistory": {
-      "type": "object",
-      "properties": {
-        "rows": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "switch": {
-                "type": "string",
-                "enum": [
-                  "AI",
-                  "EXTRA_DATA"
-                ]
-              },
-              "on": {
-                "type": "boolean"
-              },
-              "version": {
-                "type": "string",
-                "description": "The consent text agreed to, or, when \`on\` is false, the one withdrawn."
-              },
-              "client": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "\`web\`, \`ios\` or \`android\`; null when the request did not say."
-              },
-              "createdAt": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "switch",
-              "on",
-              "version",
-              "client",
-              "createdAt"
-            ]
-          }
-        },
-        "truncated": {
-          "type": "boolean",
-          "description": "True when the 1000-row cap was reached, so rows may be missing. Said rather than silently returning a prefix."
-        }
-      },
-      "required": [
-        "rows",
-        "truncated"
-      ],
-      "description": "Each time this person turned one of the two AI switches on or off. Changes from before 2026-12-28 are not in it; \`account\` holds the current state. Kept through erasure."
-    },
     "blocksIMade": {
       "type": "object",
       "properties": {
@@ -32757,36 +32266,6 @@ exports[`API contract — per-schema snapshots schema: QueuedModerationNotice 1`
         "actionKind"
       ],
       "description": "The newest decision recorded on this notice, or NULL while it is undecided. Its \`id\` is the action id the restore and statement forms ask for."
-    },
-    "channelBan": {
-      "type": [
-        "object",
-        "null"
-      ],
-      "properties": {
-        "channelNameBg": {
-          "type": "string"
-        },
-        "channelNameEn": {
-          "type": "string"
-        },
-        "banned": {
-          "type": "boolean"
-        },
-        "banActionId": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "channelNameBg",
-        "channelNameEn",
-        "banned",
-        "banActionId"
-      ],
-      "description": "For a CHANNEL_POST notice, whether the post’s author is banned from its channel now, by any decision (#3785). \`banActionId\` is the newest ban decision, which is what lifting it names. NULL for every other kind, and when there is nobody to ban: an automatic card, or an author whose account was erased."
     }
   },
   "required": [
@@ -32801,8 +32280,7 @@ exports[`API contract — per-schema snapshots schema: QueuedModerationNotice 1`
     "snapshot",
     "subjectNoticeCount",
     "farm",
-    "latestAction",
-    "channelBan"
+    "latestAction"
   ]
 }"
 `;
@@ -32917,36 +32395,6 @@ exports[`API contract — per-schema snapshots schema: QueuedNotice 1`] = `
         "actionKind"
       ],
       "description": "The newest decision recorded on this notice, or NULL while it is undecided. Its \`id\` is the action id the restore and statement forms ask for."
-    },
-    "channelBan": {
-      "type": [
-        "object",
-        "null"
-      ],
-      "properties": {
-        "channelNameBg": {
-          "type": "string"
-        },
-        "channelNameEn": {
-          "type": "string"
-        },
-        "banned": {
-          "type": "boolean"
-        },
-        "banActionId": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "channelNameBg",
-        "channelNameEn",
-        "banned",
-        "banActionId"
-      ],
-      "description": "For a CHANNEL_POST notice, whether the post’s author is banned from its channel now, by any decision (#3785). \`banActionId\` is the newest ban decision, which is what lifting it names. NULL for every other kind, and when there is nobody to ban: an automatic card, or an author whose account was erased."
     }
   },
   "required": [
@@ -32960,8 +32408,7 @@ exports[`API contract — per-schema snapshots schema: QueuedNotice 1`] = `
     "detail",
     "snapshot",
     "farm",
-    "latestAction",
-    "channelBan"
+    "latestAction"
   ],
   "description": "A notice as the triage queue shows it."
 }"
@@ -33333,25 +32780,6 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
           ],
           "description": "Vector search in the knowledge base. \`unreachable\`: the embedding server did not answer within a second, so each question waits up to 3 s and is answered by keyword search; a long indexing run can cause it too. \`keyword_only\`: the rollback flag or the global kill switch is on. \`unknown\`: a backend this endpoint does not call. \`missingVectors\` is a band of chunks that have had no vector for over an hour. Never part of readiness."
         },
-        "deletionLedger": {
-          "type": "object",
-          "properties": {
-            "state": {
-              "type": "string",
-              "enum": [
-                "off",
-                "misconfigured",
-                "ok",
-                "behind",
-                "unknown"
-              ]
-            }
-          },
-          "required": [
-            "state"
-          ],
-          "description": "The record of deletions kept outside the database, so that a restore can apply them again. \`off\`: not configured. \`behind\`: a deletion more than 15 minutes old has not reached it; it is retried every minute. Never part of readiness."
-        },
         "cardHealth": {
           "type": "object",
           "properties": {
@@ -33672,7 +33100,6 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
         "documentStorage",
         "aiDeploymentBudget",
         "embeddings",
-        "deletionLedger",
         "cardHealth",
         "marketFeeds",
         "socialSlo"
@@ -35607,20 +35034,6 @@ exports[`API contract — per-schema snapshots schema: SetPromotionPublishedBody
   },
   "required": [
     "published"
-  ]
-}"
-`;
-
-exports[`API contract — per-schema snapshots schema: SetReadReceiptsRequest 1`] = `
-"{
-  "type": "object",
-  "properties": {
-    "enabled": {
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "enabled"
   ]
 }"
 `;
@@ -40371,9 +39784,6 @@ exports[`API contract — per-schema snapshots schema: TraceLotResult 1`] = `
           "from": {
             "type": "string"
           },
-          "periodUnknown": {
-            "type": "boolean"
-          },
           "because": {
             "type": "array",
             "items": {
@@ -40426,81 +39836,10 @@ exports[`API contract — per-schema snapshots schema: TraceLotResult 1`] = `
           "parcel",
           "harvestedOn",
           "from",
-          "periodUnknown",
           "because"
         ]
       },
-      "description": "Harvests in the traced lot, its own or blended into it however far, made before a recorded spray’s waiting period (карантинен срок) had ended: \`from\` is the earliest it might have been. \`periodUnknown: true\`: another spray before it has no period recorded, so \`from\` is a «not before». \`because\` names the sprays. A harvest with no field is not judged. Not asked of a seed the lot was grown from. Absent from servers that predate it, which a client must read as UNKNOWN."
-    },
-    "unclearHarvests": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "lotId": {
-            "type": "string"
-          },
-          "parcel": {
-            "type": "string"
-          },
-          "harvestedOn": {
-            "type": "string"
-          },
-          "because": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "enum": [
-                    "SPRAY"
-                  ]
-                },
-                "entryId": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "product": {
-                  "type": "string"
-                },
-                "day": {
-                  "type": "string"
-                },
-                "periodDays": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "parcels": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "kind",
-                "entryId",
-                "product",
-                "day",
-                "periodDays",
-                "parcels"
-              ]
-            }
-          }
-        },
-        "required": [
-          "lotId",
-          "parcel",
-          "harvestedOn",
-          "because"
-        ]
-      },
-      "description": "Harvests in the traced lot after a spray with no waiting period recorded, and with no known one broken: nobody can say that they were late enough. Say so; never that they are fine. Absent from servers that predate it."
+      "description": "Harvests in the traced lot, its own or blended into it however far, made before a recorded spray’s waiting period (карантинен срок) had ended: \`from\` is the first day it might have been. \`because\` names the sprays. A harvest with no field, and a spray with no period, are not judged. Not asked of a seed the lot was grown from. Absent from servers that predate it, which a client must read as UNKNOWN."
     },
     "earlyHarvestsTruncated": {
       "type": "boolean",
@@ -41471,7 +40810,7 @@ exports[`API contract — per-schema snapshots schema: TrendSeries 1`] = `
     "lastObservedAt",
     "points"
   ],
-  "description": "One price line, grouped by (source, region, **stage**) so a chart can split lines that differ in unit, currency or delivery point — BG wheat has nine delivery points whose prices differ by tens of euros per tonne, so two series sharing a source and region are routinely different lines — series are NOT comparable across those without conversion. lastObservedAt is the newest observation anywhere, which is what distinguishes a series reporting this week from one that stopped months ago; both otherwise present a points array whose last entry looks equally current. \`points\` holds the requested range, with one exception: a typed \`platform\` price entered before the range still stands, so it arrives with its one newest point."
+  "description": "One price line, grouped by (source, region, **stage**) so a chart can split lines that differ in unit, currency or delivery point — BG wheat has nine delivery points whose prices differ by tens of euros per tonne, so two series sharing a source and region are routinely different lines — series are NOT comparable across those without conversion. lastObservedAt is the newest observation anywhere, which is what distinguishes a series reporting this week from one that stopped months ago; both otherwise present a points array whose last entry looks equally current."
 }"
 `;
 
@@ -42477,7 +41816,7 @@ exports[`API contract — per-schema snapshots schema: WaitingPeriods 1`] = `
         "string",
         "null"
       ],
-      "description": "The first day every parcel asked about may be harvested, as far as is recorded. Null when nothing is waiting, and while \`unknown\` is not empty: the days in \`waiting\` then say only «not before»."
+      "description": "The first day every parcel asked about may be harvested, as far as is recorded. Null when nothing is waiting."
     },
     "waiting": {
       "type": "array",

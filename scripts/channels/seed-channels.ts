@@ -1,16 +1,17 @@
 /**
  * Seed the platform's channel catalogue — P9.2 (#2936).
  *
- * Forty-three rows: ten crop channels, five input channels, twenty-eight
- * oblast channels. Idempotent by construction rather than by a flag — see
+ * Forty-nine rows: ten crop channels, five input channels, twenty-eight
+ * oblast channels, six topic channels. Idempotent by construction rather than by a flag — see
  * below.
  *
- * ## The catalogue is DERIVED from three existing sources, never retyped
+ * ## The catalogue is DERIVED from three existing sources, plus one decided list
  *
  * | channels | source | why that one |
  * |---|---|---|
  * | 10 crop | `CANONICAL_COMMODITIES` | the vocabulary `ExchangeListing` and the trends surface already speak |
  * | 5 input | `INPUT_COMMODITIES` | kept separate in that file on purpose; see the owner ruling below |
+ * | 6 topic | {@link TOPIC_CHANNELS}, below | OD17 names them; no vocabulary in the product lists them |
  * | 28 oblast | `BULGARIA_REGIONS` | ISO codes, Bulgarian names and centroids, the same codes `ExchangeListing.oblast` stores |
  *
  * `CropType` is the obvious source for the crop half and it is the WRONG one:
@@ -42,6 +43,12 @@
  * to nobody. Keeping the prefix distinct lets one query tell them apart
  * without a second column.
  *
+ * The six `topic:` channels (OD17: subsidies, machinery, pests and diseases,
+ * market, weather, help) are `TOPIC` too, and the prefix is what keeps them out
+ * of the inputs. Every rule keyed on `input:` stays true: `topic:` receives no
+ * card (`newsTagForChannelKey` and `channelTakesSchemeCard` answer no for a
+ * prefix they do not name), and is suggested to no farm in particular.
+ *
  * ## Idempotence is the UNIQUE INDEX, not a flag
  *
  * `Channel.key` is `@unique`, so a re-run is an upsert per row and there is no
@@ -72,7 +79,7 @@ import {
 } from '../../src/lib/market/commodity-vocabulary';
 
 /** How many channels the catalogue must produce. A FLOOR, and a reading. */
-export const EXPECTED_CHANNEL_COUNT = 43;
+export const EXPECTED_CHANNEL_COUNT = 49;
 
 /**
  * Bulgarian names for the ten canonical crops.
@@ -111,6 +118,50 @@ const INPUT_NAMES: Readonly<Record<string, { bg: string; en: string }>> = {
     map: { bg: 'МАП', en: 'MAP' },
     'ammonium-nitrate': { bg: 'Амониева селитра', en: 'Ammonium nitrate' },
 };
+
+/**
+ * The six topic channels the owner decided (OD17, ADR 0002). A closed list, in
+ * the order the decision gives them. The key is ASCII and never changes; the
+ * names are what a farmer reads.
+ */
+export const TOPIC_CHANNELS: readonly {
+    readonly slug: string;
+    readonly bg: string;
+    readonly en: string;
+    readonly aboutBg: string;
+    readonly aboutEn: string;
+}[] = [
+    {
+        slug: 'subsidies', bg: 'Субсидии', en: 'Subsidies',
+        aboutBg: 'Субсидии — схеми, срокове, документи.',
+        aboutEn: 'Subsidies — schemes, deadlines and paperwork.',
+    },
+    {
+        slug: 'machinery', bg: 'Техника', en: 'Machinery',
+        aboutBg: 'Техника — избор, поддръжка, ремонт.',
+        aboutEn: 'Machinery — choosing, maintaining and repairing it.',
+    },
+    {
+        slug: 'pests-diseases', bg: 'Вредители и болести', en: 'Pests and diseases',
+        aboutBg: 'Вредители и болести — какво се появява и къде.',
+        aboutEn: 'Pests and diseases — what is appearing, and where.',
+    },
+    {
+        slug: 'market', bg: 'Пазар', en: 'Market',
+        aboutBg: 'Пазар — цени, купувачи, условия.',
+        aboutEn: 'Market — prices, buyers and terms.',
+    },
+    {
+        slug: 'weather', bg: 'Времето', en: 'Weather',
+        aboutBg: 'Времето — валежи, слана, градушки, суша.',
+        aboutEn: 'Weather — rain, frost, hail and drought.',
+    },
+    {
+        slug: 'help', bg: 'Помощ', en: 'Help',
+        aboutBg: 'Помощ — въпроси към другите стопани.',
+        aboutEn: 'Help — questions for other farmers.',
+    },
+];
 
 export interface SeedChannelRow {
     readonly key: string;
@@ -185,6 +236,17 @@ export function channelCatalogue(): SeedChannelRow[] {
         });
     }
 
+    for (const topic of TOPIC_CHANNELS) {
+        rows.push({
+            key: `topic:${topic.slug}`,
+            nameBg: topic.bg,
+            nameEn: topic.en,
+            descriptionBg: topic.aboutBg,
+            descriptionEn: topic.aboutEn,
+            kind: 'TOPIC',
+        });
+    }
+
     return rows;
 }
 
@@ -206,8 +268,8 @@ export interface SeedChannelsResult {
 export async function seedChannels(prisma: PrismaClient): Promise<SeedChannelsResult> {
     const rows = channelCatalogue();
     if (rows.length !== EXPECTED_CHANNEL_COUNT) {
-        // A derived catalogue that shrank is the failure this guards: 43 is
-        // 10 + 5 + 28, and a source going empty would seed a plausible-looking
+        // A derived catalogue that shrank is the failure this guards: 49 is
+        // 10 + 5 + 28 + 6, and a source going empty would seed a plausible-looking
         // subset rather than erroring.
         throw new Error(
             `Catalogue produced ${rows.length} channel(s), expected `

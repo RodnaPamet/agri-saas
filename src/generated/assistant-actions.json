@@ -3253,6 +3253,20 @@
       ]
     },
     {
+      "key": "messages.channel-helpful",
+      "title": "Полезно",
+      "words": [
+        "отбележи публикацията като полезна",
+        "този съвет ми помогна"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/channels/[channelId]/posts/[postId]",
+      "covers": [
+        "PUT /api/social/channel-posts/[postId]/helpful",
+        "DELETE /api/social/channel-posts/[postId]/helpful"
+      ]
+    },
+    {
       "key": "messages.channel-join",
       "title": "Присъедини се към канал",
       "words": [
@@ -4076,7 +4090,8 @@
       "words": [
         "прегледай сигналите",
         "скрий съдържание",
-        "спри достъпа на профил"
+        "спри достъпа на профил",
+        "забави или затвори канал"
       ],
       "way": "SCREEN",
       "web": "/t/[tenantSlug]/admin/moderation",
@@ -4087,7 +4102,8 @@
         "DELETE /api/t/[tenantSlug]/admin/moderation/channel-bans",
         "POST /api/t/[tenantSlug]/admin/moderation/statements",
         "POST /api/t/[tenantSlug]/admin/moderation/suspensions",
-        "DELETE /api/t/[tenantSlug]/admin/moderation/suspensions"
+        "DELETE /api/t/[tenantSlug]/admin/moderation/suspensions",
+        "PATCH /api/t/[tenantSlug]/admin/moderation/channels/[channelId]"
       ]
     },
     {

@@ -324,6 +324,17 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // the defect this exemption could hide, and it is the thing to check
         // in review.
         'channels.ts',
+        // #3858 — slow mode and closing a channel. `Channel` has no tenant and
+        // no `app_user` UPDATE policy, so there is no context a write could run
+        // in; what authorises it is the platform farm's `admin.manage` door.
+        // Nothing here names a person except the actor, from the session.
+        'channel-controls.ts',
+        // #3858 — whom a member may name. `channel_membership_select` shows a
+        // caller their own row only, so this ONE read is privileged and its
+        // SQL is the control: the caller an unbanned member (`ctx.userId`),
+        // each answer an unbanned member with a PUBLISHED name and no block
+        // either way. `channel-mentionable.test.ts` runs every refusal.
+        'channel-mentionable.ts',
         'direct-messages.ts',
         // 2026-12-22 — WHO WROTE THIS, shared by channels and direct messages.
         // Privileged for ONE read: `resolveActingFarmId` checks the caller's
@@ -993,6 +1004,10 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // with no error and no log. That is the defect #2721 fixed and #2723
         // tracks as a class; `memory-extract.ts` states the rule.
         'assistant-conversations-control.ts',
+        // #3858 — which channels fit a farm. A person-scoped caller too: the
+        // farm is one `resolveActingFarmId` has just found among their ACTIVE
+        // memberships, and this only reads its crops, blocks and oblast there.
+        'channel-suggestions.ts',
         // #3860 — a person-scoped caller again (`getUserCtx`), writing in ONE
         // farm that `ownFarmOrRefuse` has just found among their own.
         'notification-preference.ts',

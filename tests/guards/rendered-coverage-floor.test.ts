@@ -560,7 +560,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // 367 → 368: `listing-prices-strip` — no strip on «Табло» without an offer.
 // 366 → 368 (#3879): `labels-and-counts-in-both-languages` and `crash-copy` —
 // what a screen counts and names, and an error page with no message provider.
-const RENDERED_TEST_FLOOR = 376;
+// 366 → 369 (#3858): `channel-mentions`, `channel-settings-console` and
+// `channel-helpful` — naming a person, slowing or closing a channel, «Полезно».
+const RENDERED_TEST_FLOOR = 379;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

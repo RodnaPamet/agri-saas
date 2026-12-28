@@ -61,7 +61,7 @@ specifically.
 
 ### 2.2 Channels (P9)
 
-- **What:** 43 official channels (15 crop/input, 28 oblast; OD17), posts,
+- **What:** 49 official channels (15 crop/input, 28 oblast, 6 topic; OD17), posts,
   replies, reactions and @mentions (`Channel`, `ChannelMembership`,
   `ChannelPost`, `ChannelPostReaction`, `ChannelPostMention`). Posts may carry
   an attachment (photo or voice, `attachmentDurationMs`). Machine-written
@@ -69,6 +69,16 @@ specifically.
 - **Who:** any authenticated person may READ any channel; only members may
   post (`channel_post_insert` RLS policy). This makes channels dissemination to
   the public within the platform.
+- **Mentions:** a member is found by the name they PUBLISHED, two letters at
+  least, at most eight answers, 30 lookups a minute per person
+  (`channel-mentionable.ts`). Banned members, unpublished names and people
+  blocked either way are never offered. It does show a member that somebody
+  with a published name has joined that channel.
+- **Reactions:** one, «Полезно»: a count and whether it is yours. Who pressed it
+  is stored and exported to that person, shown to nobody, and notifies nobody.
+- **Suggestions:** the directory compares the open farm's crops and region with
+  the channel keys and marks the ones that fit. Computed on each read, not
+  stored; nobody is joined to anything.
 - **Attribution:** «Name, Farm» where the author has PUBLISHED a
   `PersonProfile`; otherwise the farm alone (`toPostView`,
   `src/app-layer/usecases/channels.ts`).

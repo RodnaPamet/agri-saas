@@ -145,7 +145,7 @@ export function pointInRing(
 }
 
 /**
- * The region for a `Location.boundsJson` value, or `null`.
+ * The oblast for a `Location.boundsJson` value, or `null`.
  *
  * **It is the bounding box's CENTRE, not a centroid.** `Location` stores only
  * `[west, south, east, north]`; the polygons live on its `Parcel` rows in
@@ -159,13 +159,18 @@ export function pointInRing(
  * Tolerant of the stored shape being anything at all, because `boundsJson` is
  * `Json?` and nothing in the database constrains it.
  */
-export function agroRegionForBounds(bounds: unknown): AgroRegion | null {
+export function oblastForBounds(bounds: unknown): string | null {
     if (!Array.isArray(bounds) || bounds.length !== 4) return null;
     const [west, south, east, north] = bounds.map((v) => (typeof v === 'number' ? v : NaN));
     if (![west, south, east, north].every((v) => Number.isFinite(v))) return null;
     // A degenerate or inverted box is not a location. Equal edges are fine —
     // a single-point block is legitimate.
     if (east < west || north < south) return null;
-    const code = oblastForPoint((west + east) / 2, (south + north) / 2);
+    return oblastForPoint((west + east) / 2, (south + north) / 2);
+}
+
+/** The agronomic half for a `Location.boundsJson` value — {@link oblastForBounds}, classified. */
+export function agroRegionForBounds(bounds: unknown): AgroRegion | null {
+    const code = oblastForBounds(bounds);
     return code === null ? null : agroRegionForOblast(code);
 }
