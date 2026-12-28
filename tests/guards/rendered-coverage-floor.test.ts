@@ -677,9 +677,6 @@ const RENDERED_TEST_FLOOR = 383;
 const E2E_SPEC_FLOOR = 69;
 const REGISTRY_FLOOR = 5;
 
-/** Max a live count may exceed its floor before the floor must rise. */
-const SLACK = { rendered: 8, e2e: 4, registry: 3 } as const;
-
 /**
  * Every matching file under `rel`, RECURSIVELY.
  *

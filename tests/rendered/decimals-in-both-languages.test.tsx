@@ -6,6 +6,7 @@
 import * as React from 'react';
 import { fireEvent, render } from '@testing-library/react';
 import { setTestLocale, type TestLocale } from '../helpers/bilingual-intl';
+import { restoreViewport, setViewport } from './viewport';
 
 jest.mock('next-intl', () =>
     (require('../helpers/bilingual-intl') as typeof import('../helpers/bilingual-intl')).bilingualIntl(),
@@ -44,7 +45,11 @@ function show(locale: TestLocale, node: React.ReactNode) {
     );
 }
 
-afterEach(() => setTestLocale('en'));
+beforeEach(() => setViewport('desktop'));
+afterEach(() => {
+    restoreViewport();
+    setTestLocale('en');
+});
 
 const LANGUAGES: [TestLocale, (point: string) => string][] = [
     ['en', (s) => s],

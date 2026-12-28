@@ -20,7 +20,7 @@ export interface RegisteredCompanyView {
     name: string;
     /** The register has closed the company's file. */
     closed: boolean;
-    /** The day of the last register file that mentions it. */
+    /** The day of its last entry, or of the register file that held it. */
     asOf: Date;
 }
 

@@ -420,7 +420,7 @@ describe('DmConversationClient', () => {
     });
 
     it('moves the read cursor ONCE per conversation, not once per poll', async () => {
-        const { view, rerender } = mountConversation();
+        const { rerender } = mountConversation();
         await waitFor(() =>
             expect(apiPost).toHaveBeenCalledWith(
                 '/api/social/conversations/c1/read',
@@ -461,7 +461,7 @@ describe('DmConversationClient', () => {
         // nothing asserted it until this case: with `lastReadAt` never moving
         // in the fixture, recomputing gave the same answer and unfreezing the
         // cursor left every other test green.
-        const { view, rerender } = mountConversation({ lastReadAt: null });
+        const { rerender } = mountConversation({ lastReadAt: null });
         expect(screen.getByText('newMessages')).toBeInTheDocument();
 
         // The poll that follows the mark-read: same messages, cursor now PAST

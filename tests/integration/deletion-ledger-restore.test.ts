@@ -87,10 +87,14 @@ const fakeGoogle = (async (input: RequestInfo | URL, init?: RequestInit) => {
     uploads += 1;
     if (down) return new Response('unavailable', { status: 503 });
     const file = path.join(folder, url.searchParams.get('name')!);
-    // As the create-only key would answer: never over an existing object.
-    if (fs.existsSync(file)) return new Response('forbidden', { status: 403 });
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, String(init!.body));
+    try {
+        fs.writeFileSync(file, String(init!.body), { flag: 'wx' });
+    } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+        // As the create-only key would answer: never over an existing object.
+        return new Response('forbidden', { status: 403 });
+    }
     return Response.json({});
 }) as typeof fetch;
 

@@ -12,19 +12,17 @@
  * Each file is parsed as a stream. What stays in memory is one short record per
  * company, and for a company that may not be named its legal form alone.
  */
-import { createReadStream, createWriteStream } from 'node:fs';
-import { readdir, rename, rm, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { StringDecoder } from 'node:string_decoder';
-import { createGunzip, createGzip } from 'node:zlib';
+import { createGunzip } from 'node:zlib';
 
 import { SaxesParser } from 'saxes';
 
-import {
-    companyLine, headerLine, lastLine, mayKeepCompany, NAMEABLE_LEGAL_FORMS, type CompanyRecord,
-} from '../../src/lib/company-register/format';
+import { NAMEABLE_LEGAL_FORMS, type CompanyRecord } from '../../src/lib/company-register/format';
+
+import { dayOf, oneSpace, writeCompanies, type WriteReport } from './write';
 
 interface Deed {
     eik: string;
@@ -59,7 +57,7 @@ async function parse(
                 eik: at.uic,
                 // Copied, because a name cut out of a chunk keeps the whole
                 // chunk of the file in memory.
-                name: Buffer.from((at.companyname ?? '').replace(/\s+/g, ' ')).toString(),
+                name: Buffer.from(oneSpace(at.companyname ?? '')).toString(),
                 legalForm: at.legalform ?? '',
                 status: at.deedstatus ?? '',
             });
@@ -88,27 +86,15 @@ async function parse(
     return { createdAt, id: header.id ?? '' };
 }
 
-/** The Bulgarian day, as YYYY-MM-DD. */
-const dayOf = (at: Date): string => at.toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' });
-
-/** Only what looks like one of the register's codes is repeated: anything else could be a name. */
-const codeOf = (legalForm: string): string =>
-    legalForm === '' ? '(none)' : /^[A-Za-z_]{1,12}$/.test(legalForm) ? legalForm : '(not a code)';
-
-export interface ExtractReport {
+export interface ExtractReport extends WriteReport {
     files: number;
     repeated: number;
     from: string;
     through: string;
-    companies: number;
-    leftOut: number;
-    /** How many of those by the register's code for the legal form, most first. */
-    leftOutByForm: [string, number][];
     /** Files in the folder that are neither `.xml` nor `.xml.gz`. */
     ignored: string[];
     /** More than a week with no file, as [before, after]. */
     gaps: [string, string][];
-    bytes: number;
 }
 
 /**
@@ -169,31 +155,9 @@ export async function extractCompanies(dir: string, out: string): Promise<Extrac
     }
 
     const through = dayOf(files[files.length - 1].at);
-    let kept = 0;
-    const leftOut = new Map<string, number>();
-    function* lines(): Generator<string> {
-        yield `${headerLine({ through, files: files.length })}\n`;
-        for (const company of companies.values()) {
-            if (!mayKeepCompany(company)) {
-                const code = codeOf(company.legalForm);
-                leftOut.set(code, (leftOut.get(code) ?? 0) + 1);
-                continue;
-            }
-            kept += 1;
-            yield `${companyLine(company)}\n`;
-        }
-        yield `${lastLine(kept)}\n`;
-    }
-    const partial = `${out}.partial`;
-    try {
-        await pipeline(Readable.from(lines()), createGzip({ level: 9 }), createWriteStream(partial));
-        await rename(partial, out);
-    } finally {
-        await rm(partial, { force: true });
-    }
     return {
-        files: files.length, repeated, from: dayOf(files[0].at), through, companies: kept,
-        ignored: all.filter((n) => !names.includes(n)),
-        leftOut: companies.size - kept, leftOutByForm: [...leftOut].sort((a, b) => b[1] - a[1]), gaps, bytes: (await stat(out)).size,
+        files: files.length, repeated, from: dayOf(files[0].at), through,
+        ignored: all.filter((n) => !names.includes(n)), gaps,
+        ...await writeCompanies(out, { through, files: files.length }, companies.values()),
     };
 }
