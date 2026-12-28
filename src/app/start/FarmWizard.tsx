@@ -63,6 +63,7 @@ import { SecondFactorOwedNotice } from '@/components/account/SecondFactorOwed';
 import { holdPageFor } from './hold-pages';
 import { remintSession } from '@/lib/auth/remint-session';
 import { proposedHandle, publishFarmProfile } from '@/lib/public-profile/publish-client';
+import { FARM_NAME_MAX } from '@/lib/schemas/farm-limits';
 import { recordUsageEvent, setUsageTelemetryEnabled } from '@/lib/telemetry/usage-client';
 import { TurnstileWidget } from '@/components/auth/TurnstileWidget';
 
@@ -288,7 +289,11 @@ export function FarmWizard({
                     // also keeps `farmName` out of the dependency list
                     // honestly, instead of suppressing the lint rule that
                     // would have demanded it.
-                    const registered: string = data.registryName ?? '';
+                    //
+                    // A registered name too long for a farm's is only shown:
+                    // cut short it would be nobody's.
+                    const full: string = data.registryName ?? '';
+                    const registered = full.length > FARM_NAME_MAX ? '' : full;
                     setFarmName((prev) => (prev.text === '' || prev.fromRegister
                         ? { text: registered, fromRegister: registered !== '' } : prev));
                 } else setVerdict({ state: 'invalid' });
@@ -772,7 +777,7 @@ export function FarmWizard({
                 {step === 'name' && (
                     <>
                         <FormField label={t('farmNameLabel')} explains={t('farmNameHelp')}>
-                            <Input id="w-farm-name" value={farmName} onChange={(e) => setFarmName({ text: e.target.value, fromRegister: false })} />
+                            <Input id="w-farm-name" value={farmName} maxLength={FARM_NAME_MAX} onChange={(e) => setFarmName({ text: e.target.value, fromRegister: false })} />
                         </FormField>
                         {!sendsEik && (
                             <FormField label={t('urnLabel')} description={t('urnHelp')}>

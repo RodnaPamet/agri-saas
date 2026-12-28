@@ -12,6 +12,7 @@
  *     a colliding claim is invisible at creation;
  *   * the slug comes from the RESPONSE, since it carries a uniqueness suffix.
  */
+import { FARM_NAME_MAX } from '@/lib/schemas/farm-limits';
 import { cleanup, render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 const mockPush = jest.fn();
@@ -174,6 +175,21 @@ describe('the ЕИК check travels in a BODY, never a query string', () => {
         back();
         fireEvent.click(screen.getByRole('button', { name: /typeIndividual/ }));
         expect(field().value).toBe('');
+    });
+
+    it('a registered name too long for a farm is shown and not filled in', async () => {
+        const long = `${'Д'.repeat(FARM_NAME_MAX)} ЕООД`;
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        chooseCompany();
+        await nameAfter('831641791', 'КРАТКА ЕООД');
+        back();
+        routes['/api/public/eik-check'] = { ok: true, body: { valid: true, looksLikeEgn: false, registryName: long } };
+        fireEvent.change(screen.getByLabelText('eikLabel'), { target: { value: '999000015' } });
+        expect(await screen.findByText(new RegExp(long))).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'eikYesMine' }));
+        const field = document.getElementById('w-farm-name') as HTMLInputElement;
+        expect(field.value).toBe('');
+        expect(field.maxLength).toBe(FARM_NAME_MAX);
     });
 
     it('keeps what the person wrote even when it is the register’s own words', async () => {

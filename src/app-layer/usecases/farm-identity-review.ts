@@ -25,7 +25,9 @@
  * Since OD21 was built (#3862) the list shows what the register calls the
  * company, when our copy has it, so the reviewer can compare names before
  * looking further. It is a hint: the number is still not shown, still has to be
- * typed, and `verifyFarmClaim` does not read the name.
+ * typed, and `verifyFarmClaim` does not read the name. That name comes from the
+ * claimed number, so searching the register by IT always leads back to the same
+ * number and proves nothing. The search is by the farm's own name.
  *
  * That is stronger than showing them the number, not a workaround for being
  * unable to. A console that displayed the claimed ЕИК would let a reviewer
@@ -316,6 +318,14 @@ export async function verifyFarmClaim(input: VerifyFarmClaimInput): Promise<Veri
             });
             if (count === 0) return;
             promoted = true;
+            // The registered name is tied to the claim's hash, and during a key
+            // change the line above has just moved it.
+            if (currentHash !== claim.eikHash) {
+                await tx.farmClaimRegisterEntry.updateMany({
+                    where: { claimId: claim.id, tenantId: claim.tenantId, eikHash: claim.eikHash },
+                    data: { eikHash: currentHash },
+                });
+            }
 
             // The ONLY write path to `eik` — see #1352 and the removal of
             // `eik` from the free-edit profile list — and, from here on, to

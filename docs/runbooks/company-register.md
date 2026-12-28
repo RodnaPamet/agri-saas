@@ -42,9 +42,18 @@ from the notes of another project that reads the same files
    npx tsx scripts/company-register-extract.ts <folder> companies.ndjson.gz
    ```
 
-   It prints how many companies were written and left out, which files it did not
+   It prints how many companies were written and left out, the number left out for
+   each legal form (the register's codes, no names), which files it did not
    read, and the gaps of more than a week. A gap means files are missing from the
-   folder, or a long holiday. Zero companies, or an error, means the real format differs from the published
+   folder, or a long holiday.
+
+   On the first real file, read the legal forms. `ET`, `SD`, `KD`, `KDA`, `KCHT`,
+   `BFLE` and `FOUND` belong there. Any other large number, such as a code that
+   looks like ООД, `(none)` or `(not a code)`, means a code is spelt differently
+   from the published one: stop and report it. A few under `EOOD` or `OOD` are
+   names with «ЕТ» or a personal number in them, or records with a wrong number.
+
+   Zero companies, or an error, means the real format differs from the published
    one: stop and send the message to whoever maintains the code, not the file.
 3. **Look at it** before it leaves your computer. It must hold companies only:
 

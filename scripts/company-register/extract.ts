@@ -91,6 +91,10 @@ async function parse(
 /** The Bulgarian day, as YYYY-MM-DD. */
 const dayOf = (at: Date): string => at.toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' });
 
+/** Only what looks like one of the register's codes is repeated: anything else could be a name. */
+const codeOf = (legalForm: string): string =>
+    legalForm === '' ? '(none)' : /^[A-Za-z_]{1,12}$/.test(legalForm) ? legalForm : '(not a code)';
+
 export interface ExtractReport {
     files: number;
     repeated: number;
@@ -98,6 +102,8 @@ export interface ExtractReport {
     through: string;
     companies: number;
     leftOut: number;
+    /** How many of those by the register's code for the legal form, most first. */
+    leftOutByForm: [string, number][];
     /** Files in the folder that are neither `.xml` nor `.xml.gz`. */
     ignored: string[];
     /** More than a week with no file, as [before, after]. */
@@ -164,10 +170,15 @@ export async function extractCompanies(dir: string, out: string): Promise<Extrac
 
     const through = dayOf(files[files.length - 1].at);
     let kept = 0;
+    const leftOut = new Map<string, number>();
     function* lines(): Generator<string> {
         yield `${headerLine({ through, files: files.length })}\n`;
         for (const company of companies.values()) {
-            if (!mayKeepCompany(company)) continue;
+            if (!mayKeepCompany(company)) {
+                const code = codeOf(company.legalForm);
+                leftOut.set(code, (leftOut.get(code) ?? 0) + 1);
+                continue;
+            }
             kept += 1;
             yield `${companyLine(company)}\n`;
         }
@@ -183,6 +194,6 @@ export async function extractCompanies(dir: string, out: string): Promise<Extrac
     return {
         files: files.length, repeated, from: dayOf(files[0].at), through, companies: kept,
         ignored: all.filter((n) => !names.includes(n)),
-        leftOut: companies.size - kept, gaps, bytes: (await stat(out)).size,
+        leftOut: companies.size - kept, leftOutByForm: [...leftOut].sort((a, b) => b[1] - a[1]), gaps, bytes: (await stat(out)).size,
     };
 }

@@ -57,11 +57,19 @@ export async function noteRegisteredCompanyOnClaim(
         if (!claim) return;
         // In the farm's own context, because the name is under the farm's key.
         await withTenantDb(tenantId, async (db) => {
+            const kept = await db.farmClaimRegisterEntry.findFirst({
+                where: { tenantId, claimId: claim.id },
+                select: { eikHash: true, name: true, closed: true, asOf: true },
+            });
             if (!company) {
-                await db.farmClaimRegisterEntry.deleteMany({ where: { tenantId, claimId: claim.id } });
+                if (kept) await db.farmClaimRegisterEntry.deleteMany({ where: { tenantId, claimId: claim.id } });
                 return;
             }
             const data = { eikHash: claim.eikHash, ...company };
+            if (
+                kept?.eikHash === data.eikHash && kept.name === data.name
+                && kept.closed === data.closed && kept.asOf.getTime() === data.asOf.getTime()
+            ) return;
             await db.farmClaimRegisterEntry.upsert({
                 where: { claimId: claim.id }, update: data, create: { claimId: claim.id, tenantId, ...data },
             });

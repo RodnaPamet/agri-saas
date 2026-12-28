@@ -74,7 +74,10 @@ const claimOf = async (tenantId: string) =>
 
 describeFn('company names from the register', () => {
     beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'company-import-')); });
-    beforeEach(async () => { await raw.registeredCompany.deleteMany(); });
+    beforeEach(async () => {
+        await raw.registeredCompany.deleteMany();
+        await raw.farmIdentityClaim.deleteMany({ where: { tenantId: { in: farms } } });
+    });
     afterAll(async () => {
         rmSync(dir, { recursive: true, force: true });
         await raw.registeredCompany.deleteMany();
@@ -168,6 +171,56 @@ describeFn('company names from the register', () => {
             expect(JSON.stringify(trail)).not.toContain('ЕДНО');
 
             expect(await verifyFarmClaim({ claimId: claim!.id, reviewedBy: 'user:x', eik: A })).toEqual({ result: 'VERIFIED' });
+        });
+
+        it('leaves no line in the farm’s own audit log, with a name or without one', async () => {
+            const lines = (tenantId: string) =>
+                raw.auditLog.count({ where: { tenantId, entity: 'FarmClaimRegisterEntry' } });
+            const { tenantId, ctx } = await farm(A);
+            await importCompanyRegister(file([company(B, 'ДВЕ')]));
+            await submitFarmEik(ctx, { eik: B });
+            expect((await claimOf(tenantId))?.registeredCompany?.name).toBe('ДВЕ ЕООД');
+            await submitFarmEik(ctx, { eik: C });
+            expect((await claimOf(tenantId))?.registeredCompany).toBeNull();
+            expect(await lines(tenantId)).toBe(0);
+            // The count can see this farm's lines at all.
+            expect(await raw.auditLog.count({ where: { tenantId } })).toBeGreaterThan(0);
+        });
+
+        it('writes nothing when nothing changed', async () => {
+            const next = file([company(A, 'ЕДНО')]);
+            await importCompanyRegister(next);
+            const { tenantId } = await farm(A);
+            const version = () => raw.$queryRaw<{ x: string }[]>`
+                SELECT xmin::text AS x FROM "FarmClaimRegisterEntry" WHERE "tenantId" = ${tenantId}`;
+            const before = await version();
+            expect(before).toHaveLength(1);
+            await importCompanyRegister(next);
+            expect(await version()).toEqual(before);
+        });
+
+        it('a claim confirmed while the lookup key changes keeps its name', async () => {
+            const { LOOKUP_HMAC_KEY: key, LOOKUP_HMAC_KEY_PREVIOUS: previous } = process.env;
+            const set = (name: string, value: string | undefined) => {
+                if (value === undefined) delete process.env[name]; else process.env[name] = value;
+            };
+            try {
+                set('LOOKUP_HMAC_KEY', 'made-up-lookup-key-before-0123456789abcdef'); // pragma: allowlist secret
+                set('LOOKUP_HMAC_KEY_PREVIOUS', undefined);
+                await importCompanyRegister(file([company(A, 'ЕДНО')]));
+                const { tenantId } = await farm(A);
+                const claim = await claimOf(tenantId);
+                set('LOOKUP_HMAC_KEY_PREVIOUS', process.env.LOOKUP_HMAC_KEY);
+                set('LOOKUP_HMAC_KEY', 'made-up-lookup-key-after-0123456789abcdef'); // pragma: allowlist secret
+                const was = await raw.farmIdentityClaim.findUniqueOrThrow({ where: { id: claim!.id } });
+                expect(await verifyFarmClaim({ claimId: claim!.id, reviewedBy: 'user:x', eik: A })).toEqual({ result: 'VERIFIED' });
+                const now = await raw.farmIdentityClaim.findUniqueOrThrow({ where: { id: claim!.id } });
+                expect(now.eikHash).not.toBe(was.eikHash);
+                expect((await claimOf(tenantId))?.registeredCompany?.name).toBe('ЕДНО ЕООД');
+            } finally {
+                set('LOOKUP_HMAC_KEY', key);
+                set('LOOKUP_HMAC_KEY_PREVIOUS', previous);
+            }
         });
 
         it('a corrected number takes its own name, or none', async () => {

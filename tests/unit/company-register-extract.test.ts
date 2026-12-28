@@ -66,11 +66,18 @@ describe('what comes out', () => {
 
         expect(companies()).toEqual({ [A]: ['"ПРИМЕР АГРО" & КО', 'EOOD', 'N', '2026-11-17'] });
         expect(report).toMatchObject({ files: 1, companies: 1, leftOut: 7, from: '2026-11-17', through: '2026-11-17' });
+        expect(Object.fromEntries(report.leftOutByForm)).toEqual({ EOOD: 2, ET: 1, SD: 1, NEW_FORM: 1, '(none)': 1, OOD: 1 });
         const text = gunzipSync(readFileSync(out)).toString('utf8');
         expect(text).not.toContain('ИЗМИСЛЕНОВ');
         // Not even the numbers of those left out.
         for (const eik of [B, C, D, E, F]) expect(text).not.toContain(eik);
         expect(existsSync(`${out}.partial`)).toBe(false);
+    });
+
+    it('counts what it left out by code, and never repeats a name found in the code’s place', async () => {
+        day('2025-01-02T00:05:00+02:00', deed(A, 'ET', PERSON) + deed(B, 'ET', PERSON) + deed(C, PERSON, 'ФИРМА') + deed(D, 'eood', 'ФИРМА'));
+        const { leftOutByForm } = await extractCompanies(dir, out);
+        expect(leftOutByForm).toEqual([['ET', 2], ['(not a code)', 1], ['eood', 1]]);
     });
 
     it('is the latest state, by the header and not by the file’s name', async () => {
