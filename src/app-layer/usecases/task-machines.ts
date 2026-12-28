@@ -30,6 +30,7 @@ import type { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { MachineRepository } from '../repositories/MachineRepository';
 import { OPERATOR_OPEN_STATUSES } from './farm-task';
+import { assertOperatorMayOpenTask } from './task';
 import { logEvent } from '../events/audit';
 import { runInTenantContext } from '@/lib/db-context';
 import { codedBadRequest, codedForbidden, codedNotFound } from '@/lib/errors/types';
@@ -172,6 +173,7 @@ export async function listTaskAssets(
     taskId: string,
 ): Promise<{ assets: TaskAssetView[] }> {
     assertCanRead(ctx);
+    await assertOperatorMayOpenTask(ctx, taskId);
 
     return runInTenantContext(ctx, async (db) => {
         const task = await MachineRepository.findTaskAuth(db, ctx, taskId);

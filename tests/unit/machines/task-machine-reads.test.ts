@@ -205,6 +205,10 @@ describe('readTaskMachine — the tie-break is TOTAL', () => {
 });
 
 describe('listTaskAssets', () => {
+    // Somebody other than a machine operator, whose own rule is held by
+    // tests/integration/operator-sees-own-tasks.test.ts.
+    const ctx = makeRequestContext('READER');
+
     it('always carries the positionSource KEY, null included', async () => {
         MachineRepository.listTaskLocatableAssets.mockResolvedValue([TRACTOR, IMPLEMENT]);
         MachineRepository.liveTrackerAssetIds.mockResolvedValue(new Set(['a-tractor']));
@@ -246,7 +250,7 @@ describe('listTaskAssets', () => {
         expect(MachineRepository.listTaskLocatableAssets).not.toHaveBeenCalled();
     });
 
-    it('does NOT require assignment — any task reader may call it', async () => {
+    it('does NOT require assignment — any reader but a machine operator may call it', async () => {
         // The deliberate difference from the sibling `/machine` read, which
         // refuses exactly this case. Somebody else's task, and CLOSED, and it
         // still answers: the configuration view carries no coordinates, so a

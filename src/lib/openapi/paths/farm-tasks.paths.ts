@@ -80,7 +80,8 @@ const FarmTaskListQuery = z.object({
             param: { name: 'scope', in: 'query' },
             description:
                 '`mine` (default) → tasks assigned to the caller. `all` → every FARM_TASK and ' +
-                'FIELD_OPERATION in the tenant, for the manager queue.',
+                'FIELD_OPERATION in the tenant, for the manager queue. A MECHANISATOR gets only ' +
+                'their own tasks whatever is sent here or in `assigneeUserId`.',
         }),
 });
 
