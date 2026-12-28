@@ -31,6 +31,7 @@
 import type { ReactElement } from 'react';
 
 import { cn } from '@/lib/cn';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 
 import type { ChartSeriesIndex } from './chart-gradient';
 import type { HeatScale } from './use-heat-scale';
@@ -124,10 +125,9 @@ function ChartLegendGradient({
     className,
 }: ChartLegendGradientProps): ReactElement {
     const [min, max] = heatScale.domain;
-    const fmt = (v: number) =>
-        Number.isInteger(v) ? String(v) : v.toFixed(1);
-    const minLabel = `${fmt(min)}${unit ?? ''}`;
-    const maxLabel = `${fmt(max)}${unit ?? ''}`;
+    const { formatDecimal } = useNumberFormat();
+    const minLabel = `${formatDecimal(min, 1)}${unit ?? ''}`;
+    const maxLabel = `${formatDecimal(max, 1)}${unit ?? ''}`;
     const ariaLabel = label
         ? `${label}: ${minLabel} to ${maxLabel}`
         : `Scale: ${minLabel} to ${maxLabel}`;

@@ -5887,7 +5887,8 @@ absent one, which is what the inverted polarity buys.
 
 **The production ROW is a different fact, and it is ON.** Measured on
 `agrent_production` 2026-11-14: `enabled = t`, zero cohorts, since 2026-11-13,
-so channels are live for everyone and 43 channels are seeded. This paragraph
+so channels are live for everyone. 43 channels were seeded that day; the
+catalogue holds 49 since #3858. This paragraph
 read "default-OFF, so for most tenants the surface answers 404" until then, and
 the second half had been false since the owner flipped the row — a sentence
 whose two halves are different claims, one about a schema default and one about

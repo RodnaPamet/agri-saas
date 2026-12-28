@@ -12,6 +12,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as ts from 'typescript';
 import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles } from '../helpers/collect-files';
 
@@ -100,6 +101,86 @@ it('no screen formats a number or a date for nobody in particular', () => {
     const bad = population.filter((f) => formatsForNobody(fs.readFileSync(path.join(ROOT, f), 'utf8')));
     expect(bad.filter((f) => !(f in NOT_SHOWN))).toEqual([]);
     expect(Object.keys(NOT_SHOWN).filter((f) => !bad.includes(f))).toEqual([]);
+});
+
+/**
+ * `n.toFixed(1)` writes a decimal POINT for everybody, and Bulgarian writes a
+ * comma: «Климат» read "2.5 мм" and a chosen file "1.5 MB". `formatFixed` /
+ * `formatDecimal` from `useNumberFormat()`, or `formatBytesIn`, are the way.
+ *
+ * Read from the syntax tree, because what separates text from arithmetic is
+ * where the result goes. Not reported:
+ *   · `toFixed()` / `toFixed(0)`, which write no decimal point;
+ *   · a result parsed straight back, `Number(x.toFixed(4))`: rounding;
+ *   · an SVG `translate(…)` / `scale(…)` string, and a `data-*` attribute.
+ */
+function printsAPoint(source: string, name = 'x.tsx'): string[] {
+    // The name decides the grammar: `<T>(x: T) => …` in a `.ts` file is a JSX tag in a `.tsx` one.
+    const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true);
+    const calls: string[] = [];
+    const notText = (call: ts.Node): boolean => {
+        let node = call.parent;
+        while (ts.isParenthesizedExpression(node)) node = node.parent;
+        if (ts.isCallExpression(node)) return /^(?:Number|parseFloat|Number\.parseFloat)$/.test(node.expression.getText());
+        if (ts.isPrefixUnaryExpression(node)) return node.operator === ts.SyntaxKind.PlusToken;
+        if (ts.isTemplateSpan(node)) return /^(?:translate|scale)\([^)]*$/.test(node.parent.head.text);
+        return ts.isJsxExpression(node) && ts.isJsxAttribute(node.parent) && node.parent.name.getText().startsWith('data-');
+    };
+    const visit = (node: ts.Node): void => {
+        if (
+            ts.isCallExpression(node)
+            && ts.isPropertyAccessExpression(node.expression)
+            && node.expression.name.text === 'toFixed'
+            && node.arguments.length > 0
+            && node.arguments[0].getText() !== '0'
+            && !notText(node)
+        ) {
+            calls.push(node.getText());
+        }
+        ts.forEachChild(node, visit);
+    };
+    visit(file);
+    return calls;
+}
+
+/** A decimal point that is right, by path: the exact calls, and the reason. */
+const POINT_ON_PURPOSE: Record<string, { calls: string[]; why: string }> = {
+    'src/components/locations/FarmMarkers.tsx': {
+        calls: ['point.lat.toFixed(5)', 'point.lon.toFixed(5)'],
+        why: 'Coordinates: written with a point in every language, so they can be pasted into a map.',
+    },
+    'src/components/ui/filter/filter-examples.ts': {
+        calls: ['(n / 10).toFixed(1)', '(Number(raw) / 10).toFixed(1)'],
+        why: 'A worked example for developers. No screen imports it.',
+    },
+    'src/components/ui/StatusBreakdown.tsx': {
+        calls: ['percent.toFixed(1)'],
+        why: 'No screen imports it: the grain pages use `status-breakdown.tsx`.',
+    },
+};
+
+it('no screen prints a decimal point with toFixed', () => {
+    expect(printsAPoint('const s = v.toFixed(digits);')).toEqual(['v.toFixed(digits)']);
+    expect(printsAPoint('const s = `${(b / 1024).toFixed(1)} KB`;')).toEqual(['(b / 1024).toFixed(1)']);
+    expect(printsAPoint('const s = <p title={v?.toFixed(2)}>{v.toFixed(1)}</p>;')).toHaveLength(2);
+    expect(printsAPoint('const s = String(v.toFixed(1));')).toHaveLength(1);
+    expect(printsAPoint('const f = <T>(v: T) => v; const s = v.toFixed(1);', 'x.ts')).toHaveLength(1);
+    expect(printsAPoint('const s = `${pct.toFixed(0)}% ${n.toFixed()}`;')).toEqual([]);
+    expect(printsAPoint('const s = String(Number((dca / 10).toFixed(4))) + (+v.toFixed(2));')).toEqual([]);
+    expect(printsAPoint('const s = `translate(${x.toFixed(2)},${y.toFixed(2)})` + `translate(0,${y.toFixed(2)})`;')).toEqual([]);
+    expect(printsAPoint('const s = <i data-value={v.toFixed(2)} />;')).toEqual([]);
+    expect(printsAPoint('// v.toFixed(1)')).toEqual([]);
+
+    const bad: Record<string, string[]> = {};
+    for (const f of population) {
+        // An API answer is data: the client that reads it writes the number.
+        if (f.startsWith('src/app/api/')) continue;
+        const source = fs.readFileSync(path.join(ROOT, f), 'utf8');
+        const calls = source.includes('toFixed') ? printsAPoint(source, f) : [];
+        if (calls.length > 0) bad[f] = calls;
+    }
+    // Equality both ways: a new call fails, and so does an entry nobody needs.
+    expect(bad).toEqual(Object.fromEntries(Object.entries(POINT_ON_PURPOSE).map(([f, e]) => [f, e.calls])));
 });
 
 it('no stale entries', () => {

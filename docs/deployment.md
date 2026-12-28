@@ -247,7 +247,7 @@ Subcommands:
   on the VM on 2026-12-18 before it was used: `KnowledgeChunk` held 0 rows,
   global or tenant, so every `/knowledge/ask` retrieved nothing.
 - **`channels`** — seeds the GLOBAL channel catalogue (P9.2): 10 crop, 5
-  input and 28 oblast channels. Idempotent on `Channel.key`, and a re-run
+  input, 28 oblast and 6 topic channels. Idempotent on `Channel.key`, and a re-run
   updates NAMES only — `memberCount`, `slowModeSeconds` and `archivedAt` are
   left alone, because the first is maintained by the join path and the other
   two are an operator's decisions. It JOINS NOBODY: channels are suggested

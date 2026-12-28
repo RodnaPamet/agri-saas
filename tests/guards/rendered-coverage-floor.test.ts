@@ -566,7 +566,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // itself, and follows the entry the person saved.
 // 367 → 368 (#3685): `share-to-channel` — nothing is posted before a question
 // that names the channel is answered.
-const RENDERED_TEST_FLOOR = 381;
+// 381 → 382 (#3879): `decimals-in-both-languages` — a decimal comma on «Климат»,
+// the soil card and a file's size.
+const RENDERED_TEST_FLOOR = 382;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
