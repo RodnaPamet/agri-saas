@@ -110,4 +110,4 @@ step 3 says to save it before anything else.
 - **No media capture** (#3758, part 2): photos and voice notes are not in the
   saved copy.
 - **The authority and channel** (step 4) and the **statement-of-reasons
-  question** (step 5) wait on the lawyer (#3678).
+  question** (step 5) wait on the lawyer (#3743).
