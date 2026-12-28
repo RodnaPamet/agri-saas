@@ -146,6 +146,13 @@ describeFn('company names from the register', () => {
         expect(await raw.registeredCompany.count()).toBe(1);
     });
 
+    it('says when the register has closed the company, and from which day the name is', async () => {
+        await importCompanyRegister(file([company(A, 'ЕДНО'), company(B, 'ДВЕ', { status: 'C' })]));
+        expect(await findRegisteredCompany(A)).toEqual({ name: 'ЕДНО ЕООД', closed: false, asOf: new Date('2026-11-17') });
+        expect(await findRegisteredCompany(B)).toMatchObject({ closed: true });
+        expect(await findRegisteredCompany(C)).toBeNull();
+    });
+
     it('while typing: the name, and one answer for every number without one', async () => {
         await importCompanyRegister(file([company(A, 'ЕДНО')]));
         expect(await registryName(A)).toEqual({ valid: true, looksLikeEgn: false, registryName: 'ЕДНО ЕООД' });

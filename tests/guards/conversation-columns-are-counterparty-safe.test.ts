@@ -43,13 +43,10 @@
  * one thoughtfully, for a good reason, without knowing about the arm.
  */
 import { readFileSync } from 'node:fs';
-import path from 'node:path';
 
 import { Prisma } from '@prisma/client';
 
 import { collectSourceFiles } from '../helpers/collect-files';
-
-const REPO_ROOT = path.join(__dirname, '..', '..');
 
 /**
  * Models whose columns a conversation PARTICIPANT can read, derived from the

@@ -473,14 +473,6 @@ export const BulkDeleteEvidenceSchema = z.object({
 // ─── Findings ───
 
 
-// ─── Audits ───
-
-const ChecklistUpdateSchema = z.object({
-    id: z.string().min(1),
-    result: z.string().optional().nullable(),
-    notes: z.string().optional().nullable(),
-}).strip();
-
 
 // ─── Tasks (Unified Work Items) ───
 
