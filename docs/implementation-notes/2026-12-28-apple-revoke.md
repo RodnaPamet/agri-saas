@@ -52,8 +52,8 @@ The body and the field are optional. The answer has one new field for the phone:
 | `appleLink` | What happened | What the phone shows |
 |---|---|---|
 | `ended` | Apple confirmed. | The link is ended. NO manual instructions. |
-| `retrying` | Apple did not answer. The server tries again once a day, five tries in all. | It will be ended in the next days; if Agrent is still in the list after a week, remove it by hand. |
-| `by_hand` | No code, not configured, wrong Apple ID, or Apple refused the code. | Today's manual instructions. |
+| `retrying` | Apple took the code but did not confirm the end of the link. The server tries again once a day, five tries in all. | It will be ended in the next days; if Agrent is still in the list after a week, remove it by hand. |
+| `by_hand` | No code, not configured, wrong Apple ID, or Apple refused the code or could not be reached to check it (there is then no token to try again with). | Today's manual instructions. |
 | `not_connected` | The account has no Apple sign-in. | What is shown today. |
 | anything else, or missing | An older or newer server. | Treat as `by_hand`. |
 
@@ -104,7 +104,11 @@ asked, with 7 seconds for each of two calls. Nothing after the commit can throw.
 encrypted, in `AppleLinkRevocation`, one row a person. The daily
 `account-erasure-sweep` tries again, five tries in all with the first. The row is
 deleted when Apple confirms, after the last try, when the deletion is cancelled
-and at the erasure. It is in the personal-data registry as `ERASE_ONLY`.
+and at the erasure. It is also deleted when the Apple identity moves to the
+person's other account (#3741): the link is that account's way in from then on. A
+later try is made only while the deletion is still asked for, so a row that
+outlived a cancel ends nothing. It is in the personal-data registry as
+`ERASE_ONLY`.
 
 **The code must belong to this account.** The Apple user id in Apple's answer is
 compared with the one connected to the account. Otherwise a code from another
@@ -194,7 +198,10 @@ client.
   and a new sign-in. Apple calls it a stable identifier (TN3159) but does not say
   so for this case. If it changed, a restored person signing in with a shared
   address would still be matched by address; one with a hidden address would
-  not. Check it with the test account before relying on it.
+  not. A web search shows an answer on Apple's developer forum (thread 734836)
+  saying the id and the private address stay the same for one developer account;
+  the page itself could not be opened on 2026-12-28. Check it with the test
+  account before relying on it.
 - **Server-to-server notifications** (`consent-revoked`, `account-deleted`) are
   not handled.
 - The privacy notice says nothing about Apple's link and nothing in it became
