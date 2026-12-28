@@ -175,10 +175,16 @@ describe('DeleteAccountSection', () => {
             expect(signOut).toHaveBeenCalledWith({ callbackUrl: '/api/auth/connect/launch?ticket=t' });
         });
 
-        it('ends at the sign-in page as before when the server has no such step', async () => {
-            await remove({ appleLink: 'by_hand', appleConfirmUrl: null });
+        // They were told Apple would ask. When it cannot, the sign-in page has to
+        // say the link is still theirs to remove.
+        it.each([
+            ['the step could not be made', { appleLink: 'by_hand', appleConfirmUrl: null }, 'by_hand'],
+            ['an answer without it', {}, 'by_hand'],
+            ['Apple was disconnected meanwhile', { appleLink: 'not_connected', appleConfirmUrl: null }, 'not_connected'],
+        ])('ends at the sign-in page, which says what is left: %s', async (_name, answer, apple) => {
+            await remove(answer);
             expect(signOut).toHaveBeenCalledWith({
-                callbackUrl: `/login?deletion=requested&erasesAt=${encodeURIComponent(erasesAt)}`,
+                callbackUrl: `/login?deletion=requested&erasesAt=${encodeURIComponent(erasesAt)}&apple=${apple}`,
             });
         });
 

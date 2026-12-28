@@ -193,18 +193,23 @@ export function DeleteAccountSection({
         // click — and purges what this device cached, like every sign-out.
         let erasesAt: string | null = null;
         let appleConfirmUrl: string | null = null;
+        let appleLink = 'by_hand';
         try {
-            const body = (await res.json()) as { erasesAt?: unknown; appleConfirmUrl?: unknown };
+            const body = (await res.json()) as { erasesAt?: unknown; appleConfirmUrl?: unknown; appleLink?: unknown };
+            if (typeof body.appleLink === 'string') appleLink = body.appleLink;
             appleConfirmUrl = typeof body.appleConfirmUrl === 'string' ? body.appleConfirmUrl : null;
             erasesAt = typeof body.erasesAt === 'string' ? body.erasesAt : null;
         } catch {
             erasesAt = null;
         }
         // Straight on to Apple when it can end the link; Apple's answer comes
-        // back to the same line on `/login`, with how it went.
-        const callbackUrl = appleConfirmUrl ?? (erasesAt
-            ? `/login?deletion=requested&erasesAt=${encodeURIComponent(erasesAt)}`
-            : '/login?deletion=requested');
+        // back to the same line on `/login`, with how it went. Somebody who was
+        // told that Apple would ask, and cannot be sent there, is told there that
+        // the link is theirs to remove.
+        const callbackUrl = appleConfirmUrl
+            ?? '/login?deletion=requested'
+                + (erasesAt ? `&erasesAt=${encodeURIComponent(erasesAt)}` : '')
+                + (appleConfirm ? `&apple=${encodeURIComponent(appleLink)}` : '');
         try {
             await signOutAndPurge({ callbackUrl });
         } catch {
