@@ -108,7 +108,7 @@ const settled = () => waitFor(() => expect(apiGet).toHaveBeenCalled()).then(() =
 
 describe('the price is the one on «Тенденции» and on the dashboard card', () => {
     it.each<[string, ReturnType<typeof series>[], string, string, string]>([
-        ['ZarnoBorsa within the week, before a typed price', [typed(150, '2026-12-28'), mzh(188, '2026-12-23'), port(230, '2026-12-22'), zb(201.5, '2026-12-22')], '201,50', '201.50', 'ЗърноБорса'],
+        ['ZarnoBorsa within the week, before a typed price', [typed(150, '2026-12-28'), mzh(188, '2026-12-23'), port(230, '2026-12-22'), zb(201.5, '2026-12-22')], '201,50', '201,50', 'ЗърноБорса'],
         ['ZarnoBorsa gone quiet: the typed price', [zb(201, '2026-11-18'), typed(195, '2026-12-10'), mzh(188, '2026-12-23')], '195', '195', 'Въведена от екипа на Agrent'],
         ['nothing typed: МЗХ, though the EU figure is newer', [zb(201, '2026-11-18'), ec(218.43, '2026-12-24'), mzh(188, '2026-12-16')], '188', '188', 'МЗХ'],
         ['every feed old: the newest of them', [mzh(180, '2026-11-20'), ec(210, '2026-11-02')], '180', '180', 'МЗХ'],
@@ -147,7 +147,7 @@ describe('the price is the one on «Тенденции» and on the dashboard ca
         const here = await shown();
         expect(here).toHaveTextContent(/1\s310,25 EUR\/1000l/);
         expect(here).not.toHaveTextContent('670');
-        expect(screen.getByText('1310.25 EUR')).toBeInTheDocument();
+        expect(screen.getByText(/^1\s310,25 EUR$/)).toBeInTheDocument();
     });
 });
 
@@ -306,7 +306,7 @@ describe.each(['mobile', 'desktop'] as const)('in the channel itself, on %s', (v
     const open = (key: string) => {
         const prices = apiGet.getMockImplementation()!;
         apiGet.mockImplementation(async (url: string) => {
-            if (url === '/api/social/channels') {
+            if (url === '/api/social/channels?tenantSlug=acme') {
                 return { channels: [{ id: 'c1', key, nameBg: 'Канал', nameEn: 'Channel', joined: false, banned: false, slowModeSeconds: 0, muted: null, unreadCount: null }] };
             }
             if (url === '/api/social/channels/c1') return { posts: [], hasMore: false };
