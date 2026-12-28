@@ -20,7 +20,7 @@ import { parseContentDispositionFilename } from '@/lib/http/content-disposition'
 import { Tooltip } from '@/components/ui/tooltip';
 import { journalSwipeKind } from './swipe-eligibility';
 import { Fab } from '@/components/ui/fab';
-import { createColumns } from '@/components/ui/table';
+import { createColumns, useTableNoun } from '@/components/ui/table';
 import {
     FilterProvider,
     useFilterContext,
@@ -132,6 +132,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
     const buildApiUrl = useTenantApiUrl();
     const prefetchData = usePrefetchTenant();
     const t = useTranslations('journal');
+    const noun = useTableNoun('entries');
     const te = useTranslations('journalEnums');
     const fanfare = useDownloadFanfare();
     const toast = useToast();
@@ -859,7 +860,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                         }
                     />
                 ),
-                resourceName: (p) => (p ? 'entries' : 'entry'),
+                resourceName: noun,
                 'data-testid': 'journal-table',
                 className: 'hover:bg-bg-muted',
             }}

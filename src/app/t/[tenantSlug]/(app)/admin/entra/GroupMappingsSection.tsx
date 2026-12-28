@@ -3,7 +3,7 @@
 /* TODO(swr-migration): fetch-on-mount + setState, matching the parent
  * EntraProviderWizard. Migrate together to useTenantSWR. */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import { Trash } from '@/components/ui/icons/nucleo/trash';
 import { Card } from '@/components/ui/card';
@@ -18,6 +18,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Explained } from '@/components/ui/explained';
 import { Heading } from '@/components/ui/typography';
 import { useToastWithUndo } from '@/components/ui/hooks';
+import { useRoleLabel } from '@/lib/i18n/use-role-label';
 import { ENTRA_MAPPABLE_ROLES } from '@/app-layer/schemas/entra-group-mapping.schemas';
 
 interface GroupMapping {
@@ -28,7 +29,6 @@ interface GroupMapping {
     priority: number;
 }
 
-const ROLE_OPTIONS = ENTRA_MAPPABLE_ROLES.map((r) => ({ value: r, label: r }));
 
 /**
  * EI-2 — manage the tenant's Entra security-group → IC-role mappings. At
@@ -38,6 +38,11 @@ const ROLE_OPTIONS = ENTRA_MAPPABLE_ROLES.map((r) => ({ value: r, label: r }));
  */
 export function GroupMappingsSection({ apiUrl }: { apiUrl: (path: string) => string }) {
     const t = useTranslations('admin.entra');
+    const roleLabel = useRoleLabel();
+    const roleOptions = useMemo(
+        () => ENTRA_MAPPABLE_ROLES.map((r) => ({ value: r, label: roleLabel(r) })),
+        [roleLabel],
+    );
     const [rows, setRows] = useState<GroupMapping[]>([]);
     const [groupId, setGroupId] = useState('');
     const [groupName, setGroupName] = useState('');
@@ -149,7 +154,7 @@ export function GroupMappingsSection({ apiUrl }: { apiUrl: (path: string) => str
                                     </div>
                                 )}
                             </div>
-                            <StatusBadge variant="neutral">{m.role}</StatusBadge>
+                            <StatusBadge variant="neutral">{roleLabel(m.role)}</StatusBadge>
                             <span className="w-20 text-right text-xs text-content-muted">
                                 {t('priorityValue', { value: m.priority })}
                             </span>
@@ -186,8 +191,8 @@ export function GroupMappingsSection({ apiUrl }: { apiUrl: (path: string) => str
                 <FormField label={t('roleLabel')} hint={t('roleHint')}>
                     <Combobox
                         id="entra-mapping-role"
-                        options={ROLE_OPTIONS}
-                        selected={ROLE_OPTIONS.find((o) => o.value === role) ?? ROLE_OPTIONS[0]}
+                        options={roleOptions}
+                        selected={roleOptions.find((o) => o.value === role) ?? roleOptions[0]}
                         setSelected={(opt) => setRole(opt?.value ?? 'READER')}
                         matchTriggerWidth
                     />

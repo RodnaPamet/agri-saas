@@ -14,6 +14,7 @@ import { ConsoleEmailProvider, getEmailProvider, sendEmail } from '@/lib/mailer'
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
 import { escapeHtml } from '@/lib/security/escape-html';
+import { formatDecimal } from '@/lib/number-format';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { type Locale } from '@/lib/i18n/locales';
 import { RECIPIENT_FALLBACK_LOCALE } from './recipient-locale';
@@ -61,7 +62,11 @@ export interface InquiryEmailParams {
      * live `<a>`. Every use below is escaped at the sink — see the HTML block.
      */
     message: string;
-    /** Optional quantity the buyer is after, as a display string. */
+    /**
+     * Optional quantity the buyer is after, as the column's decimal string
+     * ("1250.500"). Formatted below in the recipient's language; the unit is in
+     * the catalogue sentence.
+     */
     quantityTonnes?: string | null;
     /** Absolute link to the seller's inquiries page. */
     inquiriesUrl: string;
@@ -95,7 +100,7 @@ export async function sendInquiryEmail(
 
     const subject = await t('subject', { commodity: commodityName });
     const qtyLine = quantityTonnes
-        ? await t('quantity', { quantity: quantityTonnes })
+        ? await t('quantity', { quantity: formatDecimal(quantityTonnes, locale, 3, quantityTonnes) })
         : '';
     const introLine = await t('intro', { side: sideWord, commodity: commodityName });
     const messageLabel = await t('messageLabel');

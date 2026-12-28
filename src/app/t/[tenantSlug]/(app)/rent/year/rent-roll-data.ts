@@ -1,4 +1,4 @@
-/** The «Рента за година» roll as the API answers it, and how its figures read. */
+/** The «Рента за година» roll as the API answers it. How its figures read is `useRentFormat`. */
 
 export interface OwnerRentRow {
     ownerId: string;
@@ -49,14 +49,4 @@ export interface OwnerRentRollData {
     options: { leases: Array<{ id: string; lessorName: string }>; localities: string[]; landCategories: string[] };
     truncated: boolean;
     leaseCap: number;
-}
-
-export const num = (n: number) => new Intl.NumberFormat('bg-BG', { maximumFractionDigits: 2 }).format(n);
-
-/** EUR and kg side by side, never blended: «1 200 EUR · 450 кг». An empty side is left out. */
-export function moneyAndKg(eur: number, kg: number): string {
-    const parts: string[] = [];
-    if (eur !== 0 || kg === 0) parts.push(`${num(eur)} EUR`);
-    if (kg !== 0) parts.push(`${num(kg)} кг`);
-    return parts.join(' · ');
 }

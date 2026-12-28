@@ -36,6 +36,7 @@ import { useTranslations } from "next-intl";
 import type { Row } from "@tanstack/react-table";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Trash } from "@/components/ui/icons/nucleo";
+import { useNumberFormat } from "@/lib/i18n/use-number-format";
 import type { BatchAction } from "./selection-toolbar";
 
 export interface UseBulkDeleteOptions<T> {
@@ -86,6 +87,10 @@ export function useBulkDelete<T>({
     description,
 }: UseBulkDeleteOptions<T>): UseBulkDeleteResult<T> {
     const t = useTranslations("ui.table");
+    const { formatDecimal } = useNumberFormat();
+    // `verb` stays the canonical English word the union pins; the label is the
+    // viewer's.
+    const verbLabel = t(`bulkVerb.${verb}`);
     const [open, setOpen] = useState(false);
     const [pending, setPending] = useState<string[]>([]);
 
@@ -98,7 +103,7 @@ export function useBulkDelete<T>({
     };
 
     const batchAction: BatchAction<T> = {
-        label: verb,
+        label: verbLabel,
         variant: "danger",
         icon: <Trash className="size-3.5" aria-hidden="true" />,
         onClick: (rows) => triggerByIds(rows.map(extractId)),
@@ -106,17 +111,18 @@ export function useBulkDelete<T>({
 
     const count = pending.length;
     const noun = count === 1 ? entitySingular : entityPlural;
+    const titleKey = count === 1 ? "bulkTitleOne" : "bulkTitleMany";
 
     const dialog = (
         <ConfirmDialog
             showModal={open}
             setShowModal={setOpen}
             tone="danger"
-            title={`${verb} ${count} ${noun}?`}
+            title={t(titleKey, { verb: verbLabel, count: formatDecimal(count, 0), noun })}
             description={
-                description ?? t("bulkDeleteDescription", { noun })
+                description ?? (count === 1 ? t("bulkDeleteDescriptionOne") : t("bulkDeleteDescription", { noun }))
             }
-            confirmLabel={verb}
+            confirmLabel={verbLabel}
             onConfirm={async () => {
                 await onDelete(pending);
             }}

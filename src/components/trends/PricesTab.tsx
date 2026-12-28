@@ -71,6 +71,7 @@ import {
     formatDelta,
     firstInterestedCommodity,
 } from './trends-helpers';
+import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
 import { SeriesProvenance } from './SeriesProvenance';
 import { useSeriesWords } from './use-series-words';
 
@@ -187,6 +188,7 @@ function UnitGroupChart({
 }) {
     const t = useTranslations('trends');
     const words = useSeriesWords();
+    const { formatDecimal } = useNumberFormat();
     const chartSeries = useMemo<Series<Record<string, number>>[]>(
         () =>
             series.map((s) => {
@@ -246,7 +248,7 @@ function UnitGroupChart({
                     data={merged}
                     series={chartSeries}
                 >
-                    <YAxis showGridLines />
+                    <YAxis showGridLines tickFormat={(v) => formatDecimal(v, 2)} />
                     <Areas />
                     <XAxis />
                 </TimeSeriesChart>
@@ -259,6 +261,7 @@ function UnitGroupChart({
 
 export function PricesTab() {
     const t = useTranslations('trends');
+    const locale = useAppLocale();
     // Operator hints name environment variables; only admins should see them.
     const permissions = usePermissions();
     const isAdmin = permissions.admin.manage;
@@ -527,12 +530,13 @@ export function PricesTab() {
                                     ? formatPriceWithCurrency(
                                           headlineLatest.price,
                                           headline.currency,
+                                          locale,
                                       )
                                     : t('tiles.noData')
                             }
                             sub={
                                 headlineDelta != null
-                                    ? formatDelta(headlineDelta)
+                                    ? formatDelta(headlineDelta, locale)
                                     : undefined
                             }
                             tone={
@@ -563,6 +567,7 @@ export function PricesTab() {
                                     ? formatPriceWithCurrency(
                                           latestPoint(tiles.listings)!.price,
                                           tiles.listings.currency,
+                                          locale,
                                       )
                                     : t('tiles.noData')
                             }
@@ -591,12 +596,13 @@ export function PricesTab() {
                                     ? formatPriceWithCurrency(
                                           latestPoint(tiles.reference)!.price,
                                           tiles.reference.currency,
+                                          locale,
                                       )
                                     : t('tiles.noData')
                             }
                             sub={
                                 tiles?.reference && weekOverWeekDelta(tiles.reference) != null
-                                    ? formatDelta(weekOverWeekDelta(tiles.reference)!)
+                                    ? formatDelta(weekOverWeekDelta(tiles.reference)!, locale)
                                     : undefined
                             }
                             tone={

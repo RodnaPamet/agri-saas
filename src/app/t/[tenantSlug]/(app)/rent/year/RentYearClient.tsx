@@ -22,7 +22,7 @@ import { Explained } from '@/components/ui/explained';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { ActionCluster } from '@/components/ui/ActionCluster';
 import { Button } from '@/components/ui/button';
-import { rentTotalSuffix } from '@/lib/agro/rent-units';
+import { useRentFormat } from '@/lib/agro/use-rent-format';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { EmptyState } from '@/components/ui/empty-state';
 import { FormField } from '@/components/ui/form-field';
@@ -36,13 +36,14 @@ import { hasFeature } from '@/lib/entitlements';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { usePermissions, useTenantApiUrl, useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
 import { RentPayoutSheet } from './RentPayoutSheet';
-import { moneyAndKg, num, type OwnerRentRollData, type OwnerRentRow, type RentUnresolvedRow } from './rent-roll-data';
+import type { OwnerRentRollData, OwnerRentRow, RentUnresolvedRow } from './rent-roll-data';
 
 const ALL = '';
 
 export function RentYearClient({ canWrite }: { canWrite: boolean }) {
     const t = useTranslations('ag.rentYear');
     const tr = useTranslations('ag.rent');
+    const { num, moneyAndKg, totalUnit } = useRentFormat();
     const tenantHref = useTenantHref();
     const apiUrl = useTenantApiUrl();
     const { plan } = useTenantContext();
@@ -148,7 +149,7 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
                     meta: { mobileCard: { slot: 'meta', label: t('colDue') } },
                 },
             ]),
-        [t],
+        [t, num, moneyAndKg],
     );
 
     // The same rule as <UpgradeGate>: no plan means nothing is gated.
@@ -172,7 +173,7 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
             case 'PAYMENT_NOT_SHARED':
                 return t('paymentNotShared', {
                     lessor: u.lessorName ?? '',
-                    amount: `${num(u.amount ?? 0)} ${rentTotalSuffix(u.unit)}`.trim(),
+                    amount: `${num(u.amount ?? 0)} ${totalUnit(u.unit)}`.trim(),
                 });
         }
     };
@@ -195,7 +196,7 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
                         </Explained>
                         {roll?.truncated ? (
                             <p className="mt-1 text-sm text-content-warning" id="rent-year-truncated">
-                                {t('truncated', { count: roll.leaseCap })}
+                                {t('truncated', { count: num(roll.leaseCap) })}
                             </p>
                         ) : null}
                     </div>

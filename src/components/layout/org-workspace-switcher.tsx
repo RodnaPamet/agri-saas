@@ -34,6 +34,7 @@
 
 import { useCallback, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { useOrgRoleLabel, useRoleLabel } from '@/lib/i18n/use-role-label';
 import Link from 'next/link';
 import { Check, ChevronsUpDown } from 'lucide-react';
 
@@ -74,6 +75,8 @@ export function OrgWorkspaceSwitcher({
     orgMemberships,
 }: OrgWorkspaceSwitcherProps) {
     const t = useTranslations('switcher');
+    const roleLabel = useRoleLabel();
+    const orgRoleLabel = useOrgRoleLabel();
     const { orgName, orgSlug } = useOrgContext();
     const [open, setOpen] = useState(false);
     const close = useCallback(() => setOpen(false), []);
@@ -120,7 +123,7 @@ export function OrgWorkspaceSwitcher({
                                                 {o.slug}
                                             </span>
                                             <span className="truncate text-[10px] text-content-subtle">
-                                                {t('orgRole', { role: o.role.toLowerCase().replace('org_', '') })}
+                                                {orgRoleLabel(o.role)}
                                             </span>
                                         </span>
                                     </span>
@@ -161,7 +164,7 @@ export function OrgWorkspaceSwitcher({
                                             {m.slug}
                                         </span>
                                         <span className="truncate text-[10px] text-content-subtle">
-                                            {m.role.toLowerCase()}
+                                            {roleLabel(m.role)}
                                         </span>
                                     </span>
                                 </span>

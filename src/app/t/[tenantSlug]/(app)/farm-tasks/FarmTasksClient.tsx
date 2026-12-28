@@ -38,7 +38,7 @@ import { OfflineSyncBar } from '@/components/offline/OfflineSyncBar';
 import { Button } from '@/components/ui/button';
 import { Plus, CircleCheck } from '@/components/ui/icons/nucleo';
 import { Fab } from '@/components/ui/fab';
-import { createColumns, useBulkDelete } from '@/components/ui/table';
+import { createColumns, useBulkDelete, useTableNoun } from '@/components/ui/table';
 import { TableTitleCell } from '@/components/ui/table-title-cell';
 import { EntityListPage } from '@/components/layout/EntityListPage';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -147,6 +147,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
     const canAssign = canWrite && !isSwitchedOff(role, appPermissions, 'tasks.assign');
     const { online, pending, readable, queueGrowing, foreign, durability, submit: enqueueSubmit, flush } = useOfflineSync();
     const t = useTranslations('farmTasks');
+    const noun = useTableNoun('tasks');
     const toast = useToast();
     const te = useTranslations('taskEnums');
     const statusLabel = (s: string) => (te.has(`status.${s}`) ? te(`status.${s}`) : s);
@@ -385,8 +386,8 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
     const bulkStatusOptions: ComboboxOption[] = BULK_STATUS_VALUES.map((v) => ({ value: v, label: statusLabel(v) }));
 
     const bulkDelete = useBulkDelete<FarmTaskRow>({
-        entitySingular: 'task',
-        entityPlural: 'tasks',
+        entitySingular: noun(false),
+        entityPlural: noun(true),
         onDelete: async (ids) => {
             await apiPost(buildUrl('/tasks/bulk/delete'), { taskIds: ids });
             setSelected(new Set());
@@ -541,7 +542,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                     visibleCount={visibleRows.length}
                     totalCount={totalCount}
                     onLoadMore={loadMore}
-                    resourceName="tasks"
+                    resourceName={noun(true)}
                     testId="farm-tasks-load-more"
                 />
             }
@@ -648,7 +649,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                         primaryAction={canCreate ? { label: t('emptyAction'), onClick: openCreate } : undefined}
                     />
                 ),
-                resourceName: (p) => (p ? 'tasks' : 'task'),
+                resourceName: noun,
                 'data-testid': 'farm-tasks-table',
                 className: 'hover:bg-bg-muted',
             }}

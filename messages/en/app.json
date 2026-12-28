@@ -889,7 +889,17 @@
             "confirmRevokeTitleGeneric": "Revoke API key?",
             "confirmRevokeDesc": "Key prefix {prefix}… will stop working immediately. Any integration using it will lose access. This cannot be undone.",
             "newApiKeyButton": "API Key",
-            "unavailableNotice": "API keys cannot currently authenticate requests, so new keys can't be created. Existing keys are listed below and can still be revoked."
+            "unavailableNotice": "API keys cannot currently authenticate requests, so new keys can't be created. Existing keys are listed below and can still be revoked.",
+            "expiry": {
+                "30": "30 days",
+                "90": "90 days",
+                "180": "180 days",
+                "365": "1 year"
+            },
+            "scopeAction": {
+                "read": "read",
+                "write": "write"
+            }
         },
         "billing": {
             "events": {
@@ -2163,6 +2173,7 @@
             "editColumns": "Edit columns",
             "resetToDefaults": "Reset to defaults",
             "bulkDeleteDescription": "This removes the selected {noun} from your workspace. This can’t be undone.",
+            "bulkDeleteDescriptionOne": "This removes the selected item from your workspace. This can’t be undone.",
             "pagination": {
                 "viewing": "Viewing",
                 "of": "of",
@@ -2174,7 +2185,34 @@
                 "nextPage": "Go to next page"
             },
             "emptyResults": "No results.",
-            "emptyItems": "No {resource} found."
+            "emptyItems": "No {resource} found.",
+            "nouns": {
+                "tasks": {
+                    "one": "task",
+                    "many": "tasks"
+                },
+                "links": {
+                    "one": "link",
+                    "many": "links"
+                },
+                "entries": {
+                    "one": "entry",
+                    "many": "entries"
+                },
+                "articles": {
+                    "one": "article",
+                    "many": "articles"
+                }
+            },
+            "bulkVerb": {
+                "Delete": "Delete",
+                "Remove": "Remove",
+                "Revoke": "Revoke",
+                "Archive": "Archive",
+                "Discard": "Discard"
+            },
+            "bulkTitleOne": "{verb} {count} {noun}?",
+            "bulkTitleMany": "{verb} {count} {noun}?"
         },
         "userCombobox": {
             "unassigned": "Unassigned",
@@ -3555,6 +3593,18 @@
             "removeBody": "It will no longer appear in the archive.",
             "saveFailed": "Could not save. Please try again.",
             "otherWeed": "Other"
+        },
+        "rentUnits": {
+            "perDca": {
+                "eur": "€/dca",
+                "leva": "BGN/dca",
+                "kg": "kg/dca"
+            },
+            "total": {
+                "eur": "€",
+                "leva": "BGN",
+                "kg": "kg"
+            }
         }
     },
     "evidenceForm": {
@@ -3824,7 +3874,6 @@
         "switchContext": "Switch context",
         "organizations": "Organizations",
         "workspaces": "Workspaces",
-        "orgRole": "org · {role}",
         "noWorkspaces": "No workspaces in this session.",
         "noOrganizations": "No organizations in this session.",
         "manageWorkspaces": "Manage workspaces",
@@ -5807,12 +5856,13 @@
             },
             "gddTooltipTarget": "Base {temp}°C · {target} GDD to maturity",
             "plannedYield": {
-                "colHeader": "Planned yield (кг/дка)",
-                "fieldLabel": "Planned yield (кг/дка)",
+                "colHeader": "Planned yield (kg/dca)",
+                "fieldLabel": "Planned yield (kg/dca)",
                 "aria": "Set planned yield for succession {num}",
                 "save": "Save",
                 "clear": "Clear"
-            }
+            },
+            "successionDetail": "Succession {num}"
         },
         "detail": {
             "methodDirectSow": "Direct sow",
@@ -6246,6 +6296,10 @@
             "fitHolding": "Back to this holding",
             "stepNextParcel": "Go to the next parcel, north to south",
             "stepPosition": "{name} · {index} of {total}, north to south"
+        },
+        "status": {
+            "ACTIVE": "Active",
+            "ARCHIVED": "Archived"
         }
     },
     "org": {
@@ -6281,7 +6335,9 @@
             "emptyDescReader": "No widgets configured. Contact an org admin.",
             "deleteWidgetAria": "Delete {name} widget",
             "tenantSingular": "tenant",
-            "tenantPlural": "tenants"
+            "tenantPlural": "tenants",
+            "layoutFailed": "The layout was not saved. Try again.",
+            "deleteFailed": "The widget was not deleted. Try again."
         },
         "sections": {
             "emptyTenantsTitle": "No tenants linked",
@@ -6295,7 +6351,12 @@
             "coverageTrendAria": "{name} activity trend",
             "ctaEvidence": "Overdue Evidence",
             "ctaItemsOne": "item across the portfolio",
-            "ctaItemsOther": "items across the portfolio"
+            "ctaItemsOther": "items across the portfolio",
+            "rag": {
+                "GREEN": "Healthy",
+                "AMBER": "At risk",
+                "RED": "Critical"
+            }
         },
         "audit": {
             "actionMemberAdded": "Member added",
@@ -6429,6 +6490,20 @@
             "cancel": "Cancel",
             "creating": "Creating…",
             "createTenant": "Create tenant"
+        },
+        "widgets": {
+            "title": {
+                "overdueEvidence": "Overdue Evidence",
+                "tenants": "Tenants",
+                "healthDistribution": "Tenant Health Distribution",
+                "health": "Tenant Health",
+                "coverage": "Coverage by Tenant",
+                "drillDown": "Drill-down"
+            },
+            "dueWithin7Days": "{count} due within 7 days",
+            "snapshotted": "{count} snapshotted",
+            "active": "Active",
+            "pendingSnapshot": "Pending snapshot"
         }
     },
     "account": {

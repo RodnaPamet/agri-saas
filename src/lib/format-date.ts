@@ -372,6 +372,12 @@ export interface DateRangeLabels {
 /** The en-GB defaults, kept so existing callers need no change. */
 const DEFAULT_RANGE_LABELS: DateRangeLabels = { from: 'From', until: 'Until' };
 
+/** What `useDateFormat().formatDateRange` says for a range open at one end. */
+const RANGE_LABELS: Record<Locale, DateRangeLabels> = {
+    en: DEFAULT_RANGE_LABELS,
+    bg: { from: 'От', until: 'До' },
+};
+
 /**
  * The calendar parts of an instant IN THE DISPLAY ZONE.
  *
@@ -585,7 +591,7 @@ export function createDateFormatters(locale: Locale): DateFormatters {
         formatDateTimeLong: formal(dateTimeLongFmt),
         formatDateLong: formal(dateLongFmt),
         formatDateRange: (from, to, fallback = '—') =>
-            formatDateRangeIn(locale, from, to, { fallback }),
+            formatDateRangeIn(locale, from, to, { fallback, labels: RANGE_LABELS[locale] }),
         formatChatTime: (value, now, fallback = '—') =>
             formatChatTime(value, now, locale, fallback),
         formatQuantity: (value, unit, options, fallback = '—') =>

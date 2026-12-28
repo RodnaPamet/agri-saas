@@ -80,6 +80,18 @@ describe('inquiry email — recipient locale', () => {
         expect(text).not.toContain('Друго стопанство');
     });
 
+    it("writes the quantity the way the recipient reads numbers, with the unit's name", async () => {
+        // The column's decimal arrives as "1250.500", which a Bulgarian reads
+        // as something close to a million and a quarter (#3879).
+        await sendInquiryEmail({ ...base, quantityTonnes: '1250.500', locale: 'bg' });
+        expect(lastSend().text).toContain('Количество, което търсят: 1\u00A0250,5 т');
+        expect(lastSend().html).toContain('1\u00A0250,5 т');
+        expect(lastSend().text).not.toContain('1250.500');
+
+        await sendInquiryEmail({ ...base, quantityTonnes: '1250.500', locale: 'en' });
+        expect(lastSend().text).toContain('Quantity of interest: 1,250.5 t');
+    });
+
     it('falls back to the default locale when none is given', async () => {
         // The prop is optional so the previous call shape stays valid. The
         // product default is bg, which is the point: omitting it must not

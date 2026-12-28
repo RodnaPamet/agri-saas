@@ -24,6 +24,7 @@
  */
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 
 export interface TableLoadMoreFooterProps {
     /** True iff there are more rows to reveal. */
@@ -43,8 +44,8 @@ export interface TableLoadMoreFooterProps {
     error?: string | null;
     /**
      * Entity-noun label, used in both the button copy and the
-     * count line. Defaults to "rows" so anything-goes consumers
-     * still get a sensible default.
+     * count line. Defaults to a generic noun so anything-goes
+     * consumers still get a sensible sentence.
      */
     resourceName?: string;
     /** Stable testid prefix. Defaults to "load-more". */
@@ -58,10 +59,12 @@ export function TableLoadMoreFooter({
     onLoadMore,
     loading = false,
     error = null,
-    resourceName = 'rows',
+    resourceName,
     testId = 'load-more',
 }: TableLoadMoreFooterProps) {
     const t = useTranslations('ui.tableLoadMore');
+    const { formatDecimal } = useNumberFormat();
+    const tTable = useTranslations('ui.table');
     if (!hasMore) return null;
     return (
         <div
@@ -78,7 +81,11 @@ export function TableLoadMoreFooter({
             >
                 {loading
                     ? t('loading')
-                    : t('loadMore', { resourceName, visibleCount, totalCount })}
+                    : t('loadMore', {
+                          resourceName: resourceName ?? tTable('items'),
+                          visibleCount: formatDecimal(visibleCount, 0),
+                          totalCount: formatDecimal(totalCount, 0),
+                      })}
             </Button>
             {error && (
                 <span

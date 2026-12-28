@@ -222,12 +222,14 @@ describe("PR-8 state primitives discipline", () => {
       expect(src).toMatch(/aria-live="polite"/);
     });
 
-    it("default title is `Something went wrong`", () => {
-      expect(src).toMatch(/title\s*=\s*["']Something went wrong["']/);
+    // The words themselves live in `@/lib/i18n/crash-copy` in both languages
+    // (#3879); `tests/rendered/crash-copy.test.tsx` renders them.
+    it("default title comes from the bilingual crash copy", () => {
+      expect(src).toMatch(/title\s*\?\?\s*copy\.heading/);
     });
 
-    it("default retry label is `Try again`", () => {
-      expect(src).toMatch(/retryLabel\s*=\s*["']Try again["']/);
+    it("default retry label comes from the bilingual crash copy", () => {
+      expect(src).toMatch(/retryLabel\s*\?\?\s*copy\.again/);
     });
   });
 

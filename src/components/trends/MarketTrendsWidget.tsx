@@ -21,6 +21,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
+import { useAppLocale } from '@/lib/i18n/use-number-format';
 import { ChevronLeft } from '@/components/ui/icons/nucleo/chevron-left';
 import { ChevronRight } from '@/components/ui/icons/nucleo/chevron-right';
 
@@ -54,6 +55,7 @@ const SWIPE_THRESHOLD_PX = 40;
 
 export function MarketTrendsWidget() {
     const t = useTranslations('trends');
+    const locale = useAppLocale();
     const tenantHref = useTenantHref();
     const words = useSeriesWords();
 
@@ -208,7 +210,7 @@ export function MarketTrendsWidget() {
                     <div className="flex items-center gap-default">
                         <div className="min-w-0">
                             <p className="metric-gradient font-display text-2xl font-semibold tabular-nums">
-                                {formatPriceWithCurrency(headline.price, headline.currency)}
+                                {formatPriceWithCurrency(headline.price, headline.currency, locale)}
                             </p>
                             <p className="text-xs text-content-muted tabular-nums">
                                 {words.unit(headline.unit)}
@@ -217,7 +219,7 @@ export function MarketTrendsWidget() {
                             </p>
                             {headline.delta != null && (
                                 <p className={`text-xs tabular-nums ${deltaTone}`}>
-                                    {formatDelta(headline.delta)}
+                                    {formatDelta(headline.delta, locale)}
                                 </p>
                             )}
                             {data && (

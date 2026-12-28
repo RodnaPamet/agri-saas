@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Heading } from '@/components/ui/typography';
 import { Explained } from '@/components/ui/explained';
 import { Modal } from '@/components/ui/modal';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 
 const MapCanvas = dynamic(() => import('@/components/ui/map/MapCanvas').then((m) => m.MapCanvas), { ssr: false });
@@ -66,7 +67,8 @@ const isBusy = (err: unknown) => (err as { code?: string } | undefined)?.code ==
 export function StreetSlopeCard() {
     const t = useTranslations('ag.streetSlope');
     const locale = useLocale() === 'en' ? 'en' : 'bg';
-    const num = (v: number) => new Intl.NumberFormat(locale === 'bg' ? 'bg-BG' : 'en-GB', { maximumFractionDigits: 1 }).format(v);
+    const { formatDecimal } = useNumberFormat();
+    const num = (v: number) => formatDecimal(v, 1);
     const [draft, setDraft] = useState('');
     const [query, setQuery] = useState<string | null>(null);
     const [osmId, setOsmId] = useState<string | null>(null);

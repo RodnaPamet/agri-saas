@@ -30,6 +30,7 @@ import {
 } from "@tanstack/react-table";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslations } from "next-intl";
+import { useNumberFormat } from "@/lib/i18n/use-number-format";
 import Link from "next/link";
 import {
   CSSProperties,
@@ -747,6 +748,7 @@ export function Table<T>({
   // shared ref cannot let one row's gesture suppress another's.
   const rowActivation = useRef(NO_ROW_ACTIVATION);
   const t = useTranslations("ui.table");
+  const { formatDecimal } = useNumberFormat();
   const selectionEnabled = selectionEnabledProp ?? true;
   const visibleColumns = table.getVisibleLeafColumns();
   const columnsAfterSelect = new Set<string>();
@@ -1438,20 +1440,20 @@ export function Table<T>({
           <div>
             <span className="hidden sm:inline-block">{t("pagination.viewing")}</span>{" "}
             <span className="font-medium">
-              {(
-                (pagination.pageIndex - 1) * pagination.pageSize +
-                1
-              ).toLocaleString()}
+              {formatDecimal((pagination.pageIndex - 1) * pagination.pageSize + 1, 0)}
               -
-              {Math.min(
-                (pagination.pageIndex - 1) * pagination.pageSize +
-                  pagination.pageSize,
-                table.getRowCount(),
-              ).toLocaleString()}
+              {formatDecimal(
+                Math.min(
+                  (pagination.pageIndex - 1) * pagination.pageSize +
+                    pagination.pageSize,
+                  table.getRowCount(),
+                ),
+                0,
+              )}
             </span>{" "}
             {t("pagination.of")}{" "}
             <As href={paginationAllRowsHref ?? "#"} className="font-medium">
-              {table.getRowCount().toLocaleString()}{" "}
+              {formatDecimal(table.getRowCount(), 0)}{" "}
               {resourceName?.(table.getRowCount() !== 1) || t("pagination.items")}
             </As>
           </div>

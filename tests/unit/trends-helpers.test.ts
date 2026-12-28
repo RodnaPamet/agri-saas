@@ -222,11 +222,15 @@ describe('trends-helpers', () => {
 
     describe('formatPriceWithCurrency', () => {
         it('appends the ISO currency', () => {
-            expect(formatPriceWithCurrency(512, 'EUR')).toBe('512 EUR');
-            expect(formatPriceWithCurrency(512.5, 'EUR')).toBe('512.50 EUR');
+            expect(formatPriceWithCurrency(512, 'EUR', 'en')).toBe('512 EUR');
+            expect(formatPriceWithCurrency(512.5, 'EUR', 'en')).toBe('512.50 EUR');
+        });
+        it('follows the reader (#3879)', () => {
+            expect(formatPriceWithCurrency(1512.5, 'EUR', 'en')).toBe('1,512.50 EUR');
+            expect(formatPriceWithCurrency(1512.5, 'EUR', 'bg')).toBe('1\u00A0512,50 EUR');
         });
         it('omits the suffix when currency is empty', () => {
-            expect(formatPriceWithCurrency(512, '')).toBe('512');
+            expect(formatPriceWithCurrency(512, '', 'en')).toBe('512');
         });
     });
 
@@ -271,13 +275,14 @@ describe('trends-helpers', () => {
 
     describe('formatting + emptiness', () => {
         it('formatPrice trims integer vs decimal', () => {
-            expect(formatPrice(200)).toBe('200');
-            expect(formatPrice(212.5)).toBe('212.50');
+            expect(formatPrice(200, 'en')).toBe('200');
+            expect(formatPrice(212.5, 'en')).toBe('212.50');
         });
 
         it('formatDelta carries a sign', () => {
-            expect(formatDelta(12)).toBe('+12.00');
-            expect(formatDelta(-3.2)).toBe('−3.20');
+            expect(formatDelta(12, 'en')).toBe('+12.00');
+            expect(formatDelta(-3.2, 'en')).toBe('−3.20');
+            expect(formatDelta(-3.2, 'bg')).toBe('−3,20');
         });
 
         it('isEmptyPayload is true only when no series has points', () => {

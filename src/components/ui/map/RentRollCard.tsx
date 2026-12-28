@@ -18,7 +18,7 @@ import { usePermissions, useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Heading } from '@/components/ui/typography';
 import { leaseExpiryTier, LEASE_EXPIRY_TONE } from '@/lib/agro/lease-expiry';
-import { rentTotalSuffix } from '@/lib/agro/rent-units';
+import { useRentFormat } from '@/lib/agro/use-rent-format';
 import { UpgradeGate } from '@/components/UpgradeGate';
 
 export interface RentRollData {
@@ -54,8 +54,6 @@ export interface RentRollData {
     }>;
 }
 
-const num = (n: number) => new Intl.NumberFormat('bg-BG', { maximumFractionDigits: 2 }).format(n);
-
 export function RentRollCard({
     locationId,
     data,
@@ -66,6 +64,7 @@ export function RentRollCard({
     hasLeases: boolean;
 }) {
     const t = useTranslations('ag.rentRoll');
+    const { num, totalUnit } = useRentFormat();
     // The first download of the day plays the fanfare (owner, 2026-12-19).
     const fanfare = useDownloadFanfare();
     const buildUrl = useTenantApiUrl();
@@ -125,7 +124,7 @@ export function RentRollCard({
                     <dd className="font-medium tabular-nums">
                         {data.totals.length > 0
                             ? data.totals
-                                  .map((s) => `${num(s.total)} ${rentTotalSuffix(s.unit)}`.trim())
+                                  .map((s) => `${num(s.total)} ${totalUnit(s.unit)}`.trim())
                                   .join(' · ')
                             : '—'}
                     </dd>
@@ -135,7 +134,7 @@ export function RentRollCard({
                     <dd className="font-medium tabular-nums">
                         {data.totals.length > 0
                             ? data.totals
-                                  .map((s) => `${num(s.outstanding)} ${rentTotalSuffix(s.unit)}`.trim())
+                                  .map((s) => `${num(s.outstanding)} ${totalUnit(s.unit)}`.trim())
                                   .join(' · ')
                             : '—'}
                     </dd>
@@ -149,7 +148,7 @@ export function RentRollCard({
                             <li key={`${l.lessorName}-${l.lessorEik ?? ''}-${l.rentUnit ?? ''}-${o.unit}`}>
                                 {t('paidOther', {
                                     lessor: l.lessorName,
-                                    amount: `${num(o.amount)} ${rentTotalSuffix(o.unit)}`,
+                                    amount: `${num(o.amount)} ${totalUnit(o.unit)}`,
                                 })}
                             </li>
                         )),

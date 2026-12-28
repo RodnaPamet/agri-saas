@@ -18,6 +18,7 @@ import { Modal } from '@/components/ui/modal';
 import { Heading } from '@/components/ui/typography';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { Plus } from '@/components/ui/icons/nucleo';
+import { useRentFormat } from '@/lib/agro/use-rent-format';
 import { apiDelete } from '@/lib/api-client';
 import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { startRecordId, startText, type FormStartValues } from '@/lib/assistant/form-start';
@@ -57,6 +58,7 @@ export function PropertiesSection({
     onChanged: () => void;
 }) {
     const t = useTranslations('ag.landOwners');
+    const { area } = useRentFormat();
     const apiUrl = useTenantApiUrl();
     const triggerUndoToast = useToastWithUndo();
     const [adding, setAdding] = useState(false);
@@ -110,7 +112,7 @@ export function PropertiesSection({
                                 <span className="font-medium tabular-nums">{p.cadastralId}</span>
                                 {p.locality ? <span className="text-content-muted"> · {p.locality}</span> : null}
                                 {p.areaDca != null ? (
-                                    <span className="text-content-muted tabular-nums"> · {t('areaValue', { area: p.areaDca })}</span>
+                                    <span className="text-content-muted tabular-nums"> · {t('areaValue', { area: area(p.areaDca) })}</span>
                                 ) : null}
                             </span>
                             {canWrite ? (

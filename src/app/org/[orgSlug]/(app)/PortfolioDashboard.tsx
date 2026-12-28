@@ -42,7 +42,7 @@ import type {
     OrgDashboardWidgetDto,
 } from '@/app-layer/schemas/org-dashboard-widget.schemas';
 
-import { DispatchedWidget, type PortfolioData } from './widget-dispatcher';
+import { DispatchedWidget, useWidgetText, type PortfolioData } from './widget-dispatcher';
 // PR-3 — org dashboard now uses the same `<DashboardLayout>` shell
 // the tenant dashboard sits inside. The shell carries the
 // canonical PageHeader (title + description + meta + actions
@@ -114,6 +114,7 @@ export function PortfolioDashboard({
     canEdit,
 }: PortfolioDashboardProps) {
     const t = useTranslations('org.portfolio');
+    const text = useWidgetText();
     const [widgets, setWidgets] = useState<OrgDashboardWidgetDto[]>(
         () => [...initialWidgets],
     );
@@ -145,15 +146,11 @@ export function PortfolioDashboard({
                     const byId = new Map(updates.map((u) => [u.id, u]));
                     return prev.map((w) => byId.get(w.id) ?? w);
                 });
-            } catch (e) {
-                setError(
-                    e instanceof Error
-                        ? `Failed to save layout (${e.message})`
-                        : 'Failed to save layout',
-                );
+            } catch {
+                setError(t('layoutFailed'));
             }
         },
-        [data.orgSlug],
+        [data.orgSlug, t],
     );
 
     const handleCreate = useCallback(
@@ -173,17 +170,13 @@ export function PortfolioDashboard({
             try {
                 await deleteWidget(data.orgSlug, id);
                 setWidgets((prev) => prev.filter((w) => w.id !== id));
-            } catch (e) {
-                setError(
-                    e instanceof Error
-                        ? `Failed to delete widget (${e.message})`
-                        : 'Failed to delete widget',
-                );
+            } catch {
+                setError(t('deleteFailed'));
             } finally {
                 setBusy(false);
             }
         },
-        [data.orgSlug, busy],
+        [data.orgSlug, busy, t],
     );
 
     // PR-3 — DashboardLayout PageHeader description preserves the
@@ -315,7 +308,7 @@ export function PortfolioDashboard({
                                         }}
                                         disabled={busy}
                                         aria-label={t('deleteWidgetAria', {
-                                            name: w.title ?? w.chartType,
+                                            name: text.title(w) ?? w.chartType,
                                         })}
                                         data-testid={`dashboard-delete-widget-${w.id}`}
                                         className="text-content-subtle hover:text-content-error transition-colors p-1 rounded"

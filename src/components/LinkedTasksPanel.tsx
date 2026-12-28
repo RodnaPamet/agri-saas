@@ -13,7 +13,7 @@ import {
     StatusBadge,
     type StatusBadgeVariant,
 } from '@/components/ui/status-badge';
-import { DataTable, createColumns } from '@/components/ui/table';
+import { DataTable, createColumns, useTableNoun } from '@/components/ui/table';
 import { TableTitleCell } from '@/components/ui/table-title-cell';
 import { TimestampTooltip } from '@/components/ui/timestamp-tooltip';
 // The canonical task-create modal (the SAME one the Tasks page "+ Task"
@@ -73,6 +73,7 @@ export default function LinkedTasksPanel({
 }: LinkedTasksPanelProps) {
     const router = useRouter();
     const te = useTranslations('taskEnums');
+    const noun = useTableNoun('tasks');
     const statusLabel = (s: string) => (te.has(`status.${s}`) ? te(`status.${s}`) : s);
     const typeLabel = (ty: string) => (te.has(`type.${ty}`) ? te(`type.${ty}`) : ty);
     const severityLabel = (s: string) => (te.has(`severity.${s}`) ? te(`severity.${s}`) : s);
@@ -235,7 +236,7 @@ export default function LinkedTasksPanel({
                 onRowClick={(row) =>
                     router.push(tenantHref(`/farm-tasks/${row.original.id}`))
                 }
-                resourceName={(plural) => (plural ? 'tasks' : 'task')}
+                resourceName={noun}
                 emptyState={te('ui.noLinkedTasks')}
                 data-testid="linked-tasks-table"
             />

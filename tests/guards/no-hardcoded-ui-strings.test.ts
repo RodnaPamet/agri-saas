@@ -266,7 +266,10 @@ const CURRENT_BASELINE = 11;
 // types took their option names from the catalogues.
 //
 // 235 → 215: the first-login tour took its texts from the catalogues.
-const CONFIG_PROP_BASELINE = 215;
+//
+// 215 → 198 (#3879): the API-key scopes and expiries and the security
+// policies lost their English literals. Read from the scan with the floor at 0.
+const CONFIG_PROP_BASELINE = 198;
 
 /**
  * A string counts as user-facing copy if — after stripping HTML entities — it

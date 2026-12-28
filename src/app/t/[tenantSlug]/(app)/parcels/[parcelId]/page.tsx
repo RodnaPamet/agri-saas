@@ -37,6 +37,7 @@ import { cropLabel, localizedCropOptions } from '@/lib/agriculture/crop-options'
 import { weedLabel, localizedWeedOptions } from '@/lib/agriculture/weed-options';
 import { MetaStrip } from '@/components/ui/meta-strip';
 import type { SoilAnalysis } from '@/lib/agriculture/soil-analysis';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useDailyStart } from '@/lib/hooks/use-form-start';
 import { AddCropSeasonModal } from './AddCropSeasonModal';
 import { AddWeedObservationModal } from './AddWeedObservationModal';
@@ -83,11 +84,6 @@ interface ParcelHistory {
     soilAnalysesCursor: string | null;
 }
 
-/** Dates arrive as ISO strings; render the day only — no time is meaningful here. */
-function day(value: string | null): string {
-    return value ? value.slice(0, 10) : '—';
-}
-
 /**
  * The three sections page INDEPENDENTLY, each from its own cursor.
  *
@@ -108,6 +104,8 @@ export default function ParcelHistoryPage() {
     const params = useParams<{ parcelId: string }>();
     const parcelId = params.parcelId;
     const t = useTranslations('ag.parcelHistory');
+    // The day only: no time is meaningful here. Nothing recorded reads «—».
+    const { formatDate } = useDateFormat();
     const tCrops = useTranslations('crops');
     const tWeeds = useTranslations('weeds');
     const buildUrl = useTenantApiUrl();
@@ -254,8 +252,8 @@ export default function ParcelHistoryPage() {
                                     <span className="font-semibold tabular-nums">{s.year}</span>
                                     <span>{cropLabel(tCrops, s.cropType)}</span>
                                     <span className="text-xs text-content-muted">
-                                        {t('colSown')}: {day(s.sownAt)} · {t('colHarvested')}:{' '}
-                                        {day(s.harvestedAt)}
+                                        {t('colSown')}: {formatDate(s.sownAt)} · {t('colHarvested')}:{' '}
+                                        {formatDate(s.harvestedAt)}
                                     </span>
                                     <Button
                                         variant="ghost"
@@ -284,7 +282,7 @@ export default function ParcelHistoryPage() {
                                     key={o.id}
                                     className="flex flex-wrap items-baseline gap-default rounded-md border border-border-subtle px-3 py-2"
                                 >
-                                    <span className="tabular-nums">{day(o.completedAt)}</span>
+                                    <span className="tabular-nums">{formatDate(o.completedAt)}</span>
                                     <span>{o.title}</span>
                                     <span className="text-xs text-content-muted">
                                         {o.productName} · {o.doseValue} {o.doseUnit}
@@ -322,7 +320,7 @@ export default function ParcelHistoryPage() {
                                     key={w.id}
                                     className="flex flex-wrap items-baseline gap-default rounded-md border border-border-subtle px-3 py-2"
                                 >
-                                    <span className="tabular-nums">{day(w.observedAt)}</span>
+                                    <span className="tabular-nums">{formatDate(w.observedAt)}</span>
                                     <span className="text-sm">
                                         {/*
                                           * Catalogue keys resolve to Bulgarian common names;

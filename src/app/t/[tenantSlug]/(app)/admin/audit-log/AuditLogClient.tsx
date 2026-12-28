@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Client component receiving server-rendered domain data; tanstack column callbacks carry implicit-any on `row` / `getValue` and the per-cell narrowing requires importing CellContext generics from tanstack — outside the scope of this layout move. */
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useMemo } from 'react';
-import { DataTable, createColumns } from '@/components/ui/table';
+import { DataTable, createColumns, useTableNoun } from '@/components/ui/table';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { StatusBadge } from '@/components/ui/status-badge';
 
@@ -25,6 +25,7 @@ interface AuditLogClientProps {
  */
 export function AuditLogClient({ auditLog, translations: t }: AuditLogClientProps) {
     const { formatDateTime } = useDateFormat();
+    const noun = useTableNoun('entries');
     const logColumns = useMemo(() => createColumns<any>([
         {
             id: 'time',
@@ -69,7 +70,7 @@ export function AuditLogClient({ auditLog, translations: t }: AuditLogClientProp
                 columns={logColumns}
                 getRowId={(e: any) => e.id}
                 emptyState={t.noEntries}
-                resourceName={(p) => (p ? 'log entries' : 'log entry')}
+                resourceName={noun}
                 data-testid="audit-log-table"
             />
         </ListPageShell.Body>

@@ -23,6 +23,7 @@
 import { cn } from "./table-utils";
 import { Button } from "../button";
 import { useTranslations } from "next-intl";
+import { useNumberFormat } from "@/lib/i18n/use-number-format";
 import Link from "next/link";
 import {
   getPageRange,
@@ -67,6 +68,7 @@ export function PaginationControls({
   className,
 }: PaginationControlsProps) {
   const t = useTranslations("ui.table.pagination");
+  const { formatDecimal } = useNumberFormat();
   const meta: PaginationMeta = { page, pageSize, totalCount };
   const state = getPaginationState(meta);
 
@@ -100,14 +102,14 @@ export function PaginationControls({
       <div>
         <span className="hidden sm:inline-block">{t("viewing")}</span>{" "}
         <span className="font-medium">
-          {range.from.toLocaleString()}–{range.to.toLocaleString()}
+          {formatDecimal(range.from, 0)}–{formatDecimal(range.to, 0)}
         </span>{" "}
         {t("of")}{" "}
         <As
           href={allRowsHref ?? "#"}
           className={cn("font-medium", allRowsHref && "hover:underline")}
         >
-          {range.total.toLocaleString()}{" "}
+          {formatDecimal(range.total, 0)}{" "}
           {resourceName?.(range.total !== 1) ?? t("items")}
         </As>
       </div>

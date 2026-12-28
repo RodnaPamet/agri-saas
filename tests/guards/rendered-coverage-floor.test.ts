@@ -558,7 +558,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // 366 → 367 (#3863): `moderation-unexplained-decisions` — a decision nobody was
 // told about is listed, and reaches the form that explains it.
 // 367 → 368: `listing-prices-strip` — no strip on «Табло» without an offer.
-const RENDERED_TEST_FLOOR = 374;
+// 366 → 368 (#3879): `labels-and-counts-in-both-languages` and `crash-copy` —
+// what a screen counts and names, and an error page with no message provider.
+const RENDERED_TEST_FLOOR = 376;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

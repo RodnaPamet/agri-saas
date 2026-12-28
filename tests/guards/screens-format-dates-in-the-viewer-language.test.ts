@@ -69,6 +69,39 @@ it('no screen spells the months itself', () => {
     expect(population.filter((f) => spellsEnglishMonths(fs.readFileSync(path.join(ROOT, f), 'utf8')))).toEqual([]);
 });
 
+/**
+ * A number formatted by the runtime, or by one language for everybody (#3879).
+ *
+ * `n.toLocaleString()` with no argument groups the way the SERVER or the
+ * browser is set, not the way the farmer chose, and a hard-coded tag is right
+ * for half the readers: rent showed "1 234,5" in English. `useNumberFormat()`
+ * is the way.
+ */
+function formatsForNobody(source: string): boolean {
+    const code = blankNonCode(source, { strings: false });
+    return /(?:\.toLocale(?:Date|Time)?String|Intl\.(?:NumberFormat|DateTimeFormat))\(\s*(?:\)|undefined\b|\[\s*\])/.test(code)
+        || /(?:Intl\.(?:NumberFormat|DateTimeFormat)|\.toLocale(?:Date|Time)?String)\(\s*['"`](?:bg|en)(?:-[A-Z]{2})?['"`]/.test(code);
+}
+
+/** Not text for a reader. By path, with the reason. */
+const NOT_SHOWN: Record<string, string> = {
+    'src/app/t/[tenantSlug]/(app)/journal/epord/EpordClient.tsx':
+        'ЕПОРД takes one date format in its own form; the parts are read out of a fixed locale and reassembled.',
+};
+
+it('no screen formats a number or a date for nobody in particular', () => {
+    expect(formatsForNobody('const s = total.toLocaleString();')).toBe(true);
+    expect(formatsForNobody('n.toLocaleString(undefined, { maximumFractionDigits: 2 })')).toBe(true);
+    expect(formatsForNobody('new Intl.NumberFormat().format(n)')).toBe(true);
+    expect(formatsForNobody("new Intl.NumberFormat('bg-BG', { maximumFractionDigits: 2 }).format(n)")).toBe(true);
+    expect(formatsForNobody("d.toLocaleDateString('en-GB')")).toBe(true);
+    expect(formatsForNobody('new Intl.NumberFormat(locale).format(n)')).toBe(false);
+    expect(formatsForNobody('// total.toLocaleString()')).toBe(false);
+    const bad = population.filter((f) => formatsForNobody(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    expect(bad.filter((f) => !(f in NOT_SHOWN))).toEqual([]);
+    expect(Object.keys(NOT_SHOWN).filter((f) => !bad.includes(f))).toEqual([]);
+});
+
 it('no stale entries', () => {
     expect(Object.keys(FIXED_ON_PURPOSE).filter((f) => !found.includes(f))).toEqual([]);
 });

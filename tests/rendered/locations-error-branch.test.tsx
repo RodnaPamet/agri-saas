@@ -22,7 +22,8 @@ import { render, screen } from '@testing-library/react';
 // provides it; a per-suite factory replaces that wholesale, so each one
 // has to carry it too.
 jest.mock('next-intl', () => ({
-    useTranslations: () => (key: string) => key,
+    // `has` too: the status cell asks before it translates.
+    useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
     useLocale: () => 'en',
 }));
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), prefetch: jest.fn() }) }));

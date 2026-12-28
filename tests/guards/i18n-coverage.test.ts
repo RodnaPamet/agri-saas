@@ -154,7 +154,7 @@ describe('i18n coverage ratchet', () => {
 
     test('baseline only shrinks — count never exceeds the recorded ceiling', () => {
         // The ceiling is lowered as migration PRs land. It must never grow.
-        const CEILING = 300;
+        const CEILING = 0;
         expect(baseline.length).toBeLessThanOrEqual(CEILING);
     });
 

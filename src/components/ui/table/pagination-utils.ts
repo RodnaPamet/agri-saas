@@ -122,15 +122,3 @@ export function clampPage(page: number, pageCount: number): number {
   if (pageCount <= 0) return 1;
   return Math.max(1, Math.min(page, pageCount));
 }
-
-/**
- * Format the "Viewing X–Y of Z items" string.
- */
-export function formatPageRange(
-  range: PaginationRange,
-  resourceName?: (plural: boolean) => string,
-): string {
-  if (range.total <= 0) return "";
-  const label = resourceName?.(range.total !== 1) ?? "items";
-  return `${range.from.toLocaleString()}–${range.to.toLocaleString()} of ${range.total.toLocaleString()} ${label}`;
-}

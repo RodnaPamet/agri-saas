@@ -13,6 +13,7 @@ export * from "./table-empty-state";
 export * from "./table-utils";
 export * from "./types";
 export * from "./use-list-pagination";
+export * from "./use-table-noun";
 export * from "./use-table-pagination";
 export {
     VirtualTable,

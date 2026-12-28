@@ -13,6 +13,8 @@ import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { RENT_UNIT_EUR } from '@/lib/agro/rent-units';
+import { useRentFormat } from '@/lib/agro/use-rent-format';
 import { apiPut } from '@/lib/api-client';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
@@ -40,6 +42,7 @@ type Picked = Map<string, string>;
 export function LeaseParcelsModal({ lease, onSaved, onClose }: { lease: LeaseParcelsTarget; onSaved: () => void; onClose: () => void }) {
     const t = useTranslations('ag.leaseParcels');
     const tl = useTranslations('ag.landOwners');
+    const rent = useRentFormat();
     const apiUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
     const registerQ = useTenantSWR<{ properties: RegisterParcel[] }>('/arenda/properties');
@@ -59,7 +62,7 @@ export function LeaseParcelsModal({ lease, onSaved, onClose }: { lease: LeasePar
     const picked = edits ?? seeded;
 
     const parcels = registerQ.data?.properties ?? [];
-    const unit = lease.rentUnit ?? '€/дка';
+    const unit = rent.unit(lease.rentUnit ?? RENT_UNIT_EUR);
 
     const toggle = (id: string, on: boolean) => {
         const next = new Map(picked ?? []);
@@ -128,7 +131,7 @@ export function LeaseParcelsModal({ lease, onSaved, onClose }: { lease: LeasePar
                                             <span className="tabular-nums">
                                                 {p.cadastralId}
                                                 {p.locality ? ` · ${p.locality}` : ''}
-                                                {p.areaDca != null ? ` · ${tl('areaValue', { area: p.areaDca })}` : ''}
+                                                {p.areaDca != null ? ` · ${tl('areaValue', { area: rent.area(p.areaDca) })}` : ''}
                                             </span>
                                         </label>
                                         {on ? (

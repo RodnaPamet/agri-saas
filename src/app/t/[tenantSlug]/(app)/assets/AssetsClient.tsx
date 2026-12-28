@@ -1,6 +1,6 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useState, useMemo, useEffect } from 'react';
+import { useCallback, useState, useMemo, useEffect } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -84,6 +84,12 @@ function AssetsPageInner({ initialAssets, initialFilters, tenantSlug, permission
     // Inline strings not passed via the server `translations` prop use a
     // client-side `useTranslations('assets')` binding (`tm`).
     const tm = useTranslations('assets');
+    // The option's name from the form that sets it; an unknown one as stored.
+    const enumLabel = useCallback(
+        (kind: 'type' | 'status', value: string): string =>
+            tm.has(`${kind}${value}`) ? tm(`${kind}${value}`) : value.replace(/_/g, ' '),
+        [tm],
+    );
     const tGroups = useTranslations('common.filterGroups');
     // B2 — in-page Trash toggle (ADMIN-only; no navbar entry).
     const [showDeleted, setShowDeleted] = useState(false);
@@ -371,7 +377,7 @@ function AssetsPageInner({ initialAssets, initialFilters, tenantSlug, permission
         {
             accessorKey: 'type',
             header: t.type,
-            cell: ({ getValue }: any) => <StatusBadge variant="info" size="sm">{String(getValue()).replace(/_/g, ' ')}</StatusBadge>,
+            cell: ({ getValue }: any) => <StatusBadge variant="info" size="sm">{enumLabel('type', String(getValue()))}</StatusBadge>,
             meta: { mobileCard: { slot: 'status', label: t.type } },
         },
         {
@@ -395,7 +401,7 @@ function AssetsPageInner({ initialAssets, initialFilters, tenantSlug, permission
             accessorFn: (a) => a.status || 'ACTIVE',
             cell: ({ getValue }) => {
                 const s = String(getValue());
-                return <StatusBadge variant={ASSET_STATUS_TONE[s] ?? 'neutral'} size="sm">{s.replace(/_/g, ' ')}</StatusBadge>;
+                return <StatusBadge variant={ASSET_STATUS_TONE[s] ?? 'neutral'} size="sm">{enumLabel('status', s)}</StatusBadge>;
             },
             meta: { mobileCard: { slot: 'status', label: tm('status') } },
         },
@@ -420,7 +426,7 @@ function AssetsPageInner({ initialAssets, initialFilters, tenantSlug, permission
                 );
             },
         },
-    ]), [t, tm]);
+    ]), [t, tm, enumLabel]);
 
     // B2 — swap the whole surface into the Trash view. Placed after all
     // hooks so hook order stays stable.

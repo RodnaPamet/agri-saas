@@ -23,6 +23,7 @@ import { Sheet } from '@/components/ui/sheet';
 import { ToggleGroup } from '@/components/ui/toggle-group';
 import { Heading } from '@/components/ui/typography';
 import { RENT_UNIT_EUR } from '@/lib/agro/rent-units';
+import { useRentFormat } from '@/lib/agro/use-rent-format';
 import { apiDelete, apiPost } from '@/lib/api-client';
 import { money } from '@/lib/arenda/rent-season';
 import { farmToday } from '@/lib/calendar-day-key';
@@ -30,7 +31,7 @@ import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { usePermissions, useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { refusalMessage } from '@/lib/errors/refusal-message';
-import { moneyAndKg, num, type OwnerRentRollData, type OwnerRentRow } from './rent-roll-data';
+import type { OwnerRentRollData, OwnerRentRow } from './rent-roll-data';
 
 export interface RentPayoutRow {
     id: string;
@@ -102,6 +103,7 @@ export function RentPayoutSheet({
     onChanged: () => void;
 }) {
     const t = useTranslations('ag.rentYear');
+    const { num, moneyAndKg } = useRentFormat();
     const apiUrl = useTenantApiUrl();
     const canExport = usePermissions().reports.export;
     const { formatDate } = useDateFormat();
@@ -240,6 +242,7 @@ function Figures({
     onOpenPerson: (person: { ownerId: string; fullName: string }) => void;
 }) {
     const t = useTranslations('ag.rentYear');
+    const { num, moneyAndKg, totalUnit } = useRentFormat();
     return (
         <>
             <dl className="grid grid-cols-3 gap-default text-sm" id="rent-payout-figures">
@@ -274,7 +277,7 @@ function Figures({
                                     {l.cadastralId}
                                     <span className="text-content-muted"> · {t('lineShare', { share: `${l.numerator}/${l.denominator}`, area: num(l.areaDca) })}</span>
                                 </span>
-                                <span className="tabular-nums">{num(l.rent)} {l.unit === RENT_UNIT_EUR ? 'EUR' : 'кг'}</span>
+                                <span className="tabular-nums">{num(l.rent)} {l.unit === RENT_UNIT_EUR ? 'EUR' : totalUnit(l.unit)}</span>
                             </li>
                         ))}
                     </ul>
@@ -300,6 +303,7 @@ function PayoutForm({
     onRecorded: () => void;
 }) {
     const t = useTranslations('ag.rentYear');
+    const { num, moneyAndKg } = useRentFormat();
     const apiUrl = useTenantApiUrl();
     // null until typed in: the field then offers what is due, and follows it.
     // Emptied after a save, not back to null: until the season is read again

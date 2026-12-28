@@ -155,6 +155,13 @@ describe('formatDateRange compares in the DISPLAY zone, not UTC', () => {
         expect(formatDateRange(null, '2026-04-16T08:00Z', { labels })).toMatch(/^До /);
     });
 
+    it('the bound helper says them in its own language', () => {
+        const day = '2026-04-16T08:00Z';
+        expect(createDateFormatters('bg').formatDateRange(day, null)).toMatch(/^От 16/);
+        expect(createDateFormatters('bg').formatDateRange(null, day)).toMatch(/^До 16/);
+        expect(createDateFormatters('en').formatDateRange(day, null)).toMatch(/^From 16/);
+    });
+
     it('keeps the old string-fallback call shape working', () => {
         // 142 call sites exist; the signature had to stay backwards
         // compatible or this change would have been a rewrite of all of them.

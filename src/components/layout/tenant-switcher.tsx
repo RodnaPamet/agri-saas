@@ -45,6 +45,7 @@
 
 import { useCallback, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { useOrgRoleLabel, useRoleLabel } from '@/lib/i18n/use-role-label';
 import Link from 'next/link';
 import { Check, ChevronsUpDown } from 'lucide-react';
 
@@ -119,6 +120,8 @@ export function TenantSwitcher({
     orgMemberships,
 }: TenantSwitcherProps) {
     const t = useTranslations('switcher');
+    const roleLabel = useRoleLabel();
+    const orgRoleLabel = useOrgRoleLabel();
     const { tenantName, tenantSlug } = useTenantContext();
     const [open, setOpen] = useState(false);
     const close = useCallback(() => setOpen(false), []);
@@ -160,7 +163,7 @@ export function TenantSwitcher({
                                                 {o.slug}
                                             </span>
                                             <span className="truncate text-[10px] text-content-subtle">
-                                                {t('orgRole', { role: o.role.toLowerCase().replace('org_', '') })}
+                                                {orgRoleLabel(o.role)}
                                             </span>
                                         </span>
                                     </span>
@@ -202,7 +205,7 @@ export function TenantSwitcher({
                                                 {m.slug}
                                             </span>
                                             <span className="truncate text-[10px] text-content-subtle">
-                                                {m.role.toLowerCase()}
+                                                {roleLabel(m.role)}
                                             </span>
                                         </span>
                                     </span>

@@ -31,6 +31,7 @@ import { Dots, PenWriting, Trash } from '@/components/ui/icons/nucleo';
 import { Card, cardVariants } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { PlantingBoard } from './PlantingBoard';
 import { EditCropPlanModal } from './EditCropPlanModal';
 import { useFormStart } from '@/lib/hooks/use-form-start';
@@ -89,6 +90,7 @@ export default function CropPlanDetailPage() {
     const t = useTranslations('planning.detail');
     const tp = useTranslations('planning');
     const te = useTranslations('planningEnums');
+    const { formatDecimal } = useNumberFormat();
     const params = useParams();
     const router = useRouter();
     const apiUrl = useTenantApiUrl();
@@ -327,7 +329,7 @@ export default function CropPlanDetailPage() {
                         <div>
                             <span className="text-xs text-content-subtle uppercase">{t('plantsPerSuccession')}</span>
                             <p className="text-sm text-content-default mt-1">
-                                {plan.plantsPerSuccession ?? '—'}
+                                {formatDecimal(plan.plantsPerSuccession, 0)}
                             </p>
                         </div>
                         {/* Allocation — the alternative drivers of plant count.
@@ -337,7 +339,7 @@ export default function CropPlanDetailPage() {
                             <div>
                                 <span className="text-xs text-content-subtle uppercase">{t('bedLength')}</span>
                                 <p className="text-sm text-content-default mt-1">
-                                    {Number(plan.bedLengthM).toLocaleString()} m
+                                    {formatDecimal(plan.bedLengthM, 2)}
                                 </p>
                             </div>
                         )}
@@ -351,7 +353,7 @@ export default function CropPlanDetailPage() {
                             <div>
                                 <span className="text-xs text-content-subtle uppercase">{t('targetArea')}</span>
                                 <p className="text-sm text-content-default mt-1">
-                                    {Number(plan.targetAreaM2).toLocaleString()} m²
+                                    {formatDecimal(plan.targetAreaM2, 2)}
                                 </p>
                             </div>
                         )}

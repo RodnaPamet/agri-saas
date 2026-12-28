@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { useRoleLabel } from '@/lib/i18n/use-role-label';
 import { useTenantContext, useTenantHref, usePermissions } from '@/lib/tenant-context-provider';
 import { isSwitchedOff } from '@/lib/permissions';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -521,6 +522,7 @@ interface SidebarContentProps {
 export function SidebarContent({ user, onLogout, onNavClick, onToggleCollapse }: SidebarContentProps) {
     const pathname = usePathname();
     const tc = useTranslations('common');
+    const roleLabel = useRoleLabel();
     const t = useTranslations('sidebarNav');
     const tenant = useTenantContext();
     const tenantHref = useTenantHref();
@@ -720,7 +722,7 @@ export function SidebarContent({ user, onLogout, onNavClick, onToggleCollapse }:
                                 4.25:1 — below WCAG AA's 4.5:1 for small text — and
                                 the role line is informational, not a brand
                                 accent. */}
-                            <p className="text-xs text-content-muted">{tenant.role}</p>
+                            <p className="text-xs text-content-muted">{roleLabel(tenant.role)}</p>
                         </div>
                     )}
                     <div className={cn('flex gap-tight', collapsed ? 'flex-col items-center' : 'items-center')}>

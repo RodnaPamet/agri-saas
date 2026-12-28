@@ -10,7 +10,7 @@ import { SkeletonCard } from '@/components/ui/skeleton';
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { useParams, useRouter } from 'next/navigation';
-import { useTenantApiUrl, useTenantHref, useTenantContext } from '@/lib/tenant-context-provider';
+import { useExactMoneyFormatter, useTenantApiUrl, useTenantHref, useTenantContext } from '@/lib/tenant-context-provider';
 import { useTenantMembers } from '@/components/ui/user-combobox';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import dynamic from 'next/dynamic';
@@ -44,6 +44,7 @@ const STATUS_TONE: Record<string, StatusBadgeVariant> = {
 
 export default function AssetDetailPage() {
     const { formatDate, formatDateTime } = useDateFormat();
+    const money = useExactMoneyFormatter();
     const t = useTranslations('assets');
     const params = useParams();
     const router = useRouter();
@@ -169,6 +170,9 @@ export default function AssetDetailPage() {
     }, [apiUrl]);
 
     const critColor = (c: string): StatusBadgeVariant => c === 'HIGH' ? 'error' : c === 'MEDIUM' ? 'warning' : 'success';
+    /** The option's name from the form that sets it; an unknown one as stored. */
+    const enumLabel = (kind: 'type' | 'criticality', value: string): string =>
+        t.has(`${kind}${value}`) ? t(`${kind}${value}`) : value.replace(/_/g, ' ');
     const statusLabel = (s: string): string => {
         const key = { ACTIVE: 'statusActive', IN_MAINTENANCE: 'statusInMaintenance', RETIRED: 'statusRetired' }[s];
         return key ? t(key) : s;
@@ -270,14 +274,14 @@ export default function AssetDetailPage() {
                     items={[
                         {
                             label: t('metaType'),
-                            value: asset.type?.replace(/_/g, ' '),
+                            value: asset.type ? enumLabel('type', asset.type) : undefined,
                         },
                         ...(asset.criticality
                             ? [
                                   {
                                       kind: 'status' as const,
                                       label: t('criticality'),
-                                      value: asset.criticality,
+                                      value: enumLabel('criticality', asset.criticality),
                                       variant: critColor(asset.criticality),
                                   },
                               ]
@@ -453,7 +457,7 @@ export default function AssetDetailPage() {
                         </div>
                         <div className="grid grid-cols-2 gap-default border-t border-border-default/50 pt-4">
                             <div><Eyebrow>{t('purchaseDate')}</Eyebrow><p className="text-sm">{asset.purchaseDate ? formatDate(asset.purchaseDate) : '—'}</p></div>
-                            <div><Eyebrow>{t('purchaseCost')}</Eyebrow><p className="text-sm">{asset.purchaseCost != null ? Number(asset.purchaseCost).toLocaleString() : '—'}</p></div>
+                            <div><Eyebrow>{t('purchaseCost')}</Eyebrow><p className="text-sm">{money(asset.purchaseCost != null ? Number(asset.purchaseCost) : null)}</p></div>
                         </div>
                         <div className="grid grid-cols-2 gap-default border-t border-border-default/50 pt-4">
                             <div><Eyebrow>{t('created')}</Eyebrow><p className="text-sm text-content-muted">{formatDate(asset.createdAt)}</p></div>
