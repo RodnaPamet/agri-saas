@@ -254,7 +254,7 @@ it.each(both(
     expectAll(parts);
 });
 
-it.each(both([`12${NB}500,5`], ['12,500.5']))('what a machine cost in %s', async (locale, parts) => {
+it.each(both([`€12${NB}500,50`], ['€12,500.50']))('what a machine cost in %s', async (locale, parts) => {
     setTestLocale(locale);
     const asset = { id: 'a1', name: 'Синт трактор', type: 'TRACTOR', status: 'ACTIVE', purchaseCost: '12500.5' };
     const realFetch = global.fetch;
@@ -266,7 +266,6 @@ it.each(both([`12${NB}500,5`], ['12,500.5']))('what a machine cost in %s', async
             mount(<AssetDetailPage />);
         });
         await waitFor(() => expectAll(parts));
-        expect(text()).toContain('€');
         expect(text()).not.toContain('TRACTOR');
     } finally {
         global.fetch = realFetch;

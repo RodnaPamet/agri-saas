@@ -10,7 +10,8 @@ import { SkeletonCard } from '@/components/ui/skeleton';
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { useParams, useRouter } from 'next/navigation';
-import { useExactMoneyFormatter, useTenantApiUrl, useTenantHref, useTenantContext } from '@/lib/tenant-context-provider';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
+import { useTenantApiUrl, useTenantHref, useTenantContext } from '@/lib/tenant-context-provider';
 import { useTenantMembers } from '@/components/ui/user-combobox';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import dynamic from 'next/dynamic';
@@ -44,14 +45,14 @@ const STATUS_TONE: Record<string, StatusBadgeVariant> = {
 
 export default function AssetDetailPage() {
     const { formatDate, formatDateTime } = useDateFormat();
-    const money = useExactMoneyFormatter();
+    const { formatFixed } = useNumberFormat();
     const t = useTranslations('assets');
     const params = useParams();
     const router = useRouter();
     const apiUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
     const triggerUndoToast = useToastWithUndo();
-    const { permissions, tenantSlug } = useTenantContext();
+    const { permissions, tenantSlug, currencySymbol } = useTenantContext();
     const assetId = params.id as string;
     const [asset, setAsset] = useState<any>(null);
     const [loading, setLoading] = useState(true);
@@ -457,7 +458,12 @@ export default function AssetDetailPage() {
                         </div>
                         <div className="grid grid-cols-2 gap-default border-t border-border-default/50 pt-4">
                             <div><Eyebrow>{t('purchaseDate')}</Eyebrow><p className="text-sm">{asset.purchaseDate ? formatDate(asset.purchaseDate) : '—'}</p></div>
-                            <div><Eyebrow>{t('purchaseCost')}</Eyebrow><p className="text-sm">{money(asset.purchaseCost != null ? Number(asset.purchaseCost) : null)}</p></div>
+                            <div><Eyebrow>{t('purchaseCost')}</Eyebrow><p className="text-sm">{
+                                /* The sign goes first here in both languages (owner, 2026-12-28). */
+                                asset.purchaseCost != null
+                                    ? `${currencySymbol ?? '€'}${formatFixed(Number(asset.purchaseCost), 2)}`
+                                    : '—'
+                            }</p></div>
                         </div>
                         <div className="grid grid-cols-2 gap-default border-t border-border-default/50 pt-4">
                             <div><Eyebrow>{t('created')}</Eyebrow><p className="text-sm text-content-muted">{formatDate(asset.createdAt)}</p></div>
