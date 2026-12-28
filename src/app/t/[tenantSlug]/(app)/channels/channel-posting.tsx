@@ -78,12 +78,22 @@ export function useChannelRefusal(): (err: unknown) => string {
     );
 }
 
-/** One photograph with its caption: multipart, so not `apiPost`. */
-async function postPhoto(
-    path: string, file: File, payload: Record<string, unknown>, key: string,
+/** A photograph or a voice note to send with the words. */
+interface Attachment {
+    path: string;
+    file: File;
+    /** The length of a voice note. Null for a photograph. */
+    voiceMs: number | null;
+    fail: (sentence: string | null) => void;
+}
+
+/** One attachment with its caption: multipart, so not `apiPost`. */
+async function postMedia(
+    { path, file, voiceMs }: Attachment, payload: Record<string, unknown>, key: string,
 ): Promise<{ postId: string }> {
     const form = new FormData();
-    form.set('photo', file);
+    form.set(voiceMs === null ? 'photo' : 'voice', file);
+    if (voiceMs !== null) form.set('durationMs', String(voiceMs));
     for (const [name, value] of Object.entries(payload)) {
         if (value) form.set(name, String(value));
     }
@@ -98,8 +108,8 @@ async function postPhoto(
 /**
  * Send one post or answer. `send` answers false when the text must be kept.
  *
- * With a photo it goes to the channel's media route instead, and a refusal is
- * the PHOTO's (`fail`), so it goes away with the photo it is about.
+ * With an attachment it goes to the channel's media route instead, and a refusal
+ * is the ATTACHMENT's (`fail`), so it goes away with what it is about.
  */
 export function useChannelSend(path: string, onSent: (postId: string) => unknown) {
     const tChat = useTranslations('chat');
@@ -112,28 +122,30 @@ export function useChannelSend(path: string, onSent: (postId: string) => unknown
 
     const send = async (
         payload: { body: string; tenantSlug: string; [option: string]: unknown },
-        photo?: { path: string; file: File; fail: (sentence: string | null) => void },
+        media?: Attachment,
     ) => {
         if (inFlight.current) return false;
         inFlight.current = true;
         setPending(true);
         setError(null);
-        photo?.fail(null);
+        media?.fail(null);
         try {
             let postId: string;
             try {
-                if (photo) {
-                    const { name, size, lastModified } = photo.file;
-                    const key = writeKey.keyFor(photo.path, { ...payload, name, size, lastModified });
-                    ({ postId } = await postPhoto(photo.path, photo.file, payload, key));
+                if (media) {
+                    const { name, size, lastModified } = media.file;
+                    const key = writeKey.keyFor(media.path, { ...payload, name, size, lastModified });
+                    ({ postId } = await postMedia(media, payload, key));
                 } else {
                     ({ postId } = await apiPost<{ postId: string }>(path, payload, undefined, {
                         headers: { 'Idempotency-Key': writeKey.keyFor(path, payload) },
                     }));
                 }
             } catch (err) {
-                const tooMany = photo && (err as { status?: unknown } | null)?.status === 429;
-                (photo ? photo.fail : setError)(tooMany ? tChat('photoTooMany') : sentenceFor(err));
+                const tooMany = media && (err as { status?: unknown } | null)?.status === 429;
+                (media ? media.fail : setError)(
+                    tooMany ? tChat(media.voiceMs === null ? 'photoTooMany' : 'voiceTooMany') : sentenceFor(err),
+                );
                 return false;
             }
             writeKey.done();

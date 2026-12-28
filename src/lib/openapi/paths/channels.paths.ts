@@ -932,7 +932,8 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             + 'approximately — speech at 8 kbps fits far more than two minutes under it, '
             + 'and 320 kbps stereo is refused well short — because enforcing seconds '
             + 'exactly would mean decoding the container server-side, which this does '
-            + 'not do.\n\n'
+            + 'not do. The `audio/wav` file below is the exception: its length is '
+            + 'counted from its samples and stored, whatever `durationMs` said.\n\n'
             + '**Photographs are stripped of metadata; VOICE NOTES ARE NOT.** Nothing in '
             + 'this repo strips an audio container, so a recorder that writes a location '
             + 'atom would carry it — #3044 tracks that, and it is stated here rather '
@@ -948,7 +949,10 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             + 'image/jpeg, image/png, image/webp, audio/mp4, audio/ogg. `audio/webm` is '
             + 'deliberately absent — its EBML magic is shared with video/webm and the '
             + 'two cannot be separated without parsing the track list, so accepting it '
-            + 'would let a video through a cap written for speech.\n'
+            + 'would let a video through a cap written for speech. The website sends '
+            + '`audio/wav` instead, and only this one layout is taken: mono µ-law, 12 000 '
+            + 'one-byte samples a second, a 58-byte header (`fmt `, `fact`, `data`) and '
+            + 'nothing else, so there is nowhere in it for a place or a device name.\n'
             + '- `VOICE_NOTE_HAS_LOCATION` — the recording carries where it was made '
             + '(`©xyz`, `loci` or an Ogg `LOCATION=` comment). Refused rather than '
             + 'stripped: stripping audio means parsing a container on an upload path, '
@@ -971,7 +975,7 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             durationMs: z
                 .string()
                 .optional()
-                .openapi({ description: 'Required with `voice`. Milliseconds, 1–120000.' }),
+                .openapi({ description: 'Required with `voice`. Milliseconds, 1–120000. Counted from the file for `audio/wav`.' }),
             body: z.string().optional().openapi({ description: 'Optional caption.' }),
             kind: z.enum(['POST', 'QUESTION']).optional().openapi({
                 description:
@@ -1034,7 +1038,7 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             status: 200,
             description:
                 'The bytes, as the type the upload SNIFFED — `image/jpeg`, `image/png`, '
-                + '`image/webp`, `audio/mp4` or `audio/ogg`. A client reads the '
+                + '`image/webp`, `audio/mp4`, `audio/ogg` or `audio/wav`. A client reads the '
                 + 'content type rather than guessing from the post, because the stored '
                 + 'type is per attachment and `nosniff` means a wrong guess is a broken '
                 + 'file rather than a corrected one.',

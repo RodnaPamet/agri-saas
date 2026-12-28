@@ -34,9 +34,11 @@ import {
     VOICE_NOTE_MAX_BYTES,
     VOICE_NOTE_MAX_MS,
 } from '@/app-layer/usecases/channel-media';
+import { VOICE_WAV_RATE, writeVoiceWav } from '@/lib/channels/voice-note-wav';
 import { joinChannel, readChannelFeed } from '@/app-layer/usecases/channels';
 import type { UserContext } from '@/app-layer/types';
 
+import { wav as pcmWav } from '../helpers/speech-sound';
 import { DB_AVAILABLE } from './db-helper';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -377,6 +379,54 @@ describeFn('P9.6 — channel media (#2940)', () => {
             await expect(
                 postChannelPhoto(ctxFor(MEMBER), channelId, { bytes: m4a() }),
             ).rejects.toMatchObject({ code: 'FILE_TYPE_NOT_ALLOWED' });
+        }, 60_000);
+    });
+
+    describe('§2b the file the website writes (#3857)', () => {
+        const web = (seconds: number) => Buffer.from(writeVoiceWav(new Float32Array(seconds * VOICE_WAV_RATE).fill(0.1)));
+
+        it('a full two minutes fits, is stored as sent, and its length is COUNTED, not claimed', async () => {
+            const bytes = web(120);
+            expect(bytes.byteLength).toBeLessThan(VOICE_NOTE_MAX_BYTES);
+            const posted = await postChannelVoiceNote(ctxFor(MEMBER), channelId, { bytes, durationMs: 1_000 });
+            const row = await prisma.channelPost.findUniqueOrThrow({
+                where: { id: posted.postId },
+                select: { attachmentMime: true, attachmentDurationMs: true, attachmentKey: true },
+            });
+            expect(row).toMatchObject({ attachmentMime: 'audio/wav', attachmentDurationMs: VOICE_NOTE_MAX_MS });
+            expect(row.attachmentKey).toMatch(/\.wav$/);
+
+            const out = await readChannelAttachment(ctxFor(MEMBER), posted.postId);
+            expect(out.mime).toBe('audio/wav');
+            const chunks: Buffer[] = [];
+            for await (const c of out.open()) chunks.push(Buffer.from(c));
+            expect(Buffer.concat(chunks).equals(bytes)).toBe(true);
+        }, 60_000);
+
+        it('a longer one is refused by its own length, whatever it claims', async () => {
+            const bytes = web(120);
+            const longer = Buffer.concat([bytes, Buffer.alloc(VOICE_WAV_RATE, 0xff)]);
+            longer.writeUInt32LE(longer.length - 8, 4);
+            longer.writeUInt32LE(longer.length - 58, 46);
+            longer.writeUInt32LE(longer.length - 58, 54);
+            await expect(postChannelVoiceNote(ctxFor(MEMBER), channelId, { bytes: longer, durationMs: 1_000 }))
+                .rejects.toMatchObject({ code: 'VOICE_NOTE_TOO_LONG' });
+        }, 60_000);
+
+        it('sound that happens to spell a place marker is not refused', async () => {
+            const bytes = web(1);
+            bytes.write('loci', 500, 'latin1');
+            await expect(postChannelVoiceNote(ctxFor(MEMBER), channelId, { bytes, durationMs: 1_000 }))
+                .resolves.toMatchObject({ postId: expect.any(String) });
+        }, 60_000);
+
+        it('any other WAV, and a browser\'s WebM, stay refused', async () => {
+            const comment = Buffer.concat([web(1), Buffer.from('LIST\x04\0\0\0INFO', 'latin1')]);
+            const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from('webm A_OPUS'), Buffer.alloc(400)]);
+            for (const bytes of [comment, pcmWav(1), webm]) {
+                await expect(postChannelVoiceNote(ctxFor(MEMBER), channelId, { bytes, durationMs: 1_000 }))
+                    .rejects.toMatchObject({ code: 'FILE_TYPE_NOT_ALLOWED' });
+            }
         }, 60_000);
     });
 

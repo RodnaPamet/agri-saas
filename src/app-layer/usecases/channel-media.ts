@@ -37,6 +37,9 @@
  * zero, negative or over the cap, which stops a client writing nonsense into a
  * column the UI reads — and nothing more than that is claimed for it.
  *
+ * The website's file is the exception (#3857): `voice-note-wav` allows one
+ * layout, so its length is COUNTED from the samples and the claim is not used.
+ *
  * ## What an AV scan of an audio container establishes
  *
  * Less than it sounds, and it is still the right gate. ClamAV matches known
@@ -67,6 +70,7 @@ import { codedBadRequest, codedForbidden, codedNotFound } from '@/lib/errors/typ
 import { runInUserContext } from '@/lib/db-context';
 import { getStorageProvider, type ByteRange } from '@/lib/storage';
 import { SOCIAL_PHOTO_MAX_DIMENSION, stripImageMetadata } from '@/lib/images/strip-metadata';
+import { VOICE_NOTE_MAX_MS, VOICE_WAV_MIME, voiceWavDurationMs } from '@/lib/channels/voice-note-wav';
 import { sniffMimeType } from '@/lib/storage/mime-sniff';
 import { scanOrRefuse } from '@/lib/upload/ingest';
 import { assertChatMediaRoom, recordingChatMedia, reserveChatMedia } from '@/lib/upload/person-media-quota';
@@ -99,8 +103,8 @@ export const CHANNEL_PHOTO_MAX_BYTES = 4 * 1024 * 1024;
  */
 export const VOICE_NOTE_MAX_BYTES = Math.floor(1.5 * 1024 * 1024);
 
-/** «max 2:00» as the phase states it. */
-export const VOICE_NOTE_MAX_MS = 120_000;
+/** «max 2:00» as the phase states it. The website's recorder stops at it too. */
+export { VOICE_NOTE_MAX_MS };
 
 /** What a channel photograph may be — the DM photo allowlist, unchanged. */
 const PHOTO_ACCEPTED = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -112,7 +116,9 @@ const PHOTO_ACCEPTED = new Set(['image/jpeg', 'image/png', 'image/webp']);
  * video/webm and the two cannot be separated without parsing the track list,
  * so accepting it would let a video through a cap written for speech. See
  * `mime-sniff`'s own note — iOS records m4a natively, which is the client this
- * unblocks.
+ * unblocks. A browser that records WebM writes `voice-note-wav`'s file from it
+ * before sending, which is recognised by its whole header rather than here: no
+ * other WAV is taken.
  */
 const AUDIO_ACCEPTED = new Set(['audio/mp4', 'audio/ogg']);
 
@@ -122,6 +128,7 @@ const EXTENSION: Record<string, string> = {
     'image/webp': 'webp',
     'audio/mp4': 'm4a',
     'audio/ogg': 'ogg',
+    [VOICE_WAV_MIME]: 'wav',
 };
 
 
@@ -220,7 +227,14 @@ interface PostAs {
  * learn that a photograph in a channel reports a size limit differently from
  * every other upload in the product.
  */
-function checkBytes(bytes: Buffer, max: number, accepted: Set<string>, what: string): string {
+function checkBytes(
+    bytes: Buffer,
+    max: number,
+    accepted: Set<string>,
+    what: string,
+    /** A type the caller has already established from the bytes. */
+    known: string | null = null,
+): string {
     if (bytes.byteLength === 0) {
         throw codedBadRequest('FILE_EMPTY', 'That file is empty.');
     }
@@ -229,6 +243,7 @@ function checkBytes(bytes: Buffer, max: number, accepted: Set<string>, what: str
     }
     // SNIFFED, not trusted. A declared content-type is the caller's claim; the
     // magic number is the file.
+    if (known) return known;
     const sniffed = sniffMimeType(bytes);
     if (!sniffed || !accepted.has(sniffed)) {
         throw codedBadRequest('FILE_TYPE_NOT_ALLOWED', `That is not a ${what} we accept.`);
@@ -303,7 +318,8 @@ export async function postChannelPhoto(
 }
 
 /**
- * Post a voice note. The duration is the client's claim, validated.
+ * Post a voice note. The duration is the client's claim, validated — except
+ * for the website's file, whose length is counted.
  */
 export async function postChannelVoiceNote(
     ctx: UserContext,
@@ -314,7 +330,11 @@ export async function postChannelVoiceNote(
     const replay = await replayOf(ctx.userId, input.idempotencyKey, mediaTarget(channelId));
     if (replay) return { postId: replay.id, createdAt: replay.createdAt };
 
-    const sniffed = checkBytes(input.bytes, VOICE_NOTE_MAX_BYTES, AUDIO_ACCEPTED, 'recording');
+    const counted = voiceWavDurationMs(input.bytes);
+    const sniffed = checkBytes(
+        input.bytes, VOICE_NOTE_MAX_BYTES, AUDIO_ACCEPTED, 'recording', counted === null ? null : VOICE_WAV_MIME,
+    );
+    const durationMs = counted ?? input.durationMs;
     const caption = cleanCaption(input.body);
 
     /*
@@ -326,17 +346,18 @@ export async function postChannelVoiceNote(
      * showed "too large" for a 2:01 recording would send somebody looking for a
      * compression setting.
      */
-    if (!Number.isInteger(input.durationMs) || input.durationMs <= 0) {
+    if (!Number.isInteger(durationMs) || durationMs <= 0) {
         throw codedBadRequest('VOICE_NOTE_DURATION_REQUIRED', 'That recording has no length.');
     }
-    if (input.durationMs > VOICE_NOTE_MAX_MS) {
+    if (durationMs > VOICE_NOTE_MAX_MS) {
         throw codedBadRequest('VOICE_NOTE_TOO_LONG', 'That recording is longer than two minutes.');
     }
 
     // BEFORE the channel reads and before the AV scan, because it is the
     // cheapest refusal of the three: an upload that cannot be stored never
-    // reaches a database round trip or ClamAV.
-    refuseIfLocated(input.bytes);
+    // reaches a database round trip or ClamAV. Not for the website's file: it
+    // has no place for one, and four letters can turn up in a million samples.
+    if (counted === null) refuseIfLocated(input.bytes);
 
     await assertPostable(ctx, channelId);
     const authorTenantId = await resolveActingFarmId(ctx.userId, input.tenantSlug);
@@ -358,7 +379,7 @@ export async function postChannelVoiceNote(
         bytes: input.bytes,
         mime: sniffed,
         body: caption,
-        durationMs: input.durationMs,
+        durationMs,
         authorTenantId,
         kind: input.kind,
         idempotencyKey: input.idempotencyKey,
