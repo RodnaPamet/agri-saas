@@ -9,6 +9,17 @@ import { isOperatorAllowedPath, isOperatorSecondFactorPath } from '@/lib/auth/gu
 
 const slug = 'acme';
 
+describe('isOperatorAllowedPath — the assistant (agrent-ios#915)', () => {
+    it.each(['stream', 'transcribe', 'speak'])('admits %s exactly, whose route asks its own flag', (route) => {
+        expect(isOperatorAllowedPath(`/api/t/acme/assistant/${route}`, slug)).toBe(true);
+        expect(isOperatorAllowedPath(`/api/t/acme/assistant/${route}/more`, slug)).toBe(false);
+        expect(isOperatorAllowedPath(`/api/t/acme/assistant/${route}er`, slug)).toBe(false);
+    });
+    it.each(['', '/file-kind', '/new-route', '/conversations'])('and nothing else under it: «%s»', (path) => {
+        expect(isOperatorAllowedPath(`/api/t/acme/assistant${path}`, slug)).toBe(false);
+    });
+});
+
 describe('isOperatorAllowedPath — allowed surfaces', () => {
     it('allows the My work screen, field-operation completion, and the fields/locations pages', () => {
         expect(isOperatorAllowedPath('/t/acme/my-work', slug)).toBe(true);

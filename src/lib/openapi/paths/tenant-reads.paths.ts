@@ -173,7 +173,12 @@ export function registerTenantReadPaths(registry: OpenAPIRegistry): void {
             + 'A heartbeat keeps the connection open roughly every 25 seconds. An unknown '
             + 'body field is a 400, not a channel. The whole surface **404s** when '
             + '`assistant.enabled` is off, so an unlaunched feature does not announce '
-            + 'itself.',
+            + 'itself.\n\n'
+            + 'A MECHANISATOR is answered 403 `OPERATOR_SCOPE` until the flag '
+            + '`assistant.mechanisators` is on (it is in `featureFlags` of `/api/auth/me`). Then '
+            + 'they have a small assistant: their own tasks, a note on one of them, the map, '
+            + 'field risk and their profile. No other tool or screen exists for them, whatever '
+            + 'the headers list.',
         tags: TAGS,
         params: TenantParams,
         headers: z.object({

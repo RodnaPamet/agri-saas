@@ -1,6 +1,7 @@
 import { runInTenantContext } from '@/lib/db-context';
 import { log } from '@/lib/observability';
 import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
+import { isConfinedOperator } from '../ai/assistant/operator-scope';
 import type { RequestContext } from '../types';
 
 /**
@@ -79,11 +80,16 @@ export interface WindowTurn {
  *
  * Without this check, one guessed id replays somebody else's conversation into
  * a stranger's prompt, which is the worst outcome available in this feature.
+ *
+ * A machine operator continues only a conversation they began as one. Somebody
+ * who had another role here holds older ones whose ANSWERS carry the farm's
+ * prices and stock, and replaying those would hand them to the model again.
  */
 export async function resolveConversation(
     ctx: RequestContext,
     requested: string | undefined,
 ): Promise<string> {
+    const operator = isConfinedOperator(ctx);
     return runInTenantContext(ctx, async (db) => {
         if (requested) {
             const existing = await db.assistantConversation.findFirst({
@@ -98,7 +104,13 @@ export async function resolveConversation(
                  * its id in a sheet session would keep appending to it, and
                  * the replay would keep quoting what they deleted.
                  */
-                where: { id: requested, tenantId: ctx.tenantId, userId: ctx.userId, deletedAt: null },
+                where: {
+                    id: requested,
+                    tenantId: ctx.tenantId,
+                    userId: ctx.userId,
+                    deletedAt: null,
+                    ...(operator ? { operatorScope: true } : {}),
+                },
                 select: { id: true },
             });
             if (existing) return existing.id;
@@ -106,7 +118,7 @@ export async function resolveConversation(
             log('info', 'assistant.conversation_id_unresolved', { component: 'assistant' });
         }
         const created = await db.assistantConversation.create({
-            data: { tenantId: ctx.tenantId, userId: ctx.userId },
+            data: { tenantId: ctx.tenantId, userId: ctx.userId, operatorScope: operator },
             select: { id: true },
         });
         return created.id;

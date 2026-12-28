@@ -16,6 +16,8 @@ import { AGRENT_SERVICE_NAMES, INSURANCE_PARTNER } from '@/app-layer/ai/assistan
 import { CONDITIONAL_BULGARIAN_PROSE_RULE } from '@/app-layer/ai/locale-instruction';
 import { VOICE_REMINDER, VOICE_RULE } from '@/app-layer/ai/assistant/voice';
 import { PROFILE_PROMPT_RULE } from '@/app-layer/ai/memory-profile';
+import { OPERATOR_FARM_DATA_OFF, OPERATOR_REMINDER, OPERATOR_SYSTEM_PROMPT } from './operator-prompt';
+import { FARM_DATA_SETTING_NAME, FARM_DATA_SETTING_NAME_EN } from './setting-names';
 
 export interface AssistantMessageInputs {
     /** The memory profile block, or null. */
@@ -36,6 +38,8 @@ export interface AssistantMessageInputs {
     readonly farmData: boolean;
     /** The person cannot change this farm's records (#3945). Absent ⇒ they can. */
     readonly mayOnlyLook?: boolean;
+    /** A machine operator asks: their own prompt, and nothing of the farm's (agrent-ios#915). */
+    readonly operator?: boolean;
 }
 
 /**
@@ -49,10 +53,7 @@ export function mayOnlyLookContext(): string {
         + 'and open screens as for anybody.';
 }
 
-/** Where the person turns the second switch on — named for the model to repeat. */
-export const FARM_DATA_SETTING_NAME = 'Асистентът да вижда данните на стопанството';
-/** The same setting as the English profile screen names it, for an answer in English. */
-export const FARM_DATA_SETTING_NAME_EN = "Let the assistant see the farm's data";
+export { FARM_DATA_SETTING_NAME, FARM_DATA_SETTING_NAME_EN };
 
 /**
  * Said to the model while the second switch is off. A context line rather
@@ -111,6 +112,16 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
     const profile = farmData ? input.profile : null;
     const history = farmData ? input.history : '';
     const screen = farmData ? input.screen : '';
+    if (input.operator) {
+        return [
+            { role: 'system', content: OPERATOR_SYSTEM_PROMPT + (profile ? `\n\n${profile}` : '') },
+            ...(history ? [{ role: 'user' as const, content: history }] : []),
+            ...(screen ? [{ role: 'user' as const, content: screen }] : []),
+            ...(farmData ? [] : [{ role: 'user' as const, content: OPERATOR_FARM_DATA_OFF }]),
+            { role: 'user' as const, content: `${todayContext(today)}\n${OPERATOR_REMINDER}` },
+            { role: 'user' as const, content: question },
+        ];
+    }
     return [
         {
             role: 'system',

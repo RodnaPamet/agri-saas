@@ -43,7 +43,7 @@ import type { FieldConclusion } from '@/lib/rules/field-conclusions';
 import { mergeLinks, type AssistantLink } from './links';
 import type { AssistantProposal, PreparedProposal } from './propose';
 import type { ScreenTarget } from './open-screen';
-import { preparesForm, runTool, toolDefs, type AssistantPromotionBlock, type DocumentOffer, type ToolAccess } from './tools';
+import { preparesForm, runTool, toolDefsFor, type toolDefs, type AssistantPromotionBlock, type DocumentOffer, type ToolAccess } from './tools';
 import { sseFormat, type AssistantStreamEvent } from './stream-events';
 import type { HaltCode } from '../safety/refusal-codes';
 import type { AiCompletion, AiMessage, AiToolCall } from '../provider/types';
@@ -266,7 +266,7 @@ export async function runToolLoop(
         const callStarted = now();
         // The PICKER, not the answerer — see `completeForToolSelection`.
         const pick = deps.completeForToolSelection ?? deps.complete;
-        const completion = await pick(messages, toolDefs(deps.access));
+        const completion = await pick(messages, toolDefsFor(deps.ctx, deps.access));
         const pickMs = now() - callStarted;
         providerMs += pickMs;
         toolSelectMs += pickMs;

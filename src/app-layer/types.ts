@@ -65,6 +65,13 @@ export interface RequestContext {
     /** The effective role of the user within this tenant */
     role: Role;
 
+    /**
+     * The membership is a machine operator's, whatever `role` a custom role
+     * gives it (`isOperatorMembership`). Absent for everybody else. The
+     * assistant's tools read it; the lockdown itself has already been applied.
+     */
+    confinedOperator?: true;
+
     /** Effective permissions derived from the role */
     permissions: {
         canRead: boolean;

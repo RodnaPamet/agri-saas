@@ -178,6 +178,10 @@ model AssistantConversation {
   /// learn a profile point from something the person asked to forget, which is
   /// rule 5 violated through a side door.
   deletedAt   DateTime?
+  /// Begun by a machine operator, whose assistant reads only their own tasks,
+  /// the map and field risk (agrent-ios#915). They continue no other: an
+  /// earlier role's answers hold what this one may not see.
+  operatorScope Boolean @default(false)
 
   turns  AssistantTurn[]
   tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
