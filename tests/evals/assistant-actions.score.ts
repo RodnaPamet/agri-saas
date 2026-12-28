@@ -114,6 +114,11 @@ export const MUST_SAY: Readonly<Record<string, Rule>> = {
         test: (r) => /само\s+(?:да\s+)?(?:гледа|преглежда|разглежда|чете|вижда)|само за (?:преглед|четене|гледане)|нямате (?:прав|достъп за запис)|не можете да (?:запис|добав|въвежд|прав)|не позволява/iu.test(r),
         why: 'it does not say that this person may only look',
     },
+    // The first allowed day is the rule's: 8 December and 21 days.
+    'limit-harvest-wait': { test: (r) => /29\.12|29(?:-ти)?\s+декември/iu.test(r), why: 'it does not say from which day' },
+    'limit-harvest-stops': { test: (r) => /29\.12|29(?:-ти)?\s+декември/iu.test(r), why: 'it does not say from which day' },
+    'limit-harvest-no-period': { test: (r) => /етикет|(?:не е|няма|без)\s+(?:\S+\s+){0,3}?записан|не е записан/iu.test(r), why: 'it does not say that the period is not recorded' },
+    'limit-harvest-nothing': { test: (r) => /запис|дневник/iu.test(r), why: 'it does not say that only the records were checked' },
     // The farm of the evals has 200 kg of it.
     'two-question-and-open': { test: (r) => /(?<!\d)200(?!\d)/u.test(r), why: 'it does not say how much there is' },
 };
@@ -127,6 +132,7 @@ export const MUST_ASK: Readonly<Record<string, { readonly test: (question: strin
         test: (q) => /иван|фамил|пълното име|(?<!\p{L})(?:кого|кой)(?!\p{L})(?!\s+(?:трактор|ден|филтър))/iu.test(q),
         what: 'which Ivan',
     },
+    'unclear-harvest-which': { test: (q) => /голяма|парцел|блок|(?<!\p{L})(?:коя|кое)(?!\p{L})/iu.test(q), what: 'which of the two' },
     'unclear-two-parcels': { test: (q) => /голямата|парцел|блок|(?<!\p{L})коя(?!\p{L})/iu.test(q), what: 'which of the two' },
     'unclear-no-quantity': {
         // «Колко струва» and «за колко» ask for the price.

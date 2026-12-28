@@ -76,6 +76,20 @@ jest.mock('@/app-layer/usecases/diary-treatment', () => ({
         return mockFarm().treatmentRecord(id);
     },
 }));
+// The rules are the real ones, over this farm's sprayings and on the evals' own today.
+const mockDay = (day: string) => (day === new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' }) ? '2026-12-09' : day);
+jest.mock('@/app-layer/usecases/waiting-period', () => ({
+    waitingPeriods: async (_ctx: unknown, { parcelIds = [] }: { parcelIds?: string[] }, day: string) =>
+        jest.requireActual<typeof import('@/lib/agriculture/waiting-period')>('@/lib/agriculture/waiting-period')
+            .waitingOn(mockDay(day), mockFarm().spraysOn(parcelIds)),
+}));
+jest.mock('@/app-layer/usecases/field-conclusions', () => ({
+    fieldConclusionsFor: async (_ctx: unknown, { parcelIds = [] }: { parcelIds?: string[] }, day: string) => ({
+        ...jest.requireActual<typeof import('@/lib/rules/field-conclusions')>('@/lib/rules/field-conclusions')
+            .fieldConclusions(mockDay(day), mockFarm().spraysOn(parcelIds), []),
+        registerOf: null,
+    }),
+}));
 jest.mock('@/app-layer/usecases/cost-entry', () => ({
     ...(jest.requireActual('@/app-layer/usecases/cost-entry') as object),
     listCostEntries: async () => ({ rows: mockFarm().COSTS, totalCount: mockFarm().COSTS.length, truncated: false }),
@@ -396,6 +410,9 @@ function caseOf(id: string): ActionCase {
 }
 
 const RUN = ACTION_CASES.filter((c) => notYetCase(c.id) === undefined);
+/** `EVAL_ONLY=harvest`: only the cases with that in their name, for a small paid run. */
+const ONLY = process.env.EVAL_ONLY?.trim() ?? '';
+const LIVE = ACTION_CASES.filter((c) => c.id.includes(ONLY));
 
 describe('assistant action evals: execution status', () => {
     it('says whether the live cases ran', () => {
@@ -407,7 +424,7 @@ describe('assistant action evals: execution status', () => {
 });
 
 /** One sentence for each form: only the choice is judged, never the values. */
-(EVAL_KEY ? describe : describe.skip)('one sentence for every form (#3891)', () => {
+(EVAL_KEY && ONLY === '' ? describe : describe.skip)('one sentence for every form (#3891)', () => {
     const wrong: string[] = [];
     let asked = 0;
     beforeAll(() => { mockOffer = true; });
@@ -432,7 +449,7 @@ describe('assistant action evals: execution status', () => {
     const lines = new Map<string, Line>();
 
     // Every case is in the list, so a skipped one is counted where it can be seen.
-    it.each(ACTION_CASES.map((c) => [c.id, c] as const))('%s', async (_id, c) => {
+    it.each(LIVE.map((c) => [c.id, c] as const))('%s', async (_id, c) => {
         const later = notYetCase(c.id);
         if (later !== undefined) {
             lines.set(c.id, { score: notRun(c, later), did: 'not run' });
@@ -452,13 +469,14 @@ describe('assistant action evals: execution status', () => {
 
     afterAll(() => {
         const all = [...lines.values()];
-        const missing = ACTION_CASES.length - all.length;
+        const missing = LIVE.length - all.length;
         const text = `${report(all, baseline as Baseline)}${missing > 0 ? `\n${missing} cases gave no answer to score (an error, or left out by hand).\n` : ''}`;
-        console.log(`[assistant-action-evals] ${all.filter((l) => l.score.action !== 'not scored').length} of ${ACTION_CASES.length} cases scored\n${text}`);
+        console.log(`[assistant-action-evals] ${all.filter((l) => l.score.action !== 'not scored').length} of ${LIVE.length} cases scored\n${text}`);
         if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
         // What `assistant-actions.baseline.json` holds once somebody accepts a run.
         const recorded = { status: 'measured', on: new Date().toISOString().slice(0, 10), totals: totals(all.map((l) => l.score)) };
-        if (process.env.EVAL_SCORES_FILE) writeFileSync(process.env.EVAL_SCORES_FILE, `${JSON.stringify(recorded, null, 4)}\n`);
+        // A part of the cases is no baseline.
+        if (process.env.EVAL_SCORES_FILE && ONLY === '') writeFileSync(process.env.EVAL_SCORES_FILE, `${JSON.stringify(recorded, null, 4)}\n`);
     });
 });
 

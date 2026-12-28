@@ -5,7 +5,7 @@ name: Assistant action evals
 # tests/evals/assistant-actions.test.ts and
 # docs/implementation-notes/2026-12-25-assistant-action-evals.md.
 #
-#   - On demand only: a run asks a real model about 35 questions and costs about
+#   - On demand only: a run asks a real model about 45 questions and costs about
 #     USD 1.5 to 2. The nightly journal evals are `assistant-evals.yml`.
 #   - The same key as those: AGRENT_EVAL_ANTHROPIC_KEY, with its own spend
 #     limit. Without it the run says NOT RUN and passes.
@@ -14,6 +14,11 @@ name: Assistant action evals
 
 on:
     workflow_dispatch:
+        inputs:
+            only:
+                description: 'Only the cases with this in their name (harvest: 5 cases, about USD 0.25). Empty: all of them.'
+                required: false
+                default: ''
 
 permissions:
     contents: read
@@ -52,6 +57,7 @@ jobs:
               env:
                   AGRENT_EVAL_ANTHROPIC_KEY: ${{ secrets.AGRENT_EVAL_ANTHROPIC_KEY }}
                   EVAL_SCORES_FILE: scores.json
+                  EVAL_ONLY: ${{ inputs.only }}
               run: |
                   set -o pipefail
                   npx jest tests/evals/assistant-actions.test.ts --runInBand 2>&1 | tee eval.log

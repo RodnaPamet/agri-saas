@@ -85,6 +85,14 @@ export const DIARY: readonly Work[] = [
     { id: 'work-1', occurredOn: '2026-11-12', kind: 'SPRAY', productName: 'Децис', doseValue: 10, doseUnitSymbol: 'мл/дка', targetNote: 'листни въшки', parcels: ['parcel-1'] },
 ];
 
+/** The diary's sprayings as the waiting-period rule reads them. Белуре has no period recorded. */
+const PERIODS: Readonly<Record<string, number>> = { Децис: 21 };
+export const spraysOn = (parcelIds: readonly string[]) => DIARY.filter((w) => w.kind === 'SPRAY').flatMap((w) =>
+    PARCELS.filter((p) => w.parcels.includes(p.id) && parcelIds.includes(p.id)).map((p) => ({
+        id: `${w.id}-${p.id}`, entryId: `entry-${w.id}`, parcelId: p.id, parcel: p.name, product: w.productName,
+        sprayedOn: w.occurredOn, day: w.occurredOn, periodDays: PERIODS[w.productName] ?? null, register: [],
+    })));
+
 export function diaryPage(filters: {
     entryId?: string;
     type?: readonly string[];
