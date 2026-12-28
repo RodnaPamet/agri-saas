@@ -833,6 +833,11 @@ model User {
   /// the phone and the switch in «Профил» write it off.
   epordReminderEnabled Boolean @default(true)
 
+  /// «Видяно» in direct messages (OD19, #3859). ON by default and SYMMETRIC:
+  /// a person who turns it off neither shows nor sees receipts. Enforced by
+  /// the server in `direct-messages.ts`; a client only shows what it is given.
+  readReceiptsEnabled Boolean @default(true)
+
   /// ADR 0003 — which bottom-bar layout this person is trialling, for the
   /// `nav.hub-trial` cohort only. NULL means "never chose" and renders
   /// Layout A (USAGE).

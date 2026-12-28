@@ -701,6 +701,11 @@ model Conversation {
   /// stamping it would silently let a stranger send without limit.
   lastMessageAt DateTime?
 
+  /// ACCEPTED because the opener's farm is verified (OD13, #3859), not because
+  /// the other person said yes. While they have written nothing, the opener is
+  /// shown no «Видяно».
+  openedDirectly Boolean @default(false)
+
   participants ConversationParticipant[]
   messages     DirectMessage[]
 
@@ -738,6 +743,14 @@ model ConversationParticipant {
   /// as read-nothing-since: the «Нови съобщения» divider needs to tell a
   /// never-opened conversation from one caught up at its first message.
   lastReadAt DateTime?
+
+  /// «Видяно» (OD19, #3859): the newest message from the OTHER person this one
+  /// has seen, and when, by the server's clock. Apart from `lastReadAt`, which
+  /// moves on every visit and so would disclose when somebody was last here.
+  /// Written only while both people have receipts on. The other party cannot
+  /// read this row; the server decides what they are shown.
+  receiptThroughAt DateTime?
+  receiptAt        DateTime?
 
   /// Set when this person leaves or archives. The row STAYS so their history
   /// still resolves and so a re-add does not violate the unique below.

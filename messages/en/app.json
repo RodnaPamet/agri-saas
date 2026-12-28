@@ -6473,6 +6473,12 @@
             "emails": "Emails do not depend on this choice, including those about tasks, deadlines and your account, and legal notices.",
             "saveFailed": "Your choice was not saved. Please try again."
         },
+        "readReceipts": {
+            "title": "“Seen” in direct messages",
+            "description": "When you read a message, the other person sees “Seen” and the time. If you turn this off, nobody sees when you have read a message, and you do not see when yours are read.",
+            "label": "Show “Seen”",
+            "saveFailed": "The setting was not saved. Please try again."
+        },
         "channelDigest": {
             "title": "Daily channel digest",
             "description": "One message each morning at 07:15 with what happened in your channels. It does not replace the individual notifications: your choice under “When to notify you” decides about those. If that is “Off” for any of your farms, the digest does not come. If none is, and any is “Once a day”, it comes even with this switch off.",
@@ -7653,6 +7659,7 @@
         "collectAccount": "Account details: your name, email address and the language you chose for the interface.",
         "collectFarm": "Farm records you enter: fields and parcels, crops, field operations, journal entries, documents, photographs you attach to them, and the other operational data the application exists to keep.",
         "collectFarmNumber": "The number we verify the farm by: the ЕИК or УРН you submit, and who submitted it. For a УРН we ask you to email us a photo or a copy of an official document with the ЕГН (personal identity number) covered. We use it only to compare the number and the name, note which kind of document we saw, and delete the email once the check is finished. We do not collect the ЕГН.",
+        "collectReadReceipts": "When you read a direct message: the person who sent it to you sees “Seen” and the time. It is on by default and works both ways — if you turn it off in Profile, you will not see when your own messages were read either.",
         "collectRequests": "Offer requests: when you ask a supplier for an offer, the message you write and the promotion it refers to, together with the moment you gave consent.",
         "collectInsurance": "Insurance quote requests: the parcel (name, crop, area), its satellite risk reading at that moment, the quote we showed you, and the message you wrote.",
         "collectUsage": "How the application is used: which screens you open and which actions you take — saving a treatment, downloading a diary. It is linked to your account. We do not record what you typed, where you were, or anything about a specific field or crop, and it is never used to track you across other services or shared with an advertising network.",
@@ -8987,6 +8994,7 @@
 
         "INVALID_NAV_TRIAL_LAYOUT": "Choose one of the two layouts.",
         "INVALID_EPORD_REMINDER": "The ЕПОРД reminder setting must be on or off.",
+        "INVALID_READ_RECEIPTS": "The read-receipts setting must be on or off.",
         "INVALID_DIGEST_OPT_IN": "The daily-digest setting must be on or off.",
         "VOICE_NOTE_TOO_LONG": "That recording is longer than two minutes.",
         "VOICE_NOTE_DURATION_REQUIRED": "That recording has no length.",
@@ -9569,6 +9577,21 @@
         "INSURANCE_COVER_NOT_OFFERED": "This risk cannot be insured for this crop."
     },
     "chat": {
+        "respondFailed": "Your answer was not saved. Try again.",
+        "editMessage": "Edit",
+        "editTitle": "Edit message",
+        "editLabel": "Message text",
+        "editSave": "Save",
+        "editCancel": "Cancel",
+        "editFailed": "The change was not saved. Try again.",
+        "reactionHint": "Choose a reaction you gave again to remove it.",
+        "reactionFailed": "The reaction was not saved. Try again.",
+        "reactionLike": "Like",
+        "reactionHeart": "Heart",
+        "reactionLaugh": "Laugh",
+        "reactionSurprise": "Surprise",
+        "reactionSad": "Sad",
+        "reactionThanks": "Thanks",
         "awaitingAcceptance": "Waiting for a reply. You can write again once they accept.",
         "composerPlaceholder": "Write a message…",
         "loadError": "We could not load this conversation. Try again.",
@@ -9616,6 +9639,7 @@
         "replyingTo": "Replying to",
         "edited": "edited",
         "messageDeleted": "Message deleted",
+        "seenAt": "Seen {time}",
         "newMessages": "New messages",
         "today": "Today",
         "yesterday": "Yesterday"

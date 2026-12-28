@@ -2115,7 +2115,8 @@ export const OpenConversationSchema = z.object({
      * absent value records nothing rather than guessing. Checked server-side
      * against an ACTIVE membership, refused otherwise with
      * `NOT_A_MEMBER_OF_THAT_FARM`. Recorded ONCE per conversation: a later
-     * value never replaces it.
+     * value never replaces it. When that farm is VERIFIED the conversation
+     * needs no acceptance (OD13); without this field it always does.
      */
     tenantSlug: z.string().min(1).max(100).optional(),
 }).strip().openapi('OpenConversation', {
@@ -2197,8 +2198,9 @@ export const MarkConversationReadSchema = z.object({
     readAt: z.string().datetime({ offset: true }),
 }).strip().openapi('MarkConversationRead', {
     description:
-        'Move the caller\'s read cursor to this instant. Forward only — a '
-        + 'cursor already at or past it is left alone.',
+        'Move the caller\'s read cursor to this instant: the `createdAt` of the '
+        + 'newest message on the screen. Forward only — a cursor already at or '
+        + 'past it is left alone.',
 });
 
 export const MessageReactionSchema = z.object({

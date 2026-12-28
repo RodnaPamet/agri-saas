@@ -10273,6 +10273,10 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
           "type": "boolean",
           "description": "«Напомняне за ЕПОРД» (#3654): whether a planned spraying entering ЕПОРД's 3–15 day window notifies the caller. ON by default; write it with \`setEpordReminder\`."
         },
+        "readReceipts": {
+          "type": "boolean",
+          "description": "«Видяно» in direct messages: whether the caller shows and sees read receipts. ON by default and symmetric. Write it with \`setReadReceipts\`."
+        },
         "navTrialLayout": {
           "type": [
             "string",
@@ -10344,6 +10348,7 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
         "bottomTabOrder",
         "channelDigestOptIn",
         "epordReminder",
+        "readReceipts",
         "navTrialLayout",
         "ageConfirmedAt",
         "agePending",
@@ -23281,7 +23286,7 @@ exports[`API contract — per-schema snapshots schema: MarkConversationRead 1`] 
   "required": [
     "readAt"
   ],
-  "description": "Move the caller's read cursor to this instant. Forward only — a cursor already at or past it is left alone."
+  "description": "Move the caller's read cursor to this instant: the \`createdAt\` of the newest message on the screen. Forward only — a cursor already at or past it is left alone."
 }"
 `;
 
@@ -35479,6 +35484,20 @@ exports[`API contract — per-schema snapshots schema: SetPromotionPublishedBody
   },
   "required": [
     "published"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SetReadReceiptsRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "enabled"
   ]
 }"
 `;

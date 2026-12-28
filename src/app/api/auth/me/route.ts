@@ -40,6 +40,8 @@ export const GET = withApiErrorHandling(async () => {
             channelDigestOptIn: true,
             // «Напомняне за ЕПОРД» (#3654), for the switch in «Профил».
             epordReminderEnabled: true,
+            // «Видяно» in direct messages (OD19), for the switch in «Профил».
+            readReceiptsEnabled: true,
             // OD33 — the 18+ declaration, same query.
             ageConfirmedAt: true,
             // AI consent (App Store 5.1.2(i)), same query.
@@ -368,6 +370,8 @@ export const GET = withApiErrorHandling(async () => {
             channelDigestOptIn: user?.channelDigestOptIn ?? false,
             // ON unless the person turned it off (#3654); the column's own default.
             epordReminder: user?.epordReminderEnabled ?? true,
+            // ON unless the person turned it off (OD19); the column's own default.
+            readReceipts: user?.readReceiptsEnabled ?? true,
             // ADR 0003 — the bottom-bar trial is RETIRED (owner ruling
             // 2026-12-21). The field stays, always `null`, so a shipped iOS
             // build that still mirrors the trial reads "the normal bar"

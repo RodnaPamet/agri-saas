@@ -27,7 +27,7 @@ import { randomUUID } from 'crypto';
 
 import { prisma } from '@/lib/prisma';
 import { fileNotice } from '@/app-layer/usecases/trust-safety';
-import { sendDirectMessage } from '@/app-layer/usecases/direct-messages';
+import { editDirectMessage, sendDirectMessage } from '@/app-layer/usecases/direct-messages';
 import type { UserContext } from '@/app-layer/types';
 
 import { DB_AVAILABLE } from './db-helper';
@@ -102,11 +102,28 @@ describeFn('#2833 — reporting a DIRECT message', () => {
         expect(snap.captureError).toBeNull();
         expect(snap.body).toContain('Ще ти счупя главата');
         expect(snap.body).toContain(`sender: ${ALICE}`);
+        expect(snap.body).toContain('\nedited: no\n');
         // PLAINTEXT, not `v2:…`. The capture goes through the Prisma client
         // extension; a raw read would store a confident snapshot of ciphertext
         // (the P8.5 lesson).
         expect(snap.body).not.toMatch(/^v[12]:/);
         expect(snap.subjectKind).toBe('DIRECT_MESSAGE');
+    }, 60_000);
+
+    it('says when the words were edited before the report, so they are not taken for the first ones', async () => {
+        await editDirectMessage(ctxFor(ALICE), messageId, 'Ще ти счупя главата.');
+        const { editedAt } = await prisma.directMessage.findUniqueOrThrow({
+            where: { id: messageId }, select: { editedAt: true },
+        });
+        const filed = await fileNotice(
+            { subjectKind: 'DIRECT_MESSAGE', subjectId: messageId, reasonCode: 'HARASSMENT_OR_HATE' },
+            BORIS,
+        );
+        const snap = await snapshotFor(filed.id);
+        expect(snap.body).toContain(`\nedited: ${editedAt!.toISOString()}\n`);
+        expect(snap.body).toContain('Ще ти счупя главата.');
+        // The earlier words are not kept, and nothing here suggests they are.
+        expect(snap.body).not.toContain('ако не платиш');
     }, 60_000);
 
     it('a STRANGER captures NOTHING, and cannot tell that from success', async () => {

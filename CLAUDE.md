@@ -4071,6 +4071,37 @@ They work in both session contexts only because `UserBlock` carries an arm for
 each — `user_block_select` and #1664's `user_block_select_actor` — so removing
 the second as "redundant" now breaks TWO features, silently.
 
+### «Видяно», and who writes without asking first (#3859)
+
+**OD19 — receipts are on by default and symmetric.** `User.readReceiptsEnabled`,
+`PUT /api/account/read-receipts`, `user.readReceipts` on `/api/auth/me`;
+`readConversation` returns `readReceipt: { messageId, readAt } | null` for ONE
+message, the newest of the caller's own that was seen.
+
+- **`lastReadAt` is not the receipt and must never be shown.** It moves on every
+  visit, so it would tell when somebody was last online, and it is the client's
+  clock. The receipt is `receiptThroughAt` / `receiptAt` on the participant row,
+  written by the server's clock the first time a message is passed.
+- **Consent is asked when it is RECORDED and again when it is SHOWN**, in one
+  function, `receiptsShared`: ACCEPTED, both switches on, no block either way,
+  neither person awaiting deletion. Only a message the reader's cursor had NOT
+  passed is recorded, so what was read with the switch off, or before receipts
+  existed, stays untold. Accepting a request records what was read in it. A `null` never says why.
+- **A client marks read only what was on the screen**: it sends the newest shown
+  message's own `createdAt`, in a visible tab. The web marked on arrival until
+  this, while opening at the OLDEST message.
+
+**OD13 — an active member of a VERIFIED farm writes directly.** The server opens
+the conversation as `ACCEPTED`; `direct_message_insert` is unchanged and there is
+no second rule in the send path. It needs `tenantSlug`: verified is the farm the
+person speaks AS, not any farm of theirs. Blocks and `DM_OPEN_LIMIT` come first.
+Opening again promotes only the caller's OWN waiting request, sent as that same
+farm. `Conversation.openedDirectly` keeps it apart from a conversation somebody
+agreed to: its opener sees no «Видяно» until the other person has written.
+
+**On the web a reaction's control stays visible on a coarse pointer**, unlike the
+swipe-backed reply: Android takes a long press on text for selecting it.
+
 ### P8.5 — one inbox, and why it is TWO queries where the phase says one
 
 `listInbox` plus `GET /api/social/inbox` (#2799). Two Prisma reads over
@@ -4618,7 +4649,7 @@ until 2026-12-21. The claim returned on 2026-11-12 (owner ruling, once
 agrent-ios#538 shipped `PublicFarmView` and its `onOpenURL` route), with
 `/f/*/opengraph-image` excluded first so crawlers still get the image. The live
 document at `https://app.agrent.bg/.well-known/apple-app-site-association`
-lists `/f/*/opengraph-image` (exclude), `/m/*` and `/f/*`, matching
+lists `/f/*/opengraph-image` (exclude) and `/f/*`, matching
 `APPLINK_COMPONENTS` in `src/lib/ios/app-site-association.ts`, whose docblock
 carries the history. Read that constant, not this sentence, for the current
 claim.

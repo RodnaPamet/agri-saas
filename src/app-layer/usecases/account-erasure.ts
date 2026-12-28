@@ -529,6 +529,7 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
                 channelDigestOptIn: false,
                 channelDigestSentOn: null,
                 epordReminderEnabled: true,
+                readReceiptsEnabled: true,
                 navTrialLayout: null,
                 // A fact about the address the tombstone replaces.
                 isPrivateRelay: null,

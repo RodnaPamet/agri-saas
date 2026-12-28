@@ -92,6 +92,8 @@ const COUNTERPARTY_SAFE: Readonly<Record<string, Readonly<Record<string, string>
             'Who opened it. Known to both — the opener wrote the first message, and P8.3 derives the counterparty from exactly that.',
         lastMessageAt:
             'When the last message landed. Both parties can see the message itself, so its timestamp adds nothing. It ALSO carries a security property — `direct_message_insert` reads it for the one-message request rule — but that is a property of the WRITE path, not a disclosure.',
+        openedDirectly:
+            'Whether it was opened by a member of a verified farm without a request (OD13). The recipient sees that already, because there was nothing to accept; the opener knows it of their own farm.',
     },
     DirectMessage: {
         attachmentKey:

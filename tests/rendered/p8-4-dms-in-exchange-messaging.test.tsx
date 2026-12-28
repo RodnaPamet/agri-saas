@@ -21,6 +21,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
+import { installInView } from './in-view';
 import { restoreViewport, setViewport } from './viewport';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
@@ -53,6 +54,7 @@ jest.mock('@/lib/tenant-context-provider', () => ({
 const apiGet = jest.fn();
 const apiPost = jest.fn();
 jest.mock('@/lib/api-client', () => ({
+    ...jest.requireActual('@/lib/api-client'),
     apiGet: (...a: unknown[]) => apiGet(...a),
     apiPost: (...a: unknown[]) => apiPost(...a),
     apiDelete: jest.fn(),
@@ -110,6 +112,7 @@ const DM_ITEM = {
 };
 
 beforeEach(() => {
+    installInView();
     // SAID, not inherited. `tests/rendered/setup.ts` answers `matches: false`
     // to every query, so the default is a phone — and a suite that does not
     // declare which device it means is green about a viewport nobody chose.

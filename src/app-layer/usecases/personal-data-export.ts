@@ -327,6 +327,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             // `OMITTED_BY_DECISION` entry in the export guard turns on.
             channelDigestOptIn: true,
             epordReminderEnabled: true,
+            readReceiptsEnabled: true,
             channelDigestSentOn: true,
             // ADR 0003 — the bottom-bar layout this person chose to trial.
             // A preference they set, about nobody else, beside
@@ -616,6 +617,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             where: { initiatedByUserId: userId },
             select: {
                 id: true, state: true, createdAt: true, lastMessageAt: true,
+                openedDirectly: true,
             },
             orderBy: { createdAt: 'desc' },
             take,
@@ -631,6 +633,9 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             select: {
                 id: true, conversationId: true, joinedAt: true,
                 lastReadAt: true, leftAt: true, farmTenantId: true,
+                // When they were recorded as having seen the other person's
+                // messages (#3859), which that person may have been shown.
+                receiptThroughAt: true, receiptAt: true,
             },
             orderBy: { joinedAt: 'desc' },
             take,

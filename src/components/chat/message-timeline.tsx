@@ -138,6 +138,8 @@ export interface TimelineMessage {
      */
     blockable?: boolean;
     reactions?: MessageBubbleProps['reactions'];
+    /** See `MessageBubbleProps.seenAt`. Set on ONE message, the newest seen. */
+    seenAt?: Date | string | null;
     /**
      * `DirectMessageView.replyTo`, as the API returns it — the SENDER's id
      * rather than a label, because this component already owns the one
@@ -278,6 +280,10 @@ export interface MessageTimelineProps {
     onRequestDelete?: (messageId: string) => void;
     /** Accessible name for the delete control, forwarded to each bubble. */
     deleteLabel?: string;
+    /** Edit one of the reader's OWN messages. The bubble decides on which it is offered. */
+    onRequestEdit?: (messageId: string) => void;
+    /** Accessible name for the edit control, forwarded to each bubble. */
+    editLabel?: string;
     /** Clock for "today"/"yesterday". Injected so a test can fix it. */
     now?: Date;
     /** `false` forces plain DOM, `{ threshold }` overrides the default. */
@@ -359,6 +365,8 @@ export const MessageTimeline = React.forwardRef<
     blockLabel,
     onRequestDelete,
     deleteLabel,
+    onRequestEdit,
+    editLabel,
     onRequestReply,
     replyLabel,
     now,
@@ -472,6 +480,7 @@ export const MessageTimeline = React.forwardRef<
                     attachment={row.message.attachment}
                     linkCard={row.message.linkCard}
                     reactions={row.message.reactions}
+                    seenAt={row.message.seenAt ? asDate(row.message.seenAt) : null}
                     onRequestReactions={
                         onRequestReactions
                             ? () => onRequestReactions(row.message.id)
@@ -495,6 +504,12 @@ export const MessageTimeline = React.forwardRef<
                             : undefined
                     }
                     deleteLabel={deleteLabel}
+                    onRequestEdit={
+                        onRequestEdit
+                            ? () => onRequestEdit(row.message.id)
+                            : undefined
+                    }
+                    editLabel={editLabel}
                     onRequestReply={
                         onRequestReply
                             ? () => onRequestReply(row.message.id)
@@ -517,8 +532,9 @@ export const MessageTimeline = React.forwardRef<
         // and are deliberately NOT in the deps, matching `onRequestReactions`'
         // own omission: a caller passing an inline arrow would otherwise
         // rebuild this callback on every render and defeat the memo. The
-        // handlers are called, never compared.
-        [now, senderLabel, onRequestReactions],
+        // handlers are called, never compared. `onRequestEdit` IS here: it
+        // comes and goes with the conversation's state.
+        [now, senderLabel, onRequestReactions, onRequestEdit],
     );
 
     const newestEnd = newestEndRef

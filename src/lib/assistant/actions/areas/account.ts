@@ -110,6 +110,14 @@ export const ACCOUNT_ACTIONS: readonly AssistantAction[] = [
         naturalKey: 'a switch with two states, so a second send changes nothing',
     },
     {
+        key: 'account.read-receipts',
+        title: 'Показвай «Видяно»',
+        words: ['спри видяното', 'да не се вижда, че съм прочел'],
+        way: 'SCREEN',
+        web: '/account/profile',
+        covers: ['PUT /api/account/read-receipts'],
+    },
+    {
         key: 'account.epord-reminder',
         title: 'Напомняне за ЕПОРД',
         words: ['напомняй ми за пчеларите', 'спри напомнянето за ЕПОРД'],

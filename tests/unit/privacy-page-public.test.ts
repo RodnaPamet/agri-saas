@@ -58,4 +58,12 @@ describe('the privacy notice is publicly reachable', () => {
             expect(text).toMatch(noEgn);
         },
     );
+
+    it.each([['bg', /„Видяно“ и часа/, /по подразбиране/, /взаимно/, /„Профил“/], ['en', /“Seen” and the time/, /by default/, /both ways/, /Profile/]])(
+        'says that the other person is shown when a message was read (%s, #3859)', (loc, ...says) => {
+            expect(blankNonCode(read('src/app/privacy/page.tsx'), { strings: false })).toMatch(/'collectReadReceipts'/);
+            const text = JSON.parse(read(`messages/${loc}/app.json`)).privacy.collectReadReceipts as string;
+            for (const word of says) expect(text).toMatch(word);
+        },
+    );
 });

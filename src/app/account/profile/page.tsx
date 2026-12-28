@@ -17,6 +17,7 @@ import { AssistantConversationsCard } from './AssistantConversationsCard';
 import { ChannelDigestCard } from './ChannelDigestCard';
 import { NotificationPreferencesCard } from './NotificationPreferencesCard';
 import { PushAlertsCard } from './PushAlertsCard';
+import { ReadReceiptsCard } from './ReadReceiptsCard';
 import { AiConsentCard } from './AiConsentCard';
 import { VoiceConsentCard } from './VoiceConsentCard';
 import { AI_CONSENT_SELECT, aiConsentState } from '@/lib/legal/ai-consent';
@@ -54,6 +55,14 @@ export default async function AccountProfilePage() {
               select: { channelDigestOptIn: true },
           }))?.channelDigestOptIn ?? false)
         : false;
+
+    // Shown only to somebody who has direct messages; the route agrees.
+    const readReceipts = (await isFeatureEnabled('social.direct-messages', session.user.id))
+        ? await prisma.user.findUnique({
+              where: { id: session.user.id },
+              select: { readReceiptsEnabled: true },
+          })
+        : null;
 
     // One row per farm, so it doubles as the list the push card needs.
     const preferences = await listOwnNotificationPreferences(session.user.id);
@@ -110,6 +119,8 @@ export default async function AccountProfilePage() {
                     disabled switch — P5.3's rule: a disabled control
                     advertises a feature that does not exist. */}
                 {channelsEnabled && <ChannelDigestCard initialOptIn={digestOptIn} />}
+
+                {readReceipts && <ReadReceiptsCard initialEnabled={readReceipts.readReceiptsEnabled} />}
 
                 <AiConsentCard
                     initialConsentedAt={aiState.consentedAt}

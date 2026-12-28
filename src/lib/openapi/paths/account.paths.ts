@@ -691,6 +691,12 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                                 + 'entering ЕПОРД\'s 3–15 day window notifies the caller. '
                                 + 'ON by default; write it with `setEpordReminder`.',
                         }),
+                        readReceipts: z.boolean().openapi({
+                            description:
+                                '«Видяно» in direct messages: whether the caller shows '
+                                + 'and sees read receipts. ON by default and symmetric. '
+                                + 'Write it with `setReadReceipts`.',
+                        }),
                         navTrialLayout: z.enum(['USAGE', 'HUBS']).nullable().openapi({
                             description:
                                 'DEPRECATED — always `null`. The bottom-bar trial (ADR 0003) '
@@ -1250,6 +1256,29 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             400: { description: '`INVALID_DIGEST_OPT_IN` — `optIn` is missing or not a boolean.' },
             404: { description: 'The `social.channels` flag is off for the caller.' },
         },
+    });
+
+    op(registry, {
+        method: 'put',
+        path: '/api/account/read-receipts',
+        operationId: 'setReadReceipts',
+        summary: 'Turn «Видяно» in direct messages on or off',
+        description:
+            'Acts only on the signed-in person. SYMMETRIC: with it off, the caller\'s readings '
+            + 'are not shown to anybody AND the caller sees nobody else\'s. What is read while it '
+            + 'is off is not recorded, so turning it on again does not reveal it. Read the value '
+            + 'back from `getCurrentUser` as `user.readReceipts`; there is no GET here.',
+        tags: ['Account'],
+        body: z.object({ enabled: z.boolean() }).openapi('SetReadReceiptsRequest'),
+        success: {
+            status: 200,
+            description: 'The stored value.',
+            schema: z.object({ enabled: z.boolean() }),
+        },
+        extraResponses: codedErrorResponses({
+            400: '`INVALID_READ_RECEIPTS`: `enabled` is missing or not a boolean.',
+            404: 'The `social.direct-messages` flag is off for the caller.',
+        }),
     });
 
     const NotificationDeliverySchema = SetNotificationPreferenceSchema.shape.delivery.openapi({
