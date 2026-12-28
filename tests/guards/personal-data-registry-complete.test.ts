@@ -251,6 +251,8 @@ describe('§5 every ERASE entry says HOW, and no RETAIN entry pretends to', () =
             .sort();
         expect(deleted).toEqual([
             'Account',
+            // #3881 — a sign-in link still to be ended at Apple. The person's own.
+            'AppleLinkRevocation',
             // #2671 — the assistant's per-person memory profile. It passes this
             // test's criterion on its face: a remembered point is a statement
             // ABOUT the person, not somebody else's record that happens to name

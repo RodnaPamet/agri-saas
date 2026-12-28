@@ -69,9 +69,21 @@ function normalisePem(raw: string): string {
  * flows are configurable independently and the native one needs no key at all.
  */
 export function appleWebConfigured(): boolean {
-    return Boolean(
-        env.APPLE_SERVICES_ID && env.APPLE_TEAM_ID && env.APPLE_KEY_ID && env.APPLE_PRIVATE_KEY,
-    );
+    return Boolean(env.APPLE_SERVICES_ID) && appleKeyConfigured();
+}
+
+/** The key that signs a client secret, for either client id. */
+function appleKeyConfigured(): boolean {
+    return Boolean(env.APPLE_TEAM_ID && env.APPLE_KEY_ID && env.APPLE_PRIVATE_KEY);
+}
+
+/**
+ * Can this server speak to Apple about a code the IPHONE APP was given (#3881)?
+ * The app's client id is its bundle id. Signing in from the app needs no key,
+ * so `APPLE_BUNDLE_ID` alone does not mean this works.
+ */
+export function appleAppCodesConfigured(): boolean {
+    return Boolean(env.APPLE_BUNDLE_ID) && appleKeyConfigured();
 }
 
 /**
@@ -84,8 +96,11 @@ export function appleWebConfigured(): boolean {
  * provider failing at the token exchange — is a button that spins and an
  * operator with nothing to read.
  */
-export function mintAppleClientSecret(now = new Date()): string | null {
-    if (!appleWebConfigured()) return null;
+export function mintAppleClientSecret(
+    now = new Date(),
+    clientId: string | undefined = env.APPLE_SERVICES_ID,
+): string | null {
+    if (!clientId || !appleKeyConfigured()) return null;
 
     const issuedAt = Math.floor(now.getTime() / 1000);
     const header = { alg: 'ES256', kid: env.APPLE_KEY_ID };
@@ -94,9 +109,11 @@ export function mintAppleClientSecret(now = new Date()): string | null {
         iat: issuedAt,
         exp: issuedAt + CLIENT_SECRET_TTL_SECONDS,
         aud: APPLE_AUDIENCE,
-        // The SERVICES id, never the bundle id: this secret authenticates the
-        // web client, and a bundle id here is `invalid_client`.
-        sub: env.APPLE_SERVICES_ID,
+        // The client the request is made as, and it has to be the same id as the
+        // request's `client_id`: the SERVICES id for the web (the default), the
+        // bundle id only for a code the iPhone app was given (#3881). The other
+        // one is `invalid_client`.
+        sub: clientId,
     };
 
     const signingInput = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(payload))}`;

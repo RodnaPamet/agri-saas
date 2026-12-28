@@ -190,6 +190,56 @@ exports[`API contract — per-schema snapshots schema: AccountDeletionCancelled 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: AccountDeletionOptions 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "appleLink": {
+      "type": "object",
+      "properties": {
+        "connected": {
+          "type": "boolean",
+          "description": "The account has a Sign in with Apple identity."
+        },
+        "canEndInApp": {
+          "type": "boolean",
+          "description": "Connected, and this server can use a code from the iPhone app."
+        },
+        "canEndOnWeb": {
+          "type": "boolean",
+          "description": "Connected, and this server can use the website’s confirmation."
+        }
+      },
+      "required": [
+        "connected",
+        "canEndInApp",
+        "canEndOnWeb"
+      ]
+    }
+  },
+  "required": [
+    "appleLink"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: AccountDeletionRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "appleAuthorizationCode": {
+      "type": "string",
+      "maxLength": 4096,
+      "description": "\`authorizationCode\` of the Apple credential, as text. Single-use, five minutes."
+    },
+    "appleConfirmOnWeb": {
+      "type": "boolean",
+      "description": "The website only: ask for \`appleConfirmUrl\`."
+    }
+  }
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: AccountDeletionRequested 1`] = `
 "{
   "type": "object",
@@ -213,6 +263,23 @@ exports[`API contract — per-schema snapshots schema: AccountDeletionRequested 
     },
     "sessionsRevoked": {
       "type": "integer"
+    },
+    "appleLink": {
+      "type": "string",
+      "enum": [
+        "ended",
+        "retrying",
+        "by_hand",
+        "not_connected"
+      ],
+      "description": "\`ended\`: Apple confirmed, show no manual instructions. \`retrying\`: Apple did not answer, the server asks again once a day, five times in all. \`by_hand\`: only the person can end it. \`not_connected\`: no Apple sign-in. Treat an unknown value as \`by_hand\`."
+    },
+    "appleConfirmUrl": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The website only: the path to open next, once. Null otherwise."
     }
   },
   "required": [
@@ -220,7 +287,9 @@ exports[`API contract — per-schema snapshots schema: AccountDeletionRequested 
     "alreadyRequested",
     "erasesAt",
     "graceDays",
-    "sessionsRevoked"
+    "sessionsRevoked",
+    "appleLink",
+    "appleConfirmUrl"
   ],
   "description": "The recorded request, with the date the erasure will run."
 }"

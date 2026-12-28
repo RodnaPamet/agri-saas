@@ -38,6 +38,8 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { codedNotFound } from '@/lib/errors/types';
 import { LOGIN_LIMIT } from '@/lib/security/rate-limit';
+import { AccountDeletionRequestSchema } from '@/lib/schemas';
+import { appleLinkState, endAppleLinkAfterDeletion } from '@/app-layer/usecases/apple-link';
 import {
     requestAccountDeletion,
     cancelAccountDeletion,
@@ -46,9 +48,30 @@ import {
 
 export const runtime = 'nodejs';
 
+/**
+ * Is there a Sign in with Apple link the deletion could end (#3881)? The phone
+ * asks before it shows Apple's sheet. The same gates as `POST`.
+ */
+export const GET = withApiErrorHandling(
+    async (req: NextRequest) => {
+        const ctx = await getUserCtx(req);
+        return jsonResponse({ appleLink: await appleLinkState(ctx.userId) });
+    },
+    { rateLimit: false },
+);
+
+/**
+ * The body is OPTIONAL and so is everything in it: a phone that sends none, or
+ * something unreadable, has its deletion recorded all the same.
+ */
+async function readBody(req: NextRequest) {
+    return AccountDeletionRequestSchema.parse(await req.json().catch(() => ({})));
+}
+
 export const POST = withApiErrorHandling(
     async (req: NextRequest) => {
         const ctx = await getUserCtx(req);
+        const body = await readBody(req);
 
         const result = await requestAccountDeletion(ctx.userId);
 
@@ -67,6 +90,11 @@ export const POST = withApiErrorHandling(
             );
         }
 
+        // AFTER the commit, and it never throws: Apple cannot stop or undo the
+        // deletion. Asked again for a repeated request, because signing back in
+        // with Apple makes the link anew.
+        const apple = await endAppleLinkAfterDeletion(ctx, body);
+
         return jsonResponse({
             requested: true,
             alreadyRequested: result.alreadyRequested,
@@ -75,6 +103,7 @@ export const POST = withApiErrorHandling(
             erasesAt: result.erasesAt,
             graceDays: DELETION_GRACE_DAYS,
             sessionsRevoked: result.sessionsRevoked,
+            ...apple,
         });
     },
     {

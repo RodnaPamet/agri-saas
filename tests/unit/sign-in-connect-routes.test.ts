@@ -77,6 +77,17 @@ describe('the shared callback address', () => {
         expect(res.headers.get('referrer-policy')).toBe('no-referrer');
     });
 
+    it('returns a person who deleted their account to the sign-in page, with how the link ended (#3881)', async () => {
+        answerConnectCallback.mockResolvedValue({
+            redirectUri: null, result: { appleLink: 'ended', erasesAt: '2027-01-27T10:00:00.000Z' },
+        });
+        const res = await callback('apple', { state, code: 'c' }, '__Host-agrent-connect=secret');
+        expect(res.status).toBe(303);
+        expect(res.headers.get('location')).toBe(
+            `${ORIGIN}/login?deletion=requested&erasesAt=2027-01-27T10%3A00%3A00.000Z&apple=ended`,
+        );
+    });
+
     it('returns to the app, and turns a crash into a readable page', async () => {
         answerConnectCallback.mockResolvedValue({ redirectUri: 'bg.agrent:/oauth', result: { error: 'cancelled' } });
         const app = await callback('google', { state, error: 'access_denied' });

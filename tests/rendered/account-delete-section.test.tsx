@@ -57,6 +57,8 @@ import { recordLostWork } from '@/lib/offline/durability';
 import { __resetOutboxStateForTests } from '@/lib/offline/outbox-state';
 import bgMessages from '../../messages/bg/app.json';
 import enMessages from '../../messages/en/app.json';
+import bgAuth from '../../messages/bg/auth.json';
+import enAuth from '../../messages/en/auth.json';
 import { mobileOnly, restoreViewport } from './viewport';
 
 const D = 'account.security.deletion';
@@ -150,6 +152,60 @@ describe('DeleteAccountSection', () => {
     it('tells everybody to remove the link at Apple too, before they start', () => {
         renderIdle();
         expect(screen.getByText(`${D}.appleRemoval`)).toBeInTheDocument();
+    });
+
+    describe('where Apple can end the link itself (#3881)', () => {
+        const erasesAt = '2027-01-21T10:00:00.000Z';
+        async function remove(answer: Record<string, unknown>) {
+            const user = userEvent.setup();
+            serve([], { 'POST /api/account/deletion': () => respond(200, { requested: true, erasesAt, ...answer }) });
+            render(<DeleteAccountSection graceDays={30} initialDeletion={null} appleConfirm />);
+            await toConfirm(user);
+            await user.type(screen.getByRole('textbox'), WORD);
+            await user.click(screen.getByRole('button', { name: `${D}.confirmAction` }));
+            await waitFor(() => expect(signOut).toHaveBeenCalled());
+        }
+
+        it('says Apple will ask once more, asks for that step, and goes on to it after signing out', async () => {
+            await remove({ appleLink: 'by_hand', appleConfirmUrl: '/api/auth/connect/launch?ticket=t' });
+            const [, init] = calls('POST', '/api/account/deletion')[0];
+            expect(JSON.parse(String((init as RequestInit).body))).toEqual({ appleConfirmOnWeb: true });
+            expect(screen.getByText(`${D}.appleConfirm`)).toBeInTheDocument();
+            expect(screen.queryByText(`${D}.appleRemoval`)).toBeNull();
+            expect(signOut).toHaveBeenCalledWith({ callbackUrl: '/api/auth/connect/launch?ticket=t' });
+        });
+
+        // They were told Apple would ask. When it cannot, the sign-in page has to
+        // say the link is still theirs to remove.
+        it.each([
+            ['the step could not be made', { appleLink: 'by_hand', appleConfirmUrl: null }, 'by_hand'],
+            ['an answer without it', {}, 'by_hand'],
+            ['Apple was disconnected meanwhile', { appleLink: 'not_connected', appleConfirmUrl: null }, 'not_connected'],
+        ])('ends at the sign-in page, which says what is left: %s', async (_name, answer, apple) => {
+            await remove(answer);
+            expect(signOut).toHaveBeenCalledWith({
+                callbackUrl: `/login?deletion=requested&erasesAt=${encodeURIComponent(erasesAt)}&apple=${apple}`,
+            });
+        });
+
+        it('elsewhere nothing is asked for, and the instructions stay', async () => {
+            const user = userEvent.setup();
+            serve([]);
+            renderIdle();
+            await toConfirm(user);
+            await user.type(screen.getByRole('textbox'), WORD);
+            await user.click(screen.getByRole('button', { name: `${D}.confirmAction` }));
+            await waitFor(() => expect(signOut).toHaveBeenCalled());
+            expect((calls('POST', '/api/account/deletion')[0][1] as RequestInit).body).toBeUndefined();
+            expect(screen.getByText(`${D}.appleRemoval`)).toBeInTheDocument();
+            expect(screen.queryByText(`${D}.appleConfirm`)).toBeNull();
+        });
+
+        it('a person who signed back in with Apple is told the link is active again', () => {
+            serve([]);
+            render(<DeleteAccountSection graceDays={30} initialDeletion={PENDING} appleConfirm />);
+            expect(screen.getByText(`${D}.pendingApple`)).toBeInTheDocument();
+        });
     });
 
     it('with no farms at risk, goes to a confirm that needs the typed word, then signs out to a notice with the date', async () => {
@@ -1095,6 +1151,24 @@ describe('after the request: the login notice and the pending banner', () => {
         expect(screen.getByText('login.deletionRequestedNoDate:30')).toBeInTheDocument();
         rerender(<DeletionRequestedNotice deletion={null} erasesAt={null} />);
         expect(screen.queryByText(/^login\.deletionRequested/)).not.toBeInTheDocument();
+    });
+
+    it.each(['ended', 'retrying', 'by_hand'])('says how the link at Apple ended: %s (#3881)', (apple) => {
+        render(<DeletionRequestedNotice deletion="requested" erasesAt={null} apple={apple} />);
+        expect(screen.getByText(`login.deletionApple.${apple}`)).toBeInTheDocument();
+        expect(screen.getAllByText(/^login\.deletionApple/)).toHaveLength(1);
+        // Every outcome has its words in both languages, and only the one that
+        // worked asks for nothing.
+        for (const [auth, settings] of [[bgAuth, '«Настройки»'], [enAuth, 'Settings →']] as const) {
+            const line = (auth.login.deletionApple as Record<string, string>)[apple];
+            expect(line.includes(settings)).toBe(apple !== 'ended');
+        }
+    });
+
+    it.each([null, 'not_connected', '<b>x</b>', 'toString'])('adds nothing about Apple for %s', (apple) => {
+        render(<DeletionRequestedNotice deletion="requested" erasesAt={null} apple={apple} />);
+        expect(screen.getByText('login.deletionRequestedNoDate:30')).toBeInTheDocument();
+        expect(screen.queryByText(/deletionApple/)).toBeNull();
     });
 
     it('accepts erasesAt only as the server writes it, and only inside the grace window', () => {

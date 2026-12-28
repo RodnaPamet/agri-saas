@@ -35,6 +35,15 @@ export function setConnectCookie(res: NextResponse, browserSecret: string): void
  * the `code` of its own sign-in, which arrives at the same address.
  */
 export function connectReturnUrl({ redirectUri, result }: ConnectReturn, provider?: string): string {
+    // The account is being deleted (#3881): every session is over, so the page
+    // that can still say how it went is the sign-in page.
+    if ('appleLink' in result) {
+        const login = new URL(`${getAppBaseUrl()}/login`);
+        login.searchParams.set('deletion', 'requested');
+        login.searchParams.set('erasesAt', result.erasesAt);
+        login.searchParams.set('apple', result.appleLink);
+        return login.toString();
+    }
     const url = new URL(redirectUri ?? `${getAppBaseUrl()}${SECURITY_PAGE}`);
     if ('code' in result) url.searchParams.set('connect_code', result.code);
     else url.searchParams.set('connect_error', result.error);

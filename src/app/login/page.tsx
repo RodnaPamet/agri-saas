@@ -362,6 +362,7 @@ function LoginForm() {
                     <DeletionRequestedNotice
                         deletion={searchParams?.get('deletion')}
                         erasesAt={searchParams?.get('erasesAt')}
+                        apple={searchParams?.get('apple')}
                     />
                     {verifyStatus === 'verified' && (
                         <InlineNotice variant="success" className="mb-4" icon={null}>

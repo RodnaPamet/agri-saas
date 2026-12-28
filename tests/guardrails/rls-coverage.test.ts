@@ -417,6 +417,9 @@ const PLATFORM_ONLY_RLS_MODELS: ReadonlyMap<string, readonly string[]> = new Map
     // #3741 — ten-minute attempts to add a sign-in provider: hashes and a
     // provider subject. Read only by the privileged path that made them.
     ['SignInLinkAttempt', ['superuser_bypass']],
+    // #3881 — Apple's encrypted refresh token while a link waits to be ended.
+    // Written on the privileged path and drained by a job.
+    ['AppleLinkRevocation', ['superuser_bypass']],
     ['ReferralAttribution', ['superuser_bypass']],
     // §1b — a would-be farm owner's contact details. Written by the anonymous
     // form on the privileged path; read only by the platform console.

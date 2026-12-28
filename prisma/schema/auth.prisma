@@ -882,6 +882,7 @@ model User {
   passkeys                      PasskeyCredential[]
   passkeyChallenges             PasskeyChallenge[]
   signInLinkAttempts            SignInLinkAttempt[]
+  appleLinkRevocation           AppleLinkRevocation?
   assignedTasks                 Task[]                       @relation("TaskAssignee")
   createdTasks                  Task[]                       @relation("TaskCreator")
   reviewingTasks                Task[]                       @relation("TaskReviewer")
@@ -1689,7 +1690,9 @@ model SignInLinkAttempt {
   userSessionId     String
   /// `google` or `apple`, the `Account.provider` spelling.
   provider          String
-  /// `WEB`, `NATIVE_BROWSER` (Google from the phone) or `NATIVE_APPLE`.
+  /// `WEB`, `NATIVE_BROWSER` (Google from the phone), `NATIVE_APPLE`, or
+  /// `WEB_DELETION`: the last confirmation at Apple when an account is deleted
+  /// (#3881), which attaches nothing.
   channel           String
   /// SHA-256 of the random value the attempt starts from. For native Apple that
   /// value is the nonce handed to the phone.
@@ -1712,4 +1715,24 @@ model SignInLinkAttempt {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+/// A Sign in with Apple link that could not be ended when its owner asked for
+/// the account to be deleted, because Apple did not answer (#3881). One row per
+/// person, kept only while there are tries left: gone when Apple confirms, after
+/// the last try, when the deletion is cancelled, and at the erasure.
+model AppleLinkRevocation {
+  id                    String    @id @default(cuid())
+  userId                String    @unique
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The app's bundle id or the website's Services ID. Apple ends a link only
+  /// for the client the token was given to.
+  clientId              String
+  /// Apple's refresh token, encrypted. The only Apple token this product stores.
+  refreshTokenEncrypted String
+  attempts              Int       @default(1)
+  lastAttemptAt         DateTime
+  createdAt             DateTime  @default(now())
+
+  @@index([lastAttemptAt])
 }

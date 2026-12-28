@@ -80,7 +80,7 @@ describe('each hold page offers the way out', () => {
     it('the controls are the account page\u2019s own, not a copy', () => {
         const src = blankNonCode(readFileSync(join(process.cwd(), 'src/app/account/security/HeldAccountExits.tsx'), 'utf8'));
         expect(src).toMatch(/<DataExportSection \/>/);
-        expect(src).toMatch(/<DeleteAccountSection graceDays=\{DELETION_GRACE_DAYS\} initialDeletion=\{deletion\} \/>/);
+        expect(src).toMatch(/<DeleteAccountSection\s+graceDays=\{DELETION_GRACE_DAYS\}\s+initialDeletion=\{deletion\}\s+appleConfirm=\{apple\.canEndOnWeb\}\s+\/>/);
     });
 
     it('the anchor id is on the item, not the trigger, so Radix keeps the trigger id the region is labelled by', () => {

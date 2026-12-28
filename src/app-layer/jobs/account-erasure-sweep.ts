@@ -31,6 +31,7 @@ import {
     findAccountsDueForErasure,
     recordErasureBlocked,
 } from '@/app-layer/usecases/account-erasure';
+import { retryAppleLinks } from '@/app-layer/usecases/apple-link';
 import type { JobRunResult } from './types';
 
 /**
@@ -54,6 +55,10 @@ export async function runAccountErasureSweep(
     const jobRunId = `aes-${randomUUID()}`;
     const startedAt = new Date();
     const take = payload.limit ?? DEFAULT_BATCH;
+
+    // Links Apple has not confirmed yet (#3881). Before the erasures, which take
+    // the token away, and it never throws, so it holds none of them up.
+    const appleLinks = await retryAppleLinks();
 
     const due = await findAccountsDueForErasure(take);
     let erased = 0;
@@ -96,7 +101,7 @@ export async function runAccountErasureSweep(
             // the RUN worked, and a blocked account is the finding. A failed
             // run would retry the whole batch and re-attempt accounts that
             // already succeeded.
-            details: { blockedAfterRun: failed },
+            details: { blockedAfterRun: failed, appleLinks },
         },
     };
 }

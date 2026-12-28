@@ -800,6 +800,10 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // person's, not a farm's. Every read is keyed on the session's own user
         // or on a hash only that session or browser holds.
         'sign-in-methods.ts',
+        // #3881 — `Account` and `AppleLinkRevocation` are a person's, and the
+        // retry runs in a job. Keyed on the session's own user, on an attempt
+        // the browser proved it holds, or on the row's own id.
+        'apple-link.ts',
         // P10.5 (#1201) — `ReferralCode` / `ReferralAttribution` are tenantless
         // and bypass-only (rls-coverage, PLATFORM_ONLY_RLS_MODELS): a referral
         // is a PERSON's, and the beacon that counts an open runs before its

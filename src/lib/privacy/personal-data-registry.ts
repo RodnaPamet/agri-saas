@@ -485,6 +485,17 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
             + 'the account; never exported — it is a transient credential artefact.',
     },
     {
+        model: 'AppleLinkRevocation',
+        columns: ['userId'],
+        disposition: 'ERASE_ONLY',
+        action: 'DELETE_ROW',
+        reason:
+            'Apple\u2019s encrypted refresh token of a person who asked to be deleted, kept '
+            + 'only while Apple has not confirmed that the sign-in link is over (#3881): '
+            + 'five daily tries, so gone weeks before the erasure. Deleted with the '
+            + 'account in any case. Not exported: it is a live credential.',
+    },
+    {
         model: 'SignInLinkAttempt',
         columns: ['userId'],
         disposition: 'ERASE_ONLY',
