@@ -115,6 +115,7 @@ model FarmIdentityClaim {
   disputedAt      DateTime?
   createdAt       DateTime                @default(now())
   updatedAt       DateTime                @updatedAt
+  registerEntry   FarmClaimRegisterEntry?
 
   /// Reads are "this farm's claims" and "is this ЕИК claimed"; both are
   /// indexed. The partial UNIQUE index on `eikHash` lives in the
@@ -128,6 +129,51 @@ model FarmIdentityClaim {
   /// by tenant at all, which is the point of a platform review surface, so
   /// `[tenantId]` leads with a column the query never mentions.
   @@index([status, createdAt])
+}
+
+/// A company from the Търговски регистър's open data (OD21): only what is needed
+/// to say whose an ЕИК is.
+///
+/// NO NATURAL PERSON'S NAME. A sole trader's firm is the person's own name, and
+/// partnerships are named after their partners, so those legal forms are left
+/// out before the data reaches this server (`lib/company-register/format.ts`),
+/// again at import, and by a CHECK on this table. A number that was left out is
+/// simply absent, the same as one nobody has.
+///
+/// Written whole by `dist/company-register.mjs import`, never by a request.
+model RegisteredCompany {
+  /// Nine digits.
+  eik       String   @id
+  /// As the register spells it, without the legal form.
+  name      String
+  /// The register's own code: EOOD, OOD, AD…
+  legalForm String
+  /// The register's own code for the company's file. `C` and `L` are closed.
+  status    String?
+  /// The day of the last register file that mentions the company.
+  asOf      DateTime @db.Date
+}
+
+/// What the register calls the company whose ЕИК a farm claimed, for the staff
+/// console. A claim holds only a hash of the number, so the name is looked up
+/// while the number is at hand: when it is submitted, and again at an import.
+///
+/// Encrypted, because the name leads back to the number `FarmIdentityClaim`
+/// deliberately does not keep. It decides nothing: the reviewer still types the
+/// ЕИК they found.
+model FarmClaimRegisterEntry {
+  claimId  String            @id
+  /// The claim's farm.
+  tenantId String
+  claim    FarmIdentityClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  /// The claim's hash when this was written. A farm can correct a waiting
+  /// number, and the name of the previous one must not stand beside it.
+  eikHash  String
+  name     String
+  closed   Boolean
+  asOf     DateTime          @db.Date
+
+  @@index([tenantId])
 }
 
 /// The number a claim is about.

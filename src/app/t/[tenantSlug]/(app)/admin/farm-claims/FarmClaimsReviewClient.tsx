@@ -11,6 +11,9 @@
  * independently and types what they find; the server checks it against the
  * hash.
  *
+ * Since #3862 the row shows what the register calls the company, to compare with
+ * the farm's name. It is a hint, not evidence: the number is still theirs to find.
+ *
  * A one-click approve would let somebody promote a claim without doing the
  * lookup, which is the single thing that input shape exists to prevent. So the
  * control on each row is an ЕИК FIELD. #2963 as filed called the evidence
@@ -70,7 +73,7 @@ import { useDateFormat } from '@/lib/i18n/use-date-format';
 type ClaimWire = Pick<
     ClaimForReview,
     'id' | 'tenantName' | 'tenantSlug' | 'status' | 'kind' | 'documentSeen' | 'claimant' | 'owners'
-> & { createdAt: string };
+> & { createdAt: string; registeredCompany: { name: string; closed: boolean; asOf: string } | null };
 
 /** What the server can answer, plus a request that got no answer at all. */
 export type Outcome =
@@ -296,6 +299,19 @@ function ClaimCard({ claim: c, decide, outcome }: { claim: ClaimWire; decide: De
                     {t('claimedOn', { date: formatDate(c.createdAt) })}
                 </span>
             </div>
+            {c.registeredCompany ? (
+                <p className="flex flex-wrap items-center gap-default text-sm">
+                    <span>
+                        {t('registeredName')}: <span className="font-medium text-content-emphasis">{c.registeredCompany.name}</span>
+                    </span>
+                    {c.registeredCompany.closed ? <StatusBadge variant="warning">{t('registeredClosed')}</StatusBadge> : null}
+                    <span className="text-xs text-content-muted">
+                        {t('registeredAsOf', { date: formatDate(c.registeredCompany.asOf) })}
+                    </span>
+                </p>
+            ) : c.status === 'PENDING' && !isUrn ? (
+                <p className="text-sm text-content-muted">{t('registeredNone')}</p>
+            ) : null}
             <div className="text-xs text-content-muted">
                 <p>
                     {t('slug')}: {c.tenantSlug ?? '—'}

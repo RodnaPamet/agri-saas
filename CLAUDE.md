@@ -6144,6 +6144,16 @@ hashed, and one in a reviewer's reason by the review usecases. `FarmProfile.urn`
 stays a plain typed field until a claim is verified, so a filled `urn` proves
 nothing.
 
+**The registered company name is a HELP and verifies nothing (OD21, #3862).**
+`RegisteredCompany` is filled by hand with `dist/company-register.mjs`
+(`docs/runbooks/company-register.md`), and is empty until then. **It never holds a
+natural person's name**: only legal forms in `NAMEABLE_LEGAL_FORMS`
+(`src/lib/company-register/format.ts`) enter, never ЕТ or a partnership, and an
+unknown form stays out. A number that was left out answers exactly as one nobody
+has; do not add a reason. The name is kept per claim in `FarmClaimRegisterEntry`
+because a claim holds only a hash, and the reviewer still types the number. The
+register's own files list people and never go to the server.
+
 **A PLATFORM-KEY ROUTE CANNOT BACK A PAGE, and the answer is a second door —
 never a key in the browser.** `route-permissions.ts` says it for the flag
 console: a browser holds no key, and shipping one inlines a platform credential

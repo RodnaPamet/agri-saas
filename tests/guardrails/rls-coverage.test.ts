@@ -421,6 +421,9 @@ const PLATFORM_ONLY_RLS_MODELS: ReadonlyMap<string, readonly string[]> = new Map
     // The diary kept from an erased farm. Written by the erasure job, read by an
     // operator command; the farm's members are gone, so no arm serves anybody.
     ['FarmDiaryArchive', ['superuser_bypass']],
+    // OD21 — company names from the public register. Read on the privileged path
+    // (the public number check, a claim), written by an operator command.
+    ['RegisteredCompany', ['superuser_bypass']],
     // #3703 — DSA Art 24(3): one count per closed month. Written by a JOB,
     // read by the platform console on the privileged path; it names nobody,
     // so no `app_user` arm has anything to serve.

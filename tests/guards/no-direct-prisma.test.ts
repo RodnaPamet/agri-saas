@@ -601,6 +601,14 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // in the same transaction — a tenant ctx it has no session for, since
         // the actor is a platform operator and not a member of that farm.
         'farm-identity-review.ts',
+        // OD21 (#3862) — the registered name of a company. `RegisteredCompany` is
+        // tenantless and bypass-only: read by the anonymous number check, written
+        // whole by an operator command. Its other table, `FarmClaimRegisterEntry`,
+        // holds a name, and names are read and written through `withTenantDb`; the
+        // global client only finds which of the queue's claims have one, and
+        // clears stale ones at an import. Both span every farm.
+        'company-register.ts',
+        'company-register-import.ts',
         // OD76 (#3862) — what the farm is told about its claim. The global
         // client reads only `User` and `Tenant` by id, for the submitter's
         // address and language and the farm's name; neither is tenant-scoped.
@@ -905,6 +913,8 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // its claim. The actor is not a member of that farm, so there is no
         // `RequestContext` for it; `withTenantDb` binds the farm the claim names.
         'farm-claim-notices.ts',
+        // OD21 — a claim's registered name, for a queue that spans farms.
+        'company-register.ts',
         // Epic O-3 — cross-tenant drill-down loops over the org's tenants,
         // running each per-tenant query inside `withTenantDb(tid, ...)`.
         // RLS is preserved per-call (the CISO's auto-provisioned AUDITOR

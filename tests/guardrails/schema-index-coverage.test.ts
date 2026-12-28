@@ -431,6 +431,8 @@ const LIST_QUERY_INDEXES: readonly CompositeIndex[] = [
 // curated composite index is needed."
 
 const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
+    FarmClaimRegisterEntry:
+        "`WHERE claimId IN (…)`, one page of the staff claim queue: the primary key.",
     UserMfaEnrollment:
         "Read for ONE person's verified factors across the farms they owe (#3792) — "
         + "`WHERE userId = ? AND tenantId IN (…) AND type = 'TOTP'`, the leading prefix of "

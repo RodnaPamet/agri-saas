@@ -59,7 +59,7 @@ const call = async (eik: string) => {
     return { status: res.status, body: await res.json() };
 };
 
-afterEach(() => setRegistryProvider(null));
+beforeEach(() => setRegistryProvider(null));
 
 describe('validity', () => {
     it('accepts a well-formed ЕИК', async () => {

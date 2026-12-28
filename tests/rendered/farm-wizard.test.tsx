@@ -138,6 +138,34 @@ describe('the ЕИК check travels in a BODY, never a query string', () => {
         // actually carrying the registry's answer.
         expect(screen.getByText(/ЗК ПОБЕДА/)).toBeInTheDocument();
     });
+
+    /** Types a number, waits for its answer, and reads the name on the next step. */
+    async function nameAfter(eik: string, registryName: string | null) {
+        routes['/api/public/eik-check'] = { ok: true, body: { valid: true, looksLikeEgn: false, registryName } };
+        fireEvent.change(screen.getByLabelText('eikLabel'), { target: { value: eik } });
+        await waitFor(() => expect(screen.getByRole('button', { name: 'eikYesMine' })).not.toBeDisabled());
+        fireEvent.click(screen.getByRole('button', { name: 'eikYesMine' }));
+        return document.getElementById('w-farm-name') as HTMLInputElement;
+    }
+    const back = () => fireEvent.click(screen.getByText('back'));
+
+    it('a corrected number takes its own name, or none, never the first one’s', async () => {
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        chooseCompany();
+        expect((await nameAfter('831641791', 'ГРЕШНА ЕООД')).value).toBe('ГРЕШНА ЕООД');
+        back();
+        expect((await nameAfter('999000015', 'ВЯРНА ЕООД')).value).toBe('ВЯРНА ЕООД');
+        back();
+        expect((await nameAfter('999000022', null)).value).toBe('');
+    });
+
+    it('never touches a name the person wrote', async () => {
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        chooseCompany();
+        fireEvent.change(await nameAfter('831641791', 'ОТ РЕГИСТЪРА ЕООД'), { target: { value: 'Моята ферма' } });
+        back();
+        expect((await nameAfter('999000015', 'ДРУГА ЕООД')).value).toBe('Моята ферма');
+    });
 });
 
 describe('an ЕГН stops the step dead', () => {

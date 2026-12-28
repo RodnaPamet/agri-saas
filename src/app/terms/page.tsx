@@ -28,9 +28,10 @@ import { InlineNotice } from '@/components/ui/inline-notice';
  *
  *   - an ЕИК is checked for validity, then a person compares it with the
  *     register and reviews the claim
- *       → P3.7's `/api/public/eik-check` validates the checksum ONLY: no
- *         registry provider is wired (`bg-company-registry.ts`), so the
- *         register comparison is the reviewer's own, in P3.9's console
+ *       → P3.7's `/api/public/eik-check` validates the checksum and
+ *         may show a registered name as a help (`bg-company-registry.ts`);
+ *         that verifies nothing, and the comparison with the register is the
+ *         reviewer's own, in P3.9's console
  *   - a submitted ЕИК is not an accepted one
  *       → `identityVerification: 'pending_review'`, returned unconditionally
  *   - a conflicting claim is DISPUTED, and the incumbent keeps the ЕИК

@@ -315,6 +315,10 @@ const RICH_TEXT_COVERAGE: Readonly<
  * text — sanitisation does not apply. Each carries a written reason.
  */
 const NON_RICH_TEXT_MODELS: Readonly<Record<string, string>> = {
+    FarmClaimRegisterEntry:
+        'A company name copied from the public register for the staff console. ' +
+        'No request supplies it; the only source is `RegisteredCompany`, which ' +
+        'an operator command fills, and React renders it as text.',
     FarmDiaryArchive:
         'The diary kept from an erased farm: a PDF this product printed, in ' +
         'base64, and a copy of the farm name already stored on `Tenant`. No ' +

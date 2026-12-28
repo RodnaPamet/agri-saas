@@ -59,6 +59,22 @@ const ClaimRow = z
                 description:
                     'The kind of document the reviewer saw, on a VERIFIED claim of `kind: URN`. Null on every other claim.',
             }),
+        registeredCompany: z
+            .object({
+                name: z.string(),
+                closed: z.boolean().openapi({ description: 'The register has closed the company’s file.' }),
+                asOf: z.string().datetime({ offset: true }).openapi({
+                    description: 'The day of the last register file that mentions the company.',
+                }),
+            })
+            .nullable()
+            .openapi({
+                description:
+                    'What the commercial register calls the company whose ЕИК was claimed, to compare with '
+                    + '`tenantName`. A hint: verifying still takes the ЕИК the reviewer found. Null for a УРН '
+                    + 'claim and whenever there is no name to show, which does not mean the number is wrong: '
+                    + 'sole traders are left out of our copy on purpose.',
+            }),
         claimedByUserId: z.string(),
         claimant: ClaimContact.nullable().openapi({
             description: 'Who submitted the number. Null when that account no longer exists.',

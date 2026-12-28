@@ -248,6 +248,8 @@ export function FarmWizard({
      * spend thirteen requests to answer one question.
      */
     const checkSeq = useRef(0);
+    /** The name last put in the field from the register, not by the person. */
+    const suggestedName = useRef('');
     useEffect(() => {
         const trimmed = eik.trim();
         if (step !== 'eik' || trimmed.length < 9) {
@@ -285,8 +287,14 @@ export function FarmWizard({
                     // also keeps `farmName` out of the dependency list
                     // honestly, instead of suppressing the lint rule that
                     // would have demanded it.
-                    const suggested = data.registryName;
-                    if (suggested) setFarmName((prev) => (prev ? prev : suggested));
+                    //
+                    // An untouched suggestion is not something they wrote: a
+                    // corrected number takes it away, or the farm would be
+                    // named after the company of the mistyped one.
+                    const before = suggestedName.current;
+                    const suggested: string = data.registryName ?? '';
+                    suggestedName.current = suggested;
+                    setFarmName((prev) => (prev === '' || prev === before ? suggested : prev));
                 } else setVerdict({ state: 'invalid' });
             } catch {
                 if (seq === checkSeq.current) setVerdict({ state: 'invalid' });

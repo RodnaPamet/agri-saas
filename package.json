@@ -270,6 +270,7 @@
         "patch-package": "^8.0.1",
         "pino-pretty": "^13.2.0",
         "postcss": "^8.5.35",
+        "saxes": "^6.0.0",
         "semantic-release": "^25.0.8",
         "swagger-ui-dist": "5.36.0",
         "tailwindcss": "^4.2.4",

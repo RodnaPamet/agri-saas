@@ -76,7 +76,7 @@ export const FARM_DELETE_GROUPS: readonly { readonly what: string; readonly mode
             + 'no farm id and is withdrawn through the brand before the brand is deleted.',
         models: [
             'TenantModuleSettings', 'TenantOnboarding', 'TenantNotificationSettings',
-            'UserNotificationPreference', 'UserInterest', 'FarmProfile', 'FarmIdentityClaim', 'FarmBrand',
+            'UserNotificationPreference', 'UserInterest', 'FarmProfile', 'FarmIdentityClaim', 'FarmClaimRegisterEntry', 'FarmBrand',
         ],
     },
     {
