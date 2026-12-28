@@ -107,7 +107,11 @@ type Outcome =
     | 'REFUSED'
     | 'FAILED';
 
-export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
+export function ModerationQueueClient({ tenantSlug, summary }: {
+    tenantSlug: string;
+    /** Between the title and the queue. */
+    summary?: React.ReactNode;
+}) {
     const t = useTranslations('moderationQueue');
     // The eight reason codes ALREADY have Bulgarian, under the namespace the
     // report dialog uses. A second copy here would be two spellings of one
@@ -213,17 +217,18 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
     }
 
     return (
+        <>
+        <header>
+            <PageBreadcrumbs
+                items={[
+                    { label: t('breadcrumbAdmin'), href: `/t/${tenantSlug}/admin` },
+                    { label: t('title') },
+                ]}
+            />
+            <Heading level={1}>{t('title')}</Heading>
+        </header>
+        {summary}
         <ListPageShell>
-            <ListPageShell.Header>
-                <PageBreadcrumbs
-                    items={[
-                        { label: t('breadcrumbAdmin'), href: `/t/${tenantSlug}/admin` },
-                        { label: t('title') },
-                    ]}
-                />
-                <Heading level={1}>{t('title')}</Heading>
-            </ListPageShell.Header>
-
             <ListPageShell.Body>
                 {/*
                   * `<ToggleGroup>`, not four buttons: Epic 60's rule is that a
@@ -469,6 +474,7 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                 </div>
             </ListPageShell.Body>
         </ListPageShell>
+        </>
     );
 }
 

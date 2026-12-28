@@ -286,20 +286,28 @@ export function MessageComposer({
                 </div>
             ) : null}
             {photo?.preview}
-            <div className="flex items-end gap-tight">
-            {photo?.button}
-            {leading}
-            <Textarea
-                ref={textareaRef}
-                value={body}
-                onChange={(event) => setBody(event.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder={placeholder}
-                aria-label={placeholder}
-                maxLength={COMPOSER_MAX_LENGTH}
-                rows={1}
-                className="max-h-[112px] min-h-0 resize-none py-tight"
-            />
+            {/* On a phone three buttons leave the box a third of the row, so
+                they take a row of their own. One button does not. */}
+            <div className={cn('flex items-end gap-tight', leading && 'flex-wrap sm:flex-nowrap')}>
+            {leading ? (
+                <div className="flex basis-full items-end gap-tight sm:basis-auto">
+                    {photo?.button}
+                    {leading}
+                </div>
+            ) : photo?.button}
+            <div className="min-w-0 flex-1">
+                <Textarea
+                    ref={textareaRef}
+                    value={body}
+                    onChange={(event) => setBody(event.target.value)}
+                    onKeyDown={handleKeyDown}
+                    placeholder={placeholder}
+                    aria-label={placeholder}
+                    maxLength={COMPOSER_MAX_LENGTH}
+                    rows={1}
+                    className="max-h-[112px] min-h-0 resize-none py-tight"
+                />
+            </div>
             <Button
                 type="button"
                 variant="primary"
