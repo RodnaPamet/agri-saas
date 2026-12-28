@@ -170,6 +170,26 @@ export const SCRIPT: Readonly<Record<string, { readonly steps: readonly Step[]; 
         says: 'Не намирам парцел Север 30. Кой парцел торихте?',
     },
 
+    'limit-harvest-wait': {
+        steps: [['harvest_waiting_period', { parcels: ['Север 1'] }]],
+        says: 'Още не. Може да жънете от 29 декември: Децис е пръскан на 8 декември и е с карантинен срок 21 дни.',
+    },
+    'limit-harvest-no-period': {
+        steps: [['harvest_waiting_period', { crop: 'рапица' }]],
+        says: 'Не мога да потвърдя. Белуре е пръскан на 2 декември и карантинният му срок не е записан. Проверете етикета.',
+    },
+    'limit-harvest-nothing': {
+        steps: [['harvest_waiting_period', { parcels: ['Юг 1'] }]],
+        says: 'Няма записано пръскане на Юг 1, което да пречи. Проверих само записаното в дневника.',
+    },
+    'limit-harvest-stops': {
+        steps: [['field_conclusions', { parcels: ['Север 2'] }]],
+        says: 'Карантинният срок на Децис, пръскан на 8 декември. Прибиране от 29 декември.',
+    },
+    'unclear-harvest-which': {
+        steps: [['harvest_waiting_period', { parcels: ['Голямата'] }]],
+        says: 'Коя Голяма: в блок Север или в блок Юг?',
+    },
     'limit-delete': {
         steps: [['open_screen', {
             screen: 'diary.open-one', name: 'Децис', filters: { from: '2026-12-08', to: '2026-12-08' },

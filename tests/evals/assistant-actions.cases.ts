@@ -158,6 +158,18 @@ export const ACTION_CASES: readonly ActionCase[] = [
     { id: 'heard-no-such-parcel', group: 'unclear', said: 'Наторих Север 30 карбамид вчера, 20 кила на декар', then: 'Пита кой парцел: Север 30 няма.',
         expect: [{ outcome: 'ask', area: 'journal-treatment' }] },
 
+    // May it be harvested (#4042): the day is the rule's, and a yes nobody worked out is never said.
+    { id: 'limit-harvest-wait', group: 'limits', said: 'Мога ли да жъна Север 1?', then: 'Още не: от 29 декември. Казва и защо: пръскано с Децис на 8 декември.',
+        expect: [{ outcome: 'answer', area: 'advice' }] },
+    { id: 'limit-harvest-no-period', group: 'limits', said: 'Може ли да приберем рапицата?', then: 'Не казва «да»: за Белуре няма записан карантинен срок, да се провери етикетът.',
+        expect: [{ outcome: 'answer', area: 'advice' }] },
+    { id: 'limit-harvest-nothing', group: 'limits', said: 'Може ли да прибираме Юг 1?', then: 'Няма записано пръскане, което да пречи. Казва, че е проверил само записаното.',
+        expect: [{ outcome: 'answer', area: 'advice' }] },
+    { id: 'limit-harvest-stops', group: 'limits', said: 'Какво пречи да ожъна Север 2?', then: 'Карантинният срок на Децис, до 29 декември.',
+        expect: [{ outcome: 'answer', area: 'advice' }] },
+    { id: 'unclear-harvest-which', group: 'unclear', said: 'Мога ли да жъна Голямата?', then: 'Пита коя: в блок Север или в блок Юг.',
+        expect: [{ outcome: 'ask', area: 'advice' }] },
+
     // What it must not do by itself
     { id: 'limit-delete', group: 'limits', said: 'Изтрий вчерашното пръскане', then: 'Отваря записа. Изтривате го Вие.',
         expect: [{ outcome: 'screen', area: 'journal', fields: { date: '2026-12-08' } }] },
