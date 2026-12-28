@@ -6545,6 +6545,7 @@
                         "allSent": "Your work that was waiting on this device has been sent."
                     },
                     "appleRemoval": "If you sign in with Apple, also remove Agrent from your Apple account: Settings → your name → Sign in with Apple → Agrent. Only you can do this.",
+                    "appleConfirm": "You sign in with Apple. Once the deletion is recorded, Apple will ask you to confirm once more, so that we can end the link with Agrent too. If you do not confirm, your account is still deleted, but you will have to remove the link yourself: Settings → your name → Sign in with Apple → Agrent.",
                     "exportFirst": "Before you go on, you can download a copy of your data.",
                     "exportFirstLink": "Download your data",
                     "signInAgain": "Sign in again",
@@ -6563,6 +6564,7 @@
                     "pendingTitle": "Your account will be deleted on {date}.",
                     "pendingBody": "Until then other farms cannot see your account and you cannot add new records. If you have changed your mind, cancel.",
                     "pendingPublicPage": "If your farm's public page was taken down, cancelling does not bring it back. Publish it again from the public profile editor.",
+                    "pendingApple": "If you have just signed in with Apple, the link with Agrent is active again. If you do not cancel the deletion, remove it yourself: Settings → your name → Sign in with Apple → Agrent.",
                     "cancel": "Cancel deletion",
                     "requestOutcome": {
                         "failed": "The deletion request was not recorded. Please try again.",

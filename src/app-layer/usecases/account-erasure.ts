@@ -59,6 +59,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Prisma } from '@prisma/client';
+import { keepAppleLinkOnTx } from '@/app-layer/usecases/apple-link';
 import { PLATFORM_AUDIENCE_TYPES } from '@/app-layer/notifications/audience';
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
 import { appendOrgAuditEntry } from '@/lib/audit/org-audit-writer';
@@ -1510,6 +1511,8 @@ export async function cancelAccountDeletion(
         }
 
         await tx.user.update({ where: { id: userId }, data: { deletionRequestedAt: null } });
+        // They may be signing in with Apple again: no later try may end that.
+        await keepAppleLinkOnTx(tx, userId);
         const listingsRestored = await restoreListingsAfterCancel(tx, userId);
         return { applied: true, wasRequested: true, listingsRestored };
     });

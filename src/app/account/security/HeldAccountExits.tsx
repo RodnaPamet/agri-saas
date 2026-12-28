@@ -22,15 +22,17 @@
 import { getTranslations } from 'next-intl/server';
 
 import { DELETION_GRACE_DAYS, getAccountDeletionState } from '@/app-layer/usecases/account-erasure';
+import { appleLinkState } from '@/app-layer/usecases/apple-link';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 
 import { DataExportSection } from './DataExportSection';
 import { DeleteAccountSection } from './DeleteAccountSection';
 
 export async function HeldAccountExits({ userId }: { userId: string }) {
-    const [t, deletion] = await Promise.all([
+    const [t, deletion, apple] = await Promise.all([
         getTranslations('account.held'),
         getAccountDeletionState(userId),
+        appleLinkState(userId),
     ]);
     return (
         <Accordion
@@ -47,7 +49,11 @@ export async function HeldAccountExits({ userId }: { userId: string }) {
                     <div className="space-y-section px-4 pb-4">
                         <p className="text-content-muted">{t(deletion ? 'whyPending' : 'why')}</p>
                         <DataExportSection />
-                        <DeleteAccountSection graceDays={DELETION_GRACE_DAYS} initialDeletion={deletion} />
+                        <DeleteAccountSection
+                            graceDays={DELETION_GRACE_DAYS}
+                            initialDeletion={deletion}
+                            appleConfirm={apple.canEndOnWeb}
+                        />
                     </div>
                 </AccordionContent>
             </AccordionItem>

@@ -70,9 +70,12 @@ type RequestOutcome = null | 'failed' | 'unknown' | 'recordedSignOutFailed';
 export function DeleteAccountSection({
     graceDays,
     initialDeletion,
+    appleConfirm = false,
 }: {
     graceDays: number;
     initialDeletion: DeletionState | null;
+    /** Apple is connected, and one more confirmation there can end the link (#3881). */
+    appleConfirm?: boolean;
 }) {
     const t = useTranslations('account.security.deletion');
     const notice = useTranslations('privacy');
@@ -145,7 +148,15 @@ export function DeleteAccountSection({
         setOwedBy(null);
         let res: Response;
         try {
-            res = await fetch('/api/account/deletion', { method: 'POST' });
+            res = await fetch('/api/account/deletion', {
+                method: 'POST',
+                ...(appleConfirm
+                    ? {
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ appleConfirmOnWeb: true }),
+                      }
+                    : {}),
+            });
         } catch {
             // The answer was lost; the request may still have landed.
             setRequestOutcome('unknown');
@@ -181,15 +192,19 @@ export function DeleteAccountSection({
         // signing out says so instead of leaving a page that fails on its next
         // click — and purges what this device cached, like every sign-out.
         let erasesAt: string | null = null;
+        let appleConfirmUrl: string | null = null;
         try {
-            const body = (await res.json()) as { erasesAt?: unknown };
+            const body = (await res.json()) as { erasesAt?: unknown; appleConfirmUrl?: unknown };
+            appleConfirmUrl = typeof body.appleConfirmUrl === 'string' ? body.appleConfirmUrl : null;
             erasesAt = typeof body.erasesAt === 'string' ? body.erasesAt : null;
         } catch {
             erasesAt = null;
         }
-        const callbackUrl = erasesAt
+        // Straight on to Apple when it can end the link; Apple's answer comes
+        // back to the same line on `/login`, with how it went.
+        const callbackUrl = appleConfirmUrl ?? (erasesAt
             ? `/login?deletion=requested&erasesAt=${encodeURIComponent(erasesAt)}`
-            : '/login?deletion=requested';
+            : '/login?deletion=requested');
         try {
             await signOutAndPurge({ callbackUrl });
         } catch {
@@ -301,6 +316,8 @@ export function DeleteAccountSection({
                         person was the last accountable owner of; cancelling
                         does not republish it (#3802). */}
                     <p className="text-xs text-content-muted">{t('pendingPublicPage')}</p>
+                    {/* Signing in with Apple to get here made the link anew. */}
+                    <p className="text-xs text-content-muted">{t('pendingApple')}</p>
                     {deletion.cancellable !== false ? (
                         <div className="space-y-compact">
                             <Button variant="primary" onClick={cancel} disabled={busy} id="cancel-account-deletion">
@@ -340,10 +357,11 @@ export function DeleteAccountSection({
                             </p>
                         ),
                     )}
-                    {/* To everybody, not only to a linked account: the link at
-                        Apple can outlive the one we hold, and only the person
-                        can remove it. The phone shows the same sentence. */}
-                    <p className="text-xs text-content-muted">{t('appleRemoval')}</p>
+                    {/* Where we can end the link at Apple, say that Apple will
+                        ask once more. Otherwise how to remove it by hand, to
+                        everybody: the link at Apple can outlive the one we
+                        hold. */}
+                    <p className="text-xs text-content-muted">{t(appleConfirm ? 'appleConfirm' : 'appleRemoval')}</p>
 
                     {stage === 'idle' ? (
                         <Button

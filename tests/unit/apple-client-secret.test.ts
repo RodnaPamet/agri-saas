@@ -48,7 +48,7 @@ jest.mock('@/lib/observability/logger', () => ({
     logger: { error: (...a: unknown[]) => loggerError(...a), warn: jest.fn(), info: jest.fn() },
 }));
 
-import { appleWebConfigured, mintAppleClientSecret } from '@/lib/auth/apple-client-secret';
+import { appleAppCodesConfigured, appleWebConfigured, mintAppleClientSecret } from '@/lib/auth/apple-client-secret';
 
 /** A real EC P-256 key in PKCS#8 PEM — what an Apple `.p8` is. */
 const { privateKey } = generateKeyPairSync('ec', {
@@ -108,6 +108,25 @@ describe('appleWebConfigured', () => {
             configure({ [k]: undefined });
             expect(appleWebConfigured()).toBe(false);
         }
+    });
+});
+
+describe('the iPhone app\u2019s own client id (#3881)', () => {
+    it('needs the key as well as the bundle id', () => {
+        configure({ APPLE_BUNDLE_ID: 'bg.agrent.app.test' });
+        expect(appleAppCodesConfigured()).toBe(true);
+        for (const k of ['APPLE_BUNDLE_ID', 'APPLE_TEAM_ID', 'APPLE_KEY_ID', 'APPLE_PRIVATE_KEY']) {
+            configure({ APPLE_BUNDLE_ID: 'bg.agrent.app.test', [k]: undefined });
+            expect(appleAppCodesConfigured()).toBe(false);
+        }
+        // The website's Services ID is not part of it.
+        configure({ APPLE_BUNDLE_ID: 'bg.agrent.app.test', APPLE_SERVICES_ID: undefined });
+        expect(appleAppCodesConfigured()).toBe(true);
+    });
+
+    it('is the subject only of a secret asked for it', () => {
+        expect(decode(parts(mintAppleClientSecret(new Date(), 'bg.agrent.app.test')!)[1]).sub).toBe('bg.agrent.app.test');
+        expect(decode(parts(mintAppleClientSecret()!)[1]).sub).toBe(CONFIGURED.APPLE_SERVICES_ID);
     });
 });
 

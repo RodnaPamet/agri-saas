@@ -325,6 +325,8 @@ describe('§5 every ERASE entry says HOW, and no RETAIN entry pretends to', () =
             // would leave a live link pointing at nobody.
             'ReferralAttribution',
             'ReferralCode',
+            // #3881 — a sign-in link still to be ended at Apple. The person's own.
+            'AppleLinkRevocation',
             // #3741 — a ten-minute attempt to add a provider. The person's own.
             'SignInLinkAttempt',
             'UserBlock',

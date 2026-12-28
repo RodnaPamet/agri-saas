@@ -3,6 +3,7 @@ import { getTranslations } from 'next-intl/server';
 
 import { auth } from '@/auth';
 import { DELETION_GRACE_DAYS, getAccountDeletionState } from '@/app-layer/usecases/account-erasure';
+import { appleLinkState } from '@/app-layer/usecases/apple-link';
 import { passwordAccountsClosed } from '@/lib/auth/password-accounts';
 import { accountHasPassword } from '@/lib/auth/password-management';
 import { Heading } from '@/components/ui/typography';
@@ -22,7 +23,10 @@ export default async function AccountSecurityPage() {
     // Read here rather than fetched by the section, so a person who signs back
     // in during the 30 days sees the pending state and its cancel on first
     // paint rather than the start button for a moment.
-    const deletion = await getAccountDeletionState(session.user.id);
+    const [deletion, apple] = await Promise.all([
+        getAccountDeletionState(session.user.id),
+        appleLinkState(session.user.id),
+    ]);
 
     // Where passwords are closed (OD71), only somebody who has one may change it.
     const offersPassword = !passwordAccountsClosed() || (await accountHasPassword(session.user.id));
@@ -58,7 +62,11 @@ export default async function AccountSecurityPage() {
                 {/* «Изтриване на профила» (owner decision 2026-12-22). The
                     privacy notice said this was possible "from the settings"
                     while the web had no such screen. */}
-                <DeleteAccountSection graceDays={DELETION_GRACE_DAYS} initialDeletion={deletion} />
+                <DeleteAccountSection
+                    graceDays={DELETION_GRACE_DAYS}
+                    initialDeletion={deletion}
+                    appleConfirm={apple.canEndOnWeb}
+                />
             </div>
         </div>
     );

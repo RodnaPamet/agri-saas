@@ -19,9 +19,11 @@
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 
+import { DELETION_CHANNEL, finishWebAppleConfirm } from '@/app-layer/usecases/apple-link';
 import { requestAccountDeletionOnTx } from '@/app-layer/usecases/account-erasure';
 import { hasPendingInvitation, isAccountEmpty } from '@/app-layer/usecases/empty-account';
 import { appendPlatformAuditEntry } from '@/lib/audit/platform-audit-writer';
+import type { AppleLinkOutcome } from '@/lib/auth/apple-link-outcome';
 import { appleSignInConfigured, verifyAppleIdentityToken } from '@/lib/auth/apple';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
 import { invalidateDeletionPendingCache } from '@/lib/auth/deletion-pending';
@@ -257,7 +259,9 @@ export async function launchConnect(ticket: string): Promise<{ authorizeUrl: str
     const browserSecret = token();
     const where = {
         ticketHash: sha256(ticket),
-        channel: 'NATIVE_BROWSER',
+        // The deletion screen's own confirmation starts here too (#3881): it has
+        // just signed itself out, so that browser has no session either.
+        channel: { in: ['NATIVE_BROWSER', DELETION_CHANNEL] },
         browserHash: null,
         expiresAt: { gt: new Date() },
     };
@@ -273,7 +277,7 @@ export type ConnectError = 'cancelled' | 'expired' | 'failed';
 export interface ConnectReturn {
     /** NULL is the web security page. */
     redirectUri: string | null;
-    result: { code: string } | { error: ConnectError };
+    result: { code: string } | { error: ConnectError } | { appleLink: AppleLinkOutcome; erasesAt: string };
 }
 
 async function recordAnswer(attemptId: string, providerAccountId: string): Promise<string | null> {
@@ -305,6 +309,10 @@ export async function answerConnectCallback(input: {
     if (!input.browserSecret || !sameHash(sha256(input.browserSecret), attempt.browserHash)) {
         logger.warn('sign-in-connect.browser_mismatch', { component: 'sign-in-connect', userId: attempt.userId });
         return { redirectUri: null, result: { error: 'failed' } };
+    }
+    if (attempt.channel === DELETION_CHANNEL) {
+        const ended = await finishWebAppleConfirm(attempt, input.code, input.state);
+        return { redirectUri: null, result: ended ?? { error: 'expired' } };
     }
     const allowed = attempt.redirectUri
         && classifyRedirect(attempt.redirectUri, nativeRedirectAllowlist()) === 'allowed';

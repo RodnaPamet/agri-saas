@@ -27,6 +27,7 @@ export const NOT_CONTENT: Readonly<Record<string, string>> = {
     'PasskeyCredential.userId': 'A way in, not content.',
     'PasskeyChallenge.userId': 'A way in being added.',
     'PasswordResetToken.userId': 'A way in being replaced.',
+    'AppleLinkRevocation.userId': 'A way in being ended.',
     'SignInLinkAttempt.userId': 'A way in being added.',
     'FeatureFlagCohortMember.userId': 'Written by the operator, not by the person.',
     'PlatformAuditLog.actorUserId': 'The record that the person did something, kept whatever happens to the account.',

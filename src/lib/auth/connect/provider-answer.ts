@@ -113,15 +113,30 @@ async function googleSubject(idToken: string, nonce: string): Promise<string | n
     return typeof payload.sub === 'string' && payload.sub ? payload.sub : null;
 }
 
+/** Who the provider named, and what ends the link again. */
+export interface ProviderAnswer {
+    subject: string;
+    /** Lives in memory only, unless Apple could not be reached (#3881). */
+    refreshToken: string | null;
+}
+
 /**
  * Exchange the provider's code and return WHO it named, or null for every
- * failure. The access token it also returns is dropped unread.
+ * failure. Connecting needs nothing else, so the tokens stop here.
  */
 export async function resolveProviderSubject(
     provider: ConnectProvider,
     code: string,
     state: string,
 ): Promise<string | null> {
+    return (await resolveProviderAnswer(provider, code, state))?.subject ?? null;
+}
+
+export async function resolveProviderAnswer(
+    provider: ConnectProvider,
+    code: string,
+    state: string,
+): Promise<ProviderAnswer | null> {
     try {
         const clientId = provider === 'google' ? env.GOOGLE_CLIENT_ID : env.APPLE_SERVICES_ID;
         const clientSecret = provider === 'google' ? env.GOOGLE_CLIENT_SECRET : mintAppleClientSecret();
@@ -148,13 +163,18 @@ export async function resolveProviderSubject(
             });
             return null;
         }
-        const { id_token: idToken } = (await res.json()) as { id_token?: unknown };
+        const answer = (await res.json()) as { id_token?: unknown; refresh_token?: unknown };
+        const idToken = answer.id_token;
         if (typeof idToken !== 'string') return null;
 
         const nonce = derive('nonce', state);
-        if (provider === 'google') return await googleSubject(idToken, nonce);
+        const refreshToken = typeof answer.refresh_token === 'string' ? answer.refresh_token : null;
+        if (provider === 'google') {
+            const subject = await googleSubject(idToken, nonce);
+            return subject ? { subject, refreshToken } : null;
+        }
         const verified = await verifyAppleIdentityToken({ identityToken: idToken, rawNonce: nonce, flow: 'web' });
-        return verified.ok ? verified.identity.appleUserId : null;
+        return verified.ok ? { subject: verified.identity.appleUserId, refreshToken } : null;
     } catch (err) {
         logger.warn('sign-in-connect.provider_answer_unusable', {
             component: 'sign-in-connect', provider, error: err instanceof Error ? err.message : String(err),
