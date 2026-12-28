@@ -370,12 +370,16 @@ export function ChannelFeedClient({
     const voice = useVoiceNote({ sending: sending.pending, open: canPost });
     const photo = usePhotoAttach({ sending: sending.pending || voice.active });
     const send = async (body: string) => {
-        const { file, fail, clear } = voice.file ? voice : photo;
+        const { file, fail } = voice.file ? voice : photo;
         const sent = await sending.send(
             { body, tenantSlug, ...(asQuestion ? { kind: 'QUESTION' } : {}) },
             file ? { path: `${feedPath}/media`, file, fail, voiceMs: voice.durationMs } : undefined,
         );
-        if (sent) clear();
+        // Both: what one of them said went wrong is over as well.
+        if (sent) {
+            voice.clear();
+            photo.clear();
+        }
         return sent;
     };
 

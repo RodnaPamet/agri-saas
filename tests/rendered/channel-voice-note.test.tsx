@@ -237,7 +237,31 @@ it.each([
     await mount();
     await press(W.recordVoice);
     expect(screen.getByRole('alert')).toHaveTextContent(sentence);
-    expect(button(W.recordVoice)).toBeEnabled();
+    expect(button(W.recordVoice)).toHaveFocus();
+
+    // Said once: a text that went through ends it.
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Тогава пиша' } });
+    await press(messages.channels.send);
+    expect(apiPost).toHaveBeenCalledWith(expect.stringMatching(/\/posts$/), expect.objectContaining({ body: 'Тогава пиша' }), undefined, expect.anything());
+    expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('leaves somebody who writes meanwhile in their text', async () => {
+    await mount();
+    await press(W.recordVoice);
+    const box = screen.getByRole('textbox');
+    act(() => box.focus());
+    await act(async () => Recorder.last.stop());
+    expect(await screen.findByLabelText(W.voiceListen)).toBeInTheDocument();
+    expect(box).toHaveFocus();
+
+    await press(W.removeVoice);
+    await press(W.recordVoice);
+    act(() => box.focus());
+    decode = () => Promise.reject(new Error('EncodingError'));
+    await act(async () => Recorder.last.stop());
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(box).toHaveFocus();
 });
 
 it('a recording that cannot be read, or has nothing in it, says so', async () => {

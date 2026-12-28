@@ -63,7 +63,7 @@ export function useVoiceNote({ sending, open }: {
     const done = React.useRef<HTMLButtonElement>(null);
     const player = React.useRef<HTMLAudioElement>(null);
     const microphone = React.useRef<HTMLButtonElement>(null);
-    /** Thrown away by hand: the microphone's button has the focus again. */
+    /** Thrown away by hand, or failed: the microphone's button has the focus again. */
     const refocus = React.useRef(false);
 
     const letGo = React.useCallback(() => {
@@ -81,9 +81,12 @@ export function useVoiceNote({ sending, open }: {
 
     const url = step.kind === 'ready' ? step.url : null;
     React.useEffect(() => (url ? () => URL.revokeObjectURL(url) : undefined), [url]);
-    // Each step takes away the button that was pressed, so the focus goes on by hand.
+    // Each step takes away the button that was pressed, so the focus goes on by
+    // hand, but never out of the text somebody is writing meanwhile.
     React.useEffect(() => {
-        if (step.kind === 'recording') done.current?.focus();
+        if (document.activeElement instanceof HTMLTextAreaElement) {
+            // They are where they want to be.
+        } else if (step.kind === 'recording') done.current?.focus();
         else if (step.kind === 'ready') player.current?.focus();
         else if (step.kind === 'idle' && refocus.current) microphone.current?.focus();
         refocus.current = false;
@@ -104,6 +107,7 @@ export function useVoiceNote({ sending, open }: {
         const failed = (sentence: string) => {
             if (mine !== round.current) return;
             letGo();
+            refocus.current = true;
             setStep(IDLE);
             setProblem(sentence);
         };
