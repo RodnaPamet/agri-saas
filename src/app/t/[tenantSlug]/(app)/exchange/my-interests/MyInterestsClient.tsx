@@ -30,6 +30,7 @@ import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { localizedRegionName } from '@/lib/geo/bulgaria-regions';
 import { formatPricePerTonne } from '@/lib/exchange/currency';
+import { commodityLabel } from '@/lib/market/commodity-label';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantHref } from '@/lib/tenant-context-provider';
 import type { ExchangePublicInquiry } from '@/lib/exchange/public-listing';
@@ -52,6 +53,7 @@ export function MyInterestsClient() {
     const { formatDate, formatDateTime } = useDateFormat();
     const { formatDecimal, formatTonnes } = useNumberFormat();
     const t = useTranslations('exchange.myInterests');
+    const tCommodity = useTranslations('trends.commodities');
     const locale = useLocale();
     const tonne = t('unitTonne');
     const tenantHref = useTenantHref();
@@ -106,7 +108,7 @@ export function MyInterestsClient() {
                             >
                                 <div className="flex flex-wrap items-center gap-compact">
                                     {l && (
-                                        <span className="font-medium text-content-emphasis">{l.commodity}</span>
+                                        <span className="font-medium text-content-emphasis">{commodityLabel(tCommodity, l.commodity)}</span>
                                     )}
                                     {l && (
                                         <span className="text-xs text-content-muted">

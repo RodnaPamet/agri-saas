@@ -38,6 +38,11 @@ import { useChannelPostText } from '@/app/t/[tenantSlug]/(app)/channels/channel-
 import { MaintenanceTab } from '@/app/t/[tenantSlug]/(app)/assets/[id]/MaintenanceTab';
 import { TraceEvidenceClient } from '@/app/t/[tenantSlug]/(app)/inventory/lots/[lotId]/trace/TraceEvidenceClient';
 import { JournalClient } from '@/app/t/[tenantSlug]/(app)/journal/JournalClient';
+import { InquiryModal } from '@/app/t/[tenantSlug]/(app)/exchange/InquiryModal';
+import { MyInterestsClient } from '@/app/t/[tenantSlug]/(app)/exchange/my-interests/MyInterestsClient';
+import { MyListingsClient } from '@/app/t/[tenantSlug]/(app)/exchange/my-listings/MyListingsClient';
+import { ThreadsClient } from '@/app/t/[tenantSlug]/(app)/exchange/threads/ThreadsClient';
+import { ThreadClient } from '@/app/t/[tenantSlug]/(app)/exchange/threads/[threadId]/ThreadClient';
 import { FileDropzone } from '@/components/ui/FileDropzone';
 import { MapCanvas } from '@/components/ui/map/MapCanvas';
 import { SprayJobCompletionCard } from '@/components/ui/map/SprayJobCompletionCard';
@@ -146,5 +151,41 @@ describe.each(LANGUAGES)('in %s', (locale, written) => {
                 ? 'plan.pdf: Файлът е твърде голям (макс. 2,5 MB)'
                 : 'plan.pdf: File size too big (max 2.5 MB)',
         );
+    });
+});
+
+/** «Борса» stores `wheat`; outside its own list, that is what a person read. */
+describe.each<[TestLocale, string]>([['en', 'Wheat'], ['bg', 'Пшеница']])('the crop of an offer, in %s', (locale, name) => {
+    const offer = {
+        id: 'o1', side: 'SELL', kind: 'CULTURE', commodity: 'wheat', quantityTonnes: '100', pricePerTonne: '200',
+        priceCurrency: 'EUR', regionCode: 'BG-16', regionName: 'Plovdiv', lat: 42, lon: 24, description: null,
+        sellerDisplayName: null, status: 'ACTIVE', createdAt: '2026-07-01T00:00:00.000Z', expiresAt: null, isOwn: true,
+    };
+    const thread = {
+        id: 'th1', listingId: 'o1', listingCommodity: 'wheat', listingRegionName: 'Plovdiv', listingQuantityTonnes: '100',
+        sellerDisplayName: null, role: 'seller', lastMessageAt: '2026-07-01T00:00:00.000Z', closed: false, blocked: false,
+        counterpartyUnavailable: false, hasUnread: false, unreadCount: 0, olderCursor: null, messages: [],
+    };
+    it.each<[string, unknown, () => React.ReactNode]>([
+        ['«Моите заявки»', [{
+            id: 'i1', message: 'x', quantityTonnes: null, status: 'PENDING', createdAt: '2026-07-01T00:00:00.000Z',
+            counterpartyContact: null, contactSharedAt: null, listing: offer,
+        }], () => <MyInterestsClient />],
+        ['«Моите обяви»', [{ ...offer, inquiries: [] }], () => <MyListingsClient publicProfileEnabled={false} />],
+        ['the messages list', { threads: [thread] }, () => <ThreadsClient exchange directMessages={false} />],
+        ['one conversation', thread, () => <ThreadClient threadId="th1" />],
+        ['«Заяви интерес»', undefined, () => (
+            <InquiryModal
+                open
+                setOpen={() => {}}
+                listing={offer as unknown as React.ComponentProps<typeof InquiryModal>['listing']}
+                onSent={() => {}}
+            />
+        )],
+    ])('%s', (_where, data, screenOf) => {
+        mockSwr = data;
+        show(locale, screenOf());
+        expect(document.body.textContent).toContain(name);
+        expect(document.body.textContent).not.toMatch(/\bwheat\b/);
     });
 });

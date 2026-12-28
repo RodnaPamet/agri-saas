@@ -28,6 +28,7 @@ import { ErrorState } from '@/components/ui/error-state';
 import { ConfirmDialog, type ConfirmTone } from '@/components/ui/confirm-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useToast, useToastWithUndo } from '@/components/ui/hooks';
+import { commodityLabel } from '@/lib/market/commodity-label';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { apiPatch } from '@/lib/api-client';
@@ -124,6 +125,7 @@ export function MyListingsClient({
     const { formatDateTime } = useDateFormat();
     const { formatDecimal, formatTonnes } = useNumberFormat();
     const t = useTranslations('exchange.myListings');
+    const tCommodity = useTranslations('trends.commodities');
     const locale = useLocale();
     const tonne = t('unitTonne');
     const buildUrl = useTenantApiUrl();
@@ -274,7 +276,7 @@ export function MyListingsClient({
                             className="space-y-default rounded-lg border border-border-subtle p-4 scroll-mt-4"
                         >
                             <div className="flex flex-wrap items-center gap-compact">
-                                <span className="font-medium text-content-emphasis">{l.commodity}</span>
+                                <span className="font-medium text-content-emphasis">{commodityLabel(tCommodity, l.commodity)}</span>
                                 <span className="text-xs text-content-muted">{l.side === 'SELL' ? t('selling') : t('buying')}</span>
                                 <StatusBadge variant={statusVariant(l.status)}>
                                     {LISTING_STATUS_KEY[l.status] ? t(LISTING_STATUS_KEY[l.status]) : l.status}

@@ -38,6 +38,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { makeProjector } from '@/lib/geo/bg-projection';
 import { useLocale, useTranslations } from 'next-intl';
+import { commodityLabel } from '@/lib/market/commodity-label';
 import { Plus, Minus } from '@/components/ui/icons/nucleo';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/button';
@@ -367,6 +368,7 @@ export function ExchangeMap({
     className,
 }: ExchangeMapProps) {
     const t = useTranslations('exchangeMap');
+    const tCommodity = useTranslations('trends.commodities');
     const locale = useLocale();
     // A COMPARISON rather than a locale check, so the next locale added gets
     // the same treatment without anybody remembering to. Uppercased in the
@@ -538,7 +540,7 @@ export function ExchangeMap({
             const pin = it.id === pinnedId;
             const parts: string[] = [];
             if ((showLocAll || pin) && it.loc) parts.push(it.loc);
-            parts.push(it.crop);
+            parts.push(commodityLabel(tCommodity, it.crop));
             if (showTonAll || pin) parts.push(formatTonnes(it.ton, tonne));
             if (it.priceStr) parts.push(formatPricePerTonne(it.priceStr, it.curr, tonne));
             it.text = parts.join('·');
@@ -629,7 +631,7 @@ export function ExchangeMap({
         if (popup && popupRef.current) {
             popupRef.current.style.transform = `translate(-50%, -100%) translate(${popup.wx * k + tx}px, ${popup.wy * k + ty - 14}px)`;
         }
-    }, [geom, model, provincePaths, outlinePath, selectedRegionCodes, highlightedId, pinnedId, popup, tonne, formatDecimal, formatTonnes]);
+    }, [geom, model, provincePaths, outlinePath, selectedRegionCodes, highlightedId, pinnedId, popup, tonne, tCommodity, formatDecimal, formatTonnes]);
 
     // Keep the ref pointing at the latest draw so once-attached pointer
     // handlers and the ResizeObserver always call the current closure.
@@ -905,7 +907,7 @@ export function ExchangeMap({
                             className="inline-block h-2.5 w-2.5 rounded-full"
                             style={{ backgroundColor: EXCHANGE_SIDE_COLORS[popupListing.side] }}
                         />
-                        <span className="text-sm font-medium text-content-emphasis">{popupListing.commodity}</span>
+                        <span className="text-sm font-medium text-content-emphasis">{commodityLabel(tCommodity, popupListing.commodity)}</span>
                         <span className="text-xs text-content-muted">
                             {popupListing.side === 'SELL' ? t('selling') : t('buying')}
                         </span>

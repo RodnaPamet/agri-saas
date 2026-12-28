@@ -49,6 +49,7 @@ import { apiGet } from '@/lib/api-client';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
+import { commodityLabel } from '@/lib/market/commodity-label';
 import { useTenantHref } from '@/lib/tenant-context-provider';
 import { makeAuthorLabel } from '@/lib/channels/author-label';
 
@@ -137,7 +138,8 @@ export function ThreadsClient({ exchange, directMessages }: ThreadsClientProps) 
     const { formatDateTime } = useDateFormat();
     const { formatTonnes } = useNumberFormat();
     const t = useTranslations('exchange.messaging');
-    const tonne = useTranslations('exchange')('unitTonne');
+    const tonne = useTranslations('exchange.client')('unitTonne');
+    const tCommodity = useTranslations('trends.commodities');
     const tDm = useTranslations('chat');
     // «name, farm» is the channel author's spelling, shared on purpose.
     const tChannels = useTranslations('channels');
@@ -240,7 +242,7 @@ export function ThreadsClient({ exchange, directMessages }: ThreadsClientProps) 
                                     className="flex items-center gap-default rounded-lg border border-border-subtle p-4 hover:bg-bg-muted/50"
                                 >
                                     <span className="font-medium text-content-emphasis">
-                                        {row.thread.listingCommodity}
+                                        {commodityLabel(tCommodity, row.thread.listingCommodity)}
                                     </span>
                                     {/*
                                       * Region and tonnage, because commodity alone
