@@ -24,19 +24,21 @@ import {
     isOwnMarketplaceSource,
     isStale,
     stalenessDays,
-    STALE_AFTER_DAYS,
-    staleAfterDaysForSource,
     SOURCE_BARCHART,
     SOURCE_MANUAL,
     SOURCE_PLATFORM,
     isManualSeries,
     SOURCE_OIL_BULLETIN,
     SOURCE_WORLD_BANK,
+    SOURCE_ZARNOBORSA,
+    SOURCE_MZH,
     firstInterestedCommodity,
     selectPrimaryGroup,
     leadSeriesOf,
     chartSeriesFor,
 } from '@/components/trends/trends-helpers';
+import * as helpers from '@/components/trends/trends-helpers';
+import { CURRENT_FOR_DAYS, CURRENT_FOR_DAYS_DEFAULT, currentForDays } from '@/lib/market/price-choice';
 
 const GENERATED_AT = '2026-03-20T09:00:00.000Z';
 
@@ -332,14 +334,13 @@ describe('provenance helpers', () => {
         // A warning that fires every time a feed slips a day is a warning
         // nobody reads. The BOUNDARY is what this pins; which number the
         // boundary sits at is a per-source property, asked for rather than
-        // restated — EC's moved from the generic 15 to 25 once the chart
-        // switched to the national average, which trails by a cycle.
+        // restated.
         const generatedAt = '2026-03-20T09:00:00.000Z';
         const daysAgo = (n: number) =>
             new Date(Date.UTC(2026, 2, 20) - n * 86_400_000).toISOString().slice(0, 10);
 
         const ec = (lastObservedAt: string | null) => ({ lastObservedAt, source: SOURCE_EC });
-        const bound = staleAfterDaysForSource(SOURCE_EC);
+        const bound = currentForDays(SOURCE_EC);
         expect(isStale(ec(daysAgo(8)), generatedAt)).toBe(false);
         expect(isStale(ec(daysAgo(bound)), generatedAt)).toBe(false);
         expect(isStale(ec(daysAgo(bound + 1)), generatedAt)).toBe(true);
@@ -359,7 +360,7 @@ describe('provenance helpers', () => {
         const wb = (n: number) => ({ lastObservedAt: daysAgo(n), source: 'world-bank' });
         expect(isStale(wb(45), generatedAt)).toBe(false); // routine for monthly data
         expect(isStale(wb(76), generatedAt)).toBe(true); // two cycles missed
-        expect(staleAfterDaysForSource('world-bank')).toBeGreaterThan(STALE_AFTER_DAYS);
+        expect(currentForDays('world-bank')).toBeGreaterThan(CURRENT_FOR_DAYS_DEFAULT);
     });
 
     it('does not nag about a hand-entered series, whose age is already stated', () => {
@@ -370,7 +371,7 @@ describe('provenance helpers', () => {
     });
 
     it('falls back to the weekly bound for a source it does not know', () => {
-        expect(staleAfterDaysForSource('some-future-feed')).toBe(STALE_AFTER_DAYS);
+        expect(currentForDays('some-future-feed')).toBe(CURRENT_FOR_DAYS_DEFAULT);
     });
 });
 
@@ -399,7 +400,7 @@ describe('findEcSeries stage pinning', () => {
 /**
  * A warning that fires on every view is not a warning.
  *
- * `STALE_AFTER_DAYS_BY_SOURCE` exists because 15 days — two weekly cycles —
+ * `CURRENT_FOR_DAYS` is per source because 15 days — two weekly cycles —
  * is meaningless for a monthly feed. World Bank and manual got exemptions.
  * Alpha Vantage, which is the SAME monthly IMF cadence (its commodity
  * endpoints are a FRED/IMF passthrough), was missed: on 2026-08-13 its newest
@@ -444,20 +445,38 @@ describe('staleness bounds match each source’s real cadence', () => {
     it('leaves the weekly own-listings bound alone', () => {
         // Our own noticeboard publishes weekly with no lag — nothing about
         // this change should loosen it.
-        expect(staleAfterDaysForSource(SOURCE_LISTINGS)).toBe(STALE_AFTER_DAYS);
+        expect(currentForDays(SOURCE_LISTINGS)).toBe(CURRENT_FOR_DAYS_DEFAULT);
         expect(isStale(at(SOURCE_LISTINGS, '2026-07-27'), GENERATED)).toBe(true);
+    });
+
+    it('ZarnoBorsa is called old on the day it stops being the price (OD77)', () => {
+        expect(isStale(at(SOURCE_ZARNOBORSA, '2026-08-06'), GENERATED)).toBe(false); // 7 days
+        expect(isStale(at(SOURCE_ZARNOBORSA, '2026-08-05'), GENERATED)).toBe(true); // 8
+    });
+
+    it('МЗХ is not called old while it is the price being shown', () => {
+        expect(isStale(at(SOURCE_MZH, '2026-07-23'), GENERATED)).toBe(false); // 21 days
+        expect(isStale(at(SOURCE_MZH, '2026-07-22'), GENERATED)).toBe(true); // 22
+    });
+
+    it('every source this page can name has a measured bound', () => {
+        // Without an entry a source silently takes the weekly default, which
+        // is how the monthly Alpha Vantage tile stayed amber for months.
+        const named = Object.entries(helpers).filter(([k]) => k.startsWith('SOURCE_'));
+        expect(named.length).toBeGreaterThanOrEqual(10);
+        for (const [, source] of named) expect(Object.keys(CURRENT_FOR_DAYS)).toContain(source);
     });
 
     it('orders the bounds by cadence — weekly tightest, monthly loosest', () => {
         // Guards against someone "simplifying" them back to one number.
-        expect(staleAfterDaysForSource(SOURCE_LISTINGS)).toBeLessThan(
-            staleAfterDaysForSource(SOURCE_EC),
+        expect(currentForDays(SOURCE_LISTINGS)).toBeLessThan(
+            currentForDays(SOURCE_EC),
         );
-        expect(staleAfterDaysForSource(SOURCE_EC)).toBeLessThan(
-            staleAfterDaysForSource(SOURCE_WORLD_BANK),
+        expect(currentForDays(SOURCE_EC)).toBeLessThan(
+            currentForDays(SOURCE_WORLD_BANK),
         );
-        expect(staleAfterDaysForSource(SOURCE_WORLD_BANK)).toBeLessThan(
-            staleAfterDaysForSource(SOURCE_AV),
+        expect(currentForDays(SOURCE_WORLD_BANK)).toBeLessThan(
+            currentForDays(SOURCE_AV),
         );
     });
 });
@@ -566,7 +585,7 @@ describe('a typed (platform) price in Trends comes before every feed but a curre
         expect(sourceLabelKey('zarnoborsa')).toBe('zarnoborsa');
         expect(sourceLabelKey('mzh')).toBe('mzh');
         expect(isManualSeries(t)).toBe(true);
-        expect(staleAfterDaysForSource(SOURCE_PLATFORM)).toBe(staleAfterDaysForSource(SOURCE_MANUAL));
+        expect(currentForDays(SOURCE_PLATFORM)).toBe(currentForDays(SOURCE_MANUAL));
     });
 });
 

@@ -205,6 +205,32 @@ async function readFromDb(
         }
     }
 
+    // A typed price stands until it is cleared (OD77), so the range must not
+    // hide it: typed before the window, it arrived with no points, and the feed
+    // it replaces on every other screen was drawn instead (#3777). Its newest
+    // point only, dated; the rest of its history stays outside the range.
+    const typedBefore = series.filter(
+        (s) => s.source === OVERRIDE_SOURCE && s.points.length === 0 && lastDates.has(s.id),
+    );
+    const typedNewest = new Map(
+        typedBefore.length === 0
+            ? []
+            : (
+                  await prisma.marketPricePoint.findMany({
+                      where: {
+                          clearedAt: null,
+                          OR: typedBefore.map((s) => ({ seriesId: s.id, date: lastDates.get(s.id)! })),
+                      },
+                      take: typedBefore.length,
+                      select: { seriesId: true, date: true, price: true, meta: true },
+                  })
+              ).map((p) => [p.seriesId, p] as const),
+    );
+    const pointsOf = (s: (typeof series)[number]) => {
+        const typed = typedNewest.get(s.id);
+        return typed ? [typed] : s.points;
+    };
+
     // One resolution per DISTINCT label, not per series: a commodity with 30
     // series carries at most a couple of instruments between them, and this
     // keeps the map below synchronous rather than turning the projection into
@@ -228,7 +254,7 @@ async function readFromDb(
             lastObservedAt: lastDates.get(s.id)?.toISOString().slice(0, 10) ?? null,
             // Restore chronological order for the chart + the delta helpers,
             // which both assume points ascend.
-            points: [...s.points].reverse().map((p) => {
+            points: [...pointsOf(s)].reverse().map((p) => {
                 const count =
                     p.meta && typeof p.meta === 'object' && !Array.isArray(p.meta)
                         ? (p.meta as Record<string, unknown>).count

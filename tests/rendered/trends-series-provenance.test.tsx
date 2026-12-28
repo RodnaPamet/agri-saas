@@ -20,8 +20,8 @@ import {
     SOURCE_BARCHART,
     SOURCE_EC,
     SOURCE_LISTINGS,
-    staleAfterDaysForSource,
 } from '@/components/trends/trends-helpers';
+import { currentForDays } from '@/lib/market/price-choice';
 
 const GENERATED_AT = '2026-03-20T09:00:00.000Z';
 
@@ -111,13 +111,11 @@ describe('SeriesProvenance — freshness', () => {
     });
 
     it('warns instead of reassuring once a series stops reporting', () => {
-        // Past the source's OWN bound, not the generic one. EC's is 25 since
-        // the chart moved to the national average, which trails its per-market
-        // rows by a cycle; asking for the bound keeps this about the warning
-        // rather than about a number that lives elsewhere.
+        // Past the source's OWN bound, asked for rather than restated, so this
+        // stays about the warning and not about a number that lives elsewhere.
         renderProvenance({
             source: SOURCE_EC,
-            lastObservedAt: daysBefore(staleAfterDaysForSource(SOURCE_EC) + 5),
+            lastObservedAt: daysBefore(currentForDays(SOURCE_EC) + 5),
         });
         expect(screen.getByText(/not updated since/i)).toBeInTheDocument();
         expect(screen.queryByText(/^as of /i)).not.toBeInTheDocument();

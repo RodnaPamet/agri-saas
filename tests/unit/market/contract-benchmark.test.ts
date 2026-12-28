@@ -12,9 +12,9 @@
  */
 import {
     benchmarkContract,
-    BENCHMARK_STALE_AFTER_DAYS,
     type MarketReference,
 } from '@/lib/market/contract-benchmark';
+import { currentForDays } from '@/lib/market/price-choice';
 
 const AS_OF = '2026-03-20T09:00:00.000Z';
 
@@ -101,24 +101,24 @@ describe('benchmarkContract — the refusals', () => {
         expect(r.status).toBe('CURRENCY_MISMATCH');
     });
 
-    it('refuses to benchmark against a stale market', () => {
-        // "You are 12% below market" is a claim about TODAY.
-        const r = benchmarkContract(
-            { commodityCanonical: 'wheat', pricePerTonne: 220, priceCurrency: 'EUR' },
-            refs({ observedAt: daysBefore(BENCHMARK_STALE_AFTER_DAYS + 1) }),
-            AS_OF,
-        );
-        expect(r.status).toBe('MARKET_STALE');
-        expect(r.deltaPerTonne).toBeNull();
-    });
-
-    it('still compares against a market inside the staleness bound', () => {
-        const r = benchmarkContract(
-            { commodityCanonical: 'wheat', pricePerTonne: 220, priceCurrency: 'EUR' },
-            refs({ observedAt: daysBefore(BENCHMARK_STALE_AFTER_DAYS) }),
-            AS_OF,
-        );
-        expect(r.status).toBe('OK');
+    // "You are 12% below market" is a claim about TODAY, and how old is too old
+    // depends on the source: the same window the reference was chosen by, not
+    // the flat 15 days this used to be (#3777).
+    it.each([
+        ['zarnoborsa', 'EXW', 7],
+        ['mzh', 'PURCHASE', 21],
+        ['ec-agrifood', 'National Average - Not Specified', 21],
+        ['platform', null, 400],
+    ])('compares against %s inside its own window and refuses past it', (source, stage, days) => {
+        expect(currentForDays(source)).toBe(days);
+        const against = (age: number) =>
+            benchmarkContract(
+                { commodityCanonical: 'wheat', pricePerTonne: 220, priceCurrency: 'EUR' },
+                refs({ source, stage, observedAt: daysBefore(age) }),
+                AS_OF,
+            );
+        expect(against(days)).toMatchObject({ status: 'OK', deltaPerTonne: 20 });
+        expect(against(days + 1)).toMatchObject({ status: 'MARKET_STALE', deltaPerTonne: null });
     });
 
     it('says NO_MARKET when nothing quotes that commodity', () => {

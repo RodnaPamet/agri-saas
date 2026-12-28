@@ -4978,6 +4978,13 @@ average beside a calculator using МЗХ. `tests/unit/market/price-choice.test.t
 runs both entry points over the same data and requires one answer. The phone
 mirrors it in `Array.lead(asOf:)`; change both in step.
 
+**How long a price stays current is one table too: `CURRENT_FOR_DAYS` in that
+file, by source (#3777).** The choice, the contract comparison and the «Цени»
+warning all read it, through `isPriceCurrent` / `currentForDays`; each had
+numbers of its own before. And **a typed price is served whatever the chosen
+range**: entered before it, the price arrives with its one newest point, or the
+feed it replaces would be drawn in its place.
+
 ### WHO DECIDED is never a value the caller chose
 
 Five platform review paths record an attribution — `reviewedBy` — and that

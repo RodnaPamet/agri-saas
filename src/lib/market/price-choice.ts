@@ -55,16 +55,55 @@ export function isNationalAverage(stage: string | null): boolean {
 }
 
 /**
- * How long a source's newest price stays current, in days (#3550). ZarnoBorsa
- * and Alpha Vantage quote every trading day, so a week without a point is a
- * stopped feed; МЗХ and EC publish weekly and a fortnight behind.
+ * How long a source's newest price stays current, in days: the source's
+ * cadence plus its publication lag. The ONE table (#3777). The choice below,
+ * the contract comparison (`contract-benchmark`) and the «Цени» warning
+ * (`trends-helpers`) each had numbers of their own, so a МЗХ price 18 days old
+ * was current here and too old to compare a contract with.
+ *
+ * - ZarnoBorsa 7: owner ruling OD77. It quotes every trading day, so a week
+ *   without a price is a stopped feed.
+ * - МЗХ and EC 21: weekly, a fortnight behind. The phone and the API contract
+ *   carry these two and the 7, so changing one here means changing it there.
+ * - Our listings, the Oil Bulletin and Barchart 15: two weekly cycles and a
+ *   day. A shorter bound calls every late week a fault.
+ * - World Bank 75, Alpha Vantage 95: monthly, a month or more behind (43 and
+ *   73 days old on a healthy day, 2026-08-13).
+ * - Typed prices 400: they stand until somebody clears them (OD77) and their
+ *   date is shown beside them.
+ *
+ * Adding a source? Measure its real gaps and its lag first. A bound tighter
+ * than their sum is a warning that never goes away.
  */
 export const CURRENT_FOR_DAYS: Readonly<Record<string, number>> = {
     [SOURCE_ZARNOBORSA]: 7,
-    [SOURCE_ALPHA_VANTAGE]: 7,
     [SOURCE_MZH]: 21,
     [SOURCE_EC_AGRIFOOD]: 21,
+    listings: 15,
+    'oil-bulletin': 15,
+    barchart: 15,
+    'world-bank': 75,
+    [SOURCE_ALPHA_VANTAGE]: 95,
+    [SOURCE_TYPED]: 400,
+    manual: 400,
 };
+
+/** For a feed nobody has measured yet: the weekly bound. */
+export const CURRENT_FOR_DAYS_DEFAULT = 15;
+
+export function currentForDays(source: string): number {
+    return CURRENT_FOR_DAYS[source] ?? CURRENT_FOR_DAYS_DEFAULT;
+}
+
+/**
+ * Whether a source's newest price is still current. The one answer for every
+ * screen; a date that cannot be read is not called old.
+ */
+export function isPriceCurrent(price: { source: string; observedAt: Date }, now: Date): boolean {
+    // Whole days, so a price does not go out of date in the middle of one.
+    const age = Math.floor((now.getTime() - price.observedAt.getTime()) / 86_400_000);
+    return !(age > currentForDays(price.source));
+}
 
 /** One series, by its newest price. */
 export interface PriceQuote {
@@ -112,17 +151,11 @@ function isFarmerStage(quote: PriceQuote): boolean {
     return quote.source !== SOURCE_ZARNOBORSA || quote.stage === 'EXW';
 }
 
-function isCurrent(quote: Pick<PriceQuote, 'source' | 'observedAt'>, now: Date): boolean {
-    // Whole days, so a price does not go out of date in the middle of one.
-    const age = Math.floor((now.getTime() - quote.observedAt.getTime()) / 86_400_000);
-    return age <= (CURRENT_FOR_DAYS[quote.source] ?? 21);
-}
-
 /** Below zero when `a` is the better quote. Two dates that tie are common: EC
  *  gives a whole week one date, so every axis must end in the id. */
 type Order = (a: PriceQuote, b: PriceQuote) => number;
 
-const currentFirst = (now: Date): Order => (a, b) => Number(isCurrent(b, now)) - Number(isCurrent(a, now));
+const currentFirst = (now: Date): Order => (a, b) => Number(isPriceCurrent(b, now)) - Number(isPriceCurrent(a, now));
 const newestFirst: Order = (a, b) => b.observedAt.getTime() - a.observedAt.getTime();
 const text = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -145,7 +178,7 @@ export function chooseFeedPrice<T>(rows: readonly T[], quoteOf: (row: T) => Pric
     // the newer, so a feed that stopped does not stay the benchmark.
     const across: Order = (a, b) =>
         currentFirst(now)(a, b) ||
-        (isCurrent(a, now) ? 0 : newestFirst(a, b)) ||
+        (isPriceCurrent(a, now) ? 0 : newestFirst(a, b)) ||
         sourceRank(a.source) - sourceRank(b.source);
 
     const best = new Map<string, { row: T; quote: PriceQuote }>();
@@ -165,7 +198,7 @@ export function chooseFeedPrice<T>(rows: readonly T[], quoteOf: (row: T) => Pric
  * ZarnoBorsa's does, and only while it is current.
  */
 export function beatsTypedPrice(feed: Pick<PriceQuote, 'source' | 'observedAt'>, now: Date): boolean {
-    return feed.source === SOURCE_ZARNOBORSA && isCurrent(feed, now);
+    return feed.source === SOURCE_ZARNOBORSA && isPriceCurrent(feed, now);
 }
 
 /** A series as `GET /trends/prices` serves it. */

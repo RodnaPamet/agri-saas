@@ -168,6 +168,9 @@ describeFn('#2980 — the library reads, and a book nobody published', () => {
             // A book written in its own language has none, so the column is
             // nullable and the absence is rendered rather than guessed.
             expect(book.chapters[1].originalTitle).toBeNull();
+            // The file says no language, so none is guessed: what every book
+            // seeded before the field looks like (#3036).
+            expect(book.chapters.map((c) => c.originalLocale)).toEqual([null, null]);
             expect(book.chapters[0].paragraphs).toEqual(['Първи', 'Втори']);
             // `sourceNote` and `licenseNote` reach the DETAIL read only — a
             // public-domain claim a reader cannot check is not a claim.
@@ -228,6 +231,21 @@ describeFn('#2980 — the library reads, and a book nobody published', () => {
             expect(orphans).toBe(1);
         }, 60_000);
 
+        it('gives each original title the language it is in (#3036)', async () => {
+            await seedLibraryBook(prisma, fileFor(bookFixture({
+                originalLocale: 'zh-hant',
+                version: 2,
+                chapters: [
+                    { number: 1, title: 'Планиране', originalTitle: '始計', paragraphs: ['Първи'] },
+                    { number: 2, title: 'Предговор', originalTitle: 'Preface', originalLocale: 'en', paragraphs: ['Втори'] },
+                    { number: 3, title: 'Без оригинал', paragraphs: ['Трети'] },
+                ],
+            })));
+            const book = await readBook(ctx(), SLUG);
+            // The book's language, its chapter's own, and none without a title.
+            expect(book.chapters.map((c) => c.originalLocale)).toEqual(['zh-Hant', 'en', null]);
+        }, 60_000);
+
         it('and unpublishing takes it back out without destroying it', async () => {
             const res = await unpublishLibraryBook(prisma, SLUG);
             expect(res.wasPublished).toBe(true);
@@ -275,6 +293,22 @@ describeFn('#2980 — the library reads, and a book nobody published', () => {
             // is untrusted and must not learn the field exists.
             const p = fileFor({ ...bookFixture(), publishedAt: new Date().toISOString() });
             expect(() => readBookFile(p)).toThrow(/publishedAt/);
+        });
+
+        it('refuses a language no browser can read, and one with no title beside it', () => {
+            // `english` has the form of a tag and names no language.
+            for (const tag of ['zh_Hant', 'english', '']) {
+                expect(() => readBookFile(fileFor({ ...bookFixture(), originalLocale: tag }))).toThrow(/not a language tag/);
+            }
+            // Classical Chinese and Ancient Greek are languages.
+            for (const tag of ['lzh', 'grc', 'zh-Hant', 'en']) {
+                expect(readBookFile(fileFor({ ...bookFixture(), originalLocale: tag })).originalLocale).toBe(tag);
+            }
+            const p = fileFor({
+                ...bookFixture(),
+                chapters: [{ number: 1, title: 'Едно', originalLocale: 'en', paragraphs: ['a'] }],
+            });
+            expect(() => readBookFile(p)).toThrow(/chapter 1 has an originalLocale and no originalTitle/);
         });
 
         it('refuses an unknown useCase code', () => {

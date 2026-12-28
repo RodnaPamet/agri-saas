@@ -12,7 +12,7 @@
  * @module components/trends/trends-helpers
  */
 import { normalizeCommodity } from '@/lib/market/commodity-vocabulary';
-import { choosePriceSeries, isNationalAverage } from '@/lib/market/price-choice';
+import { choosePriceSeries, currentForDays, isNationalAverage } from '@/lib/market/price-choice';
 import { TrendCommodity } from '@/app-layer/schemas/trends.schemas';
 import type {
     TrendPricesResponse,
@@ -363,77 +363,15 @@ export function stalenessDays(
 }
 
 /**
- * Age past which a series is called out as stale in the UI.
- *
- * The all-sources pull runs WEEKLY (Monday 05:30 UTC — see schedules.ts), and
- * the EC and listings series publish weekly too, so a gap of one cadence is
- * routine and must not cry wolf. Two full cycles plus a day of slack means a
- * genuinely missed publication rather than a late one.
+ * True when a series has not reported within its source's own window: the same
+ * `CURRENT_FOR_DAYS` table that chooses the price (#3777).
  */
-export const STALE_AFTER_DAYS = 15;
-
-/**
- * Staleness is a property of the SOURCE'S CADENCE **plus its publication
- * LAG**, not a constant — and the lag is the half that kept getting missed.
- *
- * 15 days is two weekly cycles plus slack. It is right only for a feed that
- * publishes weekly AND publishes promptly, which of everything here is just
- * our own listings index.
- *
- * Cadences measured from production on 2026-08-13, gaps since 2024:
- *
- * | source        | cadence      | max gap | age that day |
- * |---------------|--------------|---------|--------------|
- * | listings      | weekly, live | —       | —            |
- * | ec-agrifood   | weekly (7d)  | 14d     | 17d          |
- * | world-bank    | monthly      | 31d     | 43d          |
- * | alpha-vantage | monthly      | 31d     | 73d          |
- *
- * Two entries were missing, and both produced a warning that fired on every
- * single view — which is how a warning stops being read at all.
- *
- * ALPHA VANTAGE is the same monthly IMF cadence as the Pink Sheet (its
- * commodity endpoints are a FRED/IMF passthrough) but with a longer
- * publication lag: on 2026-08-13 its newest observation was 73 days old and
- * the next had not landed, so its steady-state age oscillates ~43-75 days. It
- * can never be fresher than about 45. 95 = one 31-day cycle on top of the
- * observed ~45-day lag, plus slack; only a genuinely dead feed exceeds it.
- *
- * EC only became wrong when the chart switched to the NATIONAL AVERAGE
- * (#550/#551). That row trails EC's own per-market rows by a week — verified
- * live: per-market at 2026-08-03, country-wide at 2026-07-27 — so the series
- * we now display carries a full extra cycle of lag under a threshold written
- * for the per-market ones. 25 = EC's worst observed gap (14d) plus our own
- * weekly pull cadence (7d) plus slack.
- *
- * A manual series gets a wide bound for a different reason: it is somebody's
- * typing and its age is already stated explicitly next to it, so a staleness
- * warning would be both redundant and unactionable. Only a year of silence
- * says something the provenance line does not.
- *
- * Adding a source? Measure its real gaps and its lag before picking a number.
- * A bound tighter than `cadence + lag` is an alarm that never stops ringing.
- */
-export const STALE_AFTER_DAYS_BY_SOURCE: Readonly<Record<string, number>> = {
-    [SOURCE_EC]: 25,
-    [SOURCE_WORLD_BANK]: 75,
-    [SOURCE_AV]: 95,
-    [SOURCE_MANUAL]: 400,
-    // A typed override, for the same reason: its age is stated beside it.
-    [SOURCE_PLATFORM]: 400,
-};
-
-export function staleAfterDaysForSource(source: string): number {
-    return STALE_AFTER_DAYS_BY_SOURCE[source] ?? STALE_AFTER_DAYS;
-}
-
-/** True when a series has not reported within its source's own bound. */
 export function isStale(
     series: Pick<TrendSeries, 'lastObservedAt' | 'source'>,
     generatedAt: string,
 ): boolean {
     const days = stalenessDays(series, generatedAt);
-    return days != null && days > staleAfterDaysForSource(series.source);
+    return days != null && days > currentForDays(series.source);
 }
 
 /**

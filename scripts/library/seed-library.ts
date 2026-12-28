@@ -53,6 +53,25 @@ import { readFileSync } from 'node:fs';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 
+const languageNames = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
+
+/**
+ * The language an original title is in, as a BCP 47 tag: `zh-Hant`, `en`. It
+ * becomes the page's `lang`, so a tag no browser can read is refused here. The
+ * name lookup is what refuses `english`: its form is legal, but it names no
+ * language, and a browser would drop it without a word.
+ */
+const LanguageTagSchema = z.string().transform((tag, ctx) => {
+    try {
+        const locale = new Intl.Locale(tag);
+        if (languageNames.of(locale.language)) return locale.toString();
+    } catch {
+        // Not in the form of a tag at all, e.g. `zh_Hant`.
+    }
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: `'${tag}' is not a language tag, e.g. zh-Hant or en` });
+    return z.NEVER;
+});
+
 /**
  * The file's shape.
  *
@@ -68,6 +87,8 @@ const ChapterSchema = z
         number: z.number().int().positive(),
         title: z.string().min(1),
         originalTitle: z.string().min(1).optional(),
+        /** Only where this chapter's original is not in the book's `originalLocale`. */
+        originalLocale: LanguageTagSchema.optional(),
         paragraphs: z.array(z.string().min(1)).min(1),
     })
     .strict();
@@ -86,6 +107,8 @@ export const BookFileSchema = z
          * and reusing that enum would make such a book unrepresentable.
          */
         locale: z.string().min(2).max(16),
+        /** The language every `originalTitle` is in, unless its chapter says otherwise (#3036). */
+        originalLocale: LanguageTagSchema.optional(),
         summary: z.string().min(1).optional(),
         sourceNote: z.string().min(1),
         licenseNote: z.string().min(1),
@@ -118,6 +141,13 @@ export const BookFileSchema = z
                 });
             }
             seen.add(c.number);
+            if (c.originalLocale && !c.originalTitle) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    message: `chapter ${c.number} has an originalLocale and no originalTitle`,
+                    path: ['chapters'],
+                });
+            }
         }
     });
 
@@ -205,6 +235,7 @@ export async function seedLibraryBook(
                 number: c.number,
                 title: c.title,
                 originalTitle: c.originalTitle ?? null,
+                originalLocale: c.originalTitle ? (c.originalLocale ?? book.originalLocale ?? null) : null,
                 paragraphs: c.paragraphs,
             })),
         });

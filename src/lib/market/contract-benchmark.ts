@@ -21,13 +21,15 @@
  * **No cross-unit comparison.** Everything here is per-tonne on both sides;
  * a series quoted per bushel is refused for the same reason.
  *
- * **No comparison against a stale market.** A price nobody has published for
- * a month is not a benchmark. Past the staleness bound the verdict is
- * NO_MARKET, because "you are 12% below market" is a claim about today.
+ * **No comparison against a stale market.** Once the reference is older than
+ * its source's own window (`CURRENT_FOR_DAYS` in `price-choice`, the window the
+ * reference was chosen by) the verdict is MARKET_STALE, because "you are 12%
+ * below market" is a claim about today.
  *
  * @module lib/market/contract-benchmark
  */
 import type { CanonicalCommodity } from './commodity-vocabulary';
+import { isPriceCurrent } from './price-choice';
 
 /** Why a contract does or does not have a market comparison. */
 export type BenchmarkStatus =
@@ -75,15 +77,6 @@ export interface BenchmarkResult {
     reference: MarketReference | null;
 }
 
-/**
- * Days past which a market observation stops being a fair benchmark.
- *
- * Matches STALE_AFTER_DAYS in the trends helpers — two weekly publication
- * cycles plus a day. Divergence between the two would mean the UI calls a
- * price stale in one place and benchmarks against it in another.
- */
-export const BENCHMARK_STALE_AFTER_DAYS = 15;
-
 const NONE: BenchmarkResult = {
     status: 'NO_CONTRACT_PRICE',
     deltaPerTonne: null,
@@ -115,13 +108,9 @@ export function benchmarkContract(
         return { status: 'NO_MARKET', deltaPerTonne: null, deltaPct: null, reference: null };
     }
 
-    const observed = new Date(`${reference.observedAt}T00:00:00Z`).getTime();
-    const now = new Date(asOf).getTime();
-    if (Number.isFinite(observed) && Number.isFinite(now)) {
-        const ageDays = Math.floor((now - observed) / 86_400_000);
-        if (ageDays > BENCHMARK_STALE_AFTER_DAYS) {
-            return { status: 'MARKET_STALE', deltaPerTonne: null, deltaPct: null, reference };
-        }
+    const observedAt = new Date(`${reference.observedAt}T00:00:00Z`);
+    if (!isPriceCurrent({ source: reference.source, observedAt }, new Date(asOf))) {
+        return { status: 'MARKET_STALE', deltaPerTonne: null, deltaPct: null, reference };
     }
 
     // The no-conversion invariant. A missing contract currency is treated as

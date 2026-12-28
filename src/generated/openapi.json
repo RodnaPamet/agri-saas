@@ -19700,6 +19700,14 @@
             ],
             "description": "The chapter’s title in the ORIGINAL language where there is one — e.g. 始計 beside «Планиране». Null for a book written in its own language. For display, never for matching."
           },
+          "originalLocale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language `originalTitle` is in, as a BCP 47 tag (`zh-Hant`, `en`), so a screen reader pronounces it. NOT the book’s `locale`, which is the language of the translation. Null when nobody has said: set no language then rather than guessing one.",
+            "example": "zh-Hant"
+          },
           "paragraphs": {
             "type": "array",
             "items": {
@@ -19712,6 +19720,7 @@
           "number",
           "title",
           "originalTitle",
+          "originalLocale",
           "paragraphs"
         ]
       },
@@ -38682,7 +38691,7 @@
           "lastObservedAt",
           "points"
         ],
-        "description": "One price line, grouped by (source, region, **stage**) so a chart can split lines that differ in unit, currency or delivery point — BG wheat has nine delivery points whose prices differ by tens of euros per tonne, so two series sharing a source and region are routinely different lines — series are NOT comparable across those without conversion. lastObservedAt is the newest observation anywhere, which is what distinguishes a series reporting this week from one that stopped months ago; both otherwise present a points array whose last entry looks equally current."
+        "description": "One price line, grouped by (source, region, **stage**) so a chart can split lines that differ in unit, currency or delivery point — BG wheat has nine delivery points whose prices differ by tens of euros per tonne, so two series sharing a source and region are routinely different lines — series are NOT comparable across those without conversion. lastObservedAt is the newest observation anywhere, which is what distinguishes a series reporting this week from one that stopped months ago; both otherwise present a points array whose last entry looks equally current. `points` holds the requested range, with one exception: a typed `platform` price entered before the range still stands, so it arrives with its one newest point."
       },
       "UnifiedSearchResponse": {
         "type": "object",

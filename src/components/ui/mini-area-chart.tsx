@@ -306,6 +306,17 @@ function MiniAreaChartInner({
                         />
                     )}
                 </Area>
+                {/* One point makes no line and no area, so the space beside
+                    the figure was empty. A price typed before the range
+                    arrives like this (#3777). */}
+                {data.length === 1 && (
+                    <circle
+                        cx={xScale(data[0].date)}
+                        cy={yScale(data[0].value)}
+                        r={3}
+                        fill="currentColor"
+                    />
+                )}
             </Group>
         </svg>
     );
