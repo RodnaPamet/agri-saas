@@ -43,6 +43,9 @@ Then:
   Conversations need nothing: they take messages again at once.
 - **The slug and the organisation** are unchanged, since deletion touches
   neither.
+- **The deletion ledger** (docs/backup-restore.md) notes within a minute that the
+  farm was given back, so a later restore from a backup does not delete it again.
+  It takes the time from `"updatedAt"`: keep that part of the statement.
 - Write down who asked and when. This step leaves no entry in the audit log.
 
 If the 30 days are close, turn the flag off first. That stops the next run, not

@@ -35,6 +35,11 @@ jest.mock('@/env', () => {
 
 import prisma from '@/lib/prisma';
 import { noteMissingDeletions, runDeletionLedger } from '@/app-layer/jobs/deletion-ledger';
+import { deleteExchangeMessage } from '@/app-layer/usecases/exchange-messaging';
+import { deleteFarmOnTx } from '@/app-layer/usecases/farm-deletion';
+import { eraseFarm } from '@/app-layer/usecases/farm-erasure';
+import { FARM_DELETE_MODELS } from '@/lib/privacy/farm-erasure-registry';
+import { ensureTenantDek } from '@/lib/security/tenant-key-manager';
 import { WORKER_HEARTBEAT_KEY } from '@/app-layer/jobs/worker-heartbeat';
 import {
     cancelAccountDeletion,
@@ -44,6 +49,7 @@ import {
 } from '@/app-layer/usecases/account-erasure';
 import { deleteOwnChannelPost } from '@/app-layer/usecases/channels';
 import { planReapply } from '@/app-layer/usecases/deletion-reapply';
+import { makeRequestContext } from '../helpers/make-context';
 import { deleteDirectMessage } from '@/app-layer/usecases/direct-messages';
 import { parseLedgerEvent } from '@/lib/privacy/deletion-ledger';
 import { deletionLedgerCapability } from '@/lib/privacy/deletion-ledger-capability';
@@ -64,6 +70,11 @@ const PEOPLE = [
 ] as const;
 const CONV = `cv-dl-${TAG}`;
 const TENANT = `t-dl-${TAG}`;
+const farmId = (what: string) => `f-dl-${what}-${TAG}`;
+/** Named for what happens to each after the copy, except `unseen`. */
+const FARMS = ['deleted', 'moved', 'restored', 'erased', 'erased-unseen', 'pending', 'unseen', 'bystander'] as const;
+const THREAD = `th-dl-${TAG}`;
+const trade = { retracted: `em-dl-a-${TAG}`, kept: `em-dl-b-${TAG}` };
 const messages = { retracted: `dm-dl-a-${TAG}`, kept: `dm-dl-b-${TAG}` };
 const posts = { retracted: `cp-dl-a-${TAG}`, kept: `cp-dl-b-${TAG}` };
 let channelId = '';
@@ -93,6 +104,13 @@ const fakeGoogle = (async (input: RequestInfo | URL, init?: RequestInit) => {
     fs.writeFileSync(file, String(init!.body));
     return Response.json({});
 }) as typeof fetch;
+
+/** docs/runbooks/farm-restore.md, word for word. */
+async function giveBack(tenantId: string): Promise<void> {
+    expect(await prisma.$executeRawUnsafe(
+        `UPDATE "Tenant" SET "deletedAt" = NULL, "updatedAt" = now()
+          WHERE "id" = $1 AND "erasureStartedAt" IS NULL`, tenantId)).toBe(1);
+}
 
 /** Enough of Redis for one client to connect and read the heartbeat. */
 async function fakeRedis() {
@@ -181,7 +199,17 @@ async function stateOf(db: PrismaClient) {
     const listings = await db.$queryRawUnsafe(
         `SELECT "id", "suppressedForDeletionAt" IS NOT NULL AS hidden, "sellerUserId" LIKE 'erased-%' AS nobody
            FROM "ExchangeListing" WHERE "sellerTenantId" = $1 ORDER BY "id"`, TENANT);
-    return { users, dm, post, listings };
+    const farms = await db.$queryRawUnsafe<Array<Record<string, unknown>>>(
+        `SELECT t."id", t."deletedAt", t."erasedAt" IS NOT NULL AS erased, t."encryptedDek" IS NULL AS keyless,
+                (SELECT count(*)::int FROM "Location" l WHERE l."tenantId" = t."id") AS blocks,
+                (SELECT string_agg(x."status"::text, ',') FROM "ExchangeListing" x WHERE x."sellerTenantId" = t."id") AS listing,
+                (SELECT b."published" FROM "FarmBrand" b WHERE b."tenantId" = t."id") AS published,
+                (SELECT a."farmDeletedAt" FROM "FarmDiaryArchive" a WHERE a."erasedFarmId" = t."id") AS "diaryFrom",
+                (SELECT a."observationCount" FROM "FarmDiaryArchive" a WHERE a."erasedFarmId" = t."id") AS observations
+           FROM "Tenant" t WHERE t."id" LIKE $1 ORDER BY t."id"`, `f-dl-%-${TAG}`);
+    const exchange = await db.$queryRawUnsafe(
+        `SELECT "id", "deletedAt", "body" FROM "ExchangeMessage" WHERE "threadId" = $1 ORDER BY "id"`, THREAD);
+    return { users, dm, post, listings, farms, exchange };
 }
 
 async function drain(): Promise<void> {
@@ -252,6 +280,44 @@ describeFn('#3762 — a restore, and the deletions made after it', () => {
                 `l-dl-${who}-${TAG}`, TENANT, id(who),
             );
         }
+        const goneSince: Record<string, Date> = { moved: ago(20), restored: ago(10), erased: ago(31), pending: ago(5) };
+        for (const what of FARMS) {
+            const tenantId = farmId(what);
+            await prisma.$executeRawUnsafe(
+                `INSERT INTO "Tenant"("id","name","slug","updatedAt") VALUES ($1,'Стопанство',$1,NOW())`, tenantId);
+            await ensureTenantDek(tenantId);
+            const block = await prisma.location.create({ data: { tenantId, name: 'Блок' } });
+            await prisma.logEntry.create({
+                data: {
+                    tenantId, type: 'OBSERVATION', status: 'DONE', createdByUserId: id('bystander'),
+                    occurredAt: ago(60), title: 'Ръжда', locations: { create: { locationId: block.id } },
+                },
+            });
+            await prisma.farmBrand.create({ data: { tenantId, displayName: 'Стопанство', published: true } });
+            await prisma.$executeRawUnsafe(
+                `INSERT INTO "ExchangeListing"
+                   ("id","sellerTenantId","sellerUserId","side","kind","commodity",
+                    "quantityTonnes","regionCode","regionName","lat","lon","updatedAt")
+                 VALUES ($1,$2,$3,'SELL'::"ExchangeSide",'CULTURE'::"ExchangeKind",
+                         'wheat',10,'ZZ-99','Тест',42.1,24.7,NOW())`,
+                `fl-dl-${what}-${TAG}`, tenantId, id('bystander'),
+            );
+            if (goneSince[what]) await prisma.$transaction((tx) => deleteFarmOnTx(tx, tenantId, goneSince[what]!));
+        }
+        await prisma.exchangeThread.create({
+            data: {
+                id: THREAD, listingId: `fl-dl-bystander-${TAG}`,
+                inquirerTenantId: farmId('pending'), inquirerUserId: id('pending'),
+            },
+        });
+        for (const m of Object.values(trade)) {
+            await prisma.exchangeMessage.create({
+                data: {
+                    id: m, threadId: THREAD, senderTenantId: farmId('bystander'),
+                    senderUserId: id('bystander'), body: 'цена',
+                },
+            });
+        }
     });
 
     afterAll(async () => {
@@ -259,7 +325,16 @@ describeFn('#3762 — a restore, and the deletions made after it', () => {
         await copy?.$disconnect();
         await admin(`DROP DATABASE IF EXISTS "${COPY}" WITH (FORCE)`);
         fs.rmSync(folder, { recursive: true, force: true });
-        await prisma.exchangeListing.deleteMany({ where: { sellerTenantId: TENANT } });
+        await prisma.exchangeListing.deleteMany({ where: { sellerTenantId: { in: [TENANT, ...FARMS.map(farmId)] } } });
+        await prisma.farmDiaryArchive.deleteMany({ where: { erasedFarmId: { in: FARMS.map(farmId) } } });
+        // The immutable tables refuse a cleanup, as they should.
+        await prisma.$transaction(async (tx) => {
+            await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`);
+            for (const table of FARM_DELETE_MODELS) {
+                await tx.$executeRawUnsafe(`DELETE FROM "${table}" WHERE "tenantId" LIKE $1`, `f-dl-%-${TAG}`);
+            }
+        });
+        await prisma.$executeRawUnsafe(`DELETE FROM "Tenant" WHERE "id" LIKE $1`, `f-dl-%-${TAG}`);
         await prisma.channel.deleteMany({ where: { id: channelId } });
         await prisma.conversation.deleteMany({ where: { id: CONV } });
         await prisma.deletionLedgerEntry.deleteMany({ where: { subjectId: { contains: TAG } } });
@@ -270,7 +345,10 @@ describeFn('#3762 — a restore, and the deletions made after it', () => {
         down = false;
         await drain();
         expect((await mine()).map((e) => [e.kind, e.subjectId])).toEqual(
-            ['cancelled', 'erased', 'moved', 'pending'].map((w) => ['DELETION_REQUESTED', id(w)]),
+            [
+                ...['cancelled', 'erased', 'moved', 'pending'].map((w) => ['DELETION_REQUESTED', id(w)]),
+                ...['erased', 'moved', 'pending', 'restored'].map((w) => ['FARM_DELETED', farmId(w)]),
+            ],
         );
     });
 
@@ -280,8 +358,10 @@ describeFn('#3762 — a restore, and the deletions made after it', () => {
         await prisma.user.update({ where: { id: id('unseen') }, data: { deletionRequestedAt: ago(29) } });
         // `moved` was a moderator's closure in the copy, reversed since.
         await prisma.user.update({ where: { id: id('moved') }, data: { deletionRequestedBy: 'MODERATION' } });
+        await prisma.$transaction((tx) => deleteFarmOnTx(tx, farmId('unseen'), ago(3)));
         await takeCopy();
         await cancelAccountDeletion(id('unseen'));
+        await giveBack(farmId('unseen'));
         recoveryPoint = new Date().toISOString();
         down = true;
 
@@ -299,6 +379,18 @@ describeFn('#3762 — a restore, and the deletions made after it', () => {
         const ctx = { requestId: 'r', userId: id('bystander'), email: 'b@example.test' };
         await deleteDirectMessage(ctx, messages.retracted);
         await deleteOwnChannelPost(ctx, posts.retracted);
+        const seller = makeRequestContext('OWNER', { tenantId: farmId('bystander'), userId: id('bystander') });
+        await deleteExchangeMessage(seller, trade.retracted);
+
+        await prisma.$transaction((tx) => deleteFarmOnTx(tx, farmId('deleted'), new Date()));
+        await giveBack(farmId('restored'));
+        // Given back and deleted again: only the later date counts.
+        await giveBack(farmId('moved'));
+        await prisma.$transaction((tx) => deleteFarmOnTx(tx, farmId('moved'), new Date()));
+        expect((await eraseFarm(farmId('erased'))).applied).toBe(true);
+        // Not even deleted in the copy.
+        await prisma.$transaction((tx) => deleteFarmOnTx(tx, farmId('erased-unseen'), ago(32)));
+        expect((await eraseFarm(farmId('erased-unseen'))).applied).toBe(true);
         // Somebody the copy has never heard of.
         await prisma.user.create({ data: { id: id('newcomer'), email: `dl-new-${TAG}@example.test` } });
         await requestAccountDeletion(id('newcomer'));
@@ -316,6 +408,12 @@ describeFn('#3762 — a restore, and the deletions made after it', () => {
             ['DM_RETRACTED', messages.retracted],
             ['ERASED', id('erased')],
             ['ERASED', id('erased-unasked')],
+            ['EXCHANGE_MESSAGE_RETRACTED', trade.retracted],
+            ['FARM_DELETED', farmId('deleted')],
+            ['FARM_DELETED', farmId('moved')],
+            ['FARM_ERASED', farmId('erased')],
+            ['FARM_ERASED', farmId('erased-unseen')],
+            ['FARM_RESTORED', farmId('restored')],
             ['POST_RETRACTED', posts.retracted],
         ]);
         // Watched: not yet, and then yes.
@@ -349,7 +447,7 @@ describeFn('#3762 — a restore, and the deletions made after it', () => {
         for (const f of files) {
             const text = fs.readFileSync(path.join(folder, f), 'utf8');
             expect(Object.keys(JSON.parse(text)).filter((k) => !['v', 'kind', 'id', 'at', 'requestedAt'].includes(k))).toEqual([]);
-            expect(text).not.toMatch(/example\.test|Тест|лично|публично/);
+            expect(text).not.toMatch(/example\.test|Тест|Стопанство|лично|публично|цена/);
             // Names reach access logs, so they name nobody.
             expect(f).not.toContain(TAG);
         }
@@ -372,6 +470,16 @@ describeFn('#3762 — a restore, and the deletions made after it', () => {
         expect(out).toContain(`would retract-post\t${posts.retracted}`);
         expect(out).not.toContain(id('pending'));
         expect(out).not.toContain(id('bystander'));
+        expect(out).toContain(`would retract-exchange-message\t${trade.retracted}`);
+        expect(out).toContain(`would delete-farm\t${farmId('deleted')}`);
+        expect(out).toContain(`would delete-farm\t${farmId('moved')}`);
+        expect(out).toContain(`would restore-farm\t${farmId('restored')}`);
+        expect(out).toContain(`would erase-farm\t${farmId('erased')}`);
+        expect(out).toContain(`would erase-farm\t${farmId('erased-unseen')}`);
+        expect(out).not.toContain(farmId('pending'));
+        expect(out).not.toContain(farmId('bystander'));
+        expect(out).toMatch(new RegExp(`CHECK deleted farm[^\\n]*${farmId('unseen')}`));
+        expect(out).not.toMatch(new RegExp(`would [^\\n]*${farmId('unseen')}`));
         expect(out).toContain('DRY RUN');
         // Named for a person to decide, and not touched.
         expect(out).toMatch(new RegExp(`CHECK [^\\n]*${id('unseen')}`));
@@ -388,13 +496,24 @@ describeFn('#3762 — a restore, and the deletions made after it', () => {
         expect((await stateOf(copy)).users.find((u) => u.id === id('unseen'))!.deletionRequestedAt).not.toBeNull();
         // What the runbook says when nothing settles it: the 30 days start again.
         await copy.user.update({ where: { id: id('unseen') }, data: { deletionRequestedAt: new Date() } });
+        await copy.tenant.update({ where: { id: farmId('unseen') }, data: { deletedAt: new Date() } });
         const settled = await command('--dir', folder, '--since', recoveryPoint, '--write');
         expect(settled.out).not.toContain(id('unseen'));
+        expect(settled.out).not.toContain(farmId('unseen'));
+        expect(settled.code).toBe(0);
+        await copy.tenant.update({ where: { id: farmId('unseen') }, data: { deletedAt: null } });
         await copy.user.update({ where: { id: id('unseen') }, data: { deletionRequestedAt: null } });
         // The person's own request now, which reversing the closure must not clear.
         expect((await copy.user.findUnique({ where: { id: id('moved') } }))!.deletionRequestedBy).toBe('SELF');
         expect(await stateOf(copy)).toEqual(expected);
         expect(expected.users.filter((u) => u.erased).map((u) => u.id)).toEqual([id('erased'), id('erased-unasked')]);
+
+        // The diary is printed again, and its three years still start at the deletion.
+        const erasedFarms = expected.farms.filter((f) => f.erased);
+        expect(erasedFarms.map((f) => [f.id, f.blocks, f.observations])).toEqual([
+            [farmId('erased'), 0, 1], [farmId('erased-unseen'), 0, 1],
+        ]);
+        expect(erasedFarms.every((f) => +(f.diaryFrom as Date) === +(f.deletedAt as Date))).toBe(true);
 
         // Again: nothing left to do, and nothing done twice.
         const again = await command('--dir', folder, '--since', recoveryPoint, '--write');
@@ -485,6 +604,30 @@ describeFn('#3762 — how long an entry is kept', () => {
         expect(await kinds()).toEqual(['DELETION_CANCELLED']);
         await noteMissingDeletions(new Date());
         expect(await kinds()).toEqual(['DELETION_CANCELLED']);
+    });
+
+    it('a farm’s deletion stays while it can be given back, and goes with the farm', async () => {
+        const farm = `f-dlk-${TAG}`;
+        const farmKinds = async () => (await prisma.deletionLedgerEntry.findMany({
+            where: { subjectId: farm }, orderBy: { at: 'asc' },
+        })).map((e) => e.kind);
+        const sent = () => prisma.deletionLedgerEntry.updateMany({ where: { subjectId: farm }, data: { sentAt: new Date() } });
+        try {
+            await prisma.$executeRawUnsafe(
+                `INSERT INTO "Tenant"("id","name","slug","updatedAt","deletedAt") VALUES ($1,$1,$1,$2,$2)`, farm, ago(90));
+            await noteMissingDeletions(new Date());
+            await sent();
+            await noteMissingDeletions(new Date());
+            expect(await farmKinds()).toEqual(['FARM_DELETED']);
+            // Erased so long ago that its own entry is no longer noted.
+            await prisma.$executeRawUnsafe(
+                `UPDATE "Tenant" SET "erasureStartedAt" = $2, "erasedAt" = $2 WHERE "id" = $1`, farm, ago(50));
+            await noteMissingDeletions(new Date());
+            expect(await farmKinds()).toEqual([]);
+        } finally {
+            await prisma.deletionLedgerEntry.deleteMany({ where: { subjectId: farm } });
+            await prisma.$executeRawUnsafe(`DELETE FROM "Tenant" WHERE "id" = $1`, farm);
+        }
     });
 
     it('turned off, an entry goes after 45 days whether it was sent or not', async () => {

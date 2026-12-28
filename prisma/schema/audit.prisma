@@ -207,14 +207,15 @@ model DeletionLedgerEntry {
   /// One of `DELETION_LEDGER_KINDS`.
   kind String
 
-  /// A User, DirectMessage or ChannelPost id, by kind. No foreign key: the
-  /// message may be swept while its entry still waits.
+  /// A User, Tenant, DirectMessage, ChannelPost or ExchangeMessage id, by kind.
+  /// No foreign key: the message may be swept while its entry still waits.
   subjectId String
 
-  /// When the deletion was made. For a cancellation, when the job saw it.
+  /// When the deletion was made. For one taken back, when its row last changed.
   at DateTime
 
-  /// Only on a cancellation: the request that was withdrawn.
+  /// The earlier deletion or request this entry is about: the one taken back,
+  /// or the farm deletion that ended in this erasure.
   requestedAt DateTime?
 
   /// NULL until the bucket has answered 2xx.

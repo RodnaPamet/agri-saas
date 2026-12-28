@@ -22,13 +22,13 @@
  * get fresh AUDITOR rows.
  */
 
-import { ExchangeListingStatus, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 
 import prisma from '@/lib/prisma';
 import { createFarmTenant } from '@/lib/security/tenant-key-manager';
 import { provisionAllOrgAdminsToTenant } from './org-provisioning';
 import { assertFarmCapacityOnTx } from './farm-limit';
-import { withdrawFarmPublicationOnTx } from './public-farm-profile';
+import { deleteFarmOnTx } from './farm-deletion';
 import { ConflictError, notFound } from '@/lib/errors/types';
 import type { OrgContext } from '@/app-layer/types';
 import { logger } from '@/lib/observability/logger';
@@ -273,29 +273,7 @@ export async function deleteTenantUnderOrg(
         throw notFound('Tenant not found in this organization');
     }
 
-    // ONE transaction with the farm's public page (owner ruling 2026-12-21):
-    // `/f/{handle}` reads only the projection, which carries no tenant id and
-    // so cannot know its farm was deleted. Withdrawn here, a soft-deleted farm
-    // stops being public at COMMIT; left alone, its page would outlive it.
-    // `unpublish: true`, so a restored farm does not silently reappear — its
-    // owner publishes again deliberately.
-    //
-    // The farm's ACTIVE listings leave the market the same way and for the same
-    // reason: nobody is left to answer a buyer. WITHDRAWN, as a seller's own
-    // withdrawal writes, and not `suppressedForDeletionAt`: that column belongs
-    // to a PERSON leaving, and cancelling their deletion clears it.
-    const withdrawnListings = await prisma.$transaction(async (tx) => {
-        await tx.tenant.update({
-            where: { id: tenant.id },
-            data: { deletedAt: new Date() },
-        });
-        await withdrawFarmPublicationOnTx(tx, tenant.id, { unpublish: true });
-        const { count } = await tx.exchangeListing.updateMany({
-            where: { sellerTenantId: tenant.id, status: ExchangeListingStatus.ACTIVE },
-            data: { status: ExchangeListingStatus.WITHDRAWN },
-        });
-        return count;
-    });
+    const withdrawnListings = await prisma.$transaction((tx) => deleteFarmOnTx(tx, tenant.id, new Date()));
     // After the commit, as `withdrawListing` does: browsing clients refetch.
     if (withdrawnListings > 0) publishListingChange();
 

@@ -26,6 +26,7 @@ import { logger } from '@/lib/observability/logger';
 import {
     parseLedgerEvent,
     planAccount,
+    planFarm,
     serialiseLedgerEvent,
     type DeletionLedgerEvent,
 } from '@/lib/privacy/deletion-ledger';
@@ -43,6 +44,8 @@ const requested = (day: number): DeletionLedgerEvent =>
 const cancelled = (day: number, of: number): DeletionLedgerEvent =>
     ({ kind: 'DELETION_CANCELLED', subjectId: 'u1', at: d(day), requestedAt: d(of) });
 const erased: DeletionLedgerEvent = { kind: 'ERASED', subjectId: 'u1', at: d(20), requestedAt: null };
+
+const farmErased: DeletionLedgerEvent = { kind: 'FARM_ERASED', subjectId: 'f1', at: d(20), requestedAt: d(1) };
 
 const PRIVATE_KEY = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey
     .export({ type: 'pkcs8', format: 'pem' }) as string;
@@ -71,8 +74,27 @@ describe('planAccount', () => {
     });
 });
 
+describe('planFarm', () => {
+    const farm = (deletedAt: Date | null, erasedAt: Date | null = null) => ({ deletedAt, erasedAt });
+    const deleted = (day: number): DeletionLedgerEvent => ({ kind: 'FARM_DELETED', subjectId: 'f1', at: d(day), requestedAt: null });
+    const back = (day: number, of: number): DeletionLedgerEvent => ({ kind: 'FARM_RESTORED', subjectId: 'f1', at: d(day), requestedAt: d(of) });
+
+    it.each([
+        ['deleted since', farm(null), [deleted(4)], { do: 'delete-farm', at: d(4) }],
+        ['deleted before and still so', farm(d(4)), [deleted(4)], { do: 'nothing' }],
+        ['given back since', farm(d(1)), [deleted(1), back(3, 1)], { do: 'restore-farm', deletedAt: d(1) }],
+        ['deleted and given back since', farm(null), [deleted(2), back(3, 2)], { do: 'nothing' }],
+        ['given back and deleted again', farm(d(1)), [back(3, 1), deleted(4)], { do: 'delete-farm', at: d(4) }],
+        ['erased since', farm(d(1)), [deleted(1), farmErased], { do: 'erase-farm', deletedAt: d(1) }],
+        ['already erased', farm(d(1), d(20)), [farmErased], { do: 'nothing' }],
+    ] as const)('%s', (_name, restored, events, want) => {
+        expect(planFarm(restored, events)).toEqual(want);
+        expect(planFarm(restored, [...events].reverse())).toEqual(want);
+    });
+});
+
 describe('one object', () => {
-    it.each([requested(1), cancelled(2, 1), erased])('reads back as it was written', (e) => {
+    it.each([requested(1), cancelled(2, 1), erased, farmErased])('reads back as it was written', (e) => {
         expect(parseLedgerEvent(serialiseLedgerEvent(e))).toEqual(e);
     });
 
@@ -80,6 +102,7 @@ describe('one object', () => {
         ['not JSON', 'x'],
         ['an unknown kind', '{"v":1,"kind":"OTHER","id":"u1","at":"2026-12-01T00:00:00.000Z"}'],
         ['anything extra', '{"v":1,"kind":"ERASED","id":"u1","at":"2026-12-01T00:00:00.000Z","name":"x"}'],
+        ['an erased farm with no date of deletion', '{"v":1,"kind":"FARM_ERASED","id":"f1","at":"2026-12-01T00:00:00.000Z"}'],
         ['a cancellation of nothing', '{"v":1,"kind":"DELETION_CANCELLED","id":"u1","at":"2026-12-01T00:00:00.000Z"}'],
     ])('refuses %s', (_name, text) => expect(parseLedgerEvent(text)).toBeNull());
 

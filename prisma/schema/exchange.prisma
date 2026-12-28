@@ -362,6 +362,8 @@ model ExchangeMessage {
   @@unique([senderUserId, clientMutationId])
   @@index([threadId, createdAt])
   @@index([senderTenantId])
+  /// The deletion-ledger job asks for recent deletions every minute.
+  @@index([deletedAt])
 }
 
 /// A seller refusing further contact from one tenant.

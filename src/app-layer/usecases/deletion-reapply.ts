@@ -14,18 +14,23 @@ import prisma from '@/lib/prisma';
 import { DELETION_GRACE_DAYS } from '@/lib/privacy/deletion-grace';
 import {
     planAccount,
+    planFarm,
     type AccountStep,
     type DeletionLedgerEvent,
     type DeletionLedgerKind,
+    type FarmStep,
 } from '@/lib/privacy/deletion-ledger';
 import { retractedMessageData, retractedPostData } from '@/lib/privacy/retracted-content';
 import { getStorageProvider } from '@/lib/storage';
 
 import { eraseAccount, requestAccountDeletionOnTx, restoreListingsAfterCancel } from './account-erasure';
+import { deleteFarmOnTx } from './farm-deletion';
+import { eraseFarm } from './farm-erasure';
 
 export type ReapplyStep =
     | (Exclude<AccountStep, { do: 'nothing' }> & { readonly id: string })
-    | { readonly do: 'retract-message' | 'retract-post'; readonly id: string; readonly at: Date };
+    | (Exclude<FarmStep, { do: 'nothing' }> & { readonly id: string })
+    | { readonly do: 'retract-message' | 'retract-post' | 'retract-exchange-message'; readonly id: string; readonly at: Date };
 
 export interface ReapplyPlan {
     readonly steps: readonly ReapplyStep[];
@@ -54,6 +59,11 @@ export async function planReapply(events: readonly DeletionLedgerEvent[]): Promi
             read: (where: ReturnType<typeof ids>) =>
                 prisma.channelPost.findMany({ where, select: { id: true, deletedAt: true } }),
         },
+        {
+            what: 'retract-exchange-message' as const, events: of('EXCHANGE_MESSAGE_RETRACTED'),
+            read: (where: ReturnType<typeof ids>) =>
+                prisma.exchangeMessage.findMany({ where, select: { id: true, deletedAt: true } }),
+        },
     ];
     for (const r of retractions) {
         const rows = new Map((await r.read(ids(r.events))).map((row) => [row.id, row]));
@@ -77,6 +87,23 @@ export async function planReapply(events: readonly DeletionLedgerEvent[]): Promi
             continue;
         }
         const step = planAccount(user, aboutAccounts.filter((e) => e.subjectId === id));
+        if (step.do === 'nothing') alreadyDone += 1;
+        else steps.push({ ...step, id });
+    }
+
+    // Last: erasing a farm can take messages with it, and it prints the diary,
+    // which an erased member's own step has to have written to first.
+    const aboutFarms = of('FARM_DELETED', 'FARM_RESTORED', 'FARM_ERASED');
+    const farms = new Map((await prisma.tenant.findMany({
+        where: ids(aboutFarms), select: { id: true, deletedAt: true, erasedAt: true },
+    })).map((t) => [t.id, t]));
+    for (const id of new Set(aboutFarms.map((e) => e.subjectId))) {
+        const farm = farms.get(id);
+        if (!farm) {
+            notThere += 1;
+            continue;
+        }
+        const step = planFarm(farm, aboutFarms.filter((e) => e.subjectId === id));
         if (step.do === 'nothing') alreadyDone += 1;
         else steps.push({ ...step, id });
     }
@@ -104,6 +131,23 @@ export async function findUnconfirmedRequests(records: readonly DeletionLedgerEv
     return pending.filter((u) => !confirmed.has(`${u.id} ${u.deletionRequestedAt!.getTime()}`)).map((u) => u.id);
 }
 
+/**
+ * The same for farms: deleted in the copy and unknown to the record, so
+ * probably given back while the ledger was off. One whose erasure had begun is
+ * left out, because the database never lets that one back.
+ */
+export async function findUnconfirmedFarms(records: readonly DeletionLedgerEvent[]): Promise<string[]> {
+    const confirmed = new Set(
+        records.filter((e) => e.kind === 'FARM_DELETED').map((e) => `${e.subjectId} ${e.at.getTime()}`),
+    );
+    const newest = new Date(Math.max(...records.map((e) => e.at.getTime())));
+    const deleted = await prisma.tenant.findMany({
+        where: { deletedAt: { lte: newest }, erasureStartedAt: null, erasedAt: null },
+        select: { id: true, deletedAt: true },
+    });
+    return deleted.filter((t) => !confirmed.has(`${t.id} ${t.deletedAt!.getTime()}`)).map((t) => t.id);
+}
+
 /** Throws when the step did not take effect. */
 export async function applyReapplyStep(s: ReapplyStep): Promise<void> {
     switch (s.do) {
@@ -112,6 +156,10 @@ export async function applyReapplyStep(s: ReapplyStep): Promise<void> {
         case 'cancel': return cancelAgain(s.id, s.requestedAt);
         case 'retract-message':
         case 'retract-post': return retract(s.do, s.id, s.at);
+        case 'retract-exchange-message': return retractExchangeMessage(s.id, s.at);
+        case 'delete-farm': return deleteFarmAgain(s.id, s.at);
+        case 'restore-farm': return restoreFarmAgain(s.id, s.deletedAt);
+        case 'erase-farm': return eraseFarmAgain(s.id, s.deletedAt);
     }
 }
 
@@ -175,6 +223,37 @@ async function cancelAgain(userId: string, requestedAt: Date): Promise<void> {
         await restoreListingsAfterCancel(tx, userId);
     });
     await invalidateDeletionPendingCache(userId);
+}
+
+/** Its own deletion keeps the text, so this does too. */
+async function retractExchangeMessage(id: string, at: Date): Promise<void> {
+    const { count } = await prisma.exchangeMessage.updateMany({ where: { id, deletedAt: null }, data: { deletedAt: at } });
+    if (count === 0) throw internal('the deletion did not apply');
+}
+
+/** Also for a farm the copy has as deleted earlier: it was given back, and deleted again at `at`. */
+async function deleteFarmAgain(tenantId: string, at: Date): Promise<void> {
+    await prisma.$transaction((tx) => deleteFarmOnTx(tx, tenantId, at));
+}
+
+/** What docs/runbooks/farm-restore.md does by hand, and its page and listings stay down as there. */
+async function restoreFarmAgain(tenantId: string, deletedAt: Date): Promise<void> {
+    const { count } = await prisma.tenant.updateMany({
+        where: { id: tenantId, erasureStartedAt: null, deletedAt: { lte: deletedAt } }, data: { deletedAt: null },
+    });
+    if (count === 0) throw internal('the farm was not given back');
+}
+
+/**
+ * Through `eraseFarm`, whatever the flag for the nightly erasure says: this
+ * farm was already erased. The deletion's own date first, because the diary is
+ * printed and kept for years counted from it. If the erasure is then refused,
+ * the farm is at least deleted, and the nightly job takes it.
+ */
+async function eraseFarmAgain(tenantId: string, deletedAt: Date): Promise<void> {
+    await deleteFarmAgain(tenantId, deletedAt);
+    const { applied } = await eraseFarm(tenantId);
+    if (!applied) throw internal('the erasure did not apply');
 }
 
 async function retract(what: 'retract-message' | 'retract-post', id: string, at: Date): Promise<void> {

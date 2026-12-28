@@ -331,7 +331,9 @@ bucket, with a key that can only create objects, and
 `worker` start. **No deletion path calls it**: the job derives what is missing
 from the database (`MISSING_ENTRIES_SQL`), so it can neither block a deletion nor
 miss a new way to make one. A new KIND of deletion a person is promised needs a
-branch there, a kind, and a step in `deletion-reapply.ts`. Unset is off;
+branch there, a kind, and a step in `deletion-reapply.ts`. Farms and «Борса»
+messages are covered too (#4075); a farm given back is recorded from its cleared
+`deletedAt`, and `FARM_ERASED` carries the deletion date the diary's years run from. Unset is off;
 `capabilities.deletionLedger` on readyz says which. Commands:
 `docs/backup-restore.md`.
 

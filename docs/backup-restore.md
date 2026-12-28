@@ -805,24 +805,35 @@ Read these in the output (a line that starts with `{` is a log line, not part of
 - **The last line must say `failed: 0`, `unreadable: 0` and `to check by hand: 0`**
   (exit code 0). Each failure is named above it by id. Run it again; if it still
   fails, do not reopen.
-- **A `CHECK` line is an account whose deletion is pending in the copy but was
-  never recorded.** Probably the person withdrew it while the ledger was off or
-  behind, and the nightly sweep would erase them. Look in the old cluster if it
+- **A `CHECK` line is an account or a farm whose deletion is pending in the copy
+  but was never recorded.** Probably it was taken back while the ledger was
+  off or behind, and the nightly sweep would erase it all the same. Look in the old cluster if it
   exists. If that settles nothing, start their 30 days again, which leaves them
   time to say so: `UPDATE "User" SET "deletionRequestedAt" = (now() AT TIME ZONE
-  'UTC') WHERE id = '<id>';`. Then run step 4 once more.
+  'UTC') WHERE id = '<id>';`. For a farm: `UPDATE "Tenant" SET "deletedAt" = (now()
+  AT TIME ZONE 'UTC') WHERE id = '<id>' AND "erasureStartedAt" IS NULL;`. Then run
+  step 4 once more.
+- **`FAILED erase-farm`** also gives the reason, which
+  [the farm runbook](runbooks/farm-restore.md) explains. The farm is deleted
+  either way, and nobody can open it. For `ACTIVE_SUBSCRIPTION` look at Stripe:
+  the copy may be from before the subscription ended, and that notice will not
+  come again. If it has ended, `UPDATE "BillingAccount" SET "status" = 'CANCELED'
+  WHERE "tenantId" = '<id>';` and run step 4 once more.
 - **`REFUSED`** means the worker finished a job in the last 8 minutes, or Redis
   could not be read. Make sure that both containers are stopped and wait. Add
   `--worker-is-stopped` only if you have checked with `docker ps`.
-- **`not in this database`** counts accounts and messages created after `T`. They
+- **`not in this database`** counts accounts, farms and messages created after `T`. They
   need nothing.
 
 What it applies: erased accounts, deletion requests (with their ORIGINAL date,
-so the 30 days are not restarted), withdrawn requests, and direct messages and
-channel posts deleted by their author. What it does not:
+so the 30 days are not restarted), withdrawn requests, direct messages, channel
+posts and «Борса» messages deleted by their author, and farms: deleted, given
+back within the 30 days, or erased for good. An erased farm's diary is printed
+again and its three years are still counted from the original deletion. What it
+does not:
 
-- a message deleted in a «Борса» conversation, and a farm deleted after `T`.
-  Neither is recorded. Find both in the old cluster if it exists;
+- a farm deleted AND given back after `T`. It stays as the copy has it, so its
+  page and listings, which that deletion took down, are up again;
 - who closed an account. A closure by a moderator comes back as an ordinary
   request; the decision itself was lost with the database and is taken again
   from the notice. A closure that a moderator REVERSED after `T` comes back
@@ -849,11 +860,13 @@ SELECT id, "deletionRequestedAt" FROM "User"
 -- to '' / attachment columns to NULL, as the delete usecases do).
 SELECT id FROM "DirectMessage" WHERE "deletedAt" > :T;
 SELECT id FROM "ChannelPost"   WHERE "deletedAt" > :T;
--- Not in the ledger either. For the message set "deletedAt" and nothing else:
--- its own deletion keeps the text. For the farm set its original "deletedAt",
--- and withdraw its page and listings.
+-- For a «Борса» message set "deletedAt" and nothing else: its own deletion keeps
+-- the text.
 SELECT id FROM "ExchangeMessage" WHERE "deletedAt" > :T;
-SELECT id, "deletedAt" FROM "Tenant" WHERE "deletedAt" > :T;
+-- For a farm set its original "deletedAt", and withdraw its page and listings.
+-- One with "erasedAt" is erased again by the nightly job. A farm deleted in the
+-- RESTORED cluster and not in the old one was given back: clear its "deletedAt".
+SELECT id, "deletedAt", "erasedAt" FROM "Tenant" WHERE "deletedAt" > :T OR "erasedAt" > :T;
 ```
 
 Rows the retention sweeps deleted after `T` need nothing by hand: each sweep

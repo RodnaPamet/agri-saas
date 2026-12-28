@@ -46,16 +46,19 @@ export async function noteMissingDeletions(now: Date): Promise<number> {
          ON CONFLICT DO NOTHING`,
         horizon, now,
     );
-    // Sent, and older than any backup. A request is kept until something later
-    // is noted for the same account, because its cancellation is recognised
-    // from it and may come at any age.
+    // Sent, and older than any backup. A request, or a farm's deletion, is kept
+    // while it can still be taken back and nothing later is noted for it,
+    // because that is recognised from this entry and may come at any age.
     await prisma.$executeRaw`
         DELETE FROM "DeletionLedgerEntry" l
          WHERE l."at" < ${horizon} AND l."sentAt" IS NOT NULL
-           AND (l."kind" <> 'DELETION_REQUESTED'
+           AND (l."kind" NOT IN ('DELETION_REQUESTED', 'FARM_DELETED')
                 OR EXISTS (SELECT 1 FROM "DeletionLedgerEntry" n
                             WHERE n."subjectId" = l."subjectId" AND n."at" > l."at")
-                OR NOT EXISTS (SELECT 1 FROM "User" u WHERE u."id" = l."subjectId"))`;
+                OR NOT (EXISTS (SELECT 1 FROM "User" u
+                                 WHERE u."id" = l."subjectId" AND u."pseudonymisedAt" IS NULL)
+                        OR EXISTS (SELECT 1 FROM "Tenant" t
+                                    WHERE t."id" = l."subjectId" AND t."erasedAt" IS NULL)))`;
     return noted;
 }
 

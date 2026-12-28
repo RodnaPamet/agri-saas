@@ -25,7 +25,7 @@ import { parseArgs } from 'node:util';
 
 import { workerHeartbeatCapability } from '@/app-layer/jobs/worker-heartbeat-capability';
 import { WORKER_HEARTBEAT_TTL_SECONDS } from '@/app-layer/jobs/worker-heartbeat';
-import { applyReapplyStep, findUnconfirmedRequests, planReapply } from '@/app-layer/usecases/deletion-reapply';
+import { applyReapplyStep, findUnconfirmedFarms, findUnconfirmedRequests, planReapply } from '@/app-layer/usecases/deletion-reapply';
 import { parseLedgerEvent, type DeletionLedgerEvent } from '@/lib/privacy/deletion-ledger';
 import { getRedis } from '@/lib/redis';
 import { env } from '@/env';
@@ -121,7 +121,9 @@ async function main(): Promise<number> {
 
     const newest = new Date(Math.max(...all.map((e) => e.at.getTime())));
     const from = since.getTime() - COMMIT_LAG_MS;
-    const events = all.filter((e) => e.at.getTime() > from && (!until || e.at <= until));
+    // A farm given back is dated by its row's last change, which an operator
+    // writes by hand. Older than the window it says nothing new and does no harm.
+    const events = all.filter((e) => (e.at.getTime() > from || e.kind === 'FARM_RESTORED') && (!until || e.at <= until));
     console.log(`${all.length} records, the newest from ${newest.toISOString()}; ${events.length} in the window`);
 
     const plan = await planReapply(events);
@@ -137,22 +139,25 @@ async function main(): Promise<number> {
         } catch (err) {
             failed += 1;
             // The error's kind only: a query error can quote a row.
-            const { name, code } = err as { name?: string; code?: string };
-            console.error(`FAILED ${step.do}\t${step.id}\t${name ?? 'Error'}${code ? ` ${code}` : ''}`);
+            const { name, code, reason } = err as { name?: string; code?: string; reason?: string };
+            console.error(`FAILED ${step.do}\t${step.id}\t${[name ?? 'Error', code, reason].filter(Boolean).join(' ')}`);
         }
     }
     // After the steps, and without the accounts they are about.
     const planned = new Set(plan.steps.map((s) => s.id));
-    const toCheck = (await findUnconfirmedRequests(all)).filter((id) => !planned.has(id));
-    for (const id of toCheck) console.log(`CHECK pending request the record does not know\t${id}`);
+    const people = (await findUnconfirmedRequests(all)).filter((id) => !planned.has(id));
+    const farms = (await findUnconfirmedFarms(all)).filter((id) => !planned.has(id));
+    for (const id of people) console.log(`CHECK pending request the record does not know\t${id}`);
+    for (const id of farms) console.log(`CHECK deleted farm the record does not know\t${id}`);
+    const toCheck = people.length + farms.length;
 
     console.log(
         `${values.write ? 'applied' : 'to apply'}: ${plan.steps.length - failed}, failed: ${failed}, `
         + `already done: ${plan.alreadyDone}, not in this database: ${plan.notThere}, unreadable: ${unreadable}, `
-        + `to check by hand: ${toCheck.length}`,
+        + `to check by hand: ${toCheck}`,
     );
     if (!values.write) console.log('DRY RUN: nothing was changed. Add --write to apply.');
-    return failed > 0 || unreadable > 0 || toCheck.length > 0 ? 1 : 0;
+    return failed > 0 || unreadable > 0 || toCheck > 0 ? 1 : 0;
 }
 
 main().then(

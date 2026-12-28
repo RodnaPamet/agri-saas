@@ -27,6 +27,7 @@ DeletionLedgerEntry  ──►  one small object per deletion, in its own bucket
 | `src/lib/privacy/deletion-ledger-capability.ts` | `capabilities.deletionLedger` on readyz |
 | `src/app-layer/jobs/deletion-ledger.ts` | the minute job: note, send, tidy |
 | `src/app-layer/usecases/deletion-reapply.ts`, `scripts/reapply-deletions.ts` | applying it, dry run by default |
+| `src/app-layer/usecases/farm-deletion.ts` | deleting a farm, shared by the first deletion and the repeat |
 | `src/lib/privacy/retracted-content.ts` | what an author's deletion writes, shared by the first deletion and the repeat |
 
 ## Decisions
@@ -56,6 +57,16 @@ DeletionLedgerEntry  ──►  one small object per deletion, in its own bucket
 - **Who closed an account is not recorded.** The issue's kinds do not carry it. A
   moderator's closure returns as an ordinary request, and the decision is taken
   again from the notice.
-- **Farm deletions and deleted «Борса» messages are not recorded.** They are
-  outside the five kinds in the issue; the runbook says to look for them in the
-  old cluster.
+- **Farms and «Борса» messages came second** (#4075, owner's decision
+  2026-12-28), on the same pattern: the job derives them, nothing calls it.
+- **A farm given back is an entry of its own**, naming the deletion it takes back,
+  and the latest deletion not taken back wins. It is derived from `deletedAt`
+  being empty again, so the operator's SQL needs no extra step that could be
+  forgotten. Its time comes from `updatedAt`, which that SQL writes by hand, so
+  the command does not leave one out for being dated before the window.
+- **`FARM_ERASED` also carries the deletion date.** The diary is kept for three
+  years counted from it, and the farm's own entry may be older than the bucket.
+- **Farms go last.** Erasing one can take messages with it, and prints a diary
+  that an erased member's own step writes to first.
+- **The erasure ignores `farms.erasure-sweep`.** That flag decides about farms
+  still waiting; this one was already erased.
