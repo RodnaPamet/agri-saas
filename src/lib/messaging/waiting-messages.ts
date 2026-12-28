@@ -19,7 +19,9 @@
  *
  * ## What each answer means
  *
- * - No connection: it waits, for as long as the page is open.
+ * - No connection: it waits, for as long as the page is open. Only a request
+ *   that did not get out says so. `navigator.onLine` is not asked: behind some
+ *   VPNs and virtual networks it is false for ever while requests work.
  * - A timeout, a 5xx, a conflict or an answer that cannot be read: it MAY have
  *   been stored. Tried again with the same key and growing pauses, and after
  *   `MAX_UNCLEAR` of those it is handed to the person: a server that is broken
@@ -182,7 +184,6 @@ function watchPage(): void {
 const UNWORDED = new Set(['UNKNOWN', 'UNAUTHORIZED', 'FORBIDDEN', 'NOT_FOUND', 'BAD_REQUEST', 'VALIDATION_ERROR']);
 
 async function attempt(m: OutgoingMessage): Promise<Attempt> {
-    if (navigator.onLine === false) return { kind: 'offline' };
     try {
         const sent = await apiPost<{ messageId?: string }>(
             `/api/social/conversations/${encodeURIComponent(m.conversationId)}/messages`,
@@ -278,23 +279,20 @@ async function drain(): Promise<void> {
             if (timer) clearTimeout(timer);
             timer = null;
             const { entry, at } = next();
-            if (navigator.onLine === false) {
-                // The `online` event starts it again. The timer is for a
-                // browser that comes back without saying so.
-                if (entry || at !== null) timer = setTimeout(() => void drain(), PAUSE_MAX_MS);
-                return;
-            }
             if (!entry) {
                 if (at !== null) timer = setTimeout(() => void drain(), Math.max(0, at - Date.now()));
                 return;
             }
-            change(entry.key, { state: 'sending' });
 
             // The page may outlive the session it was opened in, and the same
             // cookie jar may now be somebody else's. Asked before every
-            // attempt made without a person pressing anything.
+            // attempt made without a person pressing anything. The message
+            // still reads as waiting meanwhile: with no signal this is as far
+            // as it gets, and its buttons must not come and go every time.
             const who = await resolveWhoami();
             if (mine !== generation) return;
+            // «Изтрий» may have been pressed while we asked.
+            if (next().entry?.key !== entry.key) continue;
             if (who.kind === 'user' && who.userId !== entry.userId) {
                 dropWaitingMessages();
                 return;
@@ -304,7 +302,12 @@ async function drain(): Promise<void> {
                 continue;
             }
             // Nobody answered, so nothing was sent either.
-            const result: Attempt = who.kind === 'unknown' ? { kind: 'offline' } : await attempt(entry);
+            if (who.kind === 'unknown') {
+                settle(entry.key, { kind: 'offline' });
+                continue;
+            }
+            change(entry.key, { state: 'sending' });
+            const result = await attempt(entry);
             if (mine !== generation) return;
             if (result.kind === 'refused') handBack(entry, result.refusal);
             else settle(entry.key, result);

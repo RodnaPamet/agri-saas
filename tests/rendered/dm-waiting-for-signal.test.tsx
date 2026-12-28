@@ -235,6 +235,43 @@ describe('a message with no signal', () => {
         expect(bodies()).toEqual(['Имам 20 тона']);
     });
 
+    it('goes at once where the browser says «offline» for ever and requests work', async () => {
+        open();
+        setOnline(false);
+        net.online = true;
+        await write('Имам 20 тона');
+        expect(bodies()).toEqual(['Имам 20 тона']);
+    });
+
+    it('and one that waited there goes by itself, with no `online` event', async () => {
+        open();
+        setOnline(false);
+        await write('Имам 20 тона');
+        net.online = true;
+        await wait(30_000);
+        expect(bodies()).toEqual(['Имам 20 тона']);
+    });
+
+    it('keeps its buttons while the page looks for a signal, and «Изтрий» pressed then is obeyed', async () => {
+        open();
+        setOnline(false);
+        await write('Имам 20 тона');
+        // The question who is signed in hangs, as on a weak signal.
+        let answer!: () => void;
+        global.fetch = jest.fn(async (url: string, init?: object) => {
+            if (url === '/api/offline/whoami') await new Promise<void>((resolve) => { answer = resolve; });
+            return network(url, init);
+        }) as unknown as typeof fetch;
+        setOnline(true);
+        await wait();
+        const row = within(rowOf('Имам 20 тона'));
+        expect(row.getByRole('status')).toHaveTextContent('Чака сигнал');
+        fireEvent.click(row.getByRole('button', { name: 'Изтрий' }));
+        answer();
+        await wait(1_000);
+        expect(net.posts).toHaveLength(0);
+    });
+
     it('is written to nothing that outlives the page', async () => {
         const stored = jest.spyOn(Storage.prototype, 'setItem');
         open();
