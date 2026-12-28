@@ -20,5 +20,6 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params }: Ctx
     await assertFeatureEnabled('arenda.art70', ctx.userId);
     const search = req.nextUrl.searchParams;
     const year = search.has('year') ? readRentSeasonYear(search) : upcomingFarmingYear(farmToday());
-    return jsonResponse(await getArt70Data(ctx, year));
+    // The lessors are third parties.
+    return jsonResponse(await getArt70Data(ctx, year), { headers: { 'Cache-Control': 'private, no-store' } });
 });

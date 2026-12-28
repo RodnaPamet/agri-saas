@@ -180,7 +180,8 @@ describeFn('art70 — real database', () => {
         flagOn = false;
         expect([(await read()).status, (await write()).status]).toEqual([404, 404]);
         flagOn = true;
-        expect((await read()).status).toBe(200);
+        const page = await read();
+        expect([page.status, page.headers.get('cache-control')]).toEqual([200, 'private, no-store']);
         const pdf = await write();
         expect(pdf.status).toBe(200);
         expect(pdf.headers.get('content-type')).toBe('application/pdf');
