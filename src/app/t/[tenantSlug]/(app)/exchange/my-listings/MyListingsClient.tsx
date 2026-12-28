@@ -16,7 +16,7 @@
  * sat there. Each handler now catches, tells the user, and resolves — so the
  * dialog closes and the error is the thing that moved.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
@@ -132,6 +132,13 @@ export function MyListingsClient({
     const triggerUndoToast = useToastWithUndo();
     const { data, isLoading, error, mutate } = useTenantSWR<MyListing[]>('/exchange/my-listings');
     const listings = data ?? [];
+    // An alert about an interest names the offer in the fragment. The offers
+    // arrive after the page has loaded, so the browser does not scroll to it.
+    const loaded = data !== undefined;
+    useEffect(() => {
+        const id = window.location.hash.slice(1);
+        if (loaded && id) document.getElementById(id)?.scrollIntoView({ block: 'start' });
+    }, [loaded]);
     // Keyed by ACTION, not just by row. Accept and Reject on the same inquiry
     // both read `busy === iq.id`, so clicking one put a spinner on both and
     // the seller could not tell which answer was in flight — on the one pair

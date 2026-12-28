@@ -6219,9 +6219,9 @@ of restoring nothing while reporting `rolledBack`.
 
 ### Which «Известия» rows also reach the phone (#2929)
 
-Owner decision 2026-12-28: exactly three more, a new message in «Борса», a
-rent contract about to expire and a grain delivery period about to END (not one
-already over). They join the task, field-alert, machine-area and ЕПОРД pushes.
+Owner decisions 2026-12-28: exactly four more, a new message in «Борса», a new
+interest in an offer there, a rent contract about to expire and a grain delivery
+period about to END (not one already over). They join the task, field-alert, machine-area and ЕПОРД pushes.
 Every other `Notification` row stays in the list only; sending another one is an
 owner decision. All go through `push-send`, which asks `resolveDelivery`.
 
@@ -6230,6 +6230,13 @@ owner decision. All go through `push-send`, which asks `resolveDelivery`.
   never the writer, never across a person block with the writer or the other
   farm's principal, never a MECHANISATOR or a farm with EXCHANGE off. The sender
   waits at most 2 s for it (`within`): with Redis down `queue.add` never settles.
+- **An interest («Заяви интерес»)** goes through the same function
+  (`kind: 'interest'`) and the same rules, one banner per listing. Told: the
+  farm's OWNER/ADMINs and whoever listed the offer (not a MECHANISATOR), who
+  also gets the «Известия» row; the email stays with OWNER/ADMIN. One alert per
+  press: the press writes no message, and a repeat is refused by the unique
+  (listing, buyer's farm) before anybody is told. Its text does not say «отговорете»: the
+  iPhone app shows an interest but cannot answer it.
 - **The two sweeps** (`sweep-push.ts`): ONE push per person per farm per run,
   because leases of one farm end on the same day. Only the rows THIS run wrote
   count (`rowsWrittenBy`), so overlapping runs do not both push.

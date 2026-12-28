@@ -102,7 +102,9 @@ Three channels, deliberately different cadences:
 - **push** (since 2026-12-28, #2929): on the in-app cadence, one banner per
   conversation (`collapseKey: exchange-{threadId}`), so a newer message replaces
   the last. It carries no name, crop or text, and `link` is
-  `/t/{slug}/exchange/threads/{id}`.
+  `/t/{slug}/exchange/threads/{id}`. A new interest in an offer alerts the
+  same way: `/t/{slug}/exchange/my-listings#listing-{id}`, one banner per
+  offer (`exchange-interest-{listingId}`).
 
 ## There is no realtime transport for messages yet
 

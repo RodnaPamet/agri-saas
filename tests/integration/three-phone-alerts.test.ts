@@ -1,7 +1,7 @@
 /**
- * The three notifications the owner sent to the phone on 2026-12-28 (#2929),
- * against a real database: a new message in «Борса», a rent contract about to
- * expire, a grain delivery period about to end.
+ * The notifications the owner sent to the phone on 2026-12-28 (#2929), against a
+ * real database: a new message in «Борса», a new interest in an offer there, a
+ * rent contract about to expire, a grain delivery period about to end.
  *
  * What is asserted is the job each producer QUEUES and for whom. Preference,
  * quiet hours and devices are decided in `push-send`, which has its own suite.
@@ -14,10 +14,16 @@ jest.mock('@/app-layer/jobs/queue', () => ({
     enqueue: (...a: unknown[]) => mockEnqueue(...a),
 }));
 
+const mockInquiryEmail = jest.fn();
+jest.mock('@/lib/email/inquiry-email', () => ({
+    sendInquiryEmail: (...a: unknown[]) => mockInquiryEmail(...a),
+}));
+
 import { DB_AVAILABLE } from './db-helper';
 import { prismaTestClient } from '../helpers/db';
 import { createTenant, createUser } from '../helpers/factories';
 import { makeRequestContext } from '../helpers/make-context';
+import { createInquiry } from '@/app-layer/usecases/exchange';
 import { sendExchangeMessage } from '@/app-layer/usecases/exchange-messaging';
 import { runLeaseExpirySweep } from '@/app-layer/jobs/lease-expiry-sweep';
 import { runContractDeliveryWindowSweep } from '@/app-layer/jobs/contract-delivery-window-sweep';
@@ -48,7 +54,7 @@ const toldTo = (pushes: Push[]) => pushes.map((p) => p.recipientUserId).sort();
 /** Words no copy string holds by accident. */
 const SECRET = 'Тайнатекст ZZQX';
 
-describeFn('the three phone alerts (#2929)', () => {
+describeFn('the phone alerts of 2026-12-28 (#2929)', () => {
     const prisma = prismaTestClient() as PrismaClient;
     const run = randomUUID().slice(0, 8);
 
@@ -69,34 +75,36 @@ describeFn('the three phone alerts (#2929)', () => {
     beforeEach(() => {
         mockEnqueue.mockReset();
         mockEnqueue.mockResolvedValue(undefined);
+        mockInquiryEmail.mockReset();
+        mockInquiryEmail.mockResolvedValue({ sent: true });
     });
     afterAll(async () => {
         await prisma.$disconnect();
     });
 
-    describe('a new message in «Борса»', () => {
-        /** Buyer writes to a seller's farm. The seller is an EDITOR; the owner reads English. */
-        async function deal(sellerRole: Role = 'EDITOR') {
-            const sellerFarm = await farm('seller');
-            const buyerFarm = await farm('buyer');
-            const seller = await person(sellerFarm.id, sellerRole);
-            const owner = await person(sellerFarm.id, 'OWNER', { uiLanguage: 'en' });
-            const buyer = await person(buyerFarm.id, 'OWNER');
-            const listing = await prisma.exchangeListing.create({
-                data: {
-                    sellerTenantId: sellerFarm.id, sellerUserId: seller, side: 'SELL', commodity: SECRET,
-                    quantityTonnes: 25, regionCode: 'BG-16', regionName: 'Plovdiv', lat: 42.15, lon: 24.75,
-                },
-            });
-            const thread = await prisma.exchangeThread.create({
-                data: { listingId: listing.id, inquirerTenantId: buyerFarm.id, inquirerUserId: buyer },
-            });
-            const send = (userId = buyer, tenantId = buyerFarm.id, key?: string) =>
-                sendExchangeMessage(makeRequestContext('OWNER', { userId, tenantId }), thread.id, SECRET, key);
-            const bells = () => prisma.notification.count({ where: { tenantId: sellerFarm.id } });
-            return { sellerFarm, buyerFarm, seller, owner, buyer, thread, send, bells };
-        }
+    /** Buyer writes to a seller's farm. The seller is an EDITOR; the owner reads English. */
+    async function deal(sellerRole: Role = 'EDITOR') {
+        const sellerFarm = await farm('seller');
+        const buyerFarm = await farm('buyer');
+        const seller = await person(sellerFarm.id, sellerRole);
+        const owner = await person(sellerFarm.id, 'OWNER', { uiLanguage: 'en' });
+        const buyer = await person(buyerFarm.id, 'OWNER');
+        const listing = await prisma.exchangeListing.create({
+            data: {
+                sellerTenantId: sellerFarm.id, sellerUserId: seller, side: 'SELL', commodity: SECRET,
+                quantityTonnes: 25, regionCode: 'BG-16', regionName: 'Plovdiv', lat: 42.15, lon: 24.75,
+            },
+        });
+        const thread = await prisma.exchangeThread.create({
+            data: { listingId: listing.id, inquirerTenantId: buyerFarm.id, inquirerUserId: buyer },
+        });
+        const send = (userId = buyer, tenantId = buyerFarm.id, key?: string) =>
+            sendExchangeMessage(makeRequestContext('OWNER', { userId, tenantId }), thread.id, SECRET, key);
+        const bells = () => prisma.notification.count({ where: { tenantId: sellerFarm.id } });
+        return { sellerFarm, buyerFarm, seller, owner, buyer, listing, thread, send, bells };
+    }
 
+    describe('a new message in «Борса»', () => {
         it('tells each person in their own language, and opens the conversation', async () => {
             const d = await deal();
             await d.send();
@@ -221,6 +229,130 @@ describeFn('the three phone alerts (#2929)', () => {
             const d = await deal();
             mockEnqueue.mockRejectedValueOnce(new Error('redis down'));
             await expect(d.send()).resolves.toMatchObject({ replayed: false });
+            expect(mockEnqueue).toHaveBeenCalledTimes(2);
+        });
+    });
+
+    describe('a new interest in an offer in «Борса»', () => {
+        type Deal = Awaited<ReturnType<typeof deal>>;
+        const press = (d: Deal, userId = d.buyer) =>
+            createInquiry(makeRequestContext('OWNER', { userId, tenantId: d.buyerFarm.id }), {
+                listingId: d.listing.id, message: SECRET, inquirerContact: SECRET, quantityTonnes: 777,
+            });
+
+        it('tells whoever listed the offer and the owner, each in their language, and opens the offer', async () => {
+            const d = await deal();
+            await press(d);
+            const pushes = takePushes();
+            const common = {
+                tenantId: d.sellerFarm.id,
+                link: `/t/${d.sellerFarm.slug}/exchange/my-listings#listing-${d.listing.id}`,
+                collapseKey: `exchange-interest-${d.listing.id}`,
+            };
+            expect(pushes).toHaveLength(2);
+            expect(pushes).toEqual(expect.arrayContaining([
+                {
+                    ...common, recipientUserId: d.seller, title: 'Нов интерес',
+                    body: 'Има интерес към Ваша обява в „Борса“. Вижте го в „Моите обяви“.',
+                },
+                {
+                    ...common, recipientUserId: d.owner, title: 'New interest',
+                    body: 'Someone is interested in your listing in Exchange. See it in My listings.',
+                },
+            ]));
+            // The message, the contact, the crop and every name are SECRET; the amount is 777.
+            expect(JSON.stringify(pushes)).not.toMatch(/ZZQX|777/);
+            // «Известия» names it for both, where the night's summary leads.
+            expect(await d.bells()).toBe(2);
+            // The email still goes to owners and administrators only.
+            expect(mockInquiryEmail.mock.calls.map(([m]) => m.to)).toEqual([`${d.owner}@test.local`]);
+            // The press writes no message, so no second alert can follow it.
+            expect(await prisma.exchangeMessage.count({ where: { threadId: d.thread.id } })).toBe(0);
+        });
+
+        it('a repeated press, two at once or a colleague pressing after adds nothing', async () => {
+            const d = await deal();
+            const colleague = await person(d.buyerFarm.id, 'ADMIN');
+            const both = await Promise.allSettled([press(d), press(d)]);
+            expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+            expect(toldTo(takePushes())).toEqual([d.owner, d.seller].sort());
+            for (const who of [d.buyer, colleague]) {
+                await expect(press(d, who)).rejects.toMatchObject({ code: 'LISTING_INTEREST_ALREADY_SENT' });
+            }
+            expect(takePushes()).toEqual([]);
+        });
+
+        it('a person block keeps the alert from the owner who blocked the buyer', async () => {
+            const d = await deal();
+            await prisma.userBlock.create({ data: { blockerUserId: d.owner, blockedUserId: d.buyer } });
+            await press(d);
+            expect(toldTo(takePushes())).toEqual([d.seller]);
+            expect(await d.bells()).toBe(2);
+        });
+
+        it('a press refused by a block tells nobody', async () => {
+            const d = await deal();
+            const block = await prisma.userBlock.create({ data: { blockerUserId: d.seller, blockedUserId: d.buyer } });
+            await expect(press(d)).rejects.toMatchObject({ code: 'LISTING_NOT_FOUND' });
+            expect(takePushes()).toEqual([]);
+            // Control: the block was the reason.
+            await prisma.userBlock.delete({ where: { id: block.id } });
+            await press(d);
+            expect(takePushes()).toHaveLength(2);
+        });
+
+        it('never tells the buyer, a MECHANISATOR, or an account suspended or leaving', async () => {
+            const d = await deal('MECHANISATOR');
+            const now = new Date();
+            await prisma.tenantMembership.create({
+                data: { tenantId: d.sellerFarm.id, userId: d.buyer, role: 'ADMIN', status: 'ACTIVE' },
+            });
+            await person(d.sellerFarm.id, 'ADMIN', { suspendedAt: now });
+            await person(d.sellerFarm.id, 'ADMIN', { deletionRequestedAt: now });
+            await press(d);
+            expect(toldTo(takePushes())).toEqual([d.owner]);
+            // The row carries the buyer's words, and a MECHANISATOR cannot open the offer.
+            expect(await prisma.notification.count({ where: { userId: d.seller } })).toBe(0);
+            expect(await d.bells()).toBe(4);
+        });
+
+        it('a farm with «Борса» switched off is not told', async () => {
+            const d = await deal();
+            await prisma.tenantModuleSettings.create({
+                data: { tenantId: d.sellerFarm.id, enabledModules: ['JOURNAL'] },
+            });
+            await press(d);
+            expect(takePushes()).toEqual([]);
+            expect(await d.bells()).toBe(2);
+        });
+
+        it('a mail service that does not answer does not hold the alert', async () => {
+            const d = await deal();
+            let answer: (v: unknown) => void = () => {};
+            mockInquiryEmail.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+            const pressed = press(d);
+            const until = Date.now() + 3_000;
+            while (Date.now() < until && !(mockEnqueue.mock.calls.length && mockInquiryEmail.mock.calls.length)) {
+                await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            // Control: the mail was asked for and has not answered.
+            expect(mockInquiryEmail).toHaveBeenCalledTimes(1);
+            expect(toldTo(takePushes())).toEqual([d.owner, d.seller].sort());
+            answer({ sent: true });
+            await pressed;
+        });
+
+        it('a queue that never answers costs nobody their email', async () => {
+            const d = await deal();
+            mockEnqueue.mockImplementation(() => new Promise(() => {}));
+            await expect(press(d)).resolves.toMatchObject({ status: 'PENDING' });
+            expect(mockInquiryEmail).toHaveBeenCalledTimes(1);
+        });
+
+        it('a queue that is down does not fail the press', async () => {
+            const d = await deal();
+            mockEnqueue.mockRejectedValue(new Error('redis down'));
+            await expect(press(d)).resolves.toMatchObject({ status: 'PENDING' });
             expect(mockEnqueue).toHaveBeenCalledTimes(2);
         });
     });

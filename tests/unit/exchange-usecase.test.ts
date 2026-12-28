@@ -105,7 +105,7 @@ const sendInquiryEmail = jest.fn();
 // The phone alert opens the real client, which the partial mocks above cannot
 // build. It has its own suite (`three-phone-alerts`).
 jest.mock('@/app-layer/notifications/exchange-message-push', () => ({
-    queueExchangeMessagePushes: jest.fn(),
+    queueExchangePushes: jest.fn(),
 }));
 
 jest.mock('@/lib/email/inquiry-email', () => ({
@@ -338,8 +338,8 @@ describe('createInquiry seller fanout (notify + email, fail-open)', () => {
         repo.getListing.mockResolvedValue(listing({ ...activeListing }));
         repo.createInquiry.mockResolvedValue({ id: 'inq-1', quantityTonnes: null } as never);
         membershipFindMany.mockResolvedValue([
-            { userId: 'seller-admin-1', user: { email: 'a1@seller.test' }, tenant: { slug: 'seller' } },
-            { userId: 'seller-admin-2', user: { email: 'a2@seller.test' }, tenant: { slug: 'seller' } },
+            { role: 'ADMIN', user: { id: 'seller-admin-1', email: 'a1@seller.test' }, tenant: { slug: 'seller' } },
+            { role: 'ADMIN', user: { id: 'seller-admin-2', email: 'a2@seller.test' }, tenant: { slug: 'seller' } },
         ]);
 
         await createInquiry(meCtx, { listingId: 'lst-1', message: 'want 100t' });
@@ -361,7 +361,7 @@ describe('createInquiry seller fanout (notify + email, fail-open)', () => {
     it('is fail-open — an email failure does NOT reject the committed inquiry', async () => {
         repo.getListing.mockResolvedValue(listing({ ...activeListing }));
         repo.createInquiry.mockResolvedValue({ id: 'inq-1', quantityTonnes: null } as never);
-        membershipFindMany.mockResolvedValue([{ userId: 's1', user: { email: 'a@s.test' }, tenant: { slug: 'seller' } }]);
+        membershipFindMany.mockResolvedValue([{ role: 'ADMIN', user: { id: 's1', email: 'a@s.test' }, tenant: { slug: 'seller' } }]);
         sendInquiryEmail.mockRejectedValue(new Error('smtp down'));
 
         const inquiry = await createInquiry(meCtx, { listingId: 'lst-1', message: 'hi' });
@@ -372,8 +372,8 @@ describe('createInquiry seller fanout (notify + email, fail-open)', () => {
         repo.getListing.mockResolvedValue(listing({ ...activeListing }));
         repo.createInquiry.mockResolvedValue({ id: 'inq-1', quantityTonnes: null } as never);
         membershipFindMany.mockResolvedValue([
-            { userId: 's1', user: { email: 'a1@s.test' }, tenant: { slug: 'seller' } },
-            { userId: 's2', user: { email: 'a2@s.test' }, tenant: { slug: 'seller' } },
+            { role: 'ADMIN', user: { id: 's1', email: 'a1@s.test' }, tenant: { slug: 'seller' } },
+            { role: 'ADMIN', user: { id: 's2', email: 'a2@s.test' }, tenant: { slug: 'seller' } },
         ]);
         clearAllRateLimits();
         for (let i = 0; i < 49; i += 1) await takeExchangeEmail(meCtx.userId);
@@ -398,9 +398,9 @@ describe('createInquiry seller fanout (notify + email, fail-open)', () => {
         // One email held by two admin memberships → emailed ONCE; plus a second
         // distinct admin → 2 distinct sends from 3 memberships.
         membershipFindMany.mockResolvedValue([
-            { userId: 'a', user: { email: 'dup@seller.test' }, tenant: { slug: 'seller' } },
-            { userId: 'b', user: { email: 'dup@seller.test' }, tenant: { slug: 'seller' } },
-            { userId: 'c', user: { email: 'other@seller.test' }, tenant: { slug: 'seller' } },
+            { role: 'ADMIN', user: { id: 'a', email: 'dup@seller.test' }, tenant: { slug: 'seller' } },
+            { role: 'ADMIN', user: { id: 'b', email: 'dup@seller.test' }, tenant: { slug: 'seller' } },
+            { role: 'ADMIN', user: { id: 'c', email: 'other@seller.test' }, tenant: { slug: 'seller' } },
         ]);
 
         await createInquiry(meCtx, { listingId: 'lst-1', message: 'want 100t' });
