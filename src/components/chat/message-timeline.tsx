@@ -158,6 +158,8 @@ export interface TimelineMessage {
         body: string | null;
         deleted: boolean;
     } | null;
+    /** See `MessageBubbleProps.delivery`. Absent on everything the server has. */
+    delivery?: MessageBubbleProps['delivery'];
 }
 
 type Row =
@@ -492,6 +494,7 @@ export const MessageTimeline = React.forwardRef<
                     }
                     attachment={row.message.attachment}
                     linkCard={row.message.linkCard}
+                    delivery={row.message.delivery}
                     reactions={row.message.reactions}
                     seenAt={row.message.seenAt ? asDate(row.message.seenAt) : null}
                     onRequestReactions={

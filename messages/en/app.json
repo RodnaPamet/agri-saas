@@ -9635,6 +9635,16 @@
         "INSURANCE_COVER_NOT_OFFERED": "This risk cannot be insured for this crop."
     },
     "chat": {
+        "waitingForSignal": "Waiting for signal",
+        "waitingChecking": "Checking whether it was sent…",
+        "waitingSent": "Sent",
+        "waitingRetry": "Send again",
+        "waitingNotSent": "The message was not sent.",
+        "waitingBehind": "The message was not sent, because the one before it was not sent.",
+        "waitingUnclear": "It is not clear whether the message was sent. You can send it again; it will not arrive twice.",
+        "waitingTooMany": "You have sent many messages in a short time. Try again later.",
+        "waitingDiscarded": "Unsent message deleted",
+        "waitingUnsentList": "There is an unsent message",
         "respondFailed": "Your answer was not saved. Try again.",
         "editMessage": "Edit",
         "editTitle": "Edit message",

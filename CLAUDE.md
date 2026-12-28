@@ -919,6 +919,9 @@ evict. The rules, each of which has cost something to learn:
 - **Not every write belongs here.** The insurance quote (#1120) is deliberately
   NOT an outbox surface — a queued lead would email figures the farmer may have
   since corrected.
+  Neither is a direct message (#4079, owner ruling 2026-12-28): its words must
+  not lie in the clear on a phone, so one with no signal waits in the MEMORY of
+  the open page only — `src/lib/messaging/waiting-messages.ts`. Never persist it.
 
 New offline surfaces subscribe to the shared state; they do not add another
 count or another flush loop.
