@@ -1116,6 +1116,8 @@ describe('grain calculator — on a PHONE (setViewport("mobile"))', () => {
         // surfaces stating one refusal is agreement, not duplication.
         const answer = firstSum();
         expect(within(answer).getByText(COPY.perAreaNoArea)).toBeVisible();
+        // And where to enter one (#4082).
+        expect(within(answer).getByText(COPY.yieldEnteredIn)).toBeVisible();
     });
 
     // ─────────────────────────────────────────────────────────────────

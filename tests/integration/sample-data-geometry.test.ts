@@ -91,17 +91,14 @@ describeFn('sample data carries drawable geometry (DB)', () => {
         }
     });
 
-    it('the parcels total ~12 ha, matching the planting the calculator prices', async () => {
-        // `SAMPLE_AREA_M2` declares a 12 ha planting and the sample's 60 t
-        // standing crop is 12 ha x 5 t/ha. Parcels of another size would make
-        // the dataset contradict its own arithmetic on the calculator screen.
-        const [row] = await prisma.$queryRawUnsafe<Array<{ total: number }>>(
-            `SELECT COALESCE(SUM(ST_Area("geometry"::geography)), 0) / 10000 AS total
-             FROM "Parcel" WHERE "tenantId" = $1`,
-            TENANT_ID,
-        );
-        expect(Number(row.total)).toBeGreaterThan(11);
-        expect(Number(row.total)).toBeLessThan(13);
+    it('the wheat planting is as big as the parcel it stands on (#4082)', async () => {
+        const planting = await prisma.planting.findFirstOrThrow({
+            where: { tenantId: TENANT_ID, isSampleData: true },
+            select: { areaM2: true, parcel: { select: { areaHa: true, cropType: true } } },
+        });
+        expect(planting.parcel?.cropType).toBe('Wheat');
+        expect(Number(planting.areaM2) / 10_000).toBeCloseTo(Number(planting.parcel?.areaHa), 2);
+        expect(Number(planting.areaM2)).toBeGreaterThan(30_000);
     });
 
     it('stored areaHa matches the polygon rather than a hand-written number', async () => {

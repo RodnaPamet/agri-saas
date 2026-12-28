@@ -5388,6 +5388,7 @@
             "marginPerDcaNoCostArea": "No parcel is recorded with this crop, so the cost cannot be attributed and the margin per decare is not computed.",
             "marginPerDcaHint": "Expected revenue minus attributed cost, over the area actually estimated. Not net worth per dca — grain in store and farm-wide overhead have no area.",
             "perAreaNoArea": "No area with a yield forecast, so value and margin per decare are not calculated.",
+            "yieldEnteredIn": "The expected yield is entered in Planning.",
             "perAreaNoValue": "No market price for the standing crop, so value and margin per decare are not calculated.",
             "perAreaPartial": "Cost here covers plantings whose yield could not be estimated, so this margin is understated.",
             "costPerDcaLabel": "Attributed cost",

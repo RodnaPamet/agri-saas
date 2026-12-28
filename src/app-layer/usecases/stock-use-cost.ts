@@ -223,10 +223,11 @@ interface CropTarget extends SpreadTarget {
 /**
  * Every use with its crop. `seasonId` keeps the uses that season's plantings
  * carry, and those of the same harvest year that no planting carries.
+ * `withoutSampleLand` leaves out what was used on the sample fields (#4082).
  */
 export async function getStockUseCost(
     ctx: RequestContext,
-    opts: { seasonId?: string; now?: Date } = {},
+    opts: { seasonId?: string; now?: Date; withoutSampleLand?: boolean } = {},
 ): Promise<StockUseCostResult> {
     assertCanRead(ctx);
     const thisYear = currentHarvestYear(opts.now);
@@ -266,7 +267,7 @@ export async function getStockUseCost(
         const parcels = await db.parcel.findMany({
             // Deleted parcels included: the work on one still cost its crop.
             where: { tenantId: ctx.tenantId, id: { in: parcelIds } },
-            select: { id: true, cropType: true },
+            select: { id: true, cropType: true, isSampleData: true },
             // guardrail-allow: unbounded — at most one parcel per use, and the uses are capped.
         });
         const cropYears = await db.parcelCropSeason.findMany({
@@ -338,8 +339,10 @@ export async function getStockUseCost(
             }));
         };
 
+        const sampleLand = new Set(opts.withoutSampleLand ? parcels.filter((p) => p.isSampleData).map((p) => p.id) : []);
         const shares: StockUseShare[] = [];
         for (const use of uses) {
+            if (use.parcelId && sampleLand.has(use.parcelId)) continue;
             const year = currentHarvestYear(use.usedOn);
             const linked = use.logEntryId ? byEntry.get(use.logEntryId) : undefined;
             let targets: CropTarget[] = linked ?? [];

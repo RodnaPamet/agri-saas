@@ -1271,6 +1271,9 @@ function CommodityDetailCard({
                             </span>
                         )}
                     </div>
+                    {row.perArea.refusalCode === 'NO_STANDING_CROP_AREA' && (
+                        <p className="pb-2 text-xs text-content-subtle">{tc('yieldEnteredIn')}</p>
+                    )}
                     {row.perArea.uncertainty === UNCERTAINTY.PARTIAL && (
                         <p className="pb-2 text-xs text-content-attention">
                             {tc('perAreaPartial')}
