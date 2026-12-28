@@ -19,7 +19,7 @@
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 
-import { DELETION_CHANNEL, finishWebAppleConfirm } from '@/app-layer/usecases/apple-link';
+import { DELETION_CHANNEL, finishWebAppleConfirm, keepAppleLinkOnTx } from '@/app-layer/usecases/apple-link';
 import { requestAccountDeletionOnTx } from '@/app-layer/usecases/account-erasure';
 import { hasPendingInvitation, isAccountEmpty } from '@/app-layer/usecases/empty-account';
 import { appendPlatformAuditEntry } from '@/lib/audit/platform-audit-writer';
@@ -427,6 +427,9 @@ export async function completeConnect(
 
             await assertMovable(tx, owner.userId, input.move);
             await tx.account.update({ where: { id: owner.id }, data: { userId: mine } });
+            // The other account may have been leaving already, with Apple still to
+            // be asked to end this very link. It is this account's way in now.
+            if (provider === 'apple') await keepAppleLinkOnTx(tx, owner.userId);
             const closing = await requestAccountDeletionOnTx(tx, owner.userId, 'SELF');
             // Already leaving means the request above ended nothing.
             await tx.userSession.updateMany({

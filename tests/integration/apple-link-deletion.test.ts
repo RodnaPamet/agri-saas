@@ -283,6 +283,18 @@ describeFn('deleting an account ends its Apple link (#3881)', () => {
             expect(await stored(me.userId)).toBeNull();
         });
 
+        // A cancel that lands while Apple is still being asked writes nothing the
+        // first try can see, and a restored backup can bring a row back.
+        it('a row left behind by a cancelled deletion ends nothing', async () => {
+            const me = await person();
+            const server = apple(me.sub, ['down', 'ok']);
+            await ask(CODE);
+            await prisma.user.update({ where: { id: me.userId }, data: { deletionRequestedAt: null } });
+            expect(await retryAppleLinks()).toEqual({ ended: 0, waiting: 0, gaveUp: 0 });
+            expect(server.to('revoke')).toHaveLength(1);
+            expect(await stored(me.userId)).toBeNull();
+        });
+
         it('is never exported, and goes with the account', async () => {
             const me = await person();
             apple(me.sub, 'down');

@@ -162,7 +162,10 @@ export async function finishWebAppleConfirm(
     }
 }
 
-/** A cancelled deletion keeps the link, so a later try must not end it. */
+/**
+ * The link stays: the deletion was cancelled, or the Apple identity moved to the
+ * person's other account. A later try must not end it.
+ */
 export async function keepAppleLinkOnTx(tx: Pick<PrismaTx, 'appleLinkRevocation'>, userId: string): Promise<void> {
     await tx.appleLinkRevocation.deleteMany({ where: { userId } });
 }
@@ -175,6 +178,11 @@ export async function retryAppleLinks(limit = 25): Promise<{ ended: number; wait
     const counts = { ended: 0, waiting: 0, gaveUp: 0 };
     let rows: Array<{ id: string; clientId: string; refreshTokenEncrypted: string; attempts: number }> = [];
     try {
+        // Only while the deletion is still asked for. A cancel removes the row
+        // itself, but one can land while Apple is being asked, and a restored
+        // backup can bring a row back; either would end the link of somebody who
+        // stayed.
+        await prisma.appleLinkRevocation.deleteMany({ where: { user: { deletionRequestedAt: null } } });
         rows = await prisma.appleLinkRevocation.findMany({
             orderBy: [{ lastAttemptAt: 'asc' }, { id: 'asc' }],
             take: limit,
@@ -188,7 +196,7 @@ export async function retryAppleLinks(limit = 25): Promise<{ ended: number; wait
             // Counted BEFORE Apple is asked, so a crash cannot make it endless.
             // No row means the deletion was cancelled a moment ago.
             const taken = await prisma.appleLinkRevocation.updateMany({
-                where: { id: row.id, attempts: row.attempts },
+                where: { id: row.id, attempts: row.attempts, user: { deletionRequestedAt: { not: null } } },
                 data: { attempts: { increment: 1 }, lastAttemptAt: new Date() },
             });
             if (taken.count !== 1) continue;
