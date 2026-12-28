@@ -570,7 +570,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // the soil card and a file's size.
 // 382 → 383 (#3879): `areas-and-stock-in-both-languages` — areas on the map and
 // in the diary, stock, a channel offer, and a file that is too big.
-const RENDERED_TEST_FLOOR = 383;
+// 383 → 384 (#4079): `dm-waiting-for-signal` — a message with no signal waits in
+// the page, goes once, and is never sent for somebody else.
+const RENDERED_TEST_FLOOR = 384;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

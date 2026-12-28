@@ -168,7 +168,9 @@ beforeEach(() => {
         { platform: 'WEB', deviceToken: null, endpoint: 'https://push.example/a' },
         { platform: 'IOS', deviceToken: 'tok-1', endpoint: null },
     ];
-    recheck.mockImplementation(async (_id: string, items: unknown[]) => ({ kept: items, dropped: {} }));
+    recheck.mockImplementation(async (_id: string, items: unknown[]) => ({
+        kept: items, dropped: {}, acceptedConversationIds: new Set(['c-open']),
+    }));
     webPush.mockResolvedValue({ sent: 1, retryable: 0 });
     apns.mockResolvedValue({ sent: 1, retryable: 0 });
     at(AWAKE);
@@ -223,7 +225,7 @@ describe('the strictest preference wins', () => {
 
 describe('the recheck at send time (#3793)', () => {
     it('a dropped push reaches neither transport and asks for no farm', async () => {
-        recheck.mockResolvedValue({ kept: [], dropped: { blocked: 1 } });
+        recheck.mockResolvedValue({ kept: [], dropped: { blocked: 1 }, acceptedConversationIds: new Set() });
         expect(await runPersonPushSend(INPUT)).toEqual({ attempted: 0, delivered: 0 });
         expect(webPush).not.toHaveBeenCalled();
         expect(apns).not.toHaveBeenCalled();
@@ -298,6 +300,50 @@ describe('the awake path', () => {
         apns.mockResolvedValue({ sent: 0, retryable: 0 });
 
         expect(await runPersonPushSend(INPUT)).toEqual({ attempted: 2, delivered: 0 });
+    });
+});
+
+describe('«Отговори» on the lock screen (#4079)', () => {
+    const dm = (conversationId: string) => ({
+        ...INPUT,
+        farmRelativePath: `/exchange/threads/dm/${conversationId}`,
+        subject: { kind: 'DIRECT_MESSAGE' as const, conversationId },
+    });
+
+    it('is offered for a direct message in an accepted conversation, which `link` names', async () => {
+        await runPersonPushSend(dm('c-open'));
+        expect(apns.mock.calls[0][1]).toEqual({
+            title: INPUT.title,
+            body: INPUT.body,
+            collapseId: INPUT.collapseKey,
+            category: 'DM_MESSAGE',
+            link: '/t/zk-pobeda/exchange/threads/dm/c-open',
+        });
+        // The browser has no such button and its payload is the old one.
+        expect(webPush.mock.calls[0][1]).toEqual({
+            title: INPUT.title,
+            body: INPUT.body,
+            url: '/t/zk-pobeda/exchange/threads/dm/c-open',
+            tag: INPUT.collapseKey,
+        });
+    });
+
+    it.each([
+        ['a request, which cannot be answered by writing', dm('c-request')],
+        ['a channel mention', { ...INPUT, subject: { kind: 'CHANNEL_MENTION' as const, channelId: 'ch-1', postId: 'p' } }],
+        ['a channel reply', { ...INPUT, subject: { kind: 'CHANNEL_REPLY' as const, channelId: 'ch-1', postId: 'p' } }],
+        ['a push that names nothing', INPUT],
+    ])('is not offered for %s', async (_name, input) => {
+        await runPersonPushSend(input);
+        expect(apns).toHaveBeenCalledTimes(1);
+        expect(apns.mock.calls[0][1]).not.toHaveProperty('category');
+    });
+
+    it('is not offered when there is no link to read the conversation from', async () => {
+        recipientFarms = [];
+        await runPersonPushSend(dm('c-open'));
+        expect(apns).toHaveBeenCalledTimes(1);
+        expect(apns.mock.calls[0][1]).not.toHaveProperty('category');
     });
 });
 

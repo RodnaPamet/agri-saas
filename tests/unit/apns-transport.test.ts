@@ -393,6 +393,18 @@ describe('sending — over the real HTTP/2 transport', () => {
         // Beside `aps`, never inside it — a custom key inside `aps` is ignored.
         expect(parsed.link).toBe('/t/acme/tasks/1');
         expect(parsed.aps.link).toBeUndefined();
+        // Nothing asked for buttons, so the phone is not told to offer any.
+        expect(parsed.aps).toEqual({ alert: { title: 'Заглавие', body: 'Тяло' }, sound: 'default' });
+    });
+
+    it('puts the category INSIDE `aps`, where iOS reads it (#4079)', async () => {
+        mockFindMany.mockResolvedValue([
+            { id: 's1', deviceToken: TOKEN, apnsEnvironment: 'DEVELOPMENT' },
+        ]);
+        await sendApnsToUser(CTX, 'u2', { title: 't', body: 'b', category: 'DM_MESSAGE' });
+        const parsed = JSON.parse(stub.received[0].body);
+        expect(parsed.aps.category).toBe('DM_MESSAGE');
+        expect(parsed.category).toBeUndefined();
     });
 
     it('REFUSES a row with no environment, and says so', async () => {

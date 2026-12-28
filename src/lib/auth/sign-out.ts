@@ -40,6 +40,13 @@
  * bound to the operator who queued it, another operator signing in cannot
  * send it either — it is held, visibly, until its owner returns.
  *
+ * ## Messages waiting for a signal go too, once the session is over
+ *
+ * They are only in this page's memory and belong to the person leaving
+ * (#4079). Dropped after the sign-out answered and before the navigation, so a
+ * sign-out that fails with no signal, which is when they exist, does not cost
+ * them; and so the browser does not ask about words nobody can send any more.
+ *
  * So the honest summary of what sign-out now does: everything this device
  * cached is gone; everything it still owes the server is kept.
  *
@@ -56,6 +63,7 @@
  * proceeds regardless; a stuck purge must never become a stuck sign-out.
  */
 import { signOut } from 'next-auth/react';
+import { dropWaitingMessages } from '@/lib/messaging/waiting-messages';
 import { sweepClientStores } from '@/lib/offline/client-data-retention';
 import { resetAppBadge } from '@/lib/pwa/app-badge';
 import { unsubscribeWebPush } from '@/lib/pwa/web-push-device';
@@ -73,6 +81,7 @@ export interface SignOutOptions {
  * front of the navigation.
  */
 export async function purgeDeviceCaches(): Promise<void> {
+    dropWaitingMessages();
     await Promise.all([withinBudget(unsubscribeWebPush()), purgeCaches()]);
 }
 
@@ -109,5 +118,6 @@ export async function signOutAndPurge(options: SignOutOptions = {}): Promise<voi
     // the answer and the navigation. Offline this throws and nothing changes.
     const done = await signOut({ callbackUrl, redirect: false });
     if (signedOut(done?.url)) await withinBudget(unsubscribeWebPush());
+    dropWaitingMessages();
     window.location.href = done?.url ?? callbackUrl;
 }

@@ -60,7 +60,9 @@ jest.mock('@/app-layer/usecases/my-farms', () => ({
 // `tests/integration/person-push-recheck`.
 jest.mock('@/app-layer/notifications/push-recheck', () => ({
     __esModule: true,
-    recheckPushItems: async (_id: string, items: unknown[]) => ({ kept: items, dropped: {} }),
+    recheckPushItems: async (_id: string, items: unknown[]) => ({
+        kept: items, dropped: {}, acceptedConversationIds: new Set(),
+    }),
 }));
 jest.mock('@/lib/notifications/web-push', () => ({
     __esModule: true,

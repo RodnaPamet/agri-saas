@@ -261,6 +261,18 @@ export interface MessageBubbleProps {
         readonly body: string | null;
         readonly deleted: boolean;
     } | null;
+    /**
+     * Where one's own message is while the server does not have it yet (#4079):
+     * «Чака сигнал», or why it was not sent, with what the person can do. The
+     * server knows no such message, so none of the controls above are offered
+     * on it whatever callbacks came with it.
+     */
+    readonly delivery?: {
+        readonly label: string;
+        /** Said aloud when it changes, and shown as an error. */
+        readonly failed?: boolean;
+        readonly actions?: readonly { readonly label: string; readonly onClick: () => void }[];
+    } | null;
 }
 
 export function MessageBubble({
@@ -294,26 +306,28 @@ export function MessageBubble({
     onRequestReply,
     replyLabel,
     replyTo,
+    delivery,
 }: MessageBubbleProps) {
     const t = useTranslations('chat');
     const { formatDateTime, formatTime } = useDateFormat();
     // Either shape counts. A channel post carries the boolean and no date; a
     // direct message carries the date and no boolean.
     const isDeleted = Boolean(deletedAt) || deleted === true;
+    const onServer = !isDeleted && !delivery;
 
     // A deleted message has nothing to react to, which is the same reason P5.3
     // does not offer «Сигнализирай» on one.
-    const canReact = Boolean(onRequestReactions) && !isDeleted;
+    const canReact = Boolean(onRequestReactions) && onServer;
     // NOT on your own message and NOT on a deleted one — see the prop's
     // docblock. `mine` is the half a caller would forget.
-    const canReport = Boolean(onRequestReport) && !isDeleted && !mine;
+    const canReport = Boolean(onRequestReport) && onServer && !mine;
     // The same two exclusions, for the same reasons — see the prop.
-    const canBlock = Boolean(onRequestBlock) && !isDeleted && !mine;
-    const canDelete = Boolean(onRequestDelete) && !isDeleted && mine;
-    const canEdit = Boolean(onRequestEdit) && !isDeleted && mine && Boolean(body);
+    const canBlock = Boolean(onRequestBlock) && onServer && !mine;
+    const canDelete = Boolean(onRequestDelete) && onServer && mine;
+    const canEdit = Boolean(onRequestEdit) && onServer && mine && Boolean(body);
     // Own messages INCLUDED — see the prop's docblock for why this one
     // differs from `canReport`.
-    const canReply = Boolean(onRequestReply) && !isDeleted;
+    const canReply = Boolean(onRequestReply) && onServer;
     const { handlers: pressHandlers, pressing } = useLongPress({
         onLongPress: () => onRequestReactions?.(),
         enabled: canReact,
@@ -641,6 +655,22 @@ export function MessageBubble({
                         />
                     ) : null}
                 </div>
+
+                {delivery ? (
+                    <div className="flex flex-wrap items-center justify-end gap-tight px-1 text-xs">
+                        <span
+                            role="status"
+                            className={delivery.failed ? 'text-content-error' : 'text-content-muted'}
+                        >
+                            {delivery.label}
+                        </span>
+                        {delivery.actions?.map((a) => (
+                            <Button key={a.label} type="button" variant="ghost" size="sm" onClick={a.onClick}>
+                                {a.label}
+                            </Button>
+                        ))}
+                    </div>
+                ) : null}
 
                 {reactionCounts.length > 0 ? (
                     <div className={cn('flex gap-tight px-1', mine && 'justify-end')}>
