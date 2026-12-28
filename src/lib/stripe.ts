@@ -69,8 +69,14 @@ let _stripe: Stripe | null = null;
  *      condition #1309's bump relied on, and it is the weakest of the three
  *      reasons: it will stop being true the moment billing is switched on, and
  *      the gap to close will be wider every time this is deferred.
+ *
+ * 2026-12-16.endive replaced it on 2026-12-28, with stripe@23.4.0, on the same
+ * three grounds, each checked again that day: `ApiMajorVersion` is still
+ * `'endive'`; the SDK's changelog lists additions, plus one response field
+ * (`pix.bank_transaction_id`) that became required and is read nowhere here;
+ * and `STRIPE_SECRET_KEY` is still absent on the production container.
  */
-const STRIPE_API_VERSION = '2026-11-18.endive';
+const STRIPE_API_VERSION = '2026-12-16.endive';
 
 export function getStripe(): Stripe {
     if (_stripe) return _stripe;
