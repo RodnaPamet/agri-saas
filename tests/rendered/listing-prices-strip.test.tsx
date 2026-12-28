@@ -54,8 +54,8 @@ const offers = {
 };
 
 it.each([
-    ['bg', 'Най-ниски цени в Борсата', 'Пшеница', 'от 188,50 EUR/t'],
-    ['en', 'Lowest prices on the Exchange', 'Wheat', 'from 188.50 EUR/t'],
+    ['bg', 'Най-ниски цени в Борсата', 'Пшеница', 'от 188,50 €/т'],
+    ['en', 'Lowest prices on the Exchange', 'Wheat', 'from 188.50 €/t'],
 ] as const)('each crop with its price opens its own offers (%s)', async (locale, title, crop, price) => {
     mockLocale = locale;
     apiGet.mockResolvedValue(offers);

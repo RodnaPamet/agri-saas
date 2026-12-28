@@ -39,6 +39,13 @@ export interface ChannelDirectoryRead {
     mutate: () => unknown;
 }
 
+/** The same read, with the closed channels this person is in. */
+export interface ChannelDirectoryPage<Row> {
+    channels: Row[];
+    /** Absent from a server older than this page. */
+    closed?: { id: string; key: string; nameBg: string; nameEn: string; banned: boolean }[];
+}
+
 export type PostingState = 'loading' | 'unknown' | 'closed' | 'banned' | 'join' | 'open';
 
 /** May this person write in this channel? The directory leaves out a closed one. */

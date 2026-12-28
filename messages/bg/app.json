@@ -130,7 +130,7 @@
     "dashboard": {
         "listingPrices": {
             "title": "Най-ниски цени в Борсата",
-            "from": "от {price} {currency}/t"
+            "from": "от {price}"
         },
         "publicProfilePrompt": {
             "title": "Публикувайте стопанството си",

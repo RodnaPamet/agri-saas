@@ -130,7 +130,7 @@
     "dashboard": {
         "listingPrices": {
             "title": "Lowest prices on the Exchange",
-            "from": "from {price} {currency}/t"
+            "from": "from {price}"
         },
         "publicProfilePrompt": {
             "title": "Publish your farm",

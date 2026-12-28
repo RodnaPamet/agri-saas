@@ -79,7 +79,9 @@ import { useHelpful } from '../channel-helpful';
 import { useMentions } from '../channel-mentions';
 import { useChannelPostSafety } from '../channel-post-safety';
 import { useChannelPostText } from '../channel-post-text';
-import { ComposerOption, PostingNotice, postingState, questionBadge, useChannelSend } from '../channel-posting';
+import {
+    ComposerOption, PostingNotice, postingState, questionBadge, useChannelSend, type ChannelDirectoryPage,
+} from '../channel-posting';
 import { ChannelMuteSwitch } from './ChannelMuteSwitch';
 import { DisplayNamePrompt } from './DisplayNamePrompt';
 import { PricesTodayStrip } from './PricesTodayStrip';
@@ -175,18 +177,22 @@ export function ChannelFeedClient({
     // A second request rather than a field on the feed: `readChannelFeed`
     // returns posts, and widening it to carry membership would make every
     // poll re-read a row that changes when the person presses a button.
-    const directory = useSWR<{ channels: ChannelWire[] }>(
+    const directory = useSWR<ChannelDirectoryPage<ChannelWire>>(
         channelDirectoryPath(tenantSlug),
-        (url: string) => apiGet<{ channels: ChannelWire[] }>(url),
+        (url: string) => apiGet<ChannelDirectoryPage<ChannelWire>>(url),
     );
     const mutateDir = directory.mutate;
     const channel = directory.data?.channels.find((c) => c.id === channelId);
+    // Closed: still read, with its name and its photos, by whoever is in it.
+    const closed = directory.data?.closed?.find((c) => c.id === channelId);
+    const named = channel ?? closed;
 
     // The directory shares this key, so what is written here is what it shows.
     const patchChannel = React.useCallback(
         (over: Partial<ChannelWire>, revalidate: boolean) => {
             void mutateDir(
                 (cur) => cur && {
+                    ...cur,
                     channels: cur.channels.map((c) => (c.id === channelId ? { ...c, ...over } : c)),
                 },
                 { revalidate },
@@ -312,9 +318,9 @@ export function ChannelFeedClient({
         onDeleted: () => { void mutate(); },
     });
     const { isBlockable, isDeletedHere } = safety;
-    const channelKnown = Boolean(channel);
-    const joined = channel?.joined === true;
-    const banned = channel?.banned === true;
+    const channelKnown = directory.data !== undefined;
+    const joined = channel?.joined === true || closed !== undefined;
+    const banned = named?.banned === true;
     const membership = React.useMemo(
         () => (channelKnown ? { joined, banned } : undefined),
         [channelKnown, joined, banned],
@@ -393,8 +399,8 @@ export function ChannelFeedClient({
         return sent;
     };
 
-    const name = channel
-        ? (locale === 'bg' ? channel.nameBg : channel.nameEn)
+    const name = named
+        ? (locale === 'bg' ? named.nameBg : named.nameEn)
         : '';
 
     return (
@@ -416,7 +422,7 @@ export function ChannelFeedClient({
                         onFailed={() => void mutateDir()}
                     />
                 ) : null}
-                <PricesTodayStrip tenantSlug={tenantSlug} channelKey={channel?.key} />
+                <PricesTodayStrip tenantSlug={tenantSlug} channelKey={named?.key} />
             </div>
 
             {/* A failed poll keeps the posts, and the words being typed. */}

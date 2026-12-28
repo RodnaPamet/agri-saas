@@ -18,6 +18,8 @@ import { readAsDataUrl } from '@/lib/image/read-as-data-url';
 import { discardShared, readShared } from '@/lib/pwa/share-stash';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 
+import { channelDirectoryPath } from '../channels/directory-path';
+
 import { ChannelDestination, type ShareChannel } from './ChannelDestination';
 import { DiaryDestination } from './DiaryDestination';
 
@@ -107,7 +109,7 @@ export function ShareClient({
     // The feed's own directory read: a channel is offered only to somebody who
     // is in it and not banned, and a retired one is left out by the server.
     const directory = useSWR<{ channels: ShareChannel[] }>(
-        channels ? '/api/social/channels' : null,
+        channels ? channelDirectoryPath(tenantSlug) : null,
         (url: string) => apiGet<{ channels: ShareChannel[] }>(url),
     );
     const [channelOpen, setChannelOpen] = useState(false);

@@ -65,7 +65,7 @@ beforeEach(() => {
     });
     answer = () => json({ postId: 'p1' }, 201);
     global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
-        if ((init?.method ?? 'GET') === 'GET') return url === '/api/social/channels' ? directory() : json({}, 404);
+        if ((init?.method ?? 'GET') === 'GET') return url === '/api/social/channels?tenantSlug=acme' ? directory() : json({}, 404);
         posts.push({
             url,
             key: new Headers(init!.headers).get('Idempotency-Key')!,

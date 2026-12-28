@@ -16,7 +16,7 @@
 import type { NextRequest } from 'next/server';
 
 import { getUserCtx } from '@/app-layer/context';
-import { listChannels } from '@/app-layer/usecases/channels';
+import { listChannels, listMyClosedChannels } from '@/app-layer/usecases/channels';
 import { jsonResponse } from '@/lib/api-response';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
@@ -25,8 +25,9 @@ export const GET = withApiErrorHandling(async (req: NextRequest) => {
     const ctx = await getUserCtx(req, { surface: 'social' });
     await assertFeatureEnabled('social.channels', ctx.userId);
 
-    const channels = await listChannels(ctx, {
-        tenantSlug: req.nextUrl.searchParams.get('tenantSlug'),
-    });
-    return jsonResponse({ channels });
+    const [channels, closed] = await Promise.all([
+        listChannels(ctx, { tenantSlug: req.nextUrl.searchParams.get('tenantSlug') }),
+        listMyClosedChannels(ctx),
+    ]);
+    return jsonResponse({ channels, closed });
 });

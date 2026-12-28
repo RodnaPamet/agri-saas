@@ -18,6 +18,7 @@ import { useEffect } from 'react';
 import { Card } from '@/components/ui/card';
 import { Heading } from '@/components/ui/typography';
 import type { ApiClientError } from '@/lib/api-client';
+import { formatPricePerTonne } from '@/lib/exchange/currency';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { commodityLabel } from '@/lib/market/commodity-label';
@@ -30,6 +31,7 @@ interface LowestPrices {
 
 export default function ListingPricesStrip() {
     const t = useTranslations('dashboard.listingPrices');
+    const tExchange = useTranslations('exchange.client');
     const tCommodity = useTranslations('trends.commodities');
     const { formatFixed } = useNumberFormat();
     const href = useTenantHref();
@@ -66,8 +68,11 @@ export default function ListingPricesStrip() {
                                     </span>
                                     <span className="block whitespace-nowrap text-sm font-semibold text-content-emphasis tabular-nums">
                                         {t('from', {
-                                            price: formatFixed(price, Number.isInteger(price) ? 0 : 2),
-                                            currency: priceCurrency,
+                                            price: formatPricePerTonne(
+                                                formatFixed(price, Number.isInteger(price) ? 0 : 2),
+                                                priceCurrency,
+                                                tExchange('unitTonne'),
+                                            ),
                                         })}
                                     </span>
                                 </Link>

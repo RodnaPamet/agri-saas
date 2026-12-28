@@ -301,6 +301,32 @@ export async function listChannels(
     });
 }
 
+/** A closed channel the caller is in: enough to read what was written there. */
+export interface ClosedChannel {
+    readonly id: string;
+    readonly key: string;
+    readonly nameBg: string;
+    readonly nameEn: string;
+    readonly banned: boolean;
+}
+
+/**
+ * The closed channels the caller is a member of. `listChannels` leaves a closed
+ * channel out, and a screen that finds no row cannot tell a member, whose
+ * photos and voice notes stay readable, from somebody the route will refuse.
+ */
+export async function listMyClosedChannels(ctx: UserContext): Promise<ClosedChannel[]> {
+    return runInUserContext(ctx, async (tx) => {
+        const rows = await tx.channelMembership.findMany({
+            where: { userId: ctx.userId, channel: { archivedAt: { not: null } } },
+            orderBy: { joinedAt: 'desc' },
+            take: 200,
+            select: { bannedAt: true, channel: { select: { id: true, key: true, nameBg: true, nameEn: true } } },
+        });
+        return rows.map((r) => ({ ...r.channel, banned: r.bannedAt !== null }));
+    });
+}
+
 /**
  * Unread top-level posts per JOINED channel, in ONE query — #2990.
  *

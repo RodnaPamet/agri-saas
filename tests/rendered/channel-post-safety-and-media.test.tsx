@@ -104,13 +104,15 @@ function channelRow(opts: { joined?: boolean; banned?: boolean }) {
 
 function mountFeed(
     posts: unknown[],
-    opts: { joined?: boolean; banned?: boolean; blocks?: boolean } = {},
+    opts: { joined?: boolean; banned?: boolean; blocks?: boolean; closed?: 'member' | 'visitor' } = {},
 ) {
     const mutate = jest.fn();
     plainSwr.mockImplementation((key: string) => {
         if (key === '/api/social/channels?tenantSlug=acme') {
             return {
-                data: { channels: [channelRow(opts)] },
+                data: opts.closed
+                    ? { channels: [], closed: opts.closed === 'member' ? [channelRow(opts)] : [] }
+                    : { channels: [channelRow(opts)], closed: [] },
                 error: undefined, isLoading: false, mutate: jest.fn(),
             };
         }
@@ -321,6 +323,18 @@ describe('attachments other people post', () => {
                 .toHaveLength(2);
         });
     }
+
+    it('a CLOSED channel keeps its name and photos for a member, and says why to a visitor', () => {
+        mountFeed([post({ id: 'ph', body: '', attachment: photo })], { closed: 'member' });
+        expect(screen.getByRole('img', { name: 'chat.photoAttachment' }))
+            .toHaveAttribute('src', '/api/social/channel-posts/ph/attachment');
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Wheat');
+        expect(screen.queryByRole('textbox')).toBeNull();
+        cleanup();
+        mountFeed([post({ id: 'ph', body: '', attachment: photo })], { closed: 'visitor' });
+        expect(document.querySelector('[src*="/attachment"]')).toBeNull();
+        expect(screen.getByText('chat.attachmentMembersOnly')).toBeInTheDocument();
+    });
 
     it('a banned member is told so and shown where to appeal; nobody else is (#3785)', () => {
         mountFeed([post({})], { joined: true, banned: true });

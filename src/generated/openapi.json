@@ -6903,6 +6903,34 @@
           "archivedAt"
         ]
       },
+      "ClosedChannel": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "nameBg": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "banned": {
+            "type": "boolean",
+            "description": "As on `ChannelListItem`: a banned member cannot open attachments."
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "nameBg",
+          "nameEn",
+          "banned"
+        ]
+      },
       "CompanyUpdated": {
         "type": "object",
         "properties": {
@@ -102443,10 +102471,18 @@
                       "items": {
                         "$ref": "#/components/schemas/ChannelListItem"
                       }
+                    },
+                    "closed": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ClosedChannel"
+                      },
+                      "description": "Closed channels the caller is a member of. Not part of the directory: nobody can join or write in one. Listed so a screen that opens one from a link has its name, and can show a member its photos and voice notes."
                     }
                   },
                   "required": [
-                    "channels"
+                    "channels",
+                    "closed"
                   ]
                 }
               }

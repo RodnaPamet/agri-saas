@@ -87,6 +87,18 @@ const ChannelListItemSchema = z
     })
     .openapi('ChannelListItem');
 
+const ClosedChannelSchema = z
+    .object({
+        id: z.string(),
+        key: z.string(),
+        nameBg: z.string(),
+        nameEn: z.string(),
+        banned: z.boolean().openapi({
+            description: 'As on `ChannelListItem`: a banned member cannot open attachments.',
+        }),
+    })
+    .openapi('ClosedChannel');
+
 const PersonProfileSchema = z
     .object({
         displayName: z.string().nullable().openapi({
@@ -308,7 +320,15 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
         success: {
             status: 200,
             description: 'The directory.',
-            schema: z.object({ channels: z.array(ChannelListItemSchema) }),
+            schema: z.object({
+                channels: z.array(ChannelListItemSchema),
+                closed: z.array(ClosedChannelSchema).openapi({
+                    description:
+                        'Closed channels the caller is a member of. Not part of the directory: '
+                        + 'nobody can join or write in one. Listed so a screen that opens one from '
+                        + 'a link has its name, and can show a member its photos and voice notes.',
+                }),
+            }),
         },
     });
 

@@ -15,6 +15,9 @@
  *   anyone else         → `withheld`: one sentence, no request
  *   membership unknown  → nothing yet (the directory read has not answered)
  *
+ * A CLOSED channel is absent from the directory, so the caller reads its own
+ * membership from `closed` beside it: a member keeps the photos.
+ *
  * The third state is not folded into either neighbour: rendering the route
  * would fire a request the server may refuse, and rendering `withheld` would
  * tell a member they are not one for the length of one network round trip.

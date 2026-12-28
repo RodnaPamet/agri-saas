@@ -945,9 +945,9 @@ model DirectMessage {
   @@index([conversationId, createdAt])
   /// "What replied to this", and the FK's own integrity checks. The migration
   /// makes it PARTIAL — almost no message is a reply.
+  @@index([replyToMessageId])
   /// The deletion ledger's job reads recent retractions every minute (#3762).
   @@index([deletedAt])
-  @@index([replyToMessageId])
 }
 
 /// A reaction on a direct message. P8.1 (#2795).

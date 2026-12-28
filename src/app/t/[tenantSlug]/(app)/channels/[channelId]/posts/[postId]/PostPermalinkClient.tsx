@@ -71,6 +71,7 @@ import {
     PostingNotice,
     postingState,
     questionBadge,
+    type ChannelDirectoryPage,
     useChannelRefusal,
     useChannelSend,
 } from '../../../channel-posting';
@@ -189,14 +190,15 @@ export function PostPermalinkClient({
 
     // Membership decides whether attachment BYTES are requested at all — the
     // same directory read the feed makes, so SWR serves it from one cache.
-    const directory = useSWR<{ channels: ChannelWire[] }>(
+    const directory = useSWR<ChannelDirectoryPage<ChannelWire>>(
         channelDirectoryPath(tenantSlug),
-        (url: string) => apiGet<{ channels: ChannelWire[] }>(url),
+        (url: string) => apiGet<ChannelDirectoryPage<ChannelWire>>(url),
     );
     const channel = directory.data?.channels.find((c) => c.id === channelId);
-    const channelKnown = Boolean(channel);
-    const joined = channel?.joined === true;
-    const banned = channel?.banned === true;
+    const closed = directory.data?.closed?.find((c) => c.id === channelId);
+    const channelKnown = directory.data !== undefined;
+    const joined = channel?.joined === true || closed !== undefined;
+    const banned = (channel ?? closed)?.banned === true;
     const membership = React.useMemo(
         () => (channelKnown ? { joined, banned } : undefined),
         [channelKnown, joined, banned],

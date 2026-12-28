@@ -6,7 +6,7 @@
 import { randomUUID } from 'crypto';
 
 import { listChannelSettings, setChannelSettings } from '@/app-layer/usecases/channel-controls';
-import { joinChannel, listChannels, postToChannel, readChannelFeed } from '@/app-layer/usecases/channels';
+import { joinChannel, listChannels, listMyClosedChannels, postToChannel, readChannelFeed } from '@/app-layer/usecases/channels';
 import type { UserContext } from '@/app-layer/types';
 import { verifyPlatformChain } from '@/lib/audit/platform-audit-writer';
 import prisma from '@/lib/prisma';
@@ -55,6 +55,10 @@ describeFn('channel settings from the moderation console (#3858)', () => {
         expect(again.archivedAt).toEqual(closed.archivedAt);
 
         expect((await listChannels(member)).some((c) => c.id === channelId)).toBe(false);
+        expect(await listMyClosedChannels(member)).toEqual([
+            { id: channelId, key: `topic:3858c-${TAG}`, nameBg: 'Тест', nameEn: 'T', banned: false },
+        ]);
+        expect(await listMyClosedChannels(visitor)).toEqual([]);
         expect((await listChannelSettings()).find((c) => c.id === channelId)?.archivedAt).toEqual(closed.archivedAt);
         await expect(postToChannel(member, channelId, { body: 'х' })).rejects.toMatchObject({ code: 'CHANNEL_ARCHIVED' });
         await expect(joinChannel(visitor, channelId)).rejects.toMatchObject({ code: 'CHANNEL_ARCHIVED' });
@@ -64,6 +68,7 @@ describeFn('channel settings from the moderation console (#3858)', () => {
     it('opens it again with its members, and ends the wait', async () => {
         await setChannelSettings({ channelId, archived: false, slowModeSeconds: 0, actor });
         expect((await listChannels(member)).find((c) => c.id === channelId)).toMatchObject({ joined: true });
+        expect(await listMyClosedChannels(member)).toEqual([]);
         await expect(postToChannel(member, channelId, { body: 'отново' })).resolves.toBeTruthy();
     });
 
