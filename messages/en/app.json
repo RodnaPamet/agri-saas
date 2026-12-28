@@ -8088,7 +8088,7 @@
             "byCap": "Ceiling: {cap} a hectare × {ha} ha = {amount}. The smaller sum is paid.",
             "overFirst": "The aid is for the first 1,000 hectares of cereals and oilseeds on the farm.",
             "unclear": "The ordinance does not say which group this crop is in, so the aid cannot be calculated. Ask the State Fund Agriculture.",
-            "withFire": "The ordinance accepts policies against bad weather only, and fire is chosen too. Ask the State Fund Agriculture whether it will accept such a policy.",
+            "withFire": "The state helps only with policies against bad weather. With fire in the policy it gives back none of the premium. Drought and the resowing package are insured only together with fire, so there is no aid with them either.",
             "document": "Ordinance No. 2 of 2025 of the Ministry of Agriculture",
             "facts": {
                 "amount": {
@@ -8097,7 +8097,7 @@
                 },
                 "who": {
                     "title": "Who for",
-                    "text": "For an active farmer with a direct payments application who grows over 5 hectares of cereals or over 0.5 hectares of oilseeds and has no overdue debts to the fund or the state."
+                    "text": "For an active farmer with a direct payments application who grows over 5 hectares of cereals or over 0.5 hectares of oilseeds and has no overdue debts to the fund or the state. The aid is for the first 1,000 hectares, and only for policies without fire."
                 },
                 "how": {
                     "title": "How",

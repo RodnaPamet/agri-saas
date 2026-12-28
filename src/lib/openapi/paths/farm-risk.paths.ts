@@ -478,7 +478,7 @@ export function registerFarmRiskPaths(registry: OpenAPIRegistry): void {
                             firstDca: z.number().int(),
                             title: z.string(),
                             unclear: z.string(),
-                            withFire: z.string().describe('Shown while `fire` is among the chosen covers.'),
+                            withFire: z.string().describe('Shown INSTEAD of a sum while `fire` is among the chosen covers: such a policy gets nothing.'),
                             overFirst: z.string().describe('Shown when the area is over `firstDca`.'),
                             facts: z.array(z.object({ key: z.string(), title: z.string(), text: z.string() })),
                             document: z.object({ key: z.string(), title: z.string(), url: z.string() }),

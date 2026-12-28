@@ -62,7 +62,10 @@ from `GET /insurance/products` (`stateAid`, `products[].aid`).
 - **Only crops that are cereals or oilseeds beyond doubt carry a group.** The
   ordinance names no crops. Legumes, soya, beet, potatoes, silage maize, seed
   maize and mixtures get a sentence to ask ДФ «Земеделие», and no number.
-- **Fire is warned about.** Чл. 6, ал. 6 takes policies against weather only.
-- **Over 1000 ha** the premium is shared by area. The ordinance does not say how.
+- **With fire there is no aid, and no sum is shown** (чл. 6, ал. 6; the owner
+  confirmed it on 28 December). Drought and resowing bring fire along, so there is
+  none with them either.
+- **Over 1000 ha** only those hectares count, with their share of the premium
+  (confirmed by the owner on 28 December).
 - **Not said to be open for 2027.** No order was found on 27 December 2026. When
   one comes out, check the rate, the ceiling and `insurance.stateAid.facts.when`.

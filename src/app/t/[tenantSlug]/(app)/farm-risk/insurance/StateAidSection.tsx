@@ -27,6 +27,7 @@ export function StateAidSection({
     /** The calculated one, used until an offer is written in. */
     premiumCents: number;
     areaDca: number;
+    /** Nothing is given for a policy with fire in it. */
     withFire: boolean;
     offerRaw: string;
     symbol: string;
@@ -67,6 +68,8 @@ export function StateAidSection({
             </Explained>
             {!product?.aid ? (
                 <p className="text-sm text-content-muted">{t('unclear')}</p>
+            ) : withFire ? (
+                <InlineNotice variant="warning">{t('withFire')}</InlineNotice>
             ) : (
                 <>
                     {aid && (
@@ -113,7 +116,6 @@ export function StateAidSection({
                             {aid.overFirst && <p>{t('overFirst')}</p>}
                         </div>
                     )}
-                    {withFire && <InlineNotice variant="warning">{t('withFire')}</InlineNotice>}
                 </>
             )}
         </section>

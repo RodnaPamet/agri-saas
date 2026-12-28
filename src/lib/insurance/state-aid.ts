@@ -14,6 +14,9 @@
  * The ordinance names GROUPS and no crops. A product carries a group only where
  * the crop is a cereal or an oilseed beyond doubt; for the rest (legumes, beet,
  * potatoes, mixtures) nothing is calculated and the farmer is told to ask.
+ *
+ * A policy with fire in it gets nothing (чл. 6, ал. 6): the ordinance pays only
+ * for policies that hold weather events and nothing else.
  */
 import { MAX_AREA_DCA } from './premium';
 
@@ -50,7 +53,7 @@ export function stateAid(premiumCents: number, areaDca: number): StateAid | null
     const squareMetres = Math.round(areaDca * 1_000);
     const first = STATE_AID.firstDca * 1_000;
     const overFirst = squareMetres > first;
-    // How a larger policy is split is not said. By area is the plain reading.
+    // A larger policy counts with the share of those hectares (owner, 28 December 2026).
     const counted = overFirst ? Math.floor(premiumCents * (first / squareMetres)) : premiumCents;
     const byRateCents = Math.floor((counted * STATE_AID.rateBp) / 10_000);
     const capCents = Math.floor((STATE_AID.capCentsPerHa * Math.min(squareMetres, first)) / 10_000);

@@ -16648,7 +16648,7 @@
               },
               "withFire": {
                 "type": "string",
-                "description": "Shown while `fire` is among the chosen covers."
+                "description": "Shown INSTEAD of a sum while `fire` is among the chosen covers: such a policy gets nothing."
               },
               "overFirst": {
                 "type": "string",
