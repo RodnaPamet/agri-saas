@@ -29,16 +29,16 @@
 /**
  * The catalogue strings this composer needs, already resolved for a locale.
  *
- * ## Two RESOLVERS, not just strings, and why they are here
+ * ## RESOLVERS, not just strings, and why they are here
  *
- * `commodityName` and `dayLabel` are supplied by the caller because this
+ * `commodityName`, `dayLabel` and `amount` are supplied by the caller because this
  * module must stay free of translation and formatting. A LISTING payload
  * carries `commodity: "wheat"` and a SCHEME payload carries
  * `closesOn: "2026-12-01"` — both correct as facts and both unreadable as
  * text. Resolving them needs `t` and a locale, which is exactly what the
  * payload design keeps out of generation time.
  *
- * So the composer asks the caller for the two conversions it cannot perform,
+ * So the composer asks the caller for the conversions it cannot perform,
  * and the caller wires them to `commodityLabel(t, slug)` and the shared date
  * formatter. The alternative — importing those here — would put a translator
  * inside the module whose whole point is that it holds none.
@@ -61,6 +61,8 @@ export interface CardCopy {
     commodityName: (slug: string) => string;
     /** An ISO date or day key → a locale-formatted day. */
     dayLabel: (iso: string) => string;
+    /** `"150.500"` → «150,5»: a payload's decimal string, in the reader's language. */
+    amount: (decimal: string) => string;
 }
 
 export interface CardView {
@@ -173,9 +175,9 @@ export function composeCardText(
             // would render as a dangling separator or a literal placeholder.
             body: price && currency
                 ? copy.listingLineWithPrice({
-                    commodity: name, quantity, price: `${price} ${currency}`,
+                    commodity: name, quantity: copy.amount(quantity), price: `${copy.amount(price)} ${currency}`,
                 })
-                : copy.listingLine({ commodity: name, quantity }),
+                : copy.listingLine({ commodity: name, quantity: copy.amount(quantity) }),
         };
     }
 

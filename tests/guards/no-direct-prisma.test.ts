@@ -324,6 +324,17 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // the defect this exemption could hide, and it is the thing to check
         // in review.
         'channels.ts',
+        // #3858 — slow mode and closing a channel. `Channel` has no tenant and
+        // no `app_user` UPDATE policy, so there is no context a write could run
+        // in; what authorises it is the platform farm's `admin.manage` door.
+        // Nothing here names a person except the actor, from the session.
+        'channel-controls.ts',
+        // #3858 — whom a member may name. `channel_membership_select` shows a
+        // caller their own row only, so this ONE read is privileged and its
+        // SQL is the control: the caller an unbanned member (`ctx.userId`),
+        // each answer an unbanned member with a PUBLISHED name and no block
+        // either way. `channel-mentionable.test.ts` runs every refusal.
+        'channel-mentionable.ts',
         'direct-messages.ts',
         // 2026-12-22 — WHO WROTE THIS, shared by channels and direct messages.
         // Privileged for ONE read: `resolveActingFarmId` checks the caller's
@@ -382,6 +393,12 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // `moderatorRef` comes from the verified key generation and the
         // subject is denormalised from the notice.
         'moderation.ts',
+        // #3785 — a channel ban and its lift. `moderation.ts`'s exemption and
+        // reason: `ModerationAction` denies `app_user`, and the trigger on
+        // `ChannelMembership` refuses `bannedAt` to every session but the
+        // privileged one. It takes a notice or action id and never a user id:
+        // the channel and the person are read off the post.
+        'channel-bans.ts',
         // #1667 — `statement-queue.ts` is the half of `moderation.ts` that
         // writes a `StatementOfReasons`. It was IN `moderation.ts` and carries
         // the same exemption for the same reason: a statement is addressed to
@@ -483,6 +500,16 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // request reaches it. The diary itself is read in tenant context, by
         // `gatherFarmRecord`.
         'farm-diary-archive.ts',
+        // Applies the deletion ledger to a restored database (#3762). It spans
+        // accounts, messages and posts, none of which has a tenant, and acts for
+        // people who are not signed in. The only caller is an operator command
+        // run before the application starts; no request reaches it.
+        'deletion-reapply.ts',
+        // #3832 — the operator's lookup of a suspended person, in `dist/ops.mjs`.
+        // No session, no farm: `User` is found by its email hash, and
+        // `ModerationAction` and `StatementOfReasons` are tenantless and deny
+        // `app_user` outright. Three reads, no writes.
+        'suspended-account-lookup.ts',
         // The sole-owner handover before account deletion (owner decision
         // 2026-12-22). PERSON-scoped: the routes carry no farm slug in the path,
         // so there is no tenant context to borrow, and the read spans every farm
@@ -605,6 +632,14 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // in the same transaction — a tenant ctx it has no session for, since
         // the actor is a platform operator and not a member of that farm.
         'farm-identity-review.ts',
+        // OD21 (#3862) — the registered name of a company. `RegisteredCompany` is
+        // tenantless and bypass-only: read by the anonymous number check, written
+        // whole by an operator command. Its other table, `FarmClaimRegisterEntry`,
+        // holds a name, and names are read and written through `withTenantDb`; the
+        // global client only finds which of the queue's claims have one, and
+        // clears stale ones at an import. Both span every farm.
+        'company-register.ts',
+        'company-register-import.ts',
         // OD76 (#3862) — what the farm is told about its claim. The global
         // client reads only `User` and `Tenant` by id, for the submitter's
         // address and language and the farm's name; neither is tenant-scoped.
@@ -909,6 +944,8 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // its claim. The actor is not a member of that farm, so there is no
         // `RequestContext` for it; `withTenantDb` binds the farm the claim names.
         'farm-claim-notices.ts',
+        // OD21 — a claim's registered name, for a queue that spans farms.
+        'company-register.ts',
         // Epic O-3 — cross-tenant drill-down loops over the org's tenants,
         // running each per-tenant query inside `withTenantDb(tid, ...)`.
         // RLS is preserved per-call (the CISO's auto-provisioned AUDITOR
@@ -967,6 +1004,10 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // with no error and no log. That is the defect #2721 fixed and #2723
         // tracks as a class; `memory-extract.ts` states the rule.
         'assistant-conversations-control.ts',
+        // #3858 — which channels fit a farm. A person-scoped caller too: the
+        // farm is one `resolveActingFarmId` has just found among their ACTIVE
+        // memberships, and this only reads its crops, blocks and oblast there.
+        'channel-suggestions.ts',
         // #3860 — a person-scoped caller again (`getUserCtx`), writing in ONE
         // farm that `ownFarmOrRefuse` has just found among their own.
         'notification-preference.ts',

@@ -30,6 +30,8 @@ export default async function RbacPage({
 }) {
     const { tenantSlug } = await params;
     const t = await getTranslations('admin.rbac');
+    const tRoles = await getTranslations('authEnums.role');
+    const roleLabel = (role: string) => (tRoles.has(role) ? tRoles(role) : role);
 
     // ─── Server-side guard ───
     const session = await auth();
@@ -103,7 +105,7 @@ export default async function RbacPage({
                         name: tenantCtx.tenant.name,
                         b: (chunks) => <span className="text-content-emphasis font-medium">{chunks}</span>,
                     })}{' '}
-                    {t('yourRole')} <StatusBadge variant="info">{tenantCtx.role}</StatusBadge>
+                    {t('yourRole')} <StatusBadge variant="info">{roleLabel(tenantCtx.role)}</StatusBadge>
                 </p>
             </div>
 
@@ -117,7 +119,7 @@ export default async function RbacPage({
                                 <th className="sticky left-0 bg-bg-default/90 z-10">{t('resource')}</th>
                                 <th className="sticky left-[120px] bg-bg-default/90 z-10">{t('action')}</th>
                                 {roles.map((r) => (
-                                    <th key={r} className="text-center">{r}</th>
+                                    <th key={r} className="text-center">{roleLabel(r)}</th>
                                 ))}
                             </tr>
                         </thead>

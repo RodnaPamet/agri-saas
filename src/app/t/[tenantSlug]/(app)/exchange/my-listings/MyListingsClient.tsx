@@ -16,7 +16,7 @@
  * sat there. Each handler now catches, tells the user, and resolves — so the
  * dialog closes and the error is the thing that moved.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
@@ -28,6 +28,7 @@ import { ErrorState } from '@/components/ui/error-state';
 import { ConfirmDialog, type ConfirmTone } from '@/components/ui/confirm-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useToast, useToastWithUndo } from '@/components/ui/hooks';
+import { commodityLabel } from '@/lib/market/commodity-label';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { apiPatch } from '@/lib/api-client';
@@ -124,6 +125,7 @@ export function MyListingsClient({
     const { formatDateTime } = useDateFormat();
     const { formatDecimal, formatTonnes } = useNumberFormat();
     const t = useTranslations('exchange.myListings');
+    const tCommodity = useTranslations('trends.commodities');
     const locale = useLocale();
     const tonne = t('unitTonne');
     const buildUrl = useTenantApiUrl();
@@ -132,6 +134,13 @@ export function MyListingsClient({
     const triggerUndoToast = useToastWithUndo();
     const { data, isLoading, error, mutate } = useTenantSWR<MyListing[]>('/exchange/my-listings');
     const listings = data ?? [];
+    // An alert about an interest names the offer in the fragment. The offers
+    // arrive after the page has loaded, so the browser does not scroll to it.
+    const loaded = data !== undefined;
+    useEffect(() => {
+        const id = window.location.hash.slice(1);
+        if (loaded && id) document.getElementById(id)?.scrollIntoView({ block: 'start' });
+    }, [loaded]);
     // Keyed by ACTION, not just by row. Accept and Reject on the same inquiry
     // both read `busy === iq.id`, so clicking one put a spinner on both and
     // the seller could not tell which answer was in flight — on the one pair
@@ -267,7 +276,7 @@ export function MyListingsClient({
                             className="space-y-default rounded-lg border border-border-subtle p-4 scroll-mt-4"
                         >
                             <div className="flex flex-wrap items-center gap-compact">
-                                <span className="font-medium text-content-emphasis">{l.commodity}</span>
+                                <span className="font-medium text-content-emphasis">{commodityLabel(tCommodity, l.commodity)}</span>
                                 <span className="text-xs text-content-muted">{l.side === 'SELL' ? t('selling') : t('buying')}</span>
                                 <StatusBadge variant={statusVariant(l.status)}>
                                     {LISTING_STATUS_KEY[l.status] ? t(LISTING_STATUS_KEY[l.status]) : l.status}

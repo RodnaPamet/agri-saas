@@ -69,6 +69,8 @@ describe.each<Viewport>(['mobile', 'desktop'])('on %s', (viewport) => {
             const { unmount } = render(await pages[page]());
             expect(screen.queryByText('held')).toBeNull();
             expect(screen.getByText('two')).toBeInTheDocument();
+            // The role's name from the catalogue (#3879), not "editor".
+            if (page === '/tenants') expect(screen.getAllByText('EDITOR')).toHaveLength(2);
             unmount();
 
             mockGateOn = false;

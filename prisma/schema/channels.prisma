@@ -158,7 +158,8 @@ model Channel {
   /// Seconds rather than a boolean because P5.5a's rule is that slow mode is a
   /// reduced BUDGET and the per-channel knob is the operator's. A column rather
   /// than a constant so a channel that is being flooded can be slowed without a
-  /// deploy — the same reasoning that makes feature flags a table.
+  /// deploy — the same reasoning that makes feature flags a table. Set, with
+  /// `archivedAt`, from the moderation console (#3858).
   slowModeSeconds Int @default(0)
 
   /// Archived channels stay readable and stop accepting posts. A delete would
@@ -417,6 +418,8 @@ model ChannelPost {
   /// migration is its shape. `migrate-diff-is-never-clean-here` is why that
   /// divergence is acceptable rather than a drift to chase.
   @@index([attachmentKey])
+  /// The deletion ledger's job reads recent retractions every minute (#3762).
+  @@index([deletedAt])
 }
 
 /// One reaction by one person to one post.

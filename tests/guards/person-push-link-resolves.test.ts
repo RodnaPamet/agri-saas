@@ -197,10 +197,11 @@ export type Destination =
  * a real destination — the post rides in the query because that is the shape
  * agrent-ios honours on already-shipped builds — and a query parameter is not
  * a route segment. The cost: a misspelled parameter name is uncaught here,
- * which is a degraded link rather than a broken one.
+ * which is a degraded link rather than a broken one. A FRAGMENT
+ * (`/exchange/my-listings#listing-${id}`) is cut for the same reason.
  */
 export function destinationOf(pathLiteral: string): Destination {
-    const collapsed = collapseInterpolations(pathLiteral).split('?')[0];
+    const collapsed = collapseInterpolations(pathLiteral).split(/[?#]/)[0];
     const segs = collapsed.split('/').filter((s) => s !== '');
     for (const s of segs) {
         // An interpolation the extractor could not see the END of. The literal
@@ -469,6 +470,12 @@ describe('a notification destination resolves to a page', () => {
         expect(destinationOf('/channels/${id}?post=${p}')).toEqual({
             kind: 'graded',
             segments: ['channels', '*'],
+        });
+
+        // So is a fragment, which would otherwise read as a mixed segment.
+        expect(destinationOf('/t/${s}/exchange/my-listings#listing-${id}')).toEqual({
+            kind: 'graded',
+            segments: ['t', '*', 'exchange', 'my-listings'],
         });
 
         // A lambda body is a value like any other.

@@ -111,7 +111,7 @@ describe('the document Apple receives', () => {
         expect(APP_ID).toBe('9423GKWL67.bg.agrent.app');
     });
 
-    it('claims exactly TWO prefixes, and excludes the OG image', async () => {
+    it('claims exactly ONE prefix, and excludes the OG image', async () => {
         const body = await (await GET()).json();
 
         // Was `toEqual([])`, and the change of answer is the whole history of
@@ -151,12 +151,14 @@ describe('the document Apple receives', () => {
         // owner gave the word. The app can now open what it claims, which is
         // the only thing that was ever missing.
         //
-        // THREE entries for TWO prefixes: the exclusion is a component too,
+        // `/m/*` went on 2026-12-28 (#3859): no page and no screen ever
+        // answered it.
+        //
+        // TWO entries for ONE prefix: the exclusion is a component too,
         // and it is FIRST because Apple takes the first match and `*` crosses
         // `/` — see the module docblock and the ordering case below.
         const expected = [
             { '/': '/f/*/opengraph-image', exclude: true, comment: 'the OG image is for crawlers, not the app' },
-            { '/': '/m/*' },
             { '/': '/f/*' },
         ];
         expect(APPLINK_COMPONENTS).toEqual(expected);
@@ -327,12 +329,7 @@ describe('what may be claimed, once anything is', () => {
     });
 
     it('claims only prefixes that serve no page yet, which is what makes it payable', () => {
-        // The cost of publishing ahead of the handlers: none of the five
-        // serves a web page, so a tapped link today opens the app at its home
-        // screen instead of rendering a 404 in Safari. The owner accepted that
-        // so the client can build against a published list.
-        //
-        // It becomes a REGRESSION the day one of them ships as a web route
+        // A claimed path becomes a REGRESSION the day it ships as a web route
         // while the app still cannot open it — a working page starts being
         // hijacked. That is what the collision check above catches, derived
         // from the filesystem, and this case states the condition the
@@ -344,6 +341,6 @@ describe('what may be claimed, once anything is', () => {
         // a claimed path with a working page HIJACKS that page on a phone
         // whose app has no screen for it. It returned with P6.9 (2026-11-12),
         // through `CLAIMED_WITH_A_SCREEN` rather than by relaxing the rule.
-        expect(APPLINK_COMPONENTS.length).toBe(3);
+        expect(APPLINK_COMPONENTS.length).toBe(2);
     });
 });

@@ -71,10 +71,8 @@ describe('Epic 60 — legacy pattern ratchet', () => {
     // "584 app files scanned, 2 raw number inputs" and "no file was ever
     // opened" were the same green.
     //
-    // Only `[]` is silent all the way through. `''` / `new Set()` /
-    // `new Map()` also empty the for-of; they die later on
-    // `componentFiles.find(...)` in the barrel smoke — incidental, not
-    // coverage. The non-iterables (`0` / `null` / `undefined` / `false` /
+    // `[]`, `''`, `new Set()` and `new Map()` are silent all the way
+    // through. The non-iterables (`0` / `null` / `undefined` / `false` /
     // `{}`) throw at the for-of.
     //
     // There is no `fs.existsSync` floor inside `walk` to lose — a renamed
@@ -378,14 +376,6 @@ describe('Epic 60 — legacy pattern ratchet', () => {
         for (const f of files) {
             const stem = f.replace(/\.tsx?$/, '');
             expect(barrel).toContain(`./${stem}`);
-        }
-        // And prove the barrel was used by at least one primitive rollout.
-        const testsClient = componentFiles.find((f) =>
-            f.endsWith('src/components/onboarding/OnboardingWizard.tsx'),
-        );
-        if (testsClient) {
-            const src = fs.readFileSync(testsClient, 'utf-8');
-            expect(src).toMatch(/from ['"]@\/components\/ui\/hooks['"]/);
         }
     });
 });

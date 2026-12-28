@@ -11,7 +11,7 @@ import { refusalMessage } from '@/lib/errors/refusal-message';
 import { refusalSentence } from '@/lib/errors/refusal-sentence';
 import { useTenantApiUrl, useTenantHref, useTenantContext } from '@/lib/tenant-context-provider';
 import { Button } from '@/components/ui/button';
-import { DataTable, createColumns } from '@/components/ui/table';
+import { DataTable, createColumns, useTableNoun } from '@/components/ui/table';
 import {
     EntityPicker,
     type EntityPickerKind,
@@ -1144,6 +1144,7 @@ function TaskLinksTable({
 }) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('tasks.detail.links');
+    const noun = useTableNoun('links');
     const te = useTranslations('taskEnums');
     const entityTypeLabel = (et: string) => (te.has(`entityType.${et}`) ? te(`entityType.${et}`) : et.replace(/_/g, ' '));
     const relationLabel = (r: string) => (te.has(`relation.${r}`) ? te(`relation.${r}`) : r.replace(/_/g, ' '));
@@ -1176,7 +1177,7 @@ function TaskLinksTable({
             getRowId={(l) => l.id}
             loading={loading}
             emptyState={<InlineEmptyState title={t('noLinksTitle')} description={t('noLinksDescription')} />}
-            resourceName={(p) => (p ? 'links' : 'link')}
+            resourceName={noun}
             data-testid="task-links-table"
         />
     );

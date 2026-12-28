@@ -576,7 +576,9 @@ export function collectServerAuthoredCopy(root: string, dirs: string[] = ROOTS):
 // because the sentinel's whole point is that slack a later regression can
 // spend is not kept. Measured by forcing the baseline to 0 and reading the
 // reported figure, as this file's header requires.
-const CURRENT_BASELINE = 228;
+// 228 → 212: the old setup page's usecase and policy were deleted (#3924), and
+// slack from earlier changes is banked with them.
+const CURRENT_BASELINE = 212;
 
 /** Slack tolerated before the sentinel demands the baseline be lowered. */
 const DRIFT_ALLOWANCE = 15;

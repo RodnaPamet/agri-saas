@@ -301,6 +301,16 @@ describe('the scanner has teeth — synthetic fixtures', () => {
         expect(r.findings.map((f) => f.key)).toEqual(['ns.missing']);
     });
 
+    it('checks a key asked for on the spot, with no name in between', () => {
+        // «Съобщения» would have shown «100 exchange.unitTonne» (#3879).
+        const r = scan(
+            `export function A() { return useTranslations('ns')('missing') + useTranslations('ns')('real'); }\n` +
+                `export async function B() { return (await getTranslations('other'))('gone'); }`,
+        );
+        expect(r.findings.map((f) => f.key)).toEqual(['ns.missing', 'other.gone']);
+        expect(r.staticCalls).toBe(3);
+    });
+
     it('handles an unnamespaced useTranslations() — keys are absolute', () => {
         const r = scan(`const t = useTranslations();\nexport const A = () => t('bare') + t('nope');`);
         expect(r.findings.map((f) => f.key)).toEqual(['nope']);

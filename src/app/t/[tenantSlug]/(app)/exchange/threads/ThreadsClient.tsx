@@ -48,6 +48,8 @@ import { Heading } from '@/components/ui/typography';
 import { apiGet } from '@/lib/api-client';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
+import { commodityLabel } from '@/lib/market/commodity-label';
 import { useTenantHref } from '@/lib/tenant-context-provider';
 import { makeAuthorLabel } from '@/lib/channels/author-label';
 
@@ -76,6 +78,8 @@ interface InboxItemWire {
     unread: boolean;
     awaitingMyAnswer: boolean | null;
     title: string | null;
+    /** Tells a deleted newest message from a photo, both without a `title`. */
+    newestDeleted: boolean;
     /** Who a DM row is with (2026-12-22); optional so an older payload still renders. */
     counterparty?: { userId: string | null; displayName: string | null; farmName: string | null } | null;
 }
@@ -132,7 +136,10 @@ export interface ThreadsClientProps {
 
 export function ThreadsClient({ exchange, directMessages }: ThreadsClientProps) {
     const { formatDateTime } = useDateFormat();
+    const { formatTonnes } = useNumberFormat();
     const t = useTranslations('exchange.messaging');
+    const tonne = useTranslations('exchange.client')('unitTonne');
+    const tCommodity = useTranslations('trends.commodities');
     const tDm = useTranslations('chat');
     // «name, farm» is the channel author's spelling, shared on purpose.
     const tChannels = useTranslations('channels');
@@ -235,7 +242,7 @@ export function ThreadsClient({ exchange, directMessages }: ThreadsClientProps) 
                                     className="flex items-center gap-default rounded-lg border border-border-subtle p-4 hover:bg-bg-muted/50"
                                 >
                                     <span className="font-medium text-content-emphasis">
-                                        {row.thread.listingCommodity}
+                                        {commodityLabel(tCommodity, row.thread.listingCommodity)}
                                     </span>
                                     {/*
                                       * Region and tonnage, because commodity alone
@@ -246,7 +253,7 @@ export function ThreadsClient({ exchange, directMessages }: ThreadsClientProps) 
                                       */}
                                     <span className="text-xs text-content-muted">
                                         {row.thread.listingRegionName} ·{' '}
-                                        {row.thread.listingQuantityTonnes} t
+                                        {formatTonnes(row.thread.listingQuantityTonnes, tonne)}
                                         {row.thread.sellerDisplayName
                                             ? ` · ${row.thread.sellerDisplayName}`
                                             : ''}
@@ -280,19 +287,18 @@ export function ThreadsClient({ exchange, directMessages }: ThreadsClientProps) 
                                       * newest message's PREVIEW — this comment
                                       * used to call it the counterparty's farm
                                       * name, which it never was — so it sits
-                                      * under the name, muted, and an absent one
-                                      * (a deleted newest message) renders nothing.
+                                      * under the name, muted, and one without
+                                      * text says whether it is a photo or deleted.
                                       */}
                                     <span className="min-w-0">
                                         <span className="block font-medium text-content-emphasis">
                                             {personLabel(row.item.counterparty ?? null)
                                                 ?? tDm('personUnknown')}
                                         </span>
-                                        {row.item.title ? (
-                                            <span className="block truncate text-sm text-content-muted">
-                                                {row.item.title}
-                                            </span>
-                                        ) : null}
+                                        <span className="block truncate text-sm text-content-muted">
+                                            {row.item.title
+                                                || tDm(row.item.newestDeleted ? 'messageDeleted' : 'photoAttachment')}
+                                        </span>
                                     </span>
                                     {/*
                                       * ONE badge per row, strongest first.

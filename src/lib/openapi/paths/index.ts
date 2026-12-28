@@ -95,7 +95,6 @@ import { registerEvidenceRetentionPaths } from './evidence-retention.paths';
 import { registerEvidenceBytesPaths } from './evidence-bytes.paths';
 import { registerMzhDocumentPaths } from './mzh-documents.paths';
 import { registerIdentityAdminPaths } from './identity-admin.paths';
-import { registerOnboardingPaths } from './onboarding.paths';
 import { registerCredentialAdminPaths } from './credential-admin.paths';
 import { registerTenantConfigPaths } from './tenant-config.paths';
 import { registerSharePointPaths } from './sharepoint.paths';
@@ -218,7 +217,6 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     // #3308 — APPENDED, for «Документи»'s measured reason above.
     registerMzhDocumentPaths(registry);
     registerIdentityAdminPaths(registry);
-    registerOnboardingPaths(registry);
     registerCredentialAdminPaths(registry);
     registerTenantConfigPaths(registry);
     registerSharePointPaths(registry);

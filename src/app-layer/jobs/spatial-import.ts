@@ -81,6 +81,7 @@ import { discardUnusedSpatialFile } from '@/lib/upload/discard-spatial-file';
 import { assertStagedFileMayOpen } from '@/app-layer/jobs/staged-file-gate';
 import { ParcelRepository } from '@/app-layer/repositories/ParcelRepository';
 import { logEvent } from '@/app-layer/events/audit';
+import { fileRef } from '@/lib/audit/subject-refs';
 import { computePermissions } from '@/lib/tenant-context';
 import { getPermissionsForRole, parsePermissionsJson } from '@/lib/permissions';
 import type { RequestContext } from '@/app-layer/types';
@@ -407,7 +408,7 @@ export async function runLocationSpatialImport(
                 entityType: 'Location',
                 entityId: payload.locationId,
                 details:
-                    `Imported ${count} parcels from ${payload.filename} ` +
+                    `Imported ${count} parcels from ${fileRef(payload.stagingFileRecordId)} ` +
                     `(${merged.matchedIds.length} matched existing, ` +
                     `${merged.createdIds.length} new, ` +
                     `${merged.flaggedCount} kept but absent from the file)`,
@@ -425,7 +426,7 @@ export async function runLocationSpatialImport(
                         flagged: merged.flaggedCount,
                     },
                     summary:
-                        `Imported ${count} parcels from ${payload.filename}; ` +
+                        `Imported ${count} parcels from a file; ` +
                         `${merged.flaggedCount} existing parcel(s) were not in the file and were kept`,
                 },
             });

@@ -96,18 +96,19 @@ describe('trimNumber', () => {
 describe('formatTotal', () => {
     it('matches the worked example', () => {
         // Water: 14 L/dca × 100 dca = 1400 L.
-        expect(formatTotal(totalForArea(14, 10), 'L/dca')).toBe('1400 L');
+        expect(formatTotal(totalForArea(14, 10), 'L/dca', 'en')).toBe('1,400 L');
         // Product: 100 ml/dca × 100 dca = 10000 ml → 10 L.
-        expect(formatTotal(totalForArea(100, 10), 'ml/dca')).toBe('10 L');
+        expect(formatTotal(totalForArea(100, 10), 'ml/dca', 'en')).toBe('10 L');
     });
     it('promotes ml→L and g→kg at ≥ 1000', () => {
-        expect(formatTotal(50000, 'ml/dca')).toBe('50 L');
-        expect(formatTotal(2500, 'g/dca')).toBe('2.5 kg');
+        expect(formatTotal(50000, 'ml/dca', 'en')).toBe('50 L');
+        expect(formatTotal(2500, 'g/dca', 'en')).toBe('2.5 kg');
+        expect(formatTotal(2500, 'g/dca', 'bg')).toBe('2,5 kg');
     });
     it('keeps small quantities in the base unit', () => {
-        expect(formatTotal(100, 'ml/dca')).toBe('100 ml');
-        expect(formatTotal(0, 'ml/dca')).toBe('0 ml');
-        expect(formatTotal(3, 'L/ha')).toBe('3 L');
+        expect(formatTotal(100, 'ml/dca', 'en')).toBe('100 ml');
+        expect(formatTotal(0, 'ml/dca', 'en')).toBe('0 ml');
+        expect(formatTotal(3, 'L/ha', 'en')).toBe('3 L');
     });
 });
 
@@ -150,9 +151,10 @@ describe('totalForRate (basis-aware)', () => {
 
 describe('totalLabel', () => {
     it('computes and formats honoring the basis', () => {
-        expect(totalLabel(14, 'L/dca', 10)).toBe('1400 L');
-        expect(totalLabel(100, 'mL/dca', 10)).toBe('10 L');
+        expect(totalLabel(14, 'L/dca', 10, 'en')).toBe('1,400 L');
+        expect(totalLabel(100, 'mL/dca', 10, 'en')).toBe('10 L');
         // Per-hectare rate stays per-hectare.
-        expect(totalLabel(2, 'L/ha', 10)).toBe('20 L');
+        expect(totalLabel(2, 'L/ha', 10, 'en')).toBe('20 L');
+        expect(totalLabel(0.25, 'kg/dca', 1, 'bg')).toBe('2,5 kg');
     });
 });

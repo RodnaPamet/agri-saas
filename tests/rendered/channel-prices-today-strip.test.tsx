@@ -69,7 +69,7 @@ const port = (price: number, date: string) => series({ source: 'zarnoborsa', sta
 const typed = (price: number, date: string) => series({ source: 'platform', stage: null, price, date });
 const mzh = (price: number, date: string) => series({ source: 'mzh', stage: 'PURCHASE', price, date });
 const ec = (price: number, date: string, region = 'BG') =>
-    series({ source: 'ec-agrifood', stage: 'National Average', price, date, region });
+    series({ source: 'ec-agrifood', stage: 'National Average - Not Specified', price, date, region });
 
 let stored: ReturnType<typeof series>[] | Error;
 let priceRequests: string[];
@@ -108,7 +108,7 @@ const settled = () => waitFor(() => expect(apiGet).toHaveBeenCalled()).then(() =
 
 describe('the price is the one on «Тенденции» and on the dashboard card', () => {
     it.each<[string, ReturnType<typeof series>[], string, string, string]>([
-        ['ZarnoBorsa within the week, before a typed price', [typed(150, '2026-12-28'), mzh(188, '2026-12-23'), port(230, '2026-12-22'), zb(201.5, '2026-12-22')], '201,50', '201.50', 'ЗърноБорса'],
+        ['ZarnoBorsa within the week, before a typed price', [typed(150, '2026-12-28'), mzh(188, '2026-12-23'), port(230, '2026-12-22'), zb(201.5, '2026-12-22')], '201,50', '201,50', 'ЗърноБорса'],
         ['ZarnoBorsa gone quiet: the typed price', [zb(201, '2026-11-18'), typed(195, '2026-12-10'), mzh(188, '2026-12-23')], '195', '195', 'Въведена от екипа на Agrent'],
         ['nothing typed: МЗХ, though the EU figure is newer', [zb(201, '2026-11-18'), ec(218.43, '2026-12-24'), mzh(188, '2026-12-16')], '188', '188', 'МЗХ'],
         ['every feed old: the newest of them', [mzh(180, '2026-11-20'), ec(210, '2026-11-02')], '180', '180', 'МЗХ'],
@@ -147,7 +147,7 @@ describe('the price is the one on «Тенденции» and on the dashboard ca
         const here = await shown();
         expect(here).toHaveTextContent(/1\s310,25 EUR\/1000l/);
         expect(here).not.toHaveTextContent('670');
-        expect(screen.getByText('1310.25 EUR')).toBeInTheDocument();
+        expect(screen.getByText(/^1\s310,25 EUR$/)).toBeInTheDocument();
     });
 });
 
@@ -226,16 +226,16 @@ describe('what the strip says', () => {
 
     it('takes the EU\'s average over its delivery points, as the tile does', async () => {
         const at = (stage: string, price: number) => series({ source: 'ec-agrifood', stage, price, date: '2026-12-21', region: 'EU' });
-        stored = [at('FGATE', 205), at('National Average', 214)];
+        stored = [at('FGATE', 205), at('National Average - Not Specified', 214)];
         render(app(<>{strip('crop:wheat')}<PricesTab /></>));
-        expect(await shown()).toHaveTextContent('214 EUR/t (EU)');
+        expect(await shown()).toHaveTextContent('214 EUR/t (ЕС)');
         expect(screen.getByText('214 EUR')).toBeInTheDocument();
     });
 
     it('names the region of a figure that is not Bulgarian', async () => {
         stored = [ec(214, '2026-12-21', 'EU')];
         render(app(strip('crop:wheat')));
-        expect(await shown()).toHaveTextContent('214 EUR/t (EU)');
+        expect(await shown()).toHaveTextContent('214 EUR/t (ЕС)');
     });
 
     it('is in English for an English reader', async () => {
@@ -293,7 +293,7 @@ describe('no strip rather than an empty one', () => {
         const keys = channelCatalogue().map((c) => c.key);
         render(app(<>{[undefined, ...keys].map((k) => <PricesTodayStrip key={k ?? '-'} tenantSlug="acme" channelKey={k} />)}</>));
         await settled();
-        expect(keys).toHaveLength(43);
+        expect(keys).toHaveLength(49);
         expect(priceRequests.map((u) => new URL(u, 'http://x').searchParams.get('commodity')).sort())
             .toEqual([...TREND_CHARTABLE].sort());
         expect(priceRequests).toHaveLength(9);
@@ -306,7 +306,7 @@ describe.each(['mobile', 'desktop'] as const)('in the channel itself, on %s', (v
     const open = (key: string) => {
         const prices = apiGet.getMockImplementation()!;
         apiGet.mockImplementation(async (url: string) => {
-            if (url === '/api/social/channels') {
+            if (url === '/api/social/channels?tenantSlug=acme') {
                 return { channels: [{ id: 'c1', key, nameBg: 'Канал', nameEn: 'Channel', joined: false, banned: false, slowModeSeconds: 0, muted: null, unreadCount: null }] };
             }
             if (url === '/api/social/channels/c1') return { posts: [], hasMore: false };

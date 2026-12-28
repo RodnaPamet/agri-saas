@@ -65,6 +65,8 @@ import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { useParams } from 'next/navigation';
 import { useCopyToClipboard } from '@/components/ui/hooks';
 import { useTranslations } from 'next-intl';
+import { useAppLocale } from '@/lib/i18n/use-number-format';
+import { formatBytesIn } from '@/lib/spatial/refusal-copy';
 import { useTenantContext } from '@/lib/tenant-context-provider';
 import { diagnosticsBreadcrumbRoot } from './breadcrumb-root';
 
@@ -216,11 +218,6 @@ function useDiagnostics() {
     return { data, recollect };
 }
 
-function mb(n: number | undefined): string {
-    if (n === undefined) return '—';
-    return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
-
 /** `hint` stays in sight; `explains` is what the figure means, behind «ⓘ». */
 function Row({
     label,
@@ -293,6 +290,8 @@ export default function OfflineDiagnosticsPage() {
     const ranAt = data?.ranAt ?? '';
     const { copy, copied } = useCopyToClipboard();
     const t = useTranslations('diagnostics.offline');
+    const locale = useAppLocale();
+    const size = (n: number | undefined) => (n === undefined ? '—' : formatBytesIn(locale, n));
     // #812 — the operator can now reach this page, and the dashboard link in
     // the trail below is denied to them. Reuses `myWork.title`, so no new
     // strings; see ./breadcrumb-root.ts for why it is a pure function.
@@ -405,8 +404,8 @@ export default function OfflineDiagnosticsPage() {
                         <Row label="supported" value={String(verdict.supported)} />
                         <Row label="persisted" value={String(verdict.persisted)} hint="navigator.storage.persisted()" />
                         <Row label="requested" value={String(verdict.requested)} />
-                        <Row label="quota" value={mb(verdict.quota)} />
-                        <Row label="usage" value={mb(verdict.usage)} />
+                        <Row label="quota" value={size(verdict.quota)} />
+                        <Row label="usage" value={size(verdict.usage)} />
                         <Row label="at" value={verdict.at} />
                     </>
                 ) : (
@@ -416,8 +415,8 @@ export default function OfflineDiagnosticsPage() {
                         hint={t('verdictAbsentHint')}
                     />
                 )}
-                <Row label="estimate.quota (live)" value={mb(estimate?.quota)} />
-                <Row label="estimate.usage (live)" value={mb(estimate?.usage)} />
+                <Row label="estimate.quota (live)" value={size(estimate?.quota)} />
+                <Row label="estimate.usage (live)" value={size(estimate?.usage)} />
             </Section>
 
             <Section probe="probe 1" title={t('swTitle')}>

@@ -15,6 +15,9 @@
  *   anyone else         → `withheld`: one sentence, no request
  *   membership unknown  → nothing yet (the directory read has not answered)
  *
+ * A CLOSED channel is absent from the directory, so the caller reads its own
+ * membership from `closed` beside it: a member keeps the photos.
+ *
  * The third state is not folded into either neighbour: rendering the route
  * would fire a request the server may refuse, and rendering `withheld` would
  * tell a member they are not one for the length of one network round trip.
@@ -48,6 +51,8 @@ export interface AttachmentLabels {
     photo: string;
     voice: string;
     membersOnly: string;
+    /** For a banned reader, who cannot act on «join the channel» (#3785). */
+    banned: string;
 }
 
 export type ChannelAttachmentView =
@@ -68,7 +73,7 @@ export function channelAttachmentView(
     if (post.deleted || !post.attachment) return undefined;
     if (!membership) return undefined;
     if (!membership.joined || membership.banned) {
-        return { kind: 'withheld', label: labels.membersOnly };
+        return { kind: 'withheld', label: membership.banned ? labels.banned : labels.membersOnly };
     }
     // The SNIFFED type recorded at upload decides, never a guess from the
     // post kind: the route serves with `nosniff`, so a wrong guess is a broken

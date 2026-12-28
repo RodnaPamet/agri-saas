@@ -31,6 +31,7 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { EmptyState } from '@/components/ui/empty-state';
 import { RentRollCard, type RentRollData } from '@/components/ui/map/RentRollCard';
 import { leaseExpiryTier, LEASE_EXPIRY_TONE, daysUntil } from '@/lib/agro/lease-expiry';
+import { useRentFormat } from '@/lib/agro/use-rent-format';
 import { DomainCostEntriesPanel } from '@/components/agro/DomainCostEntriesPanel';
 import { LeasePaymentsPanel } from '@/components/agro/LeasePaymentsPanel';
 import {
@@ -111,6 +112,7 @@ export function RentClient({
     const t = useTranslations('ag.rent');
     const tl = useTranslations('ag.lease');
     const tc = useTranslations('common');
+    const { num, unit } = useRentFormat();
     const buildUrl = useTenantApiUrl();
     const writeKey = useWriteKey();
     const tenantHref = useTenantHref();
@@ -315,7 +317,7 @@ export function RentClient({
 
     const kindLabel = (k: 'ARENDA' | 'NAEM') => (k === 'ARENDA' ? tl('kindArenda') : tl('kindNaem'));
     const rentLabel = (l: LeaseRow) =>
-        l.rentAmount != null ? `${l.rentAmount}${l.rentUnit ? ` ${l.rentUnit}` : ''}` : '—';
+        l.rentAmount != null ? `${num(l.rentAmount)} ${unit(l.rentUnit)}`.trim() : '—';
     const termLabel = (l: LeaseRow) => {
         const s = l.startDate ? formatDate(l.startDate) : null;
         const e = l.endDate ? formatDate(l.endDate) : null;
@@ -437,7 +439,7 @@ export function RentClient({
                 },
             ]),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- read 2026-10-17 for #1730: `error` matches in this body only as a Tailwind token (`text-content-error`), not as the state variable. No state value is omitted (#2033)
-        [t, tc, tl, permissions.canWrite],
+        [t, tc, tl, num, unit, permissions.canWrite],
     );
 
     // Gear-toggleable columns — documentRef (Договор №) is off by default;
@@ -473,7 +475,7 @@ export function RentClient({
                         </Explained>
                         {rentRollQ.data?.truncated ? (
                             <p className="mt-1 text-sm text-content-warning" id="rent-truncated-hint">
-                                {t('truncatedHint', { count: rentRollQ.data.leaseCap })}
+                                {t('truncatedHint', { count: num(rentRollQ.data.leaseCap) })}
                             </p>
                         ) : null}
                         {locationId ? (

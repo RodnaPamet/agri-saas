@@ -15,6 +15,8 @@ import { useUnsavedChanges } from '@/components/ui/hooks';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { cardVariants } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
+import { useAppLocale } from '@/lib/i18n/use-number-format';
+import { formatBytesIn } from '@/lib/spatial/refusal-copy';
 
 const FILE_ACCEPT =
     '.pdf,.jpg,.jpeg,.png,.gif,.webp,.csv,.txt,.doc,.docx,.xlsx,.xls,.json,.zip';
@@ -52,12 +54,6 @@ export interface EvidenceAddFormProps {
     saving: boolean;
 }
 
-function formatSize(bytes: number): string {
-    return bytes < 1048576
-        ? `${(bytes / 1024).toFixed(1)} KB`
-        : `${(bytes / 1048576).toFixed(1)} MB`;
-}
-
 export function EvidenceAddForm({
     ids,
     canWrite,
@@ -78,6 +74,7 @@ export function EvidenceAddForm({
     saving,
 }: EvidenceAddFormProps) {
     const t = useTranslations('evidenceForm');
+    const locale = useAppLocale();
     useUnsavedChanges(
         show && canWrite && (file !== null || [title, url, note].some((typed) => typed.trim() !== '')),
     );
@@ -130,7 +127,7 @@ export function EvidenceAddForm({
                             />
                             {file && (
                                 <p className="mt-1 text-xs text-content-muted">
-                                    {file.name} ({formatSize(file.size)})
+                                    {file.name} ({formatBytesIn(locale, file.size)})
                                 </p>
                             )}
                         </div>

@@ -36,3 +36,18 @@ export const EMAIL_COPY_RETENTION_DAYS = 90;
  * budget history.
  */
 export const AI_USAGE_PERSON_LINK_MONTHS = 12;
+
+/**
+ * A direct conversation, with every message, photo and reaction in it, is
+ * deleted this many calendar months after its LAST message, or after it was
+ * opened when nobody wrote (OD65). One with a message under an open report is
+ * kept until the report is decided.
+ */
+export const DIRECT_CONVERSATION_RETENTION_MONTHS = 24;
+
+/**
+ * The AI's trial score of a report is deleted this many days after it was
+ * written (OD67). The scoring job also reads it: it never scores a report older
+ * than this, so a deleted score is not written again.
+ */
+export const NOTICE_SCORE_RETENTION_DAYS = 90;

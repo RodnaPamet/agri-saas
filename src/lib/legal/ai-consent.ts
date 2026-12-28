@@ -26,6 +26,8 @@
  * person's own words and photos. Consent counts only for the CURRENT
  * `AI_CONSENT_VERSION`; bump it when what is sent, or to whom, changes, and
  * everybody is asked again rather than held to a description they never saw.
+ * `User` holds the current state; each change of either switch also adds one
+ * `AiConsentEvent`, the history of what was agreed to and when (#3794).
  *
  * ── two switches (owner ruling 2026-12-22) ──
  *
@@ -59,7 +61,9 @@
  * consent, so withdrawing also stops it.
  */
 import { prisma } from '@/lib/prisma';
+import { lockUserRowForWrite, refuseErasedAccount } from '@/lib/db/user-row-lock';
 import { codedForbidden } from '@/lib/errors/types';
+import { normaliseClient } from '@/lib/observability/usage-counter';
 
 /**
  * The wording a person agrees to. An ISO date, bumped when the disclosure
@@ -192,6 +196,95 @@ export async function assertAiExtraDataConsent(userId: string): Promise<void> {
     }
 }
 
+/** Where a change was made: the platform, or null when the request does not say. */
+export type ConsentClient = 'web' | 'ios' | 'android' | null;
+
+/**
+ * The phone names itself in `X-Agrent-Client`. The website sends no such
+ * header, but it is the one caller without an `Authorization` header: its
+ * session is a cookie, the phone's is a bearer token.
+ */
+export function consentClientOf(req: { headers: Pick<Headers, 'get'> }): ConsentClient {
+    const platform = normaliseClient(req.headers.get('x-agrent-client')).split('/')[0];
+    if (platform === 'ios' || platform === 'android' || platform === 'web') return platform;
+    return platform === 'unknown' && !req.headers.get('authorization') ? 'web' : null;
+}
+
+type ConsentColumns = Partial<AiConsentRow & { voiceConsentAt: null; voiceConsentVersion: null }>;
+
+const EXTRA_OFF = { aiExtraDataConsentAt: null, aiExtraDataConsentVersion: null } as const;
+/** Both switches, and the voice agreement that means nothing without the first. */
+const ALL_OFF = {
+    aiConsentAt: null,
+    aiConsentVersion: null,
+    ...EXTRA_OFF,
+    voiceConsentAt: null,
+    voiceConsentVersion: null,
+} as const;
+
+/** The history row for one switch, or none when it did not change (#3794). */
+function changeOf(
+    which: 'AI' | 'EXTRA_DATA',
+    before: { at?: Date | null; version?: string | null },
+    after: { at?: Date | null; version?: string | null },
+): { switch: 'AI' | 'EXTRA_DATA'; on: boolean; version: string }[] {
+    const wasOn = before.at != null;
+    const on = after.at != null;
+    // Agreeing to a NEWER text is a change too: it is what they agreed to.
+    if (wasOn === on && (!on || before.version === after.version)) return [];
+    // Off records the text that was withdrawn, which `User` no longer holds.
+    return [{ switch: which, on, version: (on ? after.version : before.version) ?? AI_CONSENT_VERSION }];
+}
+
+/**
+ * The ONE way the two switches change: the row is locked, `next` decides from
+ * what it holds, and `User` and `AiConsentEvent` are written together or not at
+ * all. The lock is what makes "one row per change" true of two taps at once,
+ * and what stops a withdrawal racing an agreement from leaving the second
+ * switch on alone.
+ *
+ * The time is taken once the lock is held, and is the same on both rows: taken
+ * before, two changes that waited for each other could be stored in the wrong
+ * order. An account erased while this waited is refused, or a consent would be
+ * recorded for somebody who is gone, in a table nothing deletes from.
+ */
+async function changeConsent(
+    userId: string,
+    client: ConsentClient,
+    next: (before: AiConsentRow | null, now: Date) => ConsentColumns,
+): Promise<AiConsentState> {
+    return prisma.$transaction(async (tx) => {
+        refuseErasedAccount(await lockUserRowForWrite(tx, userId), userId);
+        const now = new Date();
+        const before = await tx.user.findUnique({ where: { id: userId }, select: AI_CONSENT_SELECT });
+        const data = next(before, now);
+        const after = await tx.user.update({ where: { id: userId }, data, select: AI_CONSENT_SELECT });
+        const changes = [
+            ...changeOf(
+                'AI',
+                { at: before?.aiConsentAt, version: before?.aiConsentVersion },
+                { at: after.aiConsentAt, version: after.aiConsentVersion },
+            ),
+            ...changeOf(
+                'EXTRA_DATA',
+                { at: before?.aiExtraDataConsentAt, version: before?.aiExtraDataConsentVersion },
+                { at: after.aiExtraDataConsentAt, version: after.aiExtraDataConsentVersion },
+            ),
+        ];
+        if (changes.length > 0) {
+            await tx.aiConsentEvent.createMany({ data: changes.map((c) => ({ ...c, userId, client, createdAt: now })) });
+        }
+        return aiConsentState(after);
+    });
+}
+
+/** The second switch on, keeping the first time under the same version. */
+function extraDataOn(before: AiConsentRow | null, now: Date): ConsentColumns {
+    return before?.aiExtraDataConsentAt != null && before.aiExtraDataConsentVersion === AI_CONSENT_VERSION
+        ? {}
+        : { aiExtraDataConsentAt: now, aiExtraDataConsentVersion: AI_CONSENT_VERSION };
+}
+
 /**
  * Record agreement to the current wording. Idempotent: agreeing again to the
  * SAME version keeps the first time, because the timestamp is the record of
@@ -203,35 +296,29 @@ export async function assertAiExtraDataConsent(userId: string): Promise<void> {
  */
 export async function recordAiConsent(
     userId: string,
-    opts: { extraData: boolean },
+    opts: { extraData: boolean; client: ConsentClient },
 ): Promise<AiConsentState> {
-    const now = new Date();
-    await prisma.user.updateMany({
-        where: {
-            id: userId,
-            OR: [{ aiConsentAt: null }, { NOT: { aiConsentVersion: AI_CONSENT_VERSION } }],
-        },
-        data: { aiConsentAt: now, aiConsentVersion: AI_CONSENT_VERSION },
-    });
-    if (opts.extraData === true) await writeExtraDataOn(userId, now);
-    else await writeExtraDataOff(userId);
-    return aiConsentState(await readAiConsent(userId));
+    return changeConsent(userId, opts.client, (before, now) => ({
+        ...(hasCurrentAiConsent(before) ? {} : { aiConsentAt: now, aiConsentVersion: AI_CONSENT_VERSION }),
+        ...(opts.extraData === true ? extraDataOn(before, now) : EXTRA_OFF),
+    }));
 }
 
 /**
  * Turn the second switch on. Refused, with the same 403 the AI routes give,
  * unless the first is current: the second means nothing on its own.
  */
-export async function recordExtraDataConsent(userId: string): Promise<AiConsentState> {
+export async function recordExtraDataConsent(userId: string, client: ConsentClient): Promise<AiConsentState> {
     await assertAiConsent(userId);
-    await writeExtraDataOn(userId, new Date());
-    return aiConsentState(await readAiConsent(userId));
+    // Asked again under the lock: a withdrawal may have landed in between.
+    return changeConsent(userId, client, (before, now) =>
+        hasCurrentAiConsent(before) ? extraDataOn(before, now) : {},
+    );
 }
 
 /** Turn the second switch off. Never refused to a signed-in person who is not suspended. */
-export async function withdrawExtraDataConsent(userId: string): Promise<AiConsentState> {
-    await writeExtraDataOff(userId);
-    return aiConsentState(await readAiConsent(userId));
+export async function withdrawExtraDataConsent(userId: string, client: ConsentClient): Promise<AiConsentState> {
+    return changeConsent(userId, client, () => EXTRA_OFF);
 }
 
 /**
@@ -240,44 +327,6 @@ export async function withdrawExtraDataConsent(userId: string): Promise<AiConsen
  * this one, and left in place it would come back on its own with the next
  * agreement.
  */
-export async function withdrawAiConsent(userId: string): Promise<AiConsentState> {
-    await prisma.user.update({
-        where: { id: userId },
-        data: {
-            aiConsentAt: null,
-            aiConsentVersion: null,
-            aiExtraDataConsentAt: null,
-            aiExtraDataConsentVersion: null,
-            voiceConsentAt: null,
-            voiceConsentVersion: null,
-        },
-    });
-    return aiConsentState(null);
-}
-
-/**
- * Idempotent like the first: the same version keeps its first time. Writes
- * only while the FIRST switch is current, in the same statement, so a
- * withdrawal racing this call cannot leave the second switch on alone.
- */
-async function writeExtraDataOn(userId: string, now: Date): Promise<void> {
-    await prisma.user.updateMany({
-        where: {
-            id: userId,
-            aiConsentAt: { not: null },
-            aiConsentVersion: AI_CONSENT_VERSION,
-            OR: [
-                { aiExtraDataConsentAt: null },
-                { NOT: { aiExtraDataConsentVersion: AI_CONSENT_VERSION } },
-            ],
-        },
-        data: { aiExtraDataConsentAt: now, aiExtraDataConsentVersion: AI_CONSENT_VERSION },
-    });
-}
-
-async function writeExtraDataOff(userId: string): Promise<void> {
-    await prisma.user.update({
-        where: { id: userId },
-        data: { aiExtraDataConsentAt: null, aiExtraDataConsentVersion: null },
-    });
+export async function withdrawAiConsent(userId: string, client: ConsentClient): Promise<AiConsentState> {
+    return changeConsent(userId, client, () => ALL_OFF);
 }

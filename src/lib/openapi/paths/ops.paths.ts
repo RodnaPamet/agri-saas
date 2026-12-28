@@ -446,6 +446,17 @@ export function registerOpsPaths(registry: OpenAPIRegistry): void {
                                         + '`missingVectors` is a band of chunks that have had no vector for '
                                         + 'over an hour. Never part of readiness.',
                                 }),
+                            deletionLedger: z
+                                .object({
+                                    state: z.enum(['off', 'misconfigured', 'ok', 'behind', 'unknown']),
+                                })
+                                .openapi({
+                                    description:
+                                        'The record of deletions kept outside the database, so that a restore '
+                                        + 'can apply them again. `off`: not configured. `behind`: a deletion '
+                                        + 'more than 15 minutes old has not reached it; it is retried every '
+                                        + 'minute. Never part of readiness.',
+                                }),
                             cardHealth: z
                                 .object({
                                     state: z.enum([

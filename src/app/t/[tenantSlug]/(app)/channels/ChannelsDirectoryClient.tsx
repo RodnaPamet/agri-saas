@@ -47,7 +47,10 @@
  *
  * P9.2's rule, held by a guard whose allowlist names exactly one file: a
  * channel is SUGGESTED and joined by the person. This screen lists and the
- * person presses.
+ * person presses. «Предложени за Вас» comes first and holds the server's
+ * `suggested` rows (a crop the open farm grows, the oblast its blocks are in).
+ * Such a row is shown THERE and not in its own group as well: twice on one
+ * screen reads as two channels. Joined, it moves to its group.
  */
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -70,6 +73,7 @@ import { apiDelete, apiGet, apiPost } from '@/lib/api-client';
 import { CHANNEL_SEARCH_MAX_LENGTH } from '@/lib/channels/search-limits';
 
 import { ChannelSearchResults, type ChannelSearchScope } from './ChannelSearchResults';
+import { channelDirectoryPath } from './directory-path';
 
 interface ChannelWire {
     id: string;
@@ -84,10 +88,12 @@ interface ChannelWire {
     /** Null on a channel the caller has not joined, as is `unreadCount`. */
     muted: boolean | null;
     unreadCount: number | null;
+    /** Fits the open farm and is not joined yet. The server decides. */
+    suggested: boolean;
 }
 
 /** The prefixes P9.2 seeds, in the order a farmer is likeliest to want them. */
-const GROUPS = ['crop:', 'oblast:', 'input:'] as const;
+const GROUPS = ['crop:', 'oblast:', 'topic:', 'input:'] as const;
 
 export function ChannelsDirectoryClient({ tenantSlug }: { tenantSlug: string }) {
     const t = useTranslations('channels');
@@ -98,7 +104,7 @@ export function ChannelsDirectoryClient({ tenantSlug }: { tenantSlug: string }) 
     // which only `runInUserContext` sets, so a tenant route would read zero
     // rows with no error (#1664).
     const { data, error, isLoading, mutate } = useSWR<{ channels: ChannelWire[] }>(
-        '/api/social/channels',
+        channelDirectoryPath(tenantSlug),
         (url: string) => apiGet<{ channels: ChannelWire[] }>(url),
     );
 
@@ -162,11 +168,14 @@ export function ChannelsDirectoryClient({ tenantSlug }: { tenantSlug: string }) 
 
     const grouped = React.useMemo(() => {
         const out: { label: string; rows: ChannelWire[] }[] = [];
+        const suggested = channels.filter((c) => c.suggested);
+        if (suggested.length > 0) out.push({ label: t('group.suggested'), rows: suggested });
+        const rest = channels.filter((c) => !c.suggested);
         for (const prefix of GROUPS) {
-            const rows = channels.filter((c) => c.key.startsWith(prefix));
+            const rows = rest.filter((c) => c.key.startsWith(prefix));
             if (rows.length > 0) out.push({ label: t(`group.${prefix.slice(0, -1)}`), rows });
         }
-        const other = channels.filter((c) => !GROUPS.some((p) => c.key.startsWith(p)));
+        const other = rest.filter((c) => !GROUPS.some((p) => c.key.startsWith(p)));
         if (other.length > 0) out.push({ label: t('group.other'), rows: other });
         return out;
     }, [channels, t]);

@@ -516,7 +516,9 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
                 image: null,
                 passwordHash: null,
                 // A consent is the person's own act; with the person gone it
-                // records nothing about anyone (screening, 2026-12-22).
+                // records nothing about anyone (screening, 2026-12-22). The
+                // HISTORY of it stays (`AiConsentEvent`, #3794), and this
+                // clear adds no row to it: nobody turned a switch off.
                 aiConsentAt: null,
                 aiConsentVersion: null,
                 // The person's preferences, back to their schema defaults: the
@@ -527,6 +529,7 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
                 channelDigestOptIn: false,
                 channelDigestSentOn: null,
                 epordReminderEnabled: true,
+                readReceiptsEnabled: true,
                 navTrialLayout: null,
                 // A fact about the address the tombstone replaces.
                 isPrivateRelay: null,
@@ -1322,6 +1325,8 @@ export async function requestAccountDeletionOnTx(
      * possible reminder.
      */
     initiator: DeletionInitiator,
+    /** When it was asked. Another time only for a request re-applied after a restore (#3762). */
+    now: Date = new Date(),
 ): Promise<DeletionRequestResult> {
     const existing = await tx.user.findUnique({
         where: { id: userId },
@@ -1345,7 +1350,6 @@ export async function requestAccountDeletionOnTx(
         };
     }
 
-    const now = new Date();
     await tx.user.update({
         where: { id: userId },
         data: {

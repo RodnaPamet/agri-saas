@@ -89,6 +89,7 @@ import { useTranslations } from 'next-intl';
 import * as React from 'react';
 import useSWR from 'swr';
 
+import { EditMessageDialog } from '@/components/chat/edit-message-dialog';
 import { MessageComposer } from '@/components/chat/message-composer';
 import {
     MessageTimeline,
@@ -96,6 +97,8 @@ import {
     type TimelineAnchor,
     type TimelineMessage,
 } from '@/components/chat/message-timeline';
+import { ReactionPicker } from '@/components/chat/reaction-picker';
+import { useNewestInView } from '@/components/chat/use-newest-in-view';
 import { usePhotoAttach } from '@/components/chat/use-photo-attach';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { BlockPersonButton } from '@/components/trust-safety/BlockPersonButton';
@@ -106,9 +109,11 @@ import { ErrorState } from '@/components/ui/error-state';
 import { useToast, useToastWithUndo } from '@/components/ui/hooks';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Heading } from '@/components/ui/typography';
-import { ApiClientError, apiDelete, apiGet, apiPost, parseApiError } from '@/lib/api-client';
+import { ApiClientError, apiDelete, apiGet, apiPatch, apiPost, parseApiError } from '@/lib/api-client';
 import { useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
 import { makeAuthorLabel } from '@/lib/channels/author-label';
+
+import { useMarkConversationRead } from './use-mark-conversation-read';
 
 interface MessageWire {
     id: string;
@@ -141,6 +146,8 @@ interface ConversationWire {
     counterparty?: { userId: string | null; displayName: string | null; farmName: string | null } | null;
     lastMessageAt: string | null;
     lastReadAt: string | null;
+    /** «Видяно»: the newest of my messages they have seen. Optional like the above. */
+    readReceipt?: { messageId: string; readAt: string } | null;
     messages: MessageWire[];
     olderCursor: string | null;
     hasOlder: boolean;
@@ -337,6 +344,62 @@ export function DmConversationClient({
         [mutate, t, tExchange, toast, triggerUndoToast],
     );
 
+    /**
+     * Change messages this screen already holds. Both halves: an older page is
+     * never fetched again, so without the second an edit there would show the
+     * old words until the person left and came back.
+     */
+    const patchMessages = React.useCallback(
+        (change: (m: MessageWire) => MessageWire) => {
+            void mutate(
+                (now) => (now ? { ...now, messages: now.messages.map(change) } : now),
+                { revalidate: false },
+            );
+            setOlder((prev) => (prev ? { ...prev, rows: prev.rows.map(change) } : prev));
+        },
+        [mutate],
+    );
+
+    const [reactingToId, setReactingToId] = React.useState<string | null>(null);
+    const [editingId, setEditingId] = React.useState<string | null>(null);
+
+    /** Shown at once, put back when the server refuses. */
+    const setReaction = async (id: string, emoji: string, on: boolean) => {
+        const show = (given: boolean) => patchMessages((m) => {
+            if (m.id !== id) return m;
+            const others = m.reactions.filter((r) => r.userId !== myUserId || r.emoji !== emoji);
+            return { ...m, reactions: given ? [...others, { userId: myUserId, emoji }] : others };
+        });
+        show(on);
+        const url = `/api/social/messages/${encodeURIComponent(id)}/reactions`;
+        try {
+            if (on) await apiPost(url, { emoji });
+            else {
+                await apiDelete(url, {
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ emoji }),
+                });
+            }
+        } catch (err) {
+            // Already taken back, from another device: what was asked for.
+            if (!(!on && err instanceof ApiClientError && err.status === 404)) {
+                show(!on);
+                toast.error(t('reactionFailed'));
+            }
+        }
+        void mutate();
+    };
+
+    const saveEdit = async (id: string, body: string) => {
+        await apiPatch(`/api/social/messages/${encodeURIComponent(id)}`, { body });
+        const editedAt = new Date().toISOString();
+        patchMessages((m) => {
+            if (m.id === id) return { ...m, body, editedAt };
+            return m.replyTo?.id === id ? { ...m, replyTo: { ...m.replyTo, body } } : m;
+        });
+        void mutate();
+    };
+
     // Who a quote is from. The person's name is already the heading, so the
     // messages themselves carry none (`senderLabel: ''` below).
     const theirName = personLabel(data?.counterparty ?? null) ?? t('personUnknown');
@@ -347,6 +410,7 @@ export function DmConversationClient({
         [myUserId, theirShortName, tExchange],
     );
 
+    const receipt = data?.readReceipt;
     const messages: TimelineMessage[] = React.useMemo(
         () =>
             [
@@ -363,6 +427,7 @@ export function DmConversationClient({
                 deleted: deletedIds.has(m.id),
                 senderLabel: '',
                 reactions: m.reactions,
+                seenAt: receipt?.messageId === m.id ? receipt.readAt : null,
                 // The route that asks whether the reader is in the
                 // conversation, never the stored file.
                 attachment: m.attachment
@@ -377,7 +442,7 @@ export function DmConversationClient({
                     ? { ...m.replyTo, deleted: m.replyTo.deleted || deletedIds.has(m.replyTo.id) }
                     : null,
             })),
-        [data?.messages, data?.id, older, deletedIds, t],
+        [data?.messages, data?.id, receipt, older, deletedIds, t],
     );
 
     // The newest message from the other party names them. Searched from the
@@ -391,17 +456,18 @@ export function DmConversationClient({
 
     const ownBlocks = useOwnBlocks(personBlocksEnabled);
 
-    // Mark read once per loaded conversation. `readAt` is an INSTANT, not a
-    // message id, and the server moves the cursor FORWARD only — so a stale
-    // call cannot rewind somebody's place.
-    const markedFor = React.useRef<string | null>(null);
-    React.useEffect(() => {
-        if (!data || markedFor.current === data.id) return;
-        markedFor.current = data.id;
-        // Best-effort: failing to move a read cursor must not surface as an
-        // error on a screen that otherwise loaded. The next visit retries.
-        void apiPost(`${path}/read`, { readAt: new Date().toISOString() }).catch(() => undefined);
-    }, [data, path]);
+    const gone = error instanceof ApiClientError && [401, 403, 404].includes(error.status);
+
+    // Opens at the newest message and says when it is on the screen, which is
+    // the only time this conversation counts as read.
+    const [newestEnd, setNewestEnd] = React.useState<HTMLElement | null>(null);
+    const newestInView = useNewestInView(newestEnd);
+    useMarkConversationRead({
+        path: data && !gone ? path : null,
+        newestAt: data?.messages.at(-1)?.createdAt ?? null,
+        theirNewestAt: data?.messages.findLast((m) => m.senderUserId !== myUserId)?.createdAt ?? null,
+        inView: newestInView,
+    });
 
     /**
      * The message being answered (#2829), held HERE rather than in the
@@ -560,14 +626,20 @@ export function DmConversationClient({
                     return;
                 }
                 await mutate();
+            } catch {
+                toast.error(t('respondFailed'));
+                void mutate();
             } finally {
                 setResponding(false);
             }
         },
-        [path, mutate, router, tenantHref],
+        [path, mutate, router, tenantHref, t, toast],
     );
 
-    if (error) {
+    // Only with nothing to show: a poll that fails on a weak signal must not
+    // take the conversation, and the words being typed, off the screen.
+    // One that says it is no longer theirs to read does.
+    if (error && (!data || gone)) {
         return (
             <div className="space-y-section p-default">
                 <ErrorState description={t('loadError')} onRetry={() => void mutate()} />
@@ -588,6 +660,10 @@ export function DmConversationClient({
     const theirRequest = data.state === 'REQUEST' && data.initiatedByUserId !== myUserId;
     const myRequest = data.state === 'REQUEST' && data.initiatedByUserId === myUserId;
     const declined = data.state === 'DECLINED';
+    // The server refuses both in a request and across a block.
+    const mayAmend = data.state === 'ACCEPTED' && !(counterpartyUserId && ownBlocks.isBlocked(counterpartyUserId));
+    const reactingTo = messages.find((m) => m.id === reactingToId);
+    const editing = messages.find((m) => m.id === editingId);
     const closedReason = declined
         ? t('conversationDeclined')
         : myRequest
@@ -662,11 +738,32 @@ export function DmConversationClient({
                 />
             ) : null}
 
+            {mayAmend && reactingTo ? (
+                <ReactionPicker
+                    mine={(reactingTo.reactions ?? []).filter((r) => r.userId === myUserId).map((r) => r.emoji)}
+                    onChoose={(emoji) => void setReaction(
+                        reactingTo.id,
+                        emoji,
+                        !reactingTo.reactions?.some((r) => r.userId === myUserId && r.emoji === emoji),
+                    )}
+                    onClose={() => setReactingToId(null)}
+                />
+            ) : null}
+            {editing ? (
+                <EditMessageDialog
+                    key={editing.id}
+                    initialBody={editing.body}
+                    onSave={(body) => saveEdit(editing.id, body)}
+                    onClose={() => setEditingId(null)}
+                />
+            ) : null}
+
             <MessageTimeline
                 ref={timeline}
                 messages={messages}
                 myUserId={myUserId}
                 firstUnreadId={frozenUnread?.id ?? null}
+                newestEndRef={setNewestEnd}
                 onRequestReport={setReportingMessageId}
                 reportLabel={tReport('triggerAria')}
                 onRequestReply={
@@ -678,6 +775,9 @@ export function DmConversationClient({
                         }
                 }
                 replyLabel={t('replyToMessage')}
+                onRequestReactions={mayAmend ? setReactingToId : undefined}
+                onRequestEdit={mayAmend ? setEditingId : undefined}
+                editLabel={t('editMessage')}
                 onRequestDelete={removeMessage}
                 deleteLabel={t('deleteMessage')}
                 senderLabel={quoteAuthor}

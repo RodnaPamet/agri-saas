@@ -11,6 +11,7 @@ import { resolveFlags } from '@/lib/feature-flags';
 import { AGE_CONFIRMATION_FLAG } from '@/lib/legal/age';
 import { aiConsentState } from '@/lib/legal/ai-consent';
 import { voiceConsentState } from '@/lib/legal/voice-consent';
+import { resolveObjectionRoute } from '@/app-layer/usecases/statement-body';
 import {
     DELETION_GRACE_DAYS,
     subjectMayCancelErasure,
@@ -40,6 +41,8 @@ export const GET = withApiErrorHandling(async () => {
             channelDigestOptIn: true,
             // «Напомняне за ЕПОРД» (#3654), for the switch in «Профил».
             epordReminderEnabled: true,
+            // «Видяно» in direct messages (OD19), for the switch in «Профил».
+            readReceiptsEnabled: true,
             // OD33 — the 18+ declaration, same query.
             ageConfirmedAt: true,
             // AI consent (App Store 5.1.2(i)), same query.
@@ -170,18 +173,32 @@ export const GET = withApiErrorHandling(async () => {
         // this route to calling it rather than re-deriving it. Found by
         // agrent-ios both times, on PRs whose checks were green.
         const cancellable = subjectMayCancelErasure(user);
-        throw codedForbidden(
-            'ACCOUNT_SUSPENDED',
-            // #1677 — the fallback was the code itself.
-            'Your account is suspended.',
-            cancellable && !user.pseudonymisedAt && user.deletionRequestedAt
+        // How to object, for the phone's suspended screen (#3863): the same
+        // answer `/suspended` renders. `objectionAddress` is the operator's own
+        // published contact point (`/dsa-contact`), never a person's address.
+        // Nothing is said when nobody would read an objection, or to an erased
+        // account, which has no decision left to look at again.
+        const objection = resolveObjectionRoute();
+        const params = {
+            ...(cancellable && !user.pseudonymisedAt && user.deletionRequestedAt
                 ? {
                       erasesAt: new Date(
                           user.deletionRequestedAt.getTime() +
                               DELETION_GRACE_DAYS * 24 * 60 * 60 * 1000,
                       ).toISOString(),
                   }
-                : undefined,
+                : {}),
+            ...(user.pseudonymisedAt || objection.via === 'none'
+                ? {}
+                : objection.via === 'write'
+                  ? { objection: 'write', objectionAddress: objection.address }
+                  : { objection: 'reply' }),
+        };
+        throw codedForbidden(
+            'ACCOUNT_SUSPENDED',
+            // #1677 — the fallback was the code itself.
+            'Your account is suspended.',
+            Object.keys(params).length > 0 ? params : undefined,
         );
     }
 
@@ -368,6 +385,8 @@ export const GET = withApiErrorHandling(async () => {
             channelDigestOptIn: user?.channelDigestOptIn ?? false,
             // ON unless the person turned it off (#3654); the column's own default.
             epordReminder: user?.epordReminderEnabled ?? true,
+            // ON unless the person turned it off (OD19); the column's own default.
+            readReceipts: user?.readReceiptsEnabled ?? true,
             // ADR 0003 — the bottom-bar trial is RETIRED (owner ruling
             // 2026-12-21). The field stays, always `null`, so a shipped iOS
             // build that still mirrors the trial reads "the normal bar"

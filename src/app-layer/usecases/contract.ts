@@ -8,6 +8,7 @@ import { lockReplayKey } from '@/lib/db/replay-lock';
 import { withDeleted } from '@/lib/soft-delete';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
+import { contractRef } from '@/lib/audit/subject-refs';
 import { codedNotFound, codedBadRequest } from '@/lib/errors/types';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import {
@@ -358,18 +359,19 @@ export async function createContract(
             action: 'CREATE',
             entityType: 'Contract',
             entityId: contract.id,
-            details: `Created ${contract.type.toLowerCase()} contract: ${counterparty}`,
+            // The counterparty can be a private person, so the entry names the
+            // contract; the audit screen puts the name back when it is read.
+            details: `Created ${contract.type.toLowerCase()} ${contractRef(contract.id)}`,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'Contract',
                 operation: 'created',
                 after: {
-                    counterparty,
                     type: contract.type,
                     status: contract.status,
                     volumeTonnes: input.volumeTonnes ?? null,
                 },
-                summary: `Created ${contract.type.toLowerCase()} contract with ${counterparty}`,
+                summary: `Created ${contract.type.toLowerCase()} contract`,
             },
         });
         return contract;
@@ -518,7 +520,7 @@ export async function updateContract(ctx: RequestContext, id: string, input: Upd
                 changedFields: Object.keys(input).filter(
                     (k) => (input as Record<string, unknown>)[k] !== undefined,
                 ),
-                after: { counterparty: contract.counterparty, status: contract.status },
+                after: { status: contract.status },
                 summary: 'Contract updated',
             },
         });
@@ -531,7 +533,7 @@ export async function deleteContract(ctx: RequestContext, id: string) {
     return runInTenantContext(ctx, async (db) => {
         const existing = await db.contract.findFirst({
             where: { id, tenantId: ctx.tenantId, deletedAt: null },
-            select: { id: true, counterparty: true },
+            select: { id: true },
         });
         if (!existing) throw codedNotFound('CONTRACT_NOT_FOUND', 'Contract not found');
 
@@ -544,13 +546,12 @@ export async function deleteContract(ctx: RequestContext, id: string) {
             action: 'DELETE',
             entityType: 'Contract',
             entityId: id,
-            details: `Deleted contract: ${existing.counterparty}`,
+            details: `Deleted ${contractRef(id)}`,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'Contract',
                 operation: 'deleted',
-                before: { counterparty: existing.counterparty },
-                summary: `Deleted contract with ${existing.counterparty}`,
+                summary: 'Deleted contract',
             },
         });
         return { id: contract.id, deleted: true };

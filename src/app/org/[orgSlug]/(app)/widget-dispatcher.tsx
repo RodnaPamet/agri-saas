@@ -14,13 +14,16 @@
  * enum extension. The renderer stays variant-agnostic.
  */
 
+import { useMemo } from 'react';
 import { ShieldCheck, AlertTriangle, Paperclip, Building2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 
 import {
     ChartRenderer,
     DashboardWidget,
     type ChartRendererProps,
 } from '@/components/ui/dashboard-widgets';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import type { OrgDashboardWidgetDto } from '@/app-layer/schemas/org-dashboard-widget.schemas';
 import type {
     PortfolioSummary,
@@ -51,6 +54,48 @@ interface DispatcherProps {
     actionsSlot?: React.ReactNode;
 }
 
+// ─── The words on a tile, in the viewer's language ──────────────────
+//
+// The default dashboard is STORED with English titles
+// (`org-dashboard-presets.ts`), and a tile with no title fell back to an
+// English one here. Both are read as "the default title" and shown translated;
+// what is stored does not change, and a title somebody typed is shown as typed.
+
+const DEFAULT_TITLE_KEYS: Readonly<Record<string, string>> = {
+    'Overdue Evidence': 'overdueEvidence',
+    Tenants: 'tenants',
+    'Tenant Health Distribution': 'healthDistribution',
+    'Tenant Health': 'health',
+    'Coverage by Tenant': 'coverage',
+    'Drill-down': 'drillDown',
+};
+
+export interface WidgetText {
+    t: ReturnType<typeof useTranslations>;
+    rag: (band: 'GREEN' | 'AMBER' | 'RED') => string;
+    count: (n: number) => string;
+    /** The tile's title. `fallbackKey` names the default for a tile without one. */
+    title: (widget: Pick<OrgDashboardWidgetDto, 'title'>, fallbackKey?: string) => string | undefined;
+}
+
+export function useWidgetText(): WidgetText {
+    const t = useTranslations('org.widgets');
+    const tSections = useTranslations('org.sections');
+    const { formatDecimal } = useNumberFormat();
+    return useMemo(
+        () => ({
+            t,
+            rag: (band) => tSections(`rag.${band}`),
+            count: (n) => formatDecimal(n, 0),
+            title: (widget, fallbackKey) => {
+                const key = widget.title ? DEFAULT_TITLE_KEYS[widget.title] : fallbackKey;
+                return key ? t(`title.${key}`) : (widget.title ?? undefined);
+            },
+        }),
+        [t, tSections, formatDecimal],
+    );
+}
+
 // ─── KPI variant resolver ──────────────────────────────────────────
 //
 // Each chartType pulls its value/subtitle from a different slice of
@@ -72,6 +117,7 @@ const KPI_ICONS = {
 function resolveKpiContent(
     widget: OrgDashboardWidgetDto,
     data: PortfolioData,
+    text: WidgetText,
 ): ChartRendererProps {
     const cfg = widget.config as Record<string, unknown>;
     const format = (cfg.format as 'number' | 'percent' | 'compact' | undefined) ?? 'number';
@@ -84,12 +130,12 @@ function resolveKpiContent(
             return {
                 chartType: 'kpi',
                 config: {
-                    label: widget.title ?? 'Overdue Evidence',
+                    label: text.title(widget, 'overdueEvidence') ?? '',
                     value: data.summary.evidence.overdue,
                     format,
                     gradient,
                     icon: KPI_ICONS['overdue-evidence'],
-                    subtitle: `${data.summary.evidence.dueSoon7d.toLocaleString()} due within 7 days`,
+                    subtitle: text.t('dueWithin7Days', { count: text.count(data.summary.evidence.dueSoon7d) }),
                     trendPolarity: 'down-good',
                 },
             };
@@ -97,12 +143,12 @@ function resolveKpiContent(
             return {
                 chartType: 'kpi',
                 config: {
-                    label: widget.title ?? 'Tenants',
+                    label: text.title(widget, 'tenants') ?? '',
                     value: data.summary.tenants.total,
                     format,
                     gradient,
                     icon: KPI_ICONS.tenants,
-                    subtitle: `${data.summary.tenants.snapshotted.toLocaleString()} snapshotted`,
+                    subtitle: text.t('snapshotted', { count: text.count(data.summary.tenants.snapshotted) }),
                     trendPolarity: 'neutral',
                 },
             };
@@ -125,14 +171,15 @@ const RAG_COLORS = {
 function resolveDonutContent(
     widget: OrgDashboardWidgetDto,
     data: PortfolioData,
+    text: WidgetText,
 ): ChartRendererProps {
     const cfg = widget.config as { showLegend?: boolean };
     if (widget.chartType === 'rag-distribution') {
         const segments = [
-            { label: 'Healthy', value: data.summary.rag.green, color: RAG_COLORS.GREEN },
-            { label: 'At risk', value: data.summary.rag.amber, color: RAG_COLORS.AMBER },
-            { label: 'Critical', value: data.summary.rag.red, color: RAG_COLORS.RED },
-            { label: 'Pending snapshot', value: data.summary.rag.pending, color: RAG_COLORS.PENDING },
+            { label: text.rag('GREEN'), value: data.summary.rag.green, color: RAG_COLORS.GREEN },
+            { label: text.rag('AMBER'), value: data.summary.rag.amber, color: RAG_COLORS.AMBER },
+            { label: text.rag('RED'), value: data.summary.rag.red, color: RAG_COLORS.RED },
+            { label: text.t('pendingSnapshot'), value: data.summary.rag.pending, color: RAG_COLORS.PENDING },
         ].filter((s) => s.value > 0);
         const totalCategorised = data.summary.rag.green + data.summary.rag.amber + data.summary.rag.red;
         return {
@@ -140,8 +187,8 @@ function resolveDonutContent(
             config: {
                 segments,
                 centerLabel:
-                    totalCategorised > 0 ? String(totalCategorised) : undefined,
-                centerSub: 'Active',
+                    totalCategorised > 0 ? text.count(totalCategorised) : undefined,
+                centerSub: text.t('active'),
                 showLegend: cfg.showLegend ?? true,
             },
         };
@@ -154,6 +201,7 @@ function resolveDonutContent(
 function resolveTrendContent(
     widget: OrgDashboardWidgetDto,
     data: PortfolioData,
+    text: WidgetText,
 ): ChartRendererProps {
     // GRC teardown phase 2: the 'practices-coverage' case went with the
     // model. 'evidence-overdue' is the only trend chart type left.
@@ -177,7 +225,7 @@ function resolveTrendContent(
             points,
             seriesId: widget.chartType,
             seriesColorClassName: colorMap[widget.chartType] ?? 'text-brand-default',
-            seriesLabel: widget.title ?? widget.chartType,
+            seriesLabel: text.title(widget, widget.chartType === 'evidence-overdue' ? 'overdueEvidence' : undefined) ?? widget.chartType,
         },
     };
 }
@@ -213,7 +261,8 @@ export function DispatchedWidget({
     actionsSlot,
 }: DispatcherProps) {
     let body: React.ReactNode = null;
-    let title: string | undefined = widget.title ?? undefined;
+    const text = useWidgetText();
+    let title = text.title(widget);
     const domId = widgetDomId(widget);
 
     switch (widget.type) {
@@ -223,7 +272,7 @@ export function DispatchedWidget({
             // double-render the label. Render bare — the KpiCard IS
             // the widget surface for this type. The id wrapper exists
             // so the legacy `#org-stat-*` E2E selectors keep resolving.
-            const props = resolveKpiContent(widget, data);
+            const props = resolveKpiContent(widget, data, text);
             return (
                 <div id={domId} className="h-full">
                     <ChartRenderer {...props} />
@@ -231,11 +280,11 @@ export function DispatchedWidget({
             );
         }
         case 'DONUT': {
-            body = <ChartRenderer {...resolveDonutContent(widget, data)} />;
+            body = <ChartRenderer {...resolveDonutContent(widget, data, text)} />;
             break;
         }
         case 'TREND': {
-            body = <ChartRenderer {...resolveTrendContent(widget, data)} />;
+            body = <ChartRenderer {...resolveTrendContent(widget, data, text)} />;
             break;
         }
         case 'TENANT_LIST': {
@@ -244,7 +293,7 @@ export function DispatchedWidget({
                 limit?: number;
                 display?: 'list' | 'cards';
             };
-            title = widget.title ?? 'Coverage by Tenant';
+            title = text.title(widget, 'coverage');
             body = (
                 <div className="overflow-y-auto h-full -mx-2 px-2">
                     {cfg.display === 'cards' ? (
@@ -268,7 +317,7 @@ export function DispatchedWidget({
             const cfg = widget.config as {
                 entries?: ReadonlyArray<'evidence'>;
             };
-            title = widget.title ?? 'Drill-down';
+            title = text.title(widget, 'drillDown');
             body = (
                 <DrillDownCtas
                     summary={data.summary}

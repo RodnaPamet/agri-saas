@@ -25,6 +25,12 @@
  * notice, and there is no `scored` boolean for anything to forget to set. A
  * row that fails to insert on a race is caught per-notice and skipped.
  *
+ * Scores are deleted after `NOTICE_SCORE_RETENTION_DAYS` (OD67), and a notice
+ * whose score is gone would look unscored. So the queue takes only notices
+ * younger than that same period: a score is never older than its notice, so a
+ * notice whose score is old enough to be deleted is too old to be taken again.
+ * It also means a notice that waited longer than the period is never scored.
+ *
  * ## Nothing downstream depends on this running
  *
  * Shadow mode means no score is read by anything that decides. So the job is
@@ -49,6 +55,7 @@ import { randomUUID } from 'node:crypto';
 import prisma from '@/lib/prisma';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { logger } from '@/lib/observability/logger';
+import { NOTICE_SCORE_RETENTION_DAYS } from '@/lib/privacy/retention-periods';
 import { scoreNotice, isNoticeScoringConfigured } from '@/app-layer/ai/notice-scorer';
 import type { JobRunResult } from './types';
 
@@ -148,12 +155,17 @@ export async function runNoticeScore(
     //     is encrypted and the client extension is what decrypts it. A raw
     //     read would hand the model ciphertext and score it — producing a
     //     confident number about nothing, with nothing failing.
+    //
+    // No notice older than a score is kept for, or a deleted score would be
+    // written again (see the docblock).
+    const youngerThan = new Date(startedAt.getTime() - NOTICE_SCORE_RETENTION_DAYS * 24 * 60 * 60 * 1000);
     const unscored = await prisma.$queryRaw<Array<{ id: string }>>`
         SELECT r."id"
         FROM "ContentReport" r
         WHERE NOT EXISTS (
             SELECT 1 FROM "NoticeScore" s WHERE s."reportId" = r."id"
         )
+          AND r."createdAt" >= ${youngerThan}
         -- Oldest first, matching the triage queue: if the budget covers only
         -- part of the backlog, it should cover the part a moderator is about
         -- to look at.

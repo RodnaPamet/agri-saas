@@ -21,6 +21,7 @@
  * returns the first post instead of writing a second.
  */
 import { useTranslations } from 'next-intl';
+import Link from 'next/link';
 import * as React from 'react';
 
 import type { MessageBubbleProps } from '@/components/chat/message-bubble';
@@ -36,6 +37,13 @@ export interface ChannelDirectoryRead {
     data?: { channels: readonly { id: string; joined: boolean; banned: boolean }[] };
     error?: unknown;
     mutate: () => unknown;
+}
+
+/** The same read, with the closed channels this person is in. */
+export interface ChannelDirectoryPage<Row> {
+    channels: Row[];
+    /** Absent from a server older than this page. */
+    closed?: { id: string; key: string; nameBg: string; nameEn: string; banned: boolean }[];
 }
 
 export type PostingState = 'loading' | 'unknown' | 'closed' | 'banned' | 'join' | 'open';
@@ -95,7 +103,9 @@ async function postMedia(
     form.set(voiceMs === null ? 'photo' : 'voice', file);
     if (voiceMs !== null) form.set('durationMs', String(voiceMs));
     for (const [name, value] of Object.entries(payload)) {
-        if (value) form.set(name, String(value));
+        // A list is one field per item, as the route reads it.
+        if (Array.isArray(value)) value.forEach((item) => form.append(name, String(item)));
+        else if (value) form.set(name, String(value));
     }
     const res = await fetch(path, { method: 'POST', headers: { 'Idempotency-Key': key }, body: form });
     if (!res.ok) {
@@ -235,6 +245,11 @@ export function PostingNotice({
     return (
         <div className="shrink-0 space-y-tight pt-default text-sm text-content-muted">
             <p>{t(state === 'join' ? 'joinToPost' : state === 'banned' ? 'bannedHere' : 'closedHere')}</p>
+            {state === 'banned' ? (
+                <Link href="/dsa-contact" className="underline hover:text-content-emphasis">
+                    {t('bannedAppeal')}
+                </Link>
+            ) : null}
             {state === 'join' ? (
                 <Button variant="primary" loading={joining} onClick={() => void join()}>
                     {t('join')}

@@ -8,8 +8,6 @@
 
 import {
     computeKpiTrend,
-    formatTrendAbsolute,
-    formatTrendPercent,
     trendDirectionIcon,
 } from '@/lib/kpi-trend';
 
@@ -177,37 +175,6 @@ describe('Epic 41 — computeKpiTrend', () => {
     it('omitted polarity defaults to up-good', () => {
         const r = computeKpiTrend({ current: 80, previous: 60 });
         expect(r.kind === 'computed' && r.semantic).toBe('good');
-    });
-});
-
-describe('Epic 41 — formatTrendPercent', () => {
-    it('formats a positive delta with leading + and one decimal', () => {
-        expect(formatTrendPercent(33.333)).toBe('+33.3%');
-    });
-
-    it('formats a negative delta with the proper minus glyph', () => {
-        // Uses the typographic minus (U+2212), not the ASCII hyphen.
-        expect(formatTrendPercent(-12.5)).toBe('−12.5%');
-    });
-
-    it('formats zero without a sign', () => {
-        expect(formatTrendPercent(0)).toBe('0.0%');
-    });
-});
-
-describe('Epic 41 — formatTrendAbsolute', () => {
-    it('uses pp suffix for percent-format metrics', () => {
-        expect(formatTrendAbsolute(2.4, 'percent')).toBe('+2.4pp');
-        expect(formatTrendAbsolute(-3.1, 'percent')).toBe('−3.1pp');
-    });
-
-    it('locale-formats integers for number-format metrics', () => {
-        expect(formatTrendAbsolute(1234, 'number')).toBe('+1,234');
-    });
-
-    it('compacts large numbers for compact-format metrics', () => {
-        expect(formatTrendAbsolute(2_500, 'compact')).toBe('+2.5K');
-        expect(formatTrendAbsolute(-1_500_000, 'compact')).toBe('−1.5M');
     });
 });
 

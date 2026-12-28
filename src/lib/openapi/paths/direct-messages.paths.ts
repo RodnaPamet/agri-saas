@@ -90,7 +90,7 @@ const MessageIdParam = z.object({
 const OpenedSchema = z.object({
     conversationId: z.string(),
     state: z.enum(['REQUEST', 'ACCEPTED', 'DECLINED']).openapi({
-        description: 'A conversation with a stranger starts as REQUEST, which admits exactly ONE message until the other person accepts. An existing conversation is returned with whatever state it already had, so a client must read this rather than assume REQUEST.',
+        description: 'A conversation with a stranger starts as REQUEST, which admits exactly ONE message until the other person accepts. It starts as ACCEPTED when `tenantSlug` names a VERIFIED farm the caller is an active member of: then there is nothing to accept. An existing conversation is returned with whatever state it already had, so a client must read this rather than assume REQUEST.',
     }),
 });
 
@@ -186,7 +186,15 @@ const ConversationSchema = z.object({
         description: 'Whether an older page exists. Computed from a `limit + 1` probe row rather than a second COUNT.',
     }),
     lastReadAt: z.string().datetime({ offset: true }).nullable().openapi({
-        description: "The CALLER's own read cursor, never the counterparty's. The participant read policy admits only the caller's own row, so the other person's cursor is not available here — «Видяно» is P8.3's own problem and not solved by this field.",
+        description: "The CALLER's own read cursor, never the counterparty's. The participant read policy admits only the caller's own row, so the other person's cursor is not available here. «Видяно» is `readReceipt`.",
+    }),
+    readReceipt: z.object({
+        messageId: z.string().openapi({
+            description: 'The newest of the CALLER\'s own messages the other person has seen. It may be on an older page than this one; then show nothing.',
+        }),
+        readAt: z.string().datetime({ offset: true }).openapi({ description: 'When they saw it, by the server\'s clock.' }),
+    }).nullable().openapi({
+        description: 'Show «Видяно 14:32» under that ONE message; everything the caller sent before it has been seen too. NULL never says why: nothing seen yet, the message last seen was deleted, it was read before receipts existed or while they were off, either person has receipts off, a block either way, a request not accepted, or a conversation a member of a verified farm opened directly that the other person has not written in yet. Do not guess a reason. It is recorded when a message is seen for the first time, so it never tells when somebody was last online.',
     }),
     messages: z.array(MessageSchema).openapi({
         description: 'ONE PAGE, oldest-first within the page even though the page returned first is the NEWEST — a client renders upward from the bottom. Capped at 100 (#2820); the first version of this endpoint returned every message and decrypted every one of them.',
@@ -207,7 +215,10 @@ const InboxItemSchema = z.object({
         description: 'TRUE only when this is a DM request the caller has not answered. FALSE on a request the caller themselves opened — waiting for an answer is not owing one, and must not light the same badge. NULL on an exchange row, because the exchange has no request state and `false` there would read as "already answered".',
     }),
     title: z.string().nullable().openapi({
-        description: 'A row preview: the newest message for a DM, or commodity and region for an exchange thread. NULL when the newest message was deleted, so a client renders an absence rather than an empty string.',
+        description: 'A row preview: the newest message for a DM, or commodity and region for an exchange thread. NULL when the newest message was deleted or is a photo with no text; `newestDeleted` says which.',
+    }),
+    newestDeleted: z.boolean().openapi({
+        description: 'The newest message of a DM row was deleted. When `title` is null and this is false, the newest message is a photo with no text. Always false on an exchange row.',
     }),
     counterparty: CounterpartySchema.nullable().openapi({
         description:
@@ -257,7 +268,7 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         operationId: 'openDirectConversation',
         summary: 'Open a direct conversation with a farm',
         description:
-            'Resolves a farm HANDLE to the person who should receive the message — that farm\'s active owner — and returns the conversation, creating it if there is none. Idempotent: pressing it twice returns the same conversation, which is also what makes a REQUEST unrepeatable, since there is no second thread to open. Limited to 5 per hour per caller: the abusable act in a DM system is opening threads with people who never asked, and the default 60/min mutation tier does not bound that.',
+            'Resolves a farm HANDLE to the person who should receive the message — that farm\'s active owner — and returns the conversation, creating it if there is none. Idempotent: pressing it twice returns the same conversation, which is also what makes a REQUEST unrepeatable, since there is no second thread to open. A member of a verified farm who sends `tenantSlug` writes directly, and pressing it again on their own unanswered request turns it into a direct conversation. Limited to 5 per hour per caller: the abusable act in a DM system is opening threads with people who never asked, and the default 60/min mutation tier does not bound that.',
         tags: TAGS,
         body: OpenConversationSchema,
         extraResponses: codedErrorResponses({
@@ -331,7 +342,7 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         params: ConversationIdParam,
         body: RespondToConversationSchema,
         extraResponses: codedErrorResponses({
-            400: 'INVALID_JSON, INVALID_BODY, or DM_REQUEST_ALREADY_ANSWERED.',
+            400: 'INVALID_JSON, INVALID_BODY, or DM_REQUEST_ALREADY_ANSWERED. DECLINE is still accepted when the request became a direct conversation meanwhile and the caller has not written in it.',
             404: 'CONVERSATION_NOT_FOUND — no such conversation, not a participant, the caller is the one who opened it, or the caller is blocked by the person who did.',
         }),
         success: {
@@ -347,7 +358,7 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         operationId: 'markDirectConversationRead',
         summary: 'Move the caller\'s read cursor',
         description:
-            'Forward only. A cursor already at or past the given instant is left alone and the call still answers 204 — a client that double-taps has not done anything wrong.',
+            'Forward only. A cursor already at or past the given instant is left alone and the call still answers 204 — a client that double-taps has not done anything wrong.\n\nThis is also what records «Видяно» for the other person, so send the `createdAt` of the newest message actually ON THE SCREEN rather than the device\'s clock, only while the conversation is open in the foreground, again when a new message appears there, and once after accepting a request. Nothing is recorded while either person has receipts off.',
         tags: TAGS,
         params: ConversationIdParam,
         body: MarkConversationReadSchema,

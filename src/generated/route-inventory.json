@@ -151,6 +151,11 @@
       "documented": true
     },
     {
+      "path": "/api/account/read-receipts",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/sessions",
       "status": "live",
       "documented": true
@@ -266,6 +271,11 @@
       "documented": true
     },
     {
+      "path": "/api/admin/moderation/channel-bans",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/admin/moderation/metrics",
       "status": "live",
       "documented": true
@@ -277,6 +287,11 @@
     },
     {
       "path": "/api/admin/moderation/notices/{noticeId}/snapshot",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/admin/moderation/notices/{noticeId}/snapshot/media",
       "status": "live",
       "documented": true
     },
@@ -827,6 +842,11 @@
       "documented": true
     },
     {
+      "path": "/api/social/channel-posts/{postId}/helpful",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/social/channel-posts/{postId}/replies",
       "status": "live",
       "documented": true
@@ -858,6 +878,11 @@
     },
     {
       "path": "/api/social/channels/{channelId}/media",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/social/channels/{channelId}/mentionable",
       "status": "live",
       "documented": true
     },
@@ -1213,6 +1238,21 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/admin/moderation/channel-bans",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/moderation/channels",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/moderation/channels/{channelId}",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/admin/moderation/metrics",
       "status": "live",
       "documented": true
@@ -1224,6 +1264,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/admin/moderation/notices/{noticeId}/snapshot",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/moderation/notices/{noticeId}/snapshot/media",
       "status": "live",
       "documented": true
     },
@@ -2025,6 +2070,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/exchange/lowest-prices",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/exchange/messages/{messageId}",
       "status": "live",
       "documented": true
@@ -2815,33 +2865,39 @@
     },
     {
       "path": "/api/t/{tenantSlug}/onboarding/finish",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-28 (#3924), owner decision: the old setup page `/t/{farm}/onboarding` is removed, because the `/start` wizard replaced it. Marked the setup finished. The page was the only caller: nothing else in this repository requests the path, and the iPhone app does not either. The `TenantOnboarding` row stays: it holds the farm's answer to the public profile prompt."
     },
     {
       "path": "/api/t/{tenantSlug}/onboarding/metrics",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-28 (#3924), owner decision: the old setup page `/t/{farm}/onboarding` is removed, because the `/start` wizard replaced it. How much of the setup was done; the page did not read it either. The page was the only caller: nothing else in this repository requests the path, and the iPhone app does not either. The `TenantOnboarding` row stays: it holds the farm's answer to the public profile prompt."
     },
     {
       "path": "/api/t/{tenantSlug}/onboarding/restart",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-28 (#3924), owner decision: the old setup page `/t/{farm}/onboarding` is removed, because the `/start` wizard replaced it. Emptied the setup and started it again. The page was the only caller: nothing else in this repository requests the path, and the iPhone app does not either. The `TenantOnboarding` row stays: it holds the farm's answer to the public profile prompt."
     },
     {
       "path": "/api/t/{tenantSlug}/onboarding/start",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-28 (#3924), owner decision: the old setup page `/t/{farm}/onboarding` is removed, because the `/start` wizard replaced it. Started the setup. The page was the only caller: nothing else in this repository requests the path, and the iPhone app does not either. The `TenantOnboarding` row stays: it holds the farm's answer to the public profile prompt."
     },
     {
       "path": "/api/t/{tenantSlug}/onboarding/state",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-28 (#3924), owner decision: the old setup page `/t/{farm}/onboarding` is removed, because the `/start` wizard replaced it. The setup's state, for the page to resume from. The page was the only caller: nothing else in this repository requests the path, and the iPhone app does not either. The `TenantOnboarding` row stays: it holds the farm's answer to the public profile prompt."
     },
     {
       "path": "/api/t/{tenantSlug}/onboarding/step",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-28 (#3924), owner decision: the old setup page `/t/{farm}/onboarding` is removed, because the `/start` wizard replaced it. Saved, completed or skipped one step. The page was the only caller: nothing else in this repository requests the path, and the iPhone app does not either. The `TenantOnboarding` row stays: it holds the farm's answer to the public profile prompt."
     },
     {
       "path": "/api/t/{tenantSlug}/ortho/blocks",

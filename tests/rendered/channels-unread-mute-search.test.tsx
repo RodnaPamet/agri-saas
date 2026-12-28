@@ -33,7 +33,7 @@ import { ChannelFeedClient } from '@/app/t/[tenantSlug]/(app)/channels/[channelI
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { mobileOnly } from './viewport';
 
-const DIR = '/api/social/channels';
+const DIR = '/api/social/channels?tenantSlug=acme';
 const FEED = '/api/social/channels/c1';
 const READ = '/api/social/channels/c1/read';
 const MUTE = '/api/social/channels/c1/mute';

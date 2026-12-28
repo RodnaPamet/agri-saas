@@ -1,5 +1,6 @@
 /**
- * Opening the saved copy of a reported item — both doors (#3758, part 1).
+ * Opening the saved copy of a reported item — its text and its photo or voice
+ * note, both doors (#3758).
  *
  * The keyed door is for scripts; the session door is what the «Сигнали»
  * console calls, and attributes the opening to a person.
@@ -51,6 +52,28 @@ const NoticeEvidence = z
                 + 'ACTIVE owners. What `suspendUserId` takes. Empty for every other kind, and '
                 + 'whenever the capture did not read the item.',
         }),
+        media: z
+            .object({
+                kind: z.enum(['photo', 'voice']),
+                mime: z.string(),
+                sizeBytes: z.number().int().nullable(),
+                durationMs: z.number().int().nullable().openapi({ description: 'A voice note\'s length; NULL for a photo.' }),
+                sha256: z.string().nullable().openapi({ description: 'Of the original, as recorded when it was uploaded.' }),
+                captureError: z.string().nullable().openapi({
+                    description:
+                        'NULL when the copy can be opened at `…/snapshot/media`. `MEDIA_COPY_FAILED`: the '
+                        + 'original was already gone, or storage refused. `MEDIA_COPY_PENDING`: still being '
+                        + 'copied, or cut short. `MEDIA_COPY_OVER_LIMIT`: 1 GiB of this author\'s media is '
+                        + 'already kept as copies.',
+                }),
+            })
+            .nullable()
+            .openapi({
+                description:
+                    'The photo or voice note the item carried when it was reported. NULL when it had '
+                    + 'none, and on notices from before media was copied. Only a channel post and a direct '
+                    + 'message can carry one. The storage key is never returned.',
+            }),
     })
     .openapi('NoticeEvidence', {
         description:
@@ -73,6 +96,28 @@ const ERRORS = codedErrorResponses({
     503: 'MODERATION_EVIDENCE_UNRECORDED — the opening could not be recorded, so the copy '
         + 'was not shown. Retry.',
 });
+
+const MEDIA_RECORDED =
+    '\n\n**One request is one recorded opening**, on the text\'s terms: `MODERATION_EVIDENCE_OPENED` with '
+    + '`part: "media"` is appended BEFORE any byte is returned, and 503 `MODERATION_EVIDENCE_UNRECORDED` is '
+    + 'the answer when it cannot be. So a `Range` header is ignored and the whole file is returned. '
+    + '`Cache-Control: no-store`, `X-Content-Type-Options: nosniff`.';
+
+const MEDIA_ERRORS = codedErrorResponses({
+    404: 'MODERATION_NOTICE_NOT_FOUND — no such notice (or, on the session door, not the platform-support '
+        + 'tenant). MODERATION_EVIDENCE_MEDIA_NOT_FOUND — the item had no photo or recording, or it could '
+        + 'not be copied; this opening is recorded too.',
+    503: 'MODERATION_EVIDENCE_UNRECORDED — the opening could not be recorded, so the file was not '
+        + 'returned. Retry.',
+});
+
+const MEDIA_SUCCESS = {
+    status: 200 as const,
+    description:
+        'The bytes, as the type recorded at upload: `image/jpeg`, `image/png`, `image/webp`, `audio/mp4` '
+        + 'or `audio/ogg`.',
+    schema: z.string().openapi({ format: 'binary' }),
+};
 
 export function registerModerationEvidencePaths(registry: OpenAPIRegistry): void {
     op(registry, {
@@ -108,5 +153,31 @@ export function registerModerationEvidencePaths(registry: OpenAPIRegistry): void
                 + 'copy was not shown. Retry.',
         }),
         success: { status: 200, description: 'The notice\'s evidence.', schema: NoticeEvidence },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/admin/moderation/notices/{noticeId}/snapshot/media',
+        operationId: 'openModerationNoticeEvidenceMedia',
+        summary: 'Moderation — open the saved photo or voice note of a reported item',
+        description: 'Platform-admin key. A copy made when the notice was filed, so it is still here after '
+            + 'the author deleted the original or their account was erased.' + MEDIA_RECORDED,
+        tags: ['Moderation'],
+        params: NoticeParams,
+        extraResponses: MEDIA_ERRORS,
+        success: MEDIA_SUCCESS,
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/admin/moderation/notices/{noticeId}/snapshot/media',
+        operationId: 'openModerationNoticeEvidenceMediaFromConsole',
+        summary: 'Open the saved photo or voice note of a reported item',
+        description: 'The «Сигнали» console\'s door: `admin.manage` on the platform-support tenant only, and '
+            + 'the opening is attributed to the signed-in person.' + MEDIA_RECORDED,
+        tags: ['Admin'],
+        params: TenantNoticeParams,
+        extraResponses: MEDIA_ERRORS,
+        success: MEDIA_SUCCESS,
     });
 }

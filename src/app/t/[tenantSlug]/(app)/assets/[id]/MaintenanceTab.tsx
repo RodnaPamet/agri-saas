@@ -33,6 +33,7 @@ import { Heading } from '@/components/ui/typography';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/hooks';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { startDay, startText, type FormStartValues } from '@/lib/assistant/form-start';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
@@ -81,6 +82,7 @@ export function MaintenanceTab({
     onStartDone,
 }: Props) {
     const { formatDate } = useDateFormat();
+    const { formatDecimal } = useNumberFormat();
     const t = useTranslations('assets');
     const tc = useTranslations('common');
     const apiUrl = useTenantApiUrl();
@@ -132,12 +134,12 @@ export function MaintenanceTab({
                 {
                     id: 'meterAtService',
                     header: t('maintMeter'),
-                    cell: ({ row }) => row.original.meterAtService ?? '—',
+                    cell: ({ row }) => formatDecimal(row.original.meterAtService, 1),
                 },
                 {
                     id: 'cost',
                     header: t('maintCost'),
-                    cell: ({ row }) => row.original.cost ?? '—',
+                    cell: ({ row }) => formatDecimal(row.original.cost),
                 },
                 {
                     id: 'nextDueAt',
@@ -157,7 +159,7 @@ export function MaintenanceTab({
                         ) : null,
                 },
             ]),
-        [t, canWrite, formatDate],
+        [t, canWrite, formatDate, formatDecimal],
     );
 
     const handleClose = async () => {

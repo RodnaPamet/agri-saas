@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { ShareableStatCard, type ShareStat } from '@/components/ui/shareable-stat-card';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 
 /**
  * Shareable "spray job complete" card (feat/delight-shareables) — shown when
@@ -19,9 +20,10 @@ export function SprayJobCompletionCard({
     productName?: string | null;
 }) {
     const t = useTranslations('agStatus');
+    const { formatDecimal } = useNumberFormat();
     const stats: ShareStat[] = [
         { label: t('spray.parcelsDone'), value: String(parcelsDone) },
-        { label: t('spray.areaCovered'), value: `${Math.round(areaCoveredHa * 10) / 10} ha` },
+        { label: t('spray.areaCovered'), value: `${formatDecimal(areaCoveredHa, 1)} ha` },
     ];
     if (productName) stats.push({ label: t('spray.product'), value: productName });
 

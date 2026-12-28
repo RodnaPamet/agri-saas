@@ -25,7 +25,7 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Heading, TextLink } from '@/components/ui/typography';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
-import { rentTotalSuffix } from '@/lib/agro/rent-units';
+import { useRentFormat } from '@/lib/agro/use-rent-format';
 
 export interface LeasePaymentRow {
     id: string;
@@ -54,6 +54,7 @@ export function LeasePaymentsPanel({
 }) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('ag.leasePayments');
+    const { num, totalUnit } = useRentFormat();
     const triggerUndoToast = useToastWithUndo();
     const writeKey = useWriteKey();
     const buildUrl = useTenantApiUrl();
@@ -172,7 +173,7 @@ export function LeasePaymentsPanel({
         });
     };
 
-    const suffix = rentTotalSuffix(rentUnit);
+    const suffix = totalUnit(rentUnit);
 
     return (
         <div className="space-y-default rounded-lg border border-border-subtle p-3" id="lease-payments-panel">
@@ -187,7 +188,7 @@ export function LeasePaymentsPanel({
                     {rows.map((p) => (
                         <li key={p.id} className="flex items-center justify-between gap-default text-sm">
                             <span className="min-w-0 truncate">
-                                {p.seasonYear} · {Number(p.amountPaid)} {rentTotalSuffix(p.unit) || suffix} · {formatDate(p.paidAt)}
+                                {p.seasonYear} · {num(p.amountPaid)} {totalUnit(p.unit) || suffix} · {formatDate(p.paidAt)}
                             </span>
                             {canWrite ? (
                                 <button

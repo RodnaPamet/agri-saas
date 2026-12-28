@@ -2,6 +2,7 @@
 
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { useOrgRoleLabel } from '@/lib/i18n/use-role-label';
 import {
     LayoutDashboard,
     Building2,
@@ -165,6 +166,7 @@ export function OrgSidebarContent({ user, onLogout, onNavClick, onToggleCollapse
     const sections = useOrgNavSections();
     const collapsed = useSidebarCollapsed();
     const t = useTranslations('orgSidebar');
+    const orgRoleLabel = useOrgRoleLabel();
 
     return (
         <div className="flex flex-col h-full">
@@ -255,7 +257,7 @@ export function OrgSidebarContent({ user, onLogout, onNavClick, onToggleCollapse
                         {/* GAP-CI-77: see SidebarNav for the same fix
                             rationale — brand orange on cream is below AA for
                             small text. */}
-                        <p className="text-xs text-content-muted">{org.role}</p>
+                        <p className="text-xs text-content-muted">{orgRoleLabel(org.role)}</p>
                     </div>
                 )}
                 {collapsed ? (

@@ -26,12 +26,11 @@
  * given prominence and its oldest age beside it — an age is what separates "the
  * dispatcher is mid-cycle" from "this has been stuck for a week".
  *
- * ## What this does NOT claim
+ * ## Two lists, because there are two ways nobody gets told
  *
- * The list below is statements that EXIST and have not been sent. It is not
- * "decisions that produced no statement" — nothing answers that question, and a
- * heading implying otherwise would read as coverage of a gap that is still
- * open.
+ * A statement can exist and not have been sent, or never have been written at
+ * all (`UnexplainedDecisions`, #3863). The first is a stuck dispatch; the
+ * second needs a person to write one, so its rows fill in the form below.
  */
 import { useTranslations } from 'next-intl';
 import * as React from 'react';
@@ -52,6 +51,12 @@ import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 
 import { refusalReason } from './refusal-reason';
+import {
+    UNEXPLAINED_ANCHOR,
+    UNEXPLAINED_PATH,
+    UnexplainedDecisions,
+    type UnexplainedDecisionWire,
+} from './UnexplainedDecisions';
 
 interface Clock {
     n: number;
@@ -92,6 +97,8 @@ export function HandlingStatsClient() {
     const stats = useTenantSWR<StatsWire>('/admin/moderation/metrics');
     const queue = useTenantSWR<{ statements: StatementWire[] }>('/admin/moderation/statements');
 
+    const unexplained = useTenantSWR<{ decisions: UnexplainedDecisionWire[] }>(UNEXPLAINED_PATH);
+
     const [actionId, setActionId] = React.useState('');
     const [recipient, setRecipient] = React.useState('');
     const [body, setBody] = React.useState('');
@@ -99,6 +106,24 @@ export function HandlingStatsClient() {
     const [sent, setSent] = React.useState<'ok' | 'failed' | null>(null);
     /** The server's sentence for a refused statement (an action or recipient that names nothing). */
     const [refusal, setRefusal] = React.useState<string | null>(null);
+
+    /** The decision whose id the form was filled with, until it is queued. */
+    const [prepared, setPrepared] = React.useState<'account' | 'content' | null>(null);
+    const recipientInput = React.useRef<HTMLInputElement>(null);
+    const bodyInput = React.useRef<HTMLTextAreaElement>(null);
+
+    /** Hand a decision with no statement to the form, and go to what is left to fill. */
+    function prepare(decision: UnexplainedDecisionWire) {
+        // The one subject that IS the person. For content, whose account it
+        // affects is the moderator's to name.
+        const account = decision.subjectKind === 'ACCOUNT';
+        setActionId(decision.id);
+        setRecipient(account ? decision.subjectId : '');
+        setPrepared(account ? 'account' : 'content');
+        setSent(null);
+        setRefusal(null);
+        (account ? bodyInput : recipientInput).current?.focus();
+    }
 
     async function queueOne() {
         setBusy(true);
@@ -114,7 +139,9 @@ export function HandlingStatsClient() {
             setActionId('');
             setRecipient('');
             setBody('');
+            setPrepared(null);
             await queue.mutate();
+            await unexplained.mutate();
             await stats.mutate();
         } catch (err) {
             setRefusal(refusalReason(err));
@@ -155,6 +182,7 @@ export function HandlingStatsClient() {
 
     const s = stats.data;
     const rows = queue.data?.statements ?? [];
+    const unexplainedCount = unexplained.data?.decisions.length ?? 0;
 
     return (
         <div className="space-y-section">
@@ -164,6 +192,16 @@ export function HandlingStatsClient() {
                     <p className="text-content-muted">
                         {t('stats.window', { days: s.windowDays })}
                     </p>
+                ) : null}
+
+                {/* Outside the figures: this has to show even if they fail to load. */}
+                {unexplainedCount > 0 ? (
+                    <InlineNotice variant="warning">
+                        {t('unexplained.notice', { count: unexplainedCount })}{' '}
+                        <a href={`#${UNEXPLAINED_ANCHOR}`} className="underline underline-offset-2">
+                            {t('unexplained.noticeLink')}
+                        </a>
+                    </InlineNotice>
                 ) : null}
 
                 {stats.isLoading ? <Skeleton className="h-24" /> : null}
@@ -201,12 +239,15 @@ export function HandlingStatsClient() {
                 ) : null}
             </div>
 
+            <UnexplainedDecisions
+                decisions={unexplained.data?.decisions}
+                isLoading={unexplained.isLoading}
+                failed={Boolean(unexplained.error)}
+                onPrepare={prepare}
+            />
+
             <div className="rounded-lg border border-border-subtle p-default space-y-default">
-                {/*
-                  * The heading and this sentence both say EXIST-AND-UNSENT
-                  * rather than "unexplained", because nothing answers which
-                  * decisions produced no statement at all.
-                  */}
+                {/* EXIST-AND-UNSENT. The never-written ones are the list above. */}
                 <Explained
                     title={<Heading level={2}>{t('statements.title')}</Heading>}
                     name={t('statements.title')}
@@ -239,6 +280,11 @@ export function HandlingStatsClient() {
                 >
                     {t('statements.queueIntro')}
                 </Explained>
+                {prepared ? (
+                    <InlineNotice variant="info">
+                        {t(prepared === 'account' ? 'unexplained.preparedAccount' : 'unexplained.preparedContent')}
+                    </InlineNotice>
+                ) : null}
                 <FormField label={t('statements.actionIdLabel')} required>
                     <Input value={actionId} onChange={(e) => setActionId(e.target.value)} />
                 </FormField>
@@ -247,10 +293,10 @@ export function HandlingStatsClient() {
                     hint={t('statements.recipientHint')}
                     required
                 >
-                    <Input value={recipient} onChange={(e) => setRecipient(e.target.value)} />
+                    <Input ref={recipientInput} value={recipient} onChange={(e) => setRecipient(e.target.value)} />
                 </FormField>
                 <FormField label={t('statements.bodyLabel')} hint={t('statements.bodyHint')} required>
-                    <Textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4} />
+                    <Textarea ref={bodyInput} value={body} onChange={(e) => setBody(e.target.value)} rows={4} />
                 </FormField>
                 {sent === 'ok' ? (
                     <InlineNotice variant="success">{t('statements.queued')}</InlineNotice>

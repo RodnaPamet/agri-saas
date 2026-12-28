@@ -20,6 +20,9 @@ jest.mock('@/lib/prisma', () => {
             updateMany: (args: never) => updateMany(args),
             update: jest.fn(async (args: { data: Partial<Row> }) => (row = { ...row, ...args.data } as Row)),
         },
+        aiConsentEvent: { createMany: jest.fn(async () => ({ count: 0 })) },
+        $queryRaw: jest.fn(async () => []),
+        $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>): Promise<unknown> => fn(client)),
     };
     return { __esModule: true, prisma: client, default: client };
 });
@@ -71,7 +74,7 @@ it('stops at once when the person withdraws', async () => {
 
 it('stops when the person withdraws from AI altogether, and does not come back with it', async () => {
     await agree();
-    await withdrawAiConsent('u1');
+    await withdrawAiConsent('u1', 'web');
     row = { ...row, aiConsentAt: new Date(), aiConsentVersion: AI_CONSENT_VERSION };
     expect(await gate()).toBe('VOICE_CONSENT_REQUIRED');
 });

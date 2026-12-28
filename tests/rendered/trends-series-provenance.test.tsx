@@ -107,6 +107,9 @@ describe('SeriesProvenance — disclosure', () => {
         ['EXW', 'farm-gate price'],
         ['FOB', 'port price, loaded on ship'],
         ['National Average', 'average price'],
+        // What the EU feed really sends.
+        ['National Average - Not Specified', 'average price'],
+        ['Departure from farm or from production area - on truck or other transport means', 'farm-gate price'],
     ])('says the stage %s in words', (stage, words) => {
         renderProvenance({ source: SOURCE_EC, stage });
         expect(screen.getByText(words)).toBeInTheDocument();

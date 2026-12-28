@@ -29,6 +29,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { apiPost } from '@/lib/api-client';
+import { commodityLabel } from '@/lib/market/commodity-label';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import type { ExchangePublicListing } from '@/lib/exchange/public-listing';
 
@@ -41,6 +42,7 @@ interface InquiryModalProps {
 
 export function InquiryModal({ open, setOpen, listing, onSent }: InquiryModalProps) {
     const t = useTranslations('exchange.inquiry');
+    const tCommodity = useTranslations('trends.commodities');
     const buildUrl = useTenantApiUrl();
     const [message, setMessage] = useState('');
     const [quantity, setQuantity] = useState('');
@@ -74,7 +76,7 @@ export function InquiryModal({ open, setOpen, listing, onSent }: InquiryModalPro
         }
     }
 
-    const title = listing ? t('titleWithCommodity', { commodity: listing.commodity }) : t('title');
+    const title = listing ? t('titleWithCommodity', { commodity: commodityLabel(tCommodity, listing.commodity) }) : t('title');
 
     return (
         <Modal

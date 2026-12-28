@@ -5,7 +5,7 @@
  * twelve and a half. The separators are written as code points: Bulgarian
  * groups with U+00A0, which a diff shows as an ordinary space.
  */
-import { formatExactCurrency } from '@/lib/format-currency';
+import { formatCompactCurrency, formatExactCurrency } from '@/lib/format-currency';
 import { formatDecimal, formatFixed, withCurrencySymbol } from '@/lib/number-format';
 
 const bg = (s: string) => s.replace(/ /g, '\u00A0');
@@ -43,4 +43,13 @@ it('puts the currency symbol where each language puts it', () => {
     // The org portfolio passes an unknown currency as "BGN " for the English
     // prefix; the space must not trail in Bulgarian.
     expect(withCurrencySymbol('5', 'BGN ', 'bg')).toBe(bg('5 BGN'));
+});
+
+it.each<[number, string, string]>([
+    [1_234_567, '€1.2M', '1,2 млн. €'],
+    [430_000, '€430K', '430 хил. €'],
+    [900.4, '€900', '900 €'],
+])('compact money: %p → %p in English, %p in Bulgarian', (value, en, bulgarian) => {
+    expect(formatCompactCurrency(value, '€', 'en')).toBe(en);
+    expect(formatCompactCurrency(value, '€', 'bg').replace(/\u00A0/g, ' ')).toBe(bulgarian);
 });

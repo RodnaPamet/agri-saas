@@ -5,6 +5,7 @@
  * currency is recorded, which is why `MONEY_RENT_UNIT_CURRENCY` exists and why
  * rent could not be totalled with costs until it did.
  */
+import { readCatalogue } from '../helpers/catalogue';
 import {
     CANONICAL_RENT_UNITS,
     canonicalRentUnit,
@@ -39,6 +40,17 @@ describe('the euro rent unit', () => {
         // turn those into unrecognised units and REFUSE them — the opposite of
         // converting them.
         expect(CANONICAL_RENT_UNITS).toContain(RENT_UNIT_LEVA);
+    });
+});
+
+describe('a unit typed the way a screen prints it', () => {
+    it.each(['bg', 'en'] as const)('folds back to the stored form in %s', (locale) => {
+        // #3879 prints "€/dca" to an English reader, who types it into the
+        // free-text field; unrecognised, that lease leaves every total.
+        const printed = (readCatalogue(locale) as unknown as { ag: { rentUnits: { perDca: Record<string, string> } } }).ag.rentUnits.perDca;
+        expect(canonicalRentUnit(printed.eur)).toBe(RENT_UNIT_EUR);
+        expect(canonicalRentUnit(printed.leva)).toBe(RENT_UNIT_LEVA);
+        expect(canonicalRentUnit(printed.kg)).toBe(RENT_UNIT_KG);
     });
 });
 

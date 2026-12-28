@@ -49,7 +49,7 @@
  * insurance against order-dependence. Specs that genuinely want one
  * tenant for a whole serial scenario can still call
  * `createIsolatedTenant` once in a `beforeAll` (see `responsive` /
- * `onboarding` / `theme-toggle`); the fixture is the per-test
+ * `theme-toggle`); the fixture is the per-test
  * default, not the only option.
  */
 /*

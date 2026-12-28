@@ -15,6 +15,7 @@
 
 import AgDashboardStrip from './AgDashboardStrip';
 import HomeBlocks from './HomeBlocks';
+import ListingPricesStrip from './ListingPricesStrip';
 import TasksTrendCard from './TasksTrendCard';
 import { MarketTrendsWidget } from '@/components/trends/MarketTrendsWidget';
 
@@ -26,6 +27,11 @@ export default function DashboardClient() {
                 gated and reporting its own state. Prices and today's work
                 are the cards below, never a second copy here. */}
             <HomeBlocks />
+
+            {/* ─── What crops are offered for on the exchange ───
+                Asking prices, not the market price below. Absent when no crop
+                is on offer. */}
+            <ListingPricesStrip />
 
             {/* ─── Market trends (always shown) ───
                 Headline lead-commodity price + sparkline, tapping through to

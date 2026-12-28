@@ -20,7 +20,7 @@ jest.mock('@/lib/api-client', () => ({
     ...jest.requireActual('@/lib/api-client'),
     apiGet: async (url: string) => {
         if (url.includes('/profile')) return { displayName: 'Иван', published: true };
-        if (url.endsWith('/api/social/channels')) {
+        if (url.split('?')[0].endsWith('/api/social/channels')) {
             return { channels: [{ id: 'c1', key: 'crop:wheat', nameBg: 'Пшеница', nameEn: 'Wheat', kind: 'CROP', memberCount: 3, slowModeSeconds: 0, joined, banned: false }] };
         }
         return { posts: [], hasMore: false };

@@ -12,6 +12,7 @@
  * convention is documented in `src/lib/openapi/registry.ts`. Add
  * `.openapi(...)` to every NEW request schema when you add it.
  */
+import { SLOW_MODE_STEPS } from '@/lib/channels/slow-mode';
 import { z } from '@/lib/openapi/zod';
 import { httpsUrl } from '@/lib/schemas/url';
 import { normaliseTechnique } from '@/lib/agro/application-techniques';
@@ -471,14 +472,6 @@ export const BulkDeleteEvidenceSchema = z.object({
 
 // ─── Findings ───
 
-
-// ─── Audits ───
-
-const ChecklistUpdateSchema = z.object({
-    id: z.string().min(1),
-    result: z.string().optional().nullable(),
-    notes: z.string().optional().nullable(),
-}).strip();
 
 
 // ─── Tasks (Unified Work Items) ───
@@ -2115,7 +2108,8 @@ export const OpenConversationSchema = z.object({
      * absent value records nothing rather than guessing. Checked server-side
      * against an ACTIVE membership, refused otherwise with
      * `NOT_A_MEMBER_OF_THAT_FARM`. Recorded ONCE per conversation: a later
-     * value never replaces it.
+     * value never replaces it. When that farm is VERIFIED the conversation
+     * needs no acceptance (OD13); without this field it always does.
      */
     tenantSlug: z.string().min(1).max(100).optional(),
 }).strip().openapi('OpenConversation', {
@@ -2197,8 +2191,9 @@ export const MarkConversationReadSchema = z.object({
     readAt: z.string().datetime({ offset: true }),
 }).strip().openapi('MarkConversationRead', {
     description:
-        'Move the caller\'s read cursor to this instant. Forward only — a '
-        + 'cursor already at or past it is left alone.',
+        'Move the caller\'s read cursor to this instant: the `createdAt` of the '
+        + 'newest message on the screen. Forward only — a cursor already at or '
+        + 'past it is left alone.',
 });
 
 export const MessageReactionSchema = z.object({
@@ -2452,6 +2447,7 @@ export const SetChannelQuestionResolvedSchema = z.object({
 export const MODERATION_ACTION_KINDS = [
     'NONE',
     'CONTENT_REMOVED',
+    'CHANNEL_BANNED',
     'ACCOUNT_SUSPENDED',
     'ACCOUNT_TERMINATED',
 ] as const;
@@ -2541,7 +2537,10 @@ export const ActOnNoticeSchema = z.object({
             + '`SUSPEND_TARGET_REQUIRED` otherwise. It is supplied rather than '
             + 'derived for the same reason `recipientUserId` is on a statement: a '
             + 'notice names CONTENT, a reported listing belongs to a farm, and '
-            + 'which member to lock out is a judgement rather than a lookup.',
+            + 'which member to lock out is a judgement rather than a lookup.'
+            + '\n\n`CHANNEL_BANNED` (#3785) is accepted only on a `CHANNEL_POST` notice '
+            + 'and takes no account: it bans the post\u2019s author from the post\u2019s '
+            + 'channel, and leaves the post itself up.',
     });
 
 /**
@@ -2562,6 +2561,34 @@ export const SuspendAccountSchema = z.object({
 export const LiftSuspensionSchema = z.object({
     userId: z.string().min(1).max(200),
 }).strip();
+
+/**
+ * Ban the author of a reported channel post from that channel, on a notice
+ * already acted on (#3785). No user id and no channel id: both come from the
+ * post the notice names.
+ */
+export const BanFromChannelSchema = z.object({
+    reportId: z.string().min(1).max(200),
+    rationale: z.string().trim().min(1).max(MODERATION_RATIONALE_MAX),
+}).strip().openapi('BanFromChannel', {
+    description: 'The notice whose post\u2019s author to ban, and why. Both required.',
+});
+
+/** Lift a channel ban, addressed by the action that recorded it (#3785). */
+export const LiftChannelBanSchema = z.object({
+    actionId: z.string().min(1).max(200),
+    rationale: z.string().trim().min(1).max(MODERATION_RATIONALE_MAX),
+}).strip().openapi('LiftChannelBan', {
+    description:
+        'The `CHANNEL_BANNED` action to reverse, and why. The reason is required: the '
+        + 'person is told the ban was lifted, and this is the text of that statement.',
+});
+
+/** Slow a channel down, close it or reopen it (#3858): one of the two, or both. */
+export const ChannelSettingsSchema = z.object({
+    slowModeSeconds: z.literal([...SLOW_MODE_STEPS]).optional(),
+    archived: z.boolean().optional(),
+}).strip().refine((v) => v.slowModeSeconds !== undefined || v.archived !== undefined);
 
 export const QueueStatementSchema = z.object({
     actionId: z.string().min(1).max(200),

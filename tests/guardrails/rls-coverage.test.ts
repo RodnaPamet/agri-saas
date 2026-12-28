@@ -390,6 +390,9 @@ const PLATFORM_ONLY_RLS_MODELS: ReadonlyMap<string, readonly string[]> = new Map
     // recipient arm would be row-level, exposing `actionId` and through it the
     // moderation rationale.
     ['StatementOfReasons', ['superuser_bypass']],
+    // #3794. Bypass-only: the consent routes write it and the person's own
+    // export reads it, both on the privileged path.
+    ['AiConsentEvent', ['superuser_bypass']],
     // Also bypass-only, and the one where the EQUALITY check earns its keep:
     // this table is WRITTEN while serving a reporter's request (P5.2), so the
     // temptation to give `app_user` an insert arm is real. The capture runs on
@@ -421,6 +424,13 @@ const PLATFORM_ONLY_RLS_MODELS: ReadonlyMap<string, readonly string[]> = new Map
     // The diary kept from an erased farm. Written by the erasure job, read by an
     // operator command; the farm's members are gone, so no arm serves anybody.
     ['FarmDiaryArchive', ['superuser_bypass']],
+    // #3762 — deletions noted for the record kept outside the database. Written
+    // and read by a job; a session that could write it could make a restore
+    // delete somebody.
+    ['DeletionLedgerEntry', ['superuser_bypass']],
+    // OD21 — company names from the public register. Read on the privileged path
+    // (the public number check, a claim), written by an operator command.
+    ['RegisteredCompany', ['superuser_bypass']],
     // #3703 — DSA Art 24(3): one count per closed month. Written by a JOB,
     // read by the platform console on the privileged path; it names nobody,
     // so no `app_user` arm has anything to serve.

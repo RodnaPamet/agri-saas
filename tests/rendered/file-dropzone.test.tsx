@@ -116,7 +116,7 @@ describe('<FileDropzone>', () => {
         dropFiles(zone, [big]);
 
         const hint = screen.getByTestId('file-dropzone-hint');
-        expect(hint.textContent).toMatch(/exceeds 1 MB limit/i);
+        expect(hint.textContent).toMatch(/^big\.pdf: File size too big \(max 1 MB\)$/);
         expect(screen.queryByTestId('file-dropzone-list')).toBeNull();
     });
 
@@ -131,7 +131,7 @@ describe('<FileDropzone>', () => {
         const wrong = makeFile('thing.exe', 32, 'application/x-msdownload');
         dropFiles(zone, [wrong]);
         const hint = screen.getByTestId('file-dropzone-hint');
-        expect(hint.textContent).toMatch(/file type not accepted/i);
+        expect(hint.textContent).toMatch(/file type not supported/i);
     });
 
     it('reports per-file progress via the onProgress callback', async () => {

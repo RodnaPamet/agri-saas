@@ -29,6 +29,10 @@ const EXCLUDED_FILES = new Set([
     // strictly typographic — Mac users expect the glyph next to
     // "Alt/Option" affordances, not the word "Alt".
     'shortcut-help-overlay.tsx',
+    // The six reactions a person may put on a message (#3859). They are what
+    // is SENT, like the words of a message; no icon stands in for them. The
+    // control that opens the picker is a nucleo icon in `message-bubble.tsx`.
+    'reaction-picker.tsx',
 ]);
 
 /**

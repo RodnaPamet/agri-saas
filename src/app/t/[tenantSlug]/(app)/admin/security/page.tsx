@@ -27,23 +27,8 @@ interface SecuritySettings {
     sessionMaxAgeMinutes: number | null;
 }
 
-const POLICY_OPTIONS: { value: MfaPolicy; label: string; description: string }[] = [
-    {
-        value: 'DISABLED',
-        label: 'Disabled',
-        description: 'MFA is not available. Users cannot enroll in multi-factor authentication.',
-    },
-    {
-        value: 'OPTIONAL',
-        label: 'Optional',
-        description: 'Users can choose to enable MFA. Enrolled users will be challenged at login.',
-    },
-    {
-        value: 'REQUIRED',
-        label: 'Required',
-        description: 'All users must enroll in MFA. Users without MFA will be redirected to enrollment on login.',
-    },
-];
+/** The label and the explanation are `admin.security.policy.<value>`. */
+const POLICIES: readonly MfaPolicy[] = ['DISABLED', 'OPTIONAL', 'REQUIRED'];
 
 export default function AdminSecurityPage() {
     const t = useTranslations('admin.security');
@@ -249,11 +234,11 @@ export default function AdminSecurityPage() {
                 </div>
 
                 <div className="space-y-compact">
-                    {POLICY_OPTIONS.map((option) => (
+                    {POLICIES.map((policy) => (
                         <label
-                            key={option.value}
+                            key={policy}
                             className={`flex items-start gap-compact p-4 rounded-lg border cursor-pointer transition-all ${
-                                settings.mfaPolicy === option.value
+                                settings.mfaPolicy === policy
                                     ? 'border-[var(--brand-default)]/60 bg-[var(--brand-subtle)]'
                                     : 'border-border-default hover:border-border-emphasis'
                             }`}
@@ -261,21 +246,21 @@ export default function AdminSecurityPage() {
                             <input
                                 type="radio"
                                 name="mfaPolicy"
-                                value={option.value}
-                                checked={settings.mfaPolicy === option.value}
-                                onChange={() => setSettings(s => ({ ...s, mfaPolicy: option.value }))}
+                                value={policy}
+                                checked={settings.mfaPolicy === policy}
+                                onChange={() => setSettings(s => ({ ...s, mfaPolicy: policy }))}
                                 className="mt-1 accent-[var(--brand-default)]"
                             />
                             <div>
                                 <span className={`text-sm font-medium ${
-                                    settings.mfaPolicy === option.value ? 'text-[var(--brand-muted)]' : 'text-content-emphasis'
+                                    settings.mfaPolicy === policy ? 'text-[var(--brand-muted)]' : 'text-content-emphasis'
                                 }`}>
-                                    {t(`policy.${option.value}.label`)}
-                                    {option.value === 'REQUIRED' && (
+                                    {t(`policy.${policy}.label`)}
+                                    {policy === 'REQUIRED' && (
                                         <StatusBadge variant="warning" className="ml-2">{t('strict')}</StatusBadge>
                                     )}
                                 </span>
-                                <p className="text-xs text-content-muted mt-1">{t(`policy.${option.value}.description`)}</p>
+                                <p className="text-xs text-content-muted mt-1">{t(`policy.${policy}.description`)}</p>
                             </div>
                         </label>
                     ))}

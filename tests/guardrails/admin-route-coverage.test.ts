@@ -115,6 +115,7 @@ const ADMIN_ONLY_ROUTES = [
     // is what supplies the isolation this list does not.
     'admin/moderation/notices/route.ts',
     'admin/moderation/restore/route.ts',
+    'admin/moderation/channel-bans/route.ts',
     'admin/moderation/suspensions/route.ts',
     'admin/moderation/statements/route.ts',
     'admin/moderation/metrics/route.ts',
@@ -127,6 +128,12 @@ const ADMIN_ONLY_ROUTES = [
     // #3758 — open ONE notice's saved copy. Same tenantless argument, and the
     // strongest of the set: the copy is often a private message.
     'admin/moderation/notices/[noticeId]/snapshot/route.ts',
+    // …and its photo or voice note, on the same terms.
+    'admin/moderation/notices/[noticeId]/snapshot/media/route.ts',
+    // #3858 — a channel's slow mode, closing and reopening. Tenantless again:
+    // one farm's ADMIN could otherwise close a channel for the whole country.
+    'admin/moderation/channels/route.ts',
+    'admin/moderation/channels/[channelId]/route.ts',
     'admin/companies/route.ts',
     'admin/companies/[id]/route.ts',
     // Platform-tenant gated: a price typed here renders in every tenant's

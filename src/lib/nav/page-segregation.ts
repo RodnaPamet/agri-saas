@@ -18,7 +18,7 @@ export type RouteClass = 'main' | 'subpage' | 'unknown';
 /**
  * Subpages that intentionally DO NOT render <BackAffordance>:
  *   - redirect shims (the .../new create paths) — no UI to attach to;
- *   - auth / onboarding flow pages — a back link would let the user
+ *   - auth flow pages — a back link would let the user
  *     bypass a required gating step;
  *   - print views — chrome-less by design.
  */
@@ -28,7 +28,7 @@ export const BACK_AFFORDANCE_EXEMPT_SUBPAGES: readonly string[] = [
     '/issues/[issueId]',    // legacy redirect → /farm-tasks/[taskId]
     '/issues/dashboard',    // legacy redirect
     '/issues/new',          // legacy redirect
-    '/onboarding',          // forced flow — back would skip a required step
+    '/onboarding',          // old address → /dashboard
     '/security/mfa',        // self-service security flow
 ] as const;
 
@@ -124,7 +124,7 @@ export const SUBPAGES: readonly string[] = [
     // A table into stock, expenses and fields: opened from each of the three.
     '/tables',
 
-    // Onboarding
+    // Old setup address, now a redirect
     '/onboarding',
 
     // Planning

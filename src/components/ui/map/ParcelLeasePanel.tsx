@@ -23,6 +23,8 @@ import {
     validateLeaseForm,
     type LeaseFormState,
 } from '@/components/agro/LeaseFormFields';
+import { useRentFormat } from '@/lib/agro/use-rent-format';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
 type FormState = LeaseFormState;
 const EMPTY_FORM = EMPTY_LEASE_FORM;
@@ -54,6 +56,8 @@ export function ParcelLeasePanel({
     const t = useTranslations('ag.lease');
     const triggerUndoToast = useToastWithUndo();
     const tc = useTranslations('common');
+    const { num, unit } = useRentFormat();
+    const { formatDate } = useDateFormat();
     const buildUrl = useTenantApiUrl();
     const writeKey = useWriteKey();
     const leasesQ = useTenantSWR<{ leases: LeaseDTO[] }>(
@@ -140,10 +144,10 @@ export function ParcelLeasePanel({
 
     const kindLabel = (k: 'ARENDA' | 'NAEM') => (k === 'ARENDA' ? t('kindArenda') : t('kindNaem'));
     const rentLabel = (l: LeaseDTO) =>
-        l.rentAmount != null ? `${l.rentAmount}${l.rentUnit ? ` ${l.rentUnit}` : ''}` : null;
+        l.rentAmount != null ? `${num(l.rentAmount)} ${unit(l.rentUnit)}`.trim() : null;
     const termLabel = (l: LeaseDTO) => {
-        const s = l.startDate?.slice(0, 10);
-        const e = l.endDate?.slice(0, 10);
+        const s = l.startDate ? formatDate(l.startDate) : null;
+        const e = l.endDate ? formatDate(l.endDate) : null;
         if (s && e) return `${s} – ${e}`;
         if (e) return `→ ${e}`;
         if (s) return `${s} →`;

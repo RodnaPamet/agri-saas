@@ -452,7 +452,8 @@ describe('Scheduler', () => {
         // needs a per-minute reading), so no minute matches nothing any more.
         // The property is unchanged: nothing ELSE fires off its pattern.
         const everyMinute = SCHEDULED_JOBS.filter((s) => s.pattern === '* * * * *').map((s) => s.name);
-        expect(everyMinute).toEqual(['launch-rollback-guard']);
+        // #3762 added the second: deletions recorded outside the database.
+        expect([...everyMinute].sort()).toEqual(['deletion-ledger', 'launch-rollback-guard']);
 
         const at0233 = new Date('2026-04-17T02:33:00Z');
         const summary = await scheduler.tick(at0233);

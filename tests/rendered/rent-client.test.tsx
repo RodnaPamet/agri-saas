@@ -153,7 +153,7 @@ it('lists a payment in another unit apart from the money still due', async () =>
     renderClient();
     await waitFor(() => expect(document.getElementById('rent-roll-paid-other')).not.toBeNull());
     const text = document.getElementById('rent-roll-paid-other')!.textContent ?? '';
-    expect(text).toContain('Синт ЕООД: 500 кг');
+    expect(text).toContain('Синт ЕООД: 500 kg');
     expect(text).not.toContain('Синт Друг');
 });
 

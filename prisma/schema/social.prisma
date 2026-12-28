@@ -273,6 +273,12 @@ enum ModerationActionKind {
   /// The reversal of a `CHANNEL_BANNED`: a second row, like
   /// `CONTENT_RESTORED`, and not acceptable on a notice for the same reason.
   CHANNEL_BAN_LIFTED
+
+  /// The reversal of an `ACCOUNT_SUSPENDED` or `ACCOUNT_TERMINATED`: a second
+  /// row, and not acceptable on a notice, like the two above. The subject is
+  /// the person (`ACCOUNT`), and `rationale` is empty because a lift asks for
+  /// no reason.
+  ACCOUNT_SUSPENSION_LIFTED
 }
 
 /// A DSA Art 16 notice. Holds BOTH a signed-in user's report and an anonymous
@@ -586,7 +592,34 @@ model ReportSnapshot {
   /// NULL for every other kind, and for a page that was not live at capture.
   resolvedSubjectId String?
 
+  // ── the item's photo or voice note, COPIED (#3758, part 2) ──
+  //
+  // A post and a direct message carry at most one attachment, so columns and
+  // not a child table. All NULL when the item had none, and on every snapshot
+  // from before this existed.
+
+  /// Where our own copy is. A copy under its own key, never the original's:
+  /// the author's deletion and the account erasure delete the original.
+  /// Written BEFORE the bytes, so a copy cut short still has a row that says
+  /// where it is and `dsa-record-retention` can delete it. Notices about one
+  /// item can share a key, so its bytes go with the last snapshot naming it.
+  /// Never returned to a client: `openNoticeEvidenceMedia` is the only reader.
+  mediaKey        String?
+  mediaMime       String?
+  mediaBytes      Int?
+  /// Of the ORIGINAL, as recorded at upload.
+  mediaSha256     String?
+  /// Set for a voice note only.
+  mediaDurationMs Int?
+
+  /// NULL when the copy is whole. Its own column rather than `captureError`,
+  /// which means the TEXT was not captured and withholds it: a photo that
+  /// could not be copied must not take the words away with it.
+  mediaCaptureError String?
+
   @@index([reportId])
+  /// "Does another notice still name this copy", asked before deleting it.
+  @@index([mediaKey])
   @@index([subjectKind, subjectId])
   @@index([capturedAt])
 }
@@ -701,6 +734,11 @@ model Conversation {
   /// stamping it would silently let a stranger send without limit.
   lastMessageAt DateTime?
 
+  /// ACCEPTED because the opener's farm is verified (OD13, #3859), not because
+  /// the other person said yes. While they have written nothing, the opener is
+  /// shown no «Видяно».
+  openedDirectly Boolean @default(false)
+
   participants ConversationParticipant[]
   messages     DirectMessage[]
 
@@ -738,6 +776,14 @@ model ConversationParticipant {
   /// as read-nothing-since: the «Нови съобщения» divider needs to tell a
   /// never-opened conversation from one caught up at its first message.
   lastReadAt DateTime?
+
+  /// «Видяно» (OD19, #3859): the newest message from the OTHER person this one
+  /// has seen, and when, by the server's clock. Apart from `lastReadAt`, which
+  /// moves on every visit and so would disclose when somebody was last here.
+  /// Written only while both people have receipts on. The other party cannot
+  /// read this row; the server decides what they are shown.
+  receiptThroughAt DateTime?
+  receiptAt        DateTime?
 
   /// Set when this person leaves or archives. The row STAYS so their history
   /// still resolves and so a re-add does not violate the unique below.
@@ -906,6 +952,8 @@ model DirectMessage {
   /// "What replied to this", and the FK's own integrity checks. The migration
   /// makes it PARTIAL — almost no message is a reply.
   @@index([replyToMessageId])
+  /// The deletion ledger's job reads recent retractions every minute (#3762).
+  @@index([deletedAt])
 }
 
 /// A reaction on a direct message. P8.1 (#2795).

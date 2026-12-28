@@ -61,6 +61,9 @@ const ENTRIES = [
     'scripts/worker-healthcheck.ts',
     'scripts/redact-audit-log.ts',
     'scripts/farm-diary.ts',
+    'scripts/reapply-deletions.ts',
+    'scripts/company-register.ts',
+    'scripts/ops.ts',
 ];
 
 interface Emitted {

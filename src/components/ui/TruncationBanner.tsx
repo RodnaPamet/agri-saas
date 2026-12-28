@@ -22,6 +22,7 @@
 
 import { useTranslations } from 'next-intl';
 import { AlertTriangle } from 'lucide-react';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { LIST_BACKFILL_CAP } from '@/lib/list-backfill-cap';
 
 interface Props {
@@ -32,6 +33,7 @@ interface Props {
 
 export function TruncationBanner({ truncated, cap = LIST_BACKFILL_CAP }: Props) {
     const t = useTranslations('ui');
+    const { formatDecimal } = useNumberFormat();
     if (!truncated) return null;
     return (
         <div
@@ -43,7 +45,7 @@ export function TruncationBanner({ truncated, cap = LIST_BACKFILL_CAP }: Props) 
             <AlertTriangle size={16} className="mt-0.5 shrink-0 text-content-warning" aria-hidden="true" />
             <div>
                 <span className="font-medium">
-                    {t('truncationBanner.showingFirst', { cap: cap.toLocaleString() })}
+                    {t('truncationBanner.showingFirst', { cap: formatDecimal(cap, 0) })}
                 </span>{' '}
                 <span className="text-content-muted">
                     {t('truncationBanner.refineFilters')}

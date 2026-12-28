@@ -188,9 +188,8 @@ export async function queueStatement(input: {
  * exists: `queueStatement`'s docblock records that a statement is a separate
  * audit verb precisely so "an action with no statement entry is visible in the
  * chain rather than inferred from a missing field". A `MODERATION_ACTION_RECORDED`
- * with no `MODERATION_STATEMENT_QUEUED` beside it IS the detection. (The
- * console view for it is P5.4 remainder and agrent backend-2's lane — there is
- * no moderation read surface at all yet, which they measured.)
+ * with no `MODERATION_STATEMENT_QUEUED` beside it IS the detection, and the
+ * console lists those decisions under «Решения без изложение на мотивите».
  *
  * ## Composed in the recipient's language, now
  *
@@ -221,6 +220,7 @@ export async function queueStatementForAction(input: {
             locale,
             input.actionKind,
             input.rationale,
+            await channelNameFor(input.actionId, input.actionKind),
         );
         return await queueStatement({
             actionId: input.actionId,
@@ -265,6 +265,18 @@ export async function channelNamesForActions(
         const channel = byPost.get(b.subjectId);
         return channel ? [[b.id, channel] as const] : [];
     }));
+}
+
+/** The channel a ban is about (#3785); nothing is read for any other decision. */
+async function channelNameFor(actionId: string, actionKind: string) {
+    if (!actionKind.startsWith('CHANNEL_BAN')) return undefined;
+    const action = await prisma.moderationAction.findUnique({
+        where: { id: actionId },
+        select: { subjectId: true },
+    });
+    return action
+        ? (await channelNamesForActions([{ id: actionId, actionKind, ...action }])).get(actionId)
+        : undefined;
 }
 
 /**

@@ -120,13 +120,11 @@ const TENANT_INDEX_EXEMPT: Record<string, string> = {};
 //
 // The baseline below records the FKs that are genuinely NOT indexed
 // (neither leading, nor in a tenant composite). Every entry is honest,
-// one of five reason classes:
+// one of four reason classes:
 //
 //   R_ACTOR        — audit-trail actor FK (createdBy / approvedBy /
 //                    deletedBy / …). Never list-queried "by actor";
 //                    the rare admin lookup tolerates a seq scan.
-//   R_LIBRARY_TABLE— low-cardinality template / framework library
-//                    table; children fetched via the parent include.
 //   R_ONE_TO_ONE   — 1:1 pointer; the FK is never reverse-queried.
 //   R_REVERSE_RARE — reverse lookup exists but is low-frequency;
 //                    a sequential scan is acceptable for now.
@@ -140,8 +138,6 @@ const TENANT_INDEX_EXEMPT: Record<string, string> = {};
 
 const R_ACTOR =
     'audit-trail actor FK (who created / changed / approved the row) — never list-queried in the "by actor" direction; the rare admin lookup tolerates a sequential scan. Ratchet target: index only if an actor-scoped list view ships.';
-const R_LIBRARY_TABLE =
-    'low-cardinality template / framework library table — child rows are always fetched via the parent include, not a bare FK scan; a sequential scan is acceptable.';
 const R_ONE_TO_ONE =
     '1:1 pointer column — the FK is never reverse-queried (there is no "rows for parent X" list view for this relation).';
 const R_REVERSE_RARE =
@@ -431,6 +427,8 @@ const LIST_QUERY_INDEXES: readonly CompositeIndex[] = [
 // curated composite index is needed."
 
 const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
+    FarmClaimRegisterEntry:
+        "`WHERE claimId IN (…)`, one page of the staff claim queue: the unique index on claimId.",
     UserMfaEnrollment:
         "Read for ONE person's verified factors across the farms they owe (#3792) — "
         + "`WHERE userId = ? AND tenantId IN (…) AND type = 'TOTP'`, the leading prefix of "

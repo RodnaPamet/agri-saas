@@ -34,8 +34,10 @@ import {
     runStatementDispatch,
     STATEMENT_MAX_ATTEMPTS,
 } from '@/app-layer/jobs/statement-dispatch';
-import { listUndeliveredStatements } from '@/app-layer/usecases/moderation';
+import { liftSuspension, suspendAccount } from '@/app-layer/usecases/account-suspension';
+import { listDecisionsWithoutStatement, listUndeliveredStatements } from '@/app-layer/usecases/moderation';
 import { queueStatementForAction } from '@/app-layer/usecases/statement-queue';
+import appPrisma from '@/lib/prisma';
 import { decryptField, encryptField, hashForLookup } from '@/lib/security/encryption';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 
@@ -702,5 +704,141 @@ describeFn('P5.4b — Art 17 statement dispatch (#1595)', () => {
         expect(row?.deliveryFailedAt).not.toBeNull();
         expect(row?.lastFailureReason).toBe('no_recipient');
         expect(row?.deliveryAttempts).toBe(1);
+    });
+
+    // ── A lifted suspension (Refs #3863) ───────────────────────────────
+
+    describe('lifting a suspension emails the person', () => {
+        const KEY = { kind: 'platform-key', generation: 'current' } as const;
+
+        /** This person's decisions of one kind, with the statement of each. */
+        async function decisions(userId: string, actionKind: 'ACCOUNT_SUSPENDED' | 'ACCOUNT_SUSPENSION_LIFTED') {
+            const rows = await globalPrisma.moderationAction.findMany({
+                where: { subjectKind: 'ACCOUNT', subjectId: userId, actionKind },
+                orderBy: { createdAt: 'asc' },
+            });
+            const queued = await globalPrisma.statementOfReasons.findMany({
+                where: { actionId: { in: rows.map((r) => r.id) } },
+            });
+            actions.push(...rows.map((r) => r.id));
+            statements.push(...queued.map((s) => s.id));
+            for (const s of queued) await backdate(s.id);
+            return { rows, queued };
+        }
+
+        it.each([
+            ['bg', 'Можете отново да използвате профила си в Agrent',
+                'Върнахме Ви достъпа до профила в Agrent и можете отново да го използвате. Влезте, както сте влизали и преди.'],
+            ['en', 'You can use your Agrent account again',
+                'We have given you back access to your Agrent account, and you can use it again. Sign in as you did before.'],
+        ])('once, in %s, with nothing else in it', async (locale, subject, text) => {
+            const { id, email } = await makeUser(locale);
+            // CONTROL: nothing to lift, so nobody is told anything.
+            await liftSuspension({ userId: id, actor: KEY });
+            expect((await decisions(id, 'ACCOUNT_SUSPENSION_LIFTED')).rows).toEqual([]);
+
+            await suspendAccount({ userId: id, actor: KEY, reason: 'измама' });
+            await liftSuspension({ userId: id, actor: KEY });
+            await liftSuspension({ userId: id, actor: KEY });
+            const { queued } = await decisions(id, 'ACCOUNT_SUSPENSION_LIFTED');
+            expect(queued).toHaveLength(1);
+
+            await runStatementDispatch({ limit: 200 });
+            await runStatementDispatch({ limit: 200 });
+
+            expect(requireSendFor(queued[0].id)).toMatchObject({ to: email, subject, text });
+            expect(sendEmail.mock.calls.filter(([m]) => m.subject === subject && m.to === email)).toHaveLength(1);
+        });
+
+        it('not after they were suspended again, though that suspension is explained', async () => {
+            const { id } = await makeUser('bg');
+            await suspendAccount({ userId: id, actor: KEY, reason: 'измама' });
+            await liftSuspension({ userId: id, actor: KEY });
+            await suspendAccount({ userId: id, actor: KEY, reason: 'отново измама' });
+            const lift = (await decisions(id, 'ACCOUNT_SUSPENSION_LIFTED')).queued;
+            const suspensions = (await decisions(id, 'ACCOUNT_SUSPENDED')).queued;
+            expect([lift.length, suspensions.length]).toEqual([1, 2]);
+
+            await runStatementDispatch({ limit: 200 });
+
+            for (const s of suspensions) requireSendFor(s.id);
+            expect(sendFor(lift[0].id)).toBeUndefined();
+            // Withdrawn: it neither waits to be sent later nor reads as a gap.
+            expect(await globalPrisma.statementOfReasons.count({ where: { id: lift[0].id } })).toBe(0);
+            expect((await listDecisionsWithoutStatement(500)).map((d) => d.id)).not.toContain(lift[0].actionId);
+        });
+
+        it('never an erased person, whose address is a tombstone', async () => {
+            const { id } = await makeUser('bg');
+            await suspendAccount({ userId: id, actor: KEY, reason: 'измама' });
+            // A deletion they had asked for runs while they are suspended, and
+            // leaves the suspension on the row.
+            await globalPrisma.user.update({ where: { id }, data: { pseudonymisedAt: new Date() } });
+            await liftSuspension({ userId: id, actor: KEY });
+            const [lift] = (await decisions(id, 'ACCOUNT_SUSPENSION_LIFTED')).queued;
+
+            await runStatementDispatch({ limit: 200 });
+
+            expect(sendFor(lift.id)).toBeUndefined();
+            expect(await globalPrisma.statementOfReasons.count({ where: { id: lift.id } })).toBe(0);
+        });
+
+        it('not before the suspension it ends, when that mail failed and waits for its retry', async () => {
+            const { id, email } = await makeUser('bg');
+            await suspendAccount({ userId: id, actor: KEY, reason: 'измама' });
+            const [suspension] = (await decisions(id, 'ACCOUNT_SUSPENDED')).queued;
+            sendEmail.mockImplementation(async (m: SentMail) => {
+                if (m.to === email) throw new Error('mailbox unavailable');
+            });
+            await runStatementDispatch({ limit: 200 });
+            sendEmail.mockReset();
+            sendEmail.mockResolvedValue(undefined);
+
+            await liftSuspension({ userId: id, actor: KEY });
+            const [lift] = (await decisions(id, 'ACCOUNT_SUSPENSION_LIFTED')).queued;
+            await runStatementDispatch({ limit: 200 });
+            expect(sendFor(lift.id)).toBeUndefined();
+
+            // The retry is due: the suspension goes, and then the lift.
+            await globalPrisma.statementOfReasons.update({
+                where: { id: suspension.id }, data: { lastAttemptAt: new Date('2000-01-01') },
+            });
+            await runStatementDispatch({ limit: 200 });
+            await runStatementDispatch({ limit: 200 });
+            const toThem = sendEmail.mock.calls.map(([m]) => m as SentMail).filter((m) => m.to === email);
+            expect(toThem.map((m) => m.subjectIds)).toEqual([[suspension.id], [lift.id]]);
+        });
+
+        it('and does not wait for a suspension mail that was given up on', async () => {
+            const { id } = await makeUser('bg');
+            await suspendAccount({ userId: id, actor: KEY, reason: 'измама' });
+            const [suspension] = (await decisions(id, 'ACCOUNT_SUSPENDED')).queued;
+            await globalPrisma.statementOfReasons.update({
+                where: { id: suspension.id }, data: { deliveryFailedAt: new Date() },
+            });
+            await liftSuspension({ userId: id, actor: KEY });
+            const [lift] = (await decisions(id, 'ACCOUNT_SUSPENSION_LIFTED')).queued;
+
+            await runStatementDispatch({ limit: 200 });
+
+            requireSendFor(lift.id);
+        });
+
+        it('a mail that cannot be queued leaves the lift in place', async () => {
+            const { id } = await makeUser('bg');
+            await suspendAccount({ userId: id, actor: KEY, reason: 'измама' });
+            const create = jest.spyOn(appPrisma.statementOfReasons, 'create')
+                .mockRejectedValue(new Error('the outbox is unavailable') as never);
+            try {
+                await expect(liftSuspension({ userId: id, actor: KEY }))
+                    .resolves.toMatchObject({ applied: true, wasSuspended: true });
+                expect(create).toHaveBeenCalledTimes(1);
+            } finally {
+                create.mockRestore();
+            }
+            const { rows, queued } = await decisions(id, 'ACCOUNT_SUSPENSION_LIFTED');
+            expect([rows.length, queued.length]).toEqual([1, 0]);
+            expect((await globalPrisma.user.findUniqueOrThrow({ where: { id } })).suspendedAt).toBeNull();
+        });
     });
 });

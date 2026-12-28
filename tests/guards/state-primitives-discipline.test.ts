@@ -46,12 +46,6 @@ const EXEMPT_FILES = new Set<string>([
   "src/components/ui/skeleton.tsx", // The canonical skeleton family
   "src/components/ui/animated-size-container.tsx", // animation utility
   "src/components/ui/animated-number.tsx", // animation utility
-  // OnboardingWizard renders a side-by-side 2-pane skeleton to
-  // match its split layout (left rail + right canvas). The shape
-  // doesn't fit <SkeletonCard>'s single-card mould; the wizard is
-  // also already exempt from the PR-3 raw-color ratchet because of
-  // its dark gradient background.
-  "src/components/onboarding/OnboardingWizard.tsx",
   // EvidenceGallery's loading state is a 4-column grid of card-
   // shaped placeholders (h-56 rounded-lg bg-bg-elevated/60). The
   // grid layout is gallery-specific; <SkeletonCard> would render a
@@ -193,9 +187,8 @@ describe("PR-8 state primitives discipline", () => {
     });
 
     it("exempt files are deliberately small in number", () => {
-      // 3 canonical skeleton/animation utilities + 2 documented
-      // legitimate exemptions (OnboardingWizard split-pane skeleton,
-      // EvidenceGallery media-tile grid). Bumping this past 7
+      // 3 canonical skeleton/animation utilities + 1 documented
+      // legitimate exemption (EvidenceGallery media-tile grid). Bumping this past 7
       // means the team is hand-rolling skeletons instead of
       // composing from the canonical primitives.
       expect(EXEMPT_FILES.size).toBeLessThanOrEqual(7);
@@ -222,12 +215,14 @@ describe("PR-8 state primitives discipline", () => {
       expect(src).toMatch(/aria-live="polite"/);
     });
 
-    it("default title is `Something went wrong`", () => {
-      expect(src).toMatch(/title\s*=\s*["']Something went wrong["']/);
+    // The words themselves live in `@/lib/i18n/crash-copy` in both languages
+    // (#3879); `tests/rendered/crash-copy.test.tsx` renders them.
+    it("default title comes from the bilingual crash copy", () => {
+      expect(src).toMatch(/title\s*\?\?\s*copy\.heading/);
     });
 
-    it("default retry label is `Try again`", () => {
-      expect(src).toMatch(/retryLabel\s*=\s*["']Try again["']/);
+    it("default retry label comes from the bilingual crash copy", () => {
+      expect(src).toMatch(/retryLabel\s*\?\?\s*copy\.again/);
     });
   });
 

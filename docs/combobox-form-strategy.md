@@ -172,7 +172,6 @@ These remain on native `<select>` by design. The ratchet in `tests/guards/epic55
 ## Out of scope
 
 - **Filter bars** — `FilterBar` / `CompactFilterBar` are superseded by Epic 53's `FilterToolbar` + `FilterSelect`. Use those for list-page filtering. The legacy components persist only in loading-state skeletons and will be removed when the skeletons get token-migrated.
-- **Onboarding wizard** — `OnboardingWizard` industry/size selects. Legacy one-time flow; not a CRUD surface.
 
 ---
 

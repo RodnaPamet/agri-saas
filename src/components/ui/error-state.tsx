@@ -34,6 +34,7 @@
  */
 
 import { cn } from "@/lib/cn";
+import { useCrashCopy } from "@/lib/i18n/crash-copy";
 import { AlertTriangle, type LucideIcon } from "lucide-react";
 import { type PropsWithChildren, type ReactNode } from "react";
 import { Button } from "./button";
@@ -57,7 +58,7 @@ export interface ErrorStateProps extends PropsWithChildren {
      * icon component (or any React.ElementType with a `className` prop).
      */
     icon?: React.ElementType;
-    /** Defaults to "Something went wrong". */
+    /** Defaults to "Something went wrong", in the viewer's language. */
     title?: string;
     /**
      * User-facing failure reason. Never echo back raw error JSON or
@@ -69,7 +70,7 @@ export interface ErrorStateProps extends PropsWithChildren {
      * customisable via `retryLabel`) wired to this handler.
      */
     onRetry?: () => void;
-    /** Defaults to "Try again". Ignored when `onRetry` is undefined. */
+    /** Defaults to "Try again", in the viewer's language. Ignored when `onRetry` is undefined. */
     retryLabel?: string;
     /** Disable the retry button (e.g. while a retry is in flight). */
     retryDisabled?: boolean;
@@ -87,16 +88,17 @@ export interface ErrorStateProps extends PropsWithChildren {
 
 export function ErrorState({
     icon: IconOverride,
-    title = "Something went wrong",
+    title,
     description,
     onRetry,
-    retryLabel = "Try again",
+    retryLabel,
     retryDisabled = false,
     secondaryAction,
     children,
     className,
     "data-testid": dataTestId,
 }: ErrorStateProps) {
+    const copy = useCrashCopy();
     const Icon: React.ElementType = IconOverride ?? (AlertTriangle as LucideIcon);
     return (
         <div
@@ -113,7 +115,7 @@ export function ErrorState({
             </span>
             <div className="space-y-1">
                 <p className="text-base font-semibold text-content-emphasis">
-                    {title}
+                    {title ?? copy.heading}
                 </p>
                 {description && (
                     <p className="max-w-sm text-balance text-sm text-content-muted">
@@ -133,7 +135,7 @@ export function ErrorState({
                                 dataTestId ? `${dataTestId}-retry` : undefined
                             }
                         >
-                            {retryLabel}
+                            {retryLabel ?? copy.again}
                         </Button>
                     )}
                     {secondaryAction && (

@@ -43,7 +43,7 @@ describe('awaitingAnswer', () => {
         inbox.mockResolvedValue({
             items: [
                 {
-                    source: 'dm', id: 'c1', lastMessageAt: new Date('2026-12-20T10:00:00Z'), awaitingMyAnswer: true, title: 'Здравейте',
+                    source: 'dm', id: 'c1', lastMessageAt: new Date('2026-12-20T10:00:00Z'), awaitingMyAnswer: true, title: 'Здравейте', newestDeleted: false,
                     counterparty: { userId: 'u-other', displayName: 'Иван Петров', farmName: 'ЗК Победа' },
                 },
                 { source: 'dm', id: 'c2', lastMessageAt: new Date('2026-12-20T09:00:00Z'), awaitingMyAnswer: false, title: 'x' },
@@ -65,7 +65,7 @@ describe('awaitingAnswer', () => {
                 {
                     conversationId: 'c1',
                     lastMessageAt: '2026-12-20T10:00:00.000Z',
-                    preview: 'Здравейте',
+                    preview: 'Здравейте', newestDeleted: false,
                     // Who, by #3772's rules — and never their id.
                     from: { displayName: 'Иван Петров', farmName: 'ЗК Победа' },
                 },

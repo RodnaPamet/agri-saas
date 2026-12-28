@@ -128,6 +128,7 @@ export async function getTenantCtx(
         permissions: ctx.permissions,
         appPermissions: ctx.appPermissions,
         userSessionId: session.userSessionId,
+        ...(isOperatorMembership(ctx) ? { confinedOperator: true as const } : {}),
     };
 }
 

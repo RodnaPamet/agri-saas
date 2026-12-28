@@ -31,7 +31,11 @@ jest.mock('@/env', () => ({
     }),
 }));
 jest.mock('@/app-layer/context', () => ({ getTenantCtx: jest.fn(async () => mockCtx) }));
-jest.mock('@/lib/feature-flags', () => ({ assertFeatureEnabled: (k: string, u: string) => mockFlag(k, u) }));
+let mockOperatorsAllowed = false;
+jest.mock('@/lib/feature-flags', () => ({
+    assertFeatureEnabled: (k: string, u: string) => mockFlag(k, u),
+    isFeatureEnabled: async () => mockOperatorsAllowed,
+}));
 jest.mock('@/lib/legal/ai-consent', () => ({ assertAiConsent: (u: string) => mockAiConsent(u) }));
 jest.mock('@/lib/legal/voice-consent', () => ({ assertVoiceConsent: (u: string) => mockVoiceConsent(u) }));
 jest.mock('@/lib/billing/entitlements', () => ({ assertAiTierAllowed: (...a: unknown[]) => mockTier(...a) }));
@@ -47,7 +51,6 @@ jest.mock('@/app-layer/usecases/voice-allowance', () => ({
 }));
 
 import { GET, POST } from '@/app/api/t/[tenantSlug]/assistant/transcribe/route';
-import { isOperatorAllowedPath } from '@/lib/auth/guard';
 import { codedForbidden, codedNotFound } from '@/lib/errors/types';
 import { pinoInstance } from '@/lib/observability/logger';
 import { resetGoogleTokenCache } from '@/lib/speech/google-token';
@@ -338,8 +341,19 @@ describe('nothing of it is written down', () => {
 });
 
 describe('who may ask', () => {
-    it('is not a mechanisator, who may not use the assistant either', () => {
-        expect(isOperatorAllowedPath('/api/t/farm/assistant/transcribe', 'farm')).toBe(false);
+    it('is not a mechanisator, until the owner opens the assistant to them', async () => {
+        const role = mockCtx.role;
+        mockCtx.role = 'MECHANISATOR';
+        try {
+            const { status, body } = await post();
+            expect([status, body.error.code]).toEqual([403, 'OPERATOR_SCOPE']);
+            expect(fetchMock).not.toHaveBeenCalled();
+            mockOperatorsAllowed = true;
+            expect((await post()).status).toBe(200);
+        } finally {
+            mockOperatorsAllowed = false;
+            mockCtx.role = role;
+        }
     });
 });
 

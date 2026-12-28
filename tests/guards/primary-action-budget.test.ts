@@ -141,9 +141,6 @@ const PRIMARY_BUDGET: Record<string, number> = {
     // Cross-entity link/unlink panel — multiple pairwise actions
     "src/components/TraceabilityPanel.tsx": 6,
 
-    // Multi-step wizard — each step has its own region/submit
-    "src/components/onboarding/OnboardingWizard.tsx": 6,
-
     // Org-level list with multiple modal CTAs (invite/edit/remove)
     "src/app/org/[orgSlug]/(app)/members/MembersTable.tsx": 5,
 

@@ -331,7 +331,7 @@ export async function purgeExpiredEvidenceOlderThan(
 
         const candidates = await db.evidence.findMany(withDeleted({
             where,
-            select: { id: true, tenantId: true, title: true, fileRecordId: true },
+            select: { id: true, tenantId: true, fileRecordId: true },
         }));
 
         const scanned = candidates.length;
@@ -355,7 +355,6 @@ export async function purgeExpiredEvidenceOlderThan(
 
             for (const ev of candidates) {
                 await purgeRow(db, 'Evidence', ev, {
-                    title: ev.title,
                     reason: 'expired_evidence_grace_exceeded',
                     graceDays,
                     purgedAt: now.toISOString(),

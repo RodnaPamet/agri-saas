@@ -16,11 +16,12 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { CloudUpload, Download, Plus, Trash } from '@/components/ui/icons/nucleo';
 import Link from 'next/link';
 import { apiDelete } from '@/lib/api-client';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { parseContentDispositionFilename } from '@/lib/http/content-disposition';
 import { Tooltip } from '@/components/ui/tooltip';
 import { journalSwipeKind } from './swipe-eligibility';
 import { Fab } from '@/components/ui/fab';
-import { createColumns } from '@/components/ui/table';
+import { createColumns, useTableNoun } from '@/components/ui/table';
 import {
     FilterProvider,
     useFilterContext,
@@ -132,7 +133,9 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
     const buildApiUrl = useTenantApiUrl();
     const prefetchData = usePrefetchTenant();
     const t = useTranslations('journal');
+    const noun = useTableNoun('entries');
     const te = useTranslations('journalEnums');
+    const { formatDecimal } = useNumberFormat();
     const fanfare = useDownloadFanfare();
     const toast = useToast();
     const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -607,7 +610,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                                             // Hectares on the wire, дка on the
                                             // screen — the conversion belongs
                                             // where the number is displayed.
-                                            area: Math.round(folded.totalAreaHa * 10 * 10) / 10,
+                                            area: formatDecimal(folded.totalAreaHa * 10, 1),
                                             count: folded.parcelCount,
                                         })}
                                         {folded.blockNames.length > 0
@@ -770,7 +773,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                 },
             ]),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- read 2026-10-17 for #1730: no state value is omitted. `pdfBusyFor` and `downloadTreatmentPdf` ARE listed, which is what keeps the per-row PDF button from firing a stale handler (#2033 is the sibling that was not so lucky)
-        [tenantSlug, t, te, pdfBusyFor, downloadTreatmentPdf, driveBusyFor, exportTreatmentToDrive, driveExportEnabled, canExport],
+        [tenantSlug, t, te, formatDecimal, pdfBusyFor, downloadTreatmentPdf, driveBusyFor, exportTreatmentToDrive, driveExportEnabled, canExport],
     );
 
     return (
@@ -859,7 +862,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                         }
                     />
                 ),
-                resourceName: (p) => (p ? 'entries' : 'entry'),
+                resourceName: noun,
                 'data-testid': 'journal-table',
                 className: 'hover:bg-bg-muted',
             }}

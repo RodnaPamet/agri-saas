@@ -259,6 +259,23 @@ const PersonalDataExportSchema = z
             'Art 17 statements addressed to this person. `actionId` is omitted, so nothing '
             + 'here reaches another party\u2019s moderation record.',
         ),
+        aiConsentHistory: exportCollection(
+            z.object({
+                id: z.string(),
+                switch: z.enum(['AI', 'EXTRA_DATA']),
+                on: z.boolean(),
+                version: z.string().openapi({
+                    description: 'The consent text agreed to, or, when `on` is false, the one withdrawn.',
+                }),
+                client: z.string().nullable().openapi({
+                    description: '`web`, `ios` or `android`; null when the request did not say.',
+                }),
+                createdAt: z.string().datetime({ offset: true }),
+            }),
+            'Each time this person turned one of the two AI switches on or off. Changes from '
+            + 'before 2026-12-28 are not in it; `account` holds the current state. Kept '
+            + 'through erasure.',
+        ).optional(),
         blocksIMade: exportCollection(
             z.object({
                 id: z.string(),
@@ -558,8 +575,7 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                     'is the same throw. The account is suspended, so no body fields are ' +
                     'returned: no `user`, no `tenant`, no `featureFlags` and no ' +
                     '`deletion`.\n\n' +
-                    '**`error.params.erasesAt` is the ONE exception, and it is ' +
-                    'conditional** (#1671). It is present only when the caller has a ' +
+                    '**`error.params.erasesAt` is conditional** (#1671). It is present only when the caller has a ' +
                     'pending erasure THEY requested, and it is the ISO instant that erasure ' +
                     'runs. Its presence is the signal that `DELETE /api/account/deletion` ' +
                     'will be honoured for them: that route refuses a suspended account ' +
@@ -571,6 +587,15 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                     'implied cancel to somebody the server will refuse is the defect this ' +
                     'route\'s own check was added to fix (#1652), so do NOT infer a ' +
                     'cancellable deletion from the 403 alone.\n\n' +
+                    '**`error.params.objection` says how to object** (#3863), so the ' +
+                    'suspended screen can tell the person whom to contact. `write`: ' +
+                    '`error.params.objectionAddress` is also here, and it is this ' +
+                    'service\'s published contact address (the one on `/dsa-contact`). ' +
+                    'Show it; never hard-code one. `reply`: no address is published, but ' +
+                    'a reply to the email that carried the reason is read by a person. ' +
+                    'ABSENT: nobody would read an objection sent from here, so invite ' +
+                    'none. The reason itself is never in this answer: it goes to the ' +
+                    'registered email address.\n\n' +
                     'Otherwise treat it as FINAL — re-authenticating succeeds and is ' +
                     'refused again, so a client that retries loops. Show the suspension and ' +
                     'offer sign-out.',
@@ -673,6 +698,12 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                                 '«Напомняне за ЕПОРД» (#3654): whether a planned spraying '
                                 + 'entering ЕПОРД\'s 3–15 day window notifies the caller. '
                                 + 'ON by default; write it with `setEpordReminder`.',
+                        }),
+                        readReceipts: z.boolean().openapi({
+                            description:
+                                '«Видяно» in direct messages: whether the caller shows '
+                                + 'and sees read receipts. ON by default and symmetric. '
+                                + 'Write it with `setReadReceipts`.',
                         }),
                         navTrialLayout: z.enum(['USAGE', 'HUBS']).nullable().openapi({
                             description:
@@ -1233,6 +1264,29 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             400: { description: '`INVALID_DIGEST_OPT_IN` — `optIn` is missing or not a boolean.' },
             404: { description: 'The `social.channels` flag is off for the caller.' },
         },
+    });
+
+    op(registry, {
+        method: 'put',
+        path: '/api/account/read-receipts',
+        operationId: 'setReadReceipts',
+        summary: 'Turn «Видяно» in direct messages on or off',
+        description:
+            'Acts only on the signed-in person. SYMMETRIC: with it off, the caller\'s readings '
+            + 'are not shown to anybody AND the caller sees nobody else\'s. What is read while it '
+            + 'is off is not recorded, so turning it on again does not reveal it. Read the value '
+            + 'back from `getCurrentUser` as `user.readReceipts`; there is no GET here.',
+        tags: ['Account'],
+        body: z.object({ enabled: z.boolean() }).openapi('SetReadReceiptsRequest'),
+        success: {
+            status: 200,
+            description: 'The stored value.',
+            schema: z.object({ enabled: z.boolean() }),
+        },
+        extraResponses: codedErrorResponses({
+            400: '`INVALID_READ_RECEIPTS`: `enabled` is missing or not a boolean.',
+            404: 'The `social.direct-messages` flag is off for the caller.',
+        }),
     });
 
     const NotificationDeliverySchema = SetNotificationPreferenceSchema.shape.delivery.openapi({

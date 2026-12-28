@@ -113,7 +113,7 @@ them) or for ever.
 | Registry models | `Conversation`, `ConversationParticipant`, `DirectMessage`, `MessageReaction` |
 | Basis | Art 6(1)(b) |
 | Recipients | X1; X7/X9 (push with catalogue copy only, no message text); moderators when a message is reported (`ReportSnapshot`) |
-| Retention | **no automated deletion.** On erasure: authorship pseudonymised, body kept for the counterparty, reactions deleted |
+| Retention | 24 calendar months after a conversation's last message, or after it was opened when nobody wrote (`DIRECT_CONVERSATION_RETENTION_MONTHS`, OD65): the conversation, its messages, reactions, read cursors and stored photos are deleted by `personal-data-retention`. A conversation with a message under a report not yet decided is kept until the decision; the report's own copy follows the moderation period (P9). **Counting only until the owner turns on `privacy.retention-direct-messages`** (built 2026-12-28), so until then nothing is deleted by age. On erasure: authorship pseudonymised, body kept for the counterparty until the conversation's own period ends, photos and reactions deleted |
 | Transfers | push only — no content |
 
 ### P4 — Channels
@@ -169,9 +169,9 @@ them) or for ever.
 |---|---|
 | Subjects | users; persons named in invoices or documents |
 | Categories | the question and what the person hands a feature (photo without location data, any file attached to a question, invoice, delivery note; for a warning explanation the block's crops, recent weather and the forecast for today and tomorrow, the hours still suitable for spraying, and the warning with its reasons); excerpts of shared-catalogue articles. **With the second switch only:** farm records the assistant reads through its tools (diary, tasks, costs, blocks and stores, the products in «Склад» with quantities and prices, the names of the machines, documents, contracts and other records it opens or fills, grain stocks and «Калкулатор» figures, Exchange listings, field risks), earlier conversations, assistant memory facts (`AssistantMemoryFact`, exported and erased), the screen the person is on, the farm's own knowledge-base articles, and the field briefing made when «Табло» opens (block names, crops, areas, satellite readings, yields, task and diary counts, matching articles) |
-| Basis | Art 6(1)(b) — **lawyer**. Two per-person switches, both off until turned on and both withdrawable (owner ruling 2026-12-22): «Функции с ИИ» (`User.aiConsentAt` + `aiConsentVersion`) gates every person-facing AI route; «Асистентът да вижда данните на стопанството» (`User.aiExtraDataConsentAt` + `aiExtraDataConsentVersion`, valid only with the first) gates every category marked above, and memory extraction, which re-reads both just before each conversation is sent. Both count only under the current `AI_CONSENT_VERSION` |
+| Basis | Art 6(1)(b) — **lawyer**. Two per-person switches, both off until turned on and both withdrawable (owner ruling 2026-12-22): «Функции с ИИ» (`User.aiConsentAt` + `aiConsentVersion`) gates every person-facing AI route; «Асистентът да вижда данните на стопанството» (`User.aiExtraDataConsentAt` + `aiExtraDataConsentVersion`, valid only with the first) gates every category marked above, and memory extraction, which re-reads both just before each conversation is sent. Both count only under the current `AI_CONSENT_VERSION`. Each time a person turns either switch on or off, `AiConsentEvent` records it (person, switch, on or off, text version, web or phone, time), in the transaction that changes the switch, so agreement can be shown for any date from 2026-12-28 (Art 7(1)). The voice agreement has no such history |
 | Recipients | X2 (`AI_BACKEND=claude` in production). **The AI voice, where a farm has it on:** X22 receives the text of an answer the person hears, which can hold the farm's figures and names; neither the text nor the sound is stored or logged. **Dictation (#3901), for every farm unless turned off:** X22 receives the recording and, with the second switch, the names of the farm's blocks, parcels, products, crops and people. Needs the farm's switch and a separate per-person agreement (`User.voiceConsentAt` + `voiceConsentVersion`). Neither the recording nor the text is stored or logged; `AiUsageEvent.billedSeconds` keeps the seconds |
-| Retention | memory facts until the person deletes one («Изтрий» deletes the row; a replaced version is deleted when the newer one is written) or the account is erased; conversations the person deleted are deleted, text included, at once. `AiUsageEvent`: the person (`userId`) is cleared 12 months after the event, and the row and its token totals stay (OD70); the person's id is removed at erasure (`privacy.retention-ai-usage`, on since 2026-12-23). Points and conversations hidden before 2026-12-22 are removed by `personal-data-retention` (`privacy.retention-assistant-tombstones`, on since 2026-12-23) |
+| Retention | memory facts until the person deletes one («Изтрий» deletes the row; a replaced version is deleted when the newer one is written) or the account is erased; conversations the person deleted are deleted, text included, at once. `AiUsageEvent`: the person (`userId`) is cleared 12 months after the event, and the row and its token totals stay (OD70); the person's id is removed at erasure (`privacy.retention-ai-usage`, on since 2026-12-23). Points and conversations hidden before 2026-12-22 are removed by `personal-data-retention` (`privacy.retention-assistant-tombstones`, on since 2026-12-23). `AiConsentEvent`: **no automated deletion**; kept through an account erasure, and exported — how long is for the **lawyer** |
 | Transfers | USA via X2 — mechanism **TO CONFIRM** |
 
 ### P9 — Trust & safety: notices, moderation, statements, suspension
@@ -179,11 +179,11 @@ them) or for ever.
 | | |
 |---|---|
 | Subjects | notifiers (named or anonymous); persons whose content is reported; moderators (by key generation or user id) |
-| Categories | reason code, subject reference, free-text detail (encrypted), snapshot of reported content, decision, rationale (encrypted), statement body (encrypted), delivery time, suspension timestamps |
+| Categories | reason code, subject reference, free-text detail (encrypted), snapshot of reported content (its text, encrypted, and a copy of the photo or voice recording of a reported channel post or direct message, not encrypted; #3758), decision, rationale (encrypted), statement body (encrypted), delivery time, suspension timestamps |
 | Registry models | `ContentReport` (RETAIN_AND_EXPORT), `StatementOfReasons` (RETAIN_AND_EXPORT), `PlatformAuditLog` (RETAIN_ONLY) |
 | Basis | Art 6(1)(c) — DSA Arts 16, 17, 23 |
 | Recipients | the moderator — the managing director / owner of Агрент ООД, alone (OD35); X3/X4 for statements and the count-only triage alert; competent authorities on order |
-| Retention | **6 years** (OD34) for `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons`, including past erasure under Art 17(3)(b). Enforced by the daily job `dsa-record-retention` (#3676), which deletes a whole case (notice, snapshot, score, actions, statements) once every part is past six years. It KEEPS, and counts, a case whose notice is undecided, whose statement of reasons was never delivered, or whose decision is still in force: content still removed or auto-hidden, or an account still suspended. Permanent removals and terminations stay in force, so those records are kept for as long as that lasts |
+| Retention | **6 years** (OD34) for `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons`, including past erasure under Art 17(3)(b). Enforced by the daily job `dsa-record-retention` (#3676), which deletes a whole case (notice, snapshot, score, actions, statements) once every part is past six years. It KEEPS, and counts, a case whose notice is undecided, whose statement of reasons was never delivered, or whose decision is still in force: content still removed or auto-hidden, a person still banned from a channel (#3785), or an account still suspended. Permanent removals and terminations stay in force, so those records are kept for as long as that lasts. The copied photo or recording is deleted with its case; a case whose file cannot be deleted is kept and retried the next day |
 | Transfers | none beyond email |
 
 ### P10 — Notice scoring (shadow) — OFF by OD32
@@ -196,7 +196,7 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | Categories | notice detail text, reason code, anonymous flag; output score + rationale (`NoticeScore`) |
 | Basis | Art 6(1)(f) — **an LIA is needed** |
 | Recipients | X2; nobody reads the output |
-| Retention | **no automated deletion** |
+| Retention | the score and its reason are deleted 90 days after they were written (`NOTICE_SCORE_RETENTION_DAYS`, OD67) by `personal-data-retention`, or earlier with their case. **Counting only until the owner turns on `privacy.retention-notice-scores`** (built 2026-12-28). A report older than 90 days is never scored, so a deleted score is not written again |
 | Transfers | USA via X2 |
 
 ### P11 — Notifications (push and email)
@@ -240,7 +240,7 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | Categories | tenant `AuditLog` (hash-chained), `OrgAuditLog`, `PlatformAuditLog` |
 | Basis | Art 6(1)(c)/(f) — **lawyer** |
 | Recipients | X1; SIEM stream only if configured (opaque actor id, no free text) |
-| Retention | **no automated deletion**; never rewritten on erasure. Member, custom-role, invitation and farm-creation rows hold the e-mail address of the member, invitee or owner in their details, and those stay after an erasure; stopping new ones is a separate change, not yet done |
+| Retention | **no automated deletion**; never rewritten on erasure. New rows name a person, a contract and an uploaded file by id, and the audit screen shows the current name when it is read (`resolveAuditSubjects`), so a name that leaves its record leaves the screen too. Older rows stay as written: member, custom-role, invitation and farm-creation rows from before 2026-12-23 hold an e-mail address; contract, delivery, evidence and journal-photo rows from before 2026-12-28 hold the counterparty or the file name. The names of machines, blocks, parcels, lots, bins, products, seasons, crop plans, tasks, journal entries, API keys, custom roles and integrations are still recorded, and so is the reason typed for a stock adjustment: they are about a thing, though an operator can type a person's name into one, and a reminder task carries the title of the evidence it is about |
 
 ### P15 — Insurance and supplier leads
 
@@ -267,9 +267,9 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | | |
 |---|---|
 | Subjects | all |
-| Categories | the database only: a nightly `pg_dump`, plus the continuous WAL archive (P11.3). Neither contains the encryption key file, and uploaded files are not backed up. No disk snapshot exists (owner ruling 2026-12-21) |
+| Categories | the database only: a nightly `pg_dump`, plus the continuous WAL archive (P11.3). Neither contains the encryption key file, and uploaded files are not backed up. No disk snapshot exists (owner ruling 2026-12-21). Beside them, once its bucket is configured (#3762; not yet as of 2026-12-28), the deletion ledger: the opaque id, kind and time of each account erased, deletion asked for or withdrawn, and message or post deleted by its author, so that a restore can delete them again |
 | Recipients | X1 |
-| Retention | dumps 30 days (`gs://agrent-db-backups-hazel` lifecycle); WAL archive 7–14 days plus 30-day soft-delete (`gs://agrent-wal-hazel`) — `docs/backup-restore.md` |
+| Retention | dumps 30 days (`gs://agrent-db-backups-hazel` lifecycle); WAL archive 7–14 days plus 30-day soft-delete (`gs://agrent-wal-hazel`); deletion ledger 45 days, in the bucket and in `DeletionLedgerEntry` — `docs/backup-restore.md` |
 | Transfers | `eu` multi-region. The monthly restore drill reads both backups INSIDE Google Cloud, as a Cloud Build in `europe-west1` (owner ruling 2026-12-22). Until that change it downloaded them onto a GitHub-hosted runner, whose location GitHub chooses: GitHub was a recipient of backup data that this record did not name. It receives only the drill's status and a result object of names, times and counts now — `docs/backup-restore.md`, "Where the drill runs" |
 
 ## Security measures (Art 30(1)(g)), by reference

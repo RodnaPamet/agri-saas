@@ -244,7 +244,7 @@ export async function listAgriEventsForConsole(
  * Sanitise the free-text fields at the USECASE (Epic C.5), so the keyed door,
  * the session door and any future writer store the same thing. The row is read
  * by every farm's calendar AND copied into channel EVENT cards, so it is the
- * platform's own voice — a stray tag here would render in 43 channels.
+ * platform's own voice — a stray tag here would render in every channel.
  *
  * `undefined` stays `undefined` (a PATCH that did not touch the field), and an
  * emptied optional field becomes NULL rather than `''`, so "no place" has one

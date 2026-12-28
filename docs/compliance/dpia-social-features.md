@@ -46,16 +46,22 @@ specifically.
   `MessageReaction` in `prisma/schema/social.prisma`). A message may carry text,
   one photo (`attachmentKey`/`attachmentMime`), and a link card fetched by the
   server (`linkUrl`, `linkTitle`, `linkDescription`).
-- **Who:** members of verified farms may message directly; everyone else lands
+- **Who:** members of verified farms, writing as that farm, may message directly
+  (since #3859; such a conversation shows its opener no «Видяно» until the other
+  person has written in it); everyone else lands
   in a request bucket and gets one message until accepted (OD13). Exactly two
   participants per conversation (`p8-9-hardening` asserts it).
+- **Read receipts:** «Видяно» with its hour, on by default and symmetric (OD19):
+  whoever turns it off in «Профил» neither shows nor sees it. Recorded once per
+  message read, only while both have it on; never for a request or across a
+  block, and never when somebody was last online.
 - **Gate:** runtime flag `social.direct-messages`, default OFF.
 - **Storage:** Postgres on the `agrent` VM; photos on the VM's disk
   (`STORAGE_PROVIDER: local` in `deploy/docker-compose.vm.yml`).
 
 ### 2.2 Channels (P9)
 
-- **What:** 43 official channels (15 crop/input, 28 oblast; OD17), posts,
+- **What:** 49 official channels (15 crop/input, 28 oblast, 6 topic; OD17), posts,
   replies, reactions and @mentions (`Channel`, `ChannelMembership`,
   `ChannelPost`, `ChannelPostReaction`, `ChannelPostMention`). Posts may carry
   an attachment (photo or voice, `attachmentDurationMs`). Machine-written
@@ -63,6 +69,16 @@ specifically.
 - **Who:** any authenticated person may READ any channel; only members may
   post (`channel_post_insert` RLS policy). This makes channels dissemination to
   the public within the platform.
+- **Mentions:** a member is found by the name they PUBLISHED, two letters at
+  least, at most eight answers, 30 lookups a minute per person
+  (`channel-mentionable.ts`). Banned members, unpublished names and people
+  blocked either way are never offered. It does show a member that somebody
+  with a published name has joined that channel.
+- **Reactions:** one, «Полезно»: a count and whether it is yours. Who pressed it
+  is stored and exported to that person, shown to nobody, and notifies nobody.
+- **Suggestions:** the directory compares the open farm's crops and region with
+  the channel keys and marks the ones that fit. Computed on each read, not
+  stored; nobody is joined to anything.
 - **Attribution:** «Name, Farm» where the author has PUBLISHED a
   `PersonProfile`; otherwise the farm alone (`toPostView`,
   `src/app-layer/usecases/channels.ts`).
@@ -133,7 +149,12 @@ specifically.
 - **Notices** (DSA Art 16): `ContentReport` — signed-in via
   `/api/social/reports`, anonymous via `/api/public/notices`. `detail` is
   encrypted (global KEK). A `ReportSnapshot` captures the reported content at
-  filing time for the moderator.
+  filing time for the moderator: its text, and since 2026-12-28 a copy of the
+  photo or voice note of a channel post or direct message (#3758). The copy
+  outlives the author's deletion and account erasure, like the text, for the
+  same six years. A direct message is copied only when the notifier is in that
+  conversation. Each opening is recorded in the audit chain first. The copied
+  file is not encrypted at rest and not in the backups, like the original.
 - **Decisions:** `ModerationAction` (kind, rationale, `moderatorRef`).
   `moderatorRef` records a platform-key GENERATION or a session user id, never
   a caller-supplied name (`moderatorRefFor`, `src/lib/auth/platform-admin.ts`).
@@ -250,13 +271,16 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
    (OD38; see R5 and §6). Notice text would go too, but notice scoring is off
    until a legitimate-interest assessment exists (OD32). What remains open is
    the transfer mechanism (SCCs or DPF), for the lawyer (G-03, #3743).
-8. **Retention periods are decided but most sweeps are not built yet**
-   (owner rulings 2026-12-22, OD65–OD68, #3676): DMs 24 months after a
-   conversation's last message; channel content for the life of the channel;
-   DSA records six years, held cases until resolved (sweep in PR #3755);
-   sessions per OD67, outbox and AI usage per OD70 (one job,
-   `personal-data-retention`, a switch per kind, dry run first); notice
-   scores per OD67, no job yet. Until each sweep deletes, those rows are kept. Referral
+8. **Retention periods are decided and every sweep is built; two only count
+   so far** (owner rulings 2026-12-22, OD65–OD70, #3676). Deleting: DSA
+   records after six years, held cases until resolved (`dsa-record-retention`);
+   sessions per OD67, outbox and AI usage per OD70 (`personal-data-retention`,
+   a switch per kind, on since 2026-12-23). Built 2026-12-28 in the same job
+   and counting only until the owner turns each on: direct conversations 24
+   months after the last message, photos included
+   (`privacy.retention-direct-messages`), and notice scores after 90 days
+   (`privacy.retention-notice-scores`). Until then those rows are kept. Channel
+   content is kept for the life of the channel (OD66). Referral
    leads are deleted after 180 days (#3696). Referral attributions remain
    undecided.
 

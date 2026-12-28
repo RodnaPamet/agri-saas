@@ -88,7 +88,6 @@ export const API_KEY_SCOPE_FAMILIES: readonly string[] = [
     'notifications',
     'notification-settings',
     'offers',
-    'onboarding',
     // Scopable rather than excluded, for consistency rather than appetite:
     // `locations` is already a family and `locations:read` grants
     // `locations/{id}/parcels`, which serves the same parcels this family

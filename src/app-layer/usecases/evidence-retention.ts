@@ -10,6 +10,7 @@ import { Prisma, RetentionPolicy } from '@prisma/client';
 import { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite, assertCanAdmin, assertNotWithheld } from '../policies/common';
 import { logEvent } from '../events/audit';
+import { evidenceRef } from '@/lib/audit/subject-refs';
 import { runInTenantContext } from '@/lib/db-context';
 import { codedForbidden, codedNotFound } from '@/lib/errors/types';
 import { runEvidenceRetentionSweep } from '../jobs/retention';
@@ -168,7 +169,7 @@ export async function archiveEvidence(ctx: RequestContext, evidenceId: string) {
             action: 'EVIDENCE_ARCHIVED',
             entityType: 'Evidence',
             entityId: evidenceId,
-            details: JSON.stringify({ title: evidence.title, reason: 'manual' }),
+            details: JSON.stringify({ title: evidenceRef(evidenceId), reason: 'manual' }),
             detailsJson: {
                 category: 'data_lifecycle',
                 operation: 'archived',
@@ -204,7 +205,7 @@ export async function unarchiveEvidence(ctx: RequestContext, evidenceId: string)
             action: 'EVIDENCE_UNARCHIVED',
             entityType: 'Evidence',
             entityId: evidenceId,
-            details: JSON.stringify({ title: evidence.title }),
+            details: JSON.stringify({ title: evidenceRef(evidenceId) }),
             detailsJson: {
                 category: 'data_lifecycle',
                 operation: 'unarchived',

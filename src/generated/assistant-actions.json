@@ -454,6 +454,19 @@
       ]
     },
     {
+      "key": "account.read-receipts",
+      "title": "Показвай «Видяно»",
+      "words": [
+        "спри видяното",
+        "да не се вижда, че съм прочел"
+      ],
+      "way": "SCREEN",
+      "web": "/account/profile",
+      "covers": [
+        "PUT /api/account/read-receipts"
+      ]
+    },
+    {
       "key": "account.register",
       "title": "Създаване на профил",
       "words": [
@@ -1583,22 +1596,6 @@
       "covers": [
         "POST /api/t/[tenantSlug]/admin/scim",
         "DELETE /api/t/[tenantSlug]/admin/scim"
-      ]
-    },
-    {
-      "key": "farm.setup",
-      "title": "Първоначална настройка на стопанството",
-      "words": [
-        "довърши настройката",
-        "започни настройката отначало"
-      ],
-      "way": "SCREEN",
-      "web": "/t/[tenantSlug]/onboarding",
-      "covers": [
-        "POST /api/t/[tenantSlug]/onboarding/start",
-        "POST /api/t/[tenantSlug]/onboarding/step",
-        "POST /api/t/[tenantSlug]/onboarding/finish",
-        "POST /api/t/[tenantSlug]/onboarding/restart"
       ]
     },
     {
@@ -3240,6 +3237,20 @@
       ]
     },
     {
+      "key": "messages.channel-helpful",
+      "title": "Полезно",
+      "words": [
+        "отбележи публикацията като полезна",
+        "този съвет ми помогна"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/channels/[channelId]/posts/[postId]",
+      "covers": [
+        "PUT /api/social/channel-posts/[postId]/helpful",
+        "DELETE /api/social/channel-posts/[postId]/helpful"
+      ]
+    },
+    {
       "key": "messages.channel-join",
       "title": "Присъедини се към канал",
       "words": [
@@ -4063,16 +4074,20 @@
       "words": [
         "прегледай сигналите",
         "скрий съдържание",
-        "спри достъпа на профил"
+        "спри достъпа на профил",
+        "забави или затвори канал"
       ],
       "way": "SCREEN",
       "web": "/t/[tenantSlug]/admin/moderation",
       "covers": [
         "POST /api/t/[tenantSlug]/admin/moderation/notices",
         "POST /api/t/[tenantSlug]/admin/moderation/restore",
+        "POST /api/t/[tenantSlug]/admin/moderation/channel-bans",
+        "DELETE /api/t/[tenantSlug]/admin/moderation/channel-bans",
         "POST /api/t/[tenantSlug]/admin/moderation/statements",
         "POST /api/t/[tenantSlug]/admin/moderation/suspensions",
-        "DELETE /api/t/[tenantSlug]/admin/moderation/suspensions"
+        "DELETE /api/t/[tenantSlug]/admin/moderation/suspensions",
+        "PATCH /api/t/[tenantSlug]/admin/moderation/channels/[channelId]"
       ]
     },
     {

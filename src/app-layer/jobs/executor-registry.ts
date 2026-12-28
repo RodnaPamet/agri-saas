@@ -703,7 +703,7 @@ executorRegistry.register('channel-cards', async () => {
      *
      * It was `byKind.NEWS.channels` while NEWS was the only kind, and that
      * arithmetic breaks the moment there are four: `cards` now sums all of
-     * them, so against a 43-channel denominator `skipped` could go NEGATIVE.
+     * them, so against the number of channels `skipped` could go NEGATIVE.
      * A negative skip is not a wrong number so much as a nonsense one, and it
      * would appear only on a day when several kinds fired — the days least
      * likely to be examined (#3063).
@@ -1259,6 +1259,14 @@ executorRegistry.register('account-erasure-sweep', async (payload) => {
 executorRegistry.register('farm-erasure-sweep', async (payload) => {
     const { runFarmErasureSweep } = await import('./farm-erasure-sweep');
     const { result } = await runFarmErasureSweep({ limit: payload.limit });
+    return result;
+});
+
+// ── deletion-ledger ──────────────────────────────────────────────────
+
+executorRegistry.register('deletion-ledger', async (payload) => {
+    const { runDeletionLedger } = await import('./deletion-ledger');
+    const { result } = await runDeletionLedger(payload);
     return result;
 });
 

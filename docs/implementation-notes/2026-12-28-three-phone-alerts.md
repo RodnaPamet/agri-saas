@@ -39,3 +39,26 @@ summary) and devices, as for every farm push.
 - **Left for the iPhone app:** screens for rent and grain contracts, and its own
   copy of the settings text (`FarmNotifications.swift`), which does not name the
   three yet.
+
+## A fourth: a new interest in an offer in «Борса»
+
+The owner added it the same day. It uses the message alert's function, so
+preference, quiet hours, language, blocks and suspension are one set of rules.
+
+- **It opens the offer**, `/exchange/my-listings#listing-{id}`: the row that is
+  answered there, and a link the iPhone app already reads (`PushLink.listing`).
+  The web page now scrolls to it once the offers have loaded.
+- **The words name «Моите обяви» and do not promise an answer.** On the iPhone
+  the link opens the offer's own screen, which shows no interests: they are
+  read-only in the list «Моите обяви», and accepting is on the web only. Left for
+  the iPhone app: show them on that screen, with «Приеми» and «Отхвърли».
+- **The alert is queued before the email**, which this path sends itself and may
+  wait 30 seconds for.
+- **One banner per listing.** Two buyers in a row say the same words and open
+  the same place.
+- **Whoever listed the offer is told too, also when they are not an owner or an
+  administrator**, with a row in «Известия», because the 06:00 summary leads
+  there. Not a MECHANISATOR: the row carries the buyer's words. The email keeps
+  its recipients.
+- **A repeat cannot alert.** The unique (listing, buyer's farm) refuses it before
+  the fan-out. The route reads no `Idempotency-Key`; a retry gets the same 409.

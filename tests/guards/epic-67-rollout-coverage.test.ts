@@ -295,6 +295,14 @@ describe('Epic 67 — every destructive flow answers for itself (#2193)', () => 
                 'button, so ceremony around it is ceremony around an undoable action.',
         },
         {
+            file: 'src/app/t/[tenantSlug]/(app)/admin/moderation/ChannelBanPanel.tsx',
+            reason:
+                'Its only DELETE LIFTS a channel ban, so it restores a person\'s access: ' +
+                'the reasoning of the entry below, applied to a channel instead of an ' +
+                'account. Both the ban and the lift require a written reason, which is the ' +
+                'text of the statement the person receives (#3785).',
+        },
+        {
             file: 'src/app/t/[tenantSlug]/(app)/admin/moderation/AccountActionsClient.tsx',
             reason:
                 'Its only DELETE is a LIFT — `DELETE .../admin/moderation/suspensions` ' +
@@ -317,6 +325,13 @@ describe('Epic 67 — every destructive flow answers for itself (#2193)', () => 
                 'Its only DELETE is an UN-MUTE (#3857): it lets a channel\'s alerts ' +
                 'through again and removes nothing else. The same switch sets it back, so ' +
                 'an undo window would only delay the first alert.',
+        },
+        {
+            file: 'src/app/t/[tenantSlug]/(app)/channels/channel-helpful.tsx',
+            reason:
+                'Its only DELETE takes back the person\'s own «Полезно» (#3858). The same ' +
+                'button gives it again and the row holds nothing else, so there is nothing ' +
+                'an undo window could save, and it would leave a wrong count on screen.',
         },
     ];
 

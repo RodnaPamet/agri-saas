@@ -154,44 +154,6 @@ export function computeKpiTrend(input: ComputeKpiTrendInput): TrendResult {
 }
 
 /**
- * Format helpers for the UI. Kept here so the math + display
- * vocabulary live next to each other; the renderer just consumes
- * the strings.
- */
-
-/** Formats a percentage delta with sign + one decimal + `%`. */
-export function formatTrendPercent(deltaPercent: number): string {
-    const sign = deltaPercent > 0 ? '+' : deltaPercent < 0 ? '−' : '';
-    return `${sign}${Math.abs(deltaPercent).toFixed(1)}%`;
-}
-
-/**
- * Formats an absolute-value delta with sign + the format-aware
- * suffix. `pp` (percentage points) for percent metrics; bare for
- * counts. Mirrors the existing KpiCard delta convention.
- */
-export function formatTrendAbsolute(
-    deltaAbsolute: number,
-    format: 'number' | 'percent' | 'compact',
-): string {
-    const sign = deltaAbsolute > 0 ? '+' : deltaAbsolute < 0 ? '−' : '';
-    const magnitude = Math.abs(deltaAbsolute);
-    if (format === 'percent') {
-        return `${sign}${magnitude.toFixed(1)}pp`;
-    }
-    if (format === 'compact') {
-        if (magnitude >= 1_000_000) {
-            return `${sign}${(magnitude / 1_000_000).toFixed(1)}M`;
-        }
-        if (magnitude >= 1_000) {
-            return `${sign}${(magnitude / 1_000).toFixed(1)}K`;
-        }
-        return `${sign}${magnitude.toLocaleString()}`;
-    }
-    return `${sign}${magnitude.toLocaleString()}`;
-}
-
-/**
  * Direction icon rendered next to the trend label. Returns the
  * exact Unicode chars the existing KpiCard already uses so the
  * visual stays continuous.

@@ -27,22 +27,28 @@ make it for them.
 
 ## 2. Find the account and the suspension's reason
 
-The moderation console has no people lookup and does not show a
-suspension's reason, so neither comes from there.
+The moderation console has no people lookup and does not show a suspension's
+reason. A command in the app image answers both. Run it on the VM with the
+address you verified in step 1:
 
-- **The account id.** Ask the person whether they have it: it is `account.id` in
-  a data export (`/account/security`, «Изтеглете данните си») they
-  may have downloaded before the suspension. A suspended session cannot
-  download one now.
-- **Without an id, stop and escalate to the owner.** Finding an account by its
-  email needs the app's lookup hash, and the shipped image carries no command
-  that computes it. Do not reimplement the hash or the decryption in a shell
-  one-off, and never run SQL against an encrypted column (`email`, `name`,
-  `ModerationAction.rationale`): a hand-rolled match that misses reads as "no
-  such account".
-- **The reason.** The suspension sent the person a statement of reasons at
-  their registered address; its «Основание:» / "Why:" line is the reason as it was
-  recorded. Ask them to quote it in their reply from that address.
+```
+cd /opt/agrent && sudo docker compose -f docker-compose.vm.yml exec app node dist/ops.mjs lookup-suspended --email <address>
+```
+
+It only reads, and it never prints the address.
+
+| it prints | meaning |
+|---|---|
+| `account: …` and `reason: …` | the id to suspend or reinstate with, and the reason as it was recorded |
+| `This account is not suspended.` | the address is registered and this runbook does not apply |
+| `No account is registered with this address.` | ask which address they signed up with |
+| `account: …` and `No readable reason is recorded…` | ask the person for the «Основание:» / "Why:" line of the statement they were sent, in a reply from the registered address. If they were sent none, the decision is on the moderation console under «Решения без изложение на мотивите»: ask the moderator who took it |
+| `Failed: …` | the command could not run. This is **not** "no such account": stop and escalate to the owner |
+
+Do not reimplement the lookup hash or the decryption in a shell one-off, and
+never run SQL against an encrypted column (`email`, `name`,
+`ModerationAction.rationale`): a hand-rolled match that misses reads as "no
+such account".
 
 ## 3. Decide what the suspension should be
 
@@ -56,7 +62,8 @@ they still have to press cancel themselves. Done.
 **B. The suspension stands.** Agree a short window with the person (say, an
 hour) and:
 
-1. Lift the suspension as in A.
+1. Lift the suspension as in A. It emails them that they can use their account
+   again, so tell them first that this is only for the agreed window.
 2. Ask them to sign in, set up the code at `/t/{slug}/security/mfa`, then
    cancel at `/account/security`. Their reply is the confirmation.
 3. Suspend again with the original reason ("Suspend access" in the

@@ -197,6 +197,16 @@ describe('an out-of-scope request from a MECHANISATOR is refused', () => {
         expect(new URL(loc(res)).pathname).toBe(MY_WORK);
     });
 
+    it('the old setup address => My-work for an operator, and through to its redirect for an owner (#3924)', async () => {
+        getToken.mockResolvedValue(operatorToken());
+        const operator = await middleware(req(`/t/${SLUG}/onboarding`), {} as NextFetchEvent);
+        expect(new URL(loc(operator)).pathname).toBe(MY_WORK);
+
+        getToken.mockResolvedValue(tokenWithRole('OWNER'));
+        const owner = await middleware(req(`/t/${SLUG}/onboarding`), {} as NextFetchEvent);
+        expect(owner.headers.get('location')).toBeNull();
+    });
+
     it('a MUTATION is refused identically — the lockdown is not a read-tier artefact', async () => {
         // Also proves the refusal is not the API read rate limiter, which
         // sits after the lockdown and only ever sees GETs. An operator who

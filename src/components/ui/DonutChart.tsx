@@ -69,6 +69,7 @@ import {
     useChartSpring,
 } from '@/components/ui/charts/chart-motion';
 import { ShimmerDots } from '@/components/ui/shimmer-dots';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 
 // ─── Props ──────────────────────────────────────────────────────────
 
@@ -134,6 +135,7 @@ export default function DonutChart({
     loading = false,
 }: DonutChartProps) {
     const t = useTranslations('ui');
+    const { formatFixed } = useNumberFormat();
     // useId provides a unique-per-instance gradient id prefix so
     // multiple donuts on the same page don't collide on SVG defs.
     const reactId = useId();
@@ -554,7 +556,7 @@ export default function DonutChart({
                                         }}
                                         fill={fill}
                                     >
-                                        <title>{`${seg.label}: ${seg.value} (${(segPercent * 100).toFixed(1)}%)`}</title>
+                                        <title>{`${seg.label}: ${seg.value} (${formatFixed(segPercent * 100, 1)}%)`}</title>
                                     </motion.path>
                                     {/* R18-PR4 — gloss layer. SAME
                                         `d`, painted on top, filled

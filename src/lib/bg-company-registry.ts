@@ -26,20 +26,17 @@
  * That is not a limitation to be relaxed later for convenience. It is the thing
  * that makes the endpoint publishable at all.
  *
- * ── why there is no data source wired yet ──
+ * ── where the names come from ──
  *
- * Deliberately unwired rather than guessed at. Importing the dump is its own
- * piece of work with decisions this file cannot make for the owner: which
- * distribution, how often it refreshes, where it is stored, and — the one that
- * matters here — how a legal entity is distinguished from a sole trader in
- * that data, because the whole privacy argument above rests on getting that
- * classification right.
+ * Our copy of the register's open data, `RegisteredCompany`, filled by an
+ * operator command. Which companies may be in it is decided by legal form before
+ * the data reaches the server: `@/lib/company-register/format`. A sole trader is
+ * never in the table, so the lookup has no person to withhold.
  *
- * Until then `lookupRegisteredName` resolves to `null`, which is a legitimate
- * answer the endpoint already has to handle: an ЕИК can be structurally valid
- * and absent from the register, and the caller must not treat "no name" as
- * "invalid".
+ * An ЕИК can be valid and have no name here, and the caller must not treat "no
+ * name" as "invalid". Nor does a name verify anything: only staff do that.
  */
+import { findRegisteredCompany } from '@/app-layer/usecases/company-register';
 
 /** What a registry provider must return. `null` name = do not display one. */
 export interface RegistryEntry {
@@ -48,7 +45,7 @@ export interface RegistryEntry {
 }
 
 /**
- * A source of registry entries. Nothing implements this yet — see the docblock.
+ * A source of registry entries.
  *
  * An implementation MUST return `{ name: null }` for a natural person rather
  * than their name, and MUST NOT distinguish "absent from the register" from
@@ -59,9 +56,9 @@ export interface RegistryProvider {
     lookup(eik: string): Promise<RegistryEntry | null>;
 }
 
-let provider: RegistryProvider | null = null;
+let provider: RegistryProvider | null = { lookup: findRegisteredCompany };
 
-/** Wire a provider. Intended for the import job (P3.7's second half) and tests. */
+/** Replace the source, for tests. */
 export function setRegistryProvider(p: RegistryProvider | null): void {
     provider = p;
 }

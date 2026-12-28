@@ -433,6 +433,12 @@ export interface EnqueueInput {
     untouched?: ReadonlyArray<'type' | 'status' | 'occurredAt'>;
     /** The form was told this entry's harvest is in stock, so none is carried. Never stored. */
     harvestMade?: boolean;
+    /**
+     * The answer to a write the server took AT ONCE and in full. Not called for
+     * one that was queued, whose answer comes when no form is there to hear it.
+     * Read only beside `completeWhen`, which is what reads the body. Never stored.
+     */
+    onDelivered?: (body: unknown) => void;
 }
 
 /**

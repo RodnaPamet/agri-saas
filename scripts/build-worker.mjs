@@ -87,6 +87,20 @@ await build({
     outfile: 'dist/farm-diary.mjs',
 });
 
+// Applies the deletion ledger to a restored database (docs/backup-restore.md).
+await build({
+    ...common,
+    entryPoints: ['scripts/reapply-deletions.ts'],
+    outfile: 'dist/reapply-deletions.mjs',
+});
+
+// Imports the register's company names (docs/runbooks/company-register.md).
+await build({
+    ...common,
+    entryPoints: ['scripts/company-register.ts'],
+    outfile: 'dist/company-register.mjs',
+});
+
 console.log(
-    '✓ built dist/worker.mjs + dist/scheduler.mjs + dist/worker-healthcheck.mjs + dist/machine-listener.mjs + dist/redact-audit-log.mjs + dist/farm-diary.mjs',
+    '✓ built dist/worker.mjs + dist/scheduler.mjs + dist/worker-healthcheck.mjs + dist/machine-listener.mjs + dist/redact-audit-log.mjs + dist/farm-diary.mjs + dist/reapply-deletions.mjs + dist/company-register.mjs',
 );

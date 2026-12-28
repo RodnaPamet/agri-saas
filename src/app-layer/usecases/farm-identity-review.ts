@@ -22,6 +22,13 @@
  * themselves, and types the number they find. The console hashes it and
  * confirms it matches what the farm claimed.
  *
+ * Since OD21 was built (#3862) the list shows what the register calls the
+ * company, when our copy has it, so the reviewer can compare names before
+ * looking further. It is a hint: the number is still not shown, still has to be
+ * typed, and `verifyFarmClaim` does not read the name. That name comes from the
+ * claimed number, so searching the register by IT always leads back to the same
+ * number and proves nothing. The search is by the farm's own name.
+ *
  * That is stronger than showing them the number, not a workaround for being
  * unable to. A console that displayed the claimed ЕИК would let a reviewer
  * approve it without ever opening the register — the approval would mean
@@ -45,6 +52,7 @@ import { Prisma, type FarmIdentityDocumentKind, type FarmIdentityNumberKind } fr
 
 import prisma from '@/lib/prisma';
 import { lockFarmUrn } from '@/app-layer/usecases/farm-identity-claim';
+import { registeredCompaniesOfClaims, type RegisteredCompanyView } from '@/app-layer/usecases/company-register';
 import { tellOwnersClaimDecided } from '@/app-layer/usecases/farm-claim-notices';
 import { carriesEgn, isUrnShaped, normaliseUrn } from '@/lib/farm-identity/urn-input';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
@@ -93,6 +101,12 @@ export interface ClaimForReview {
     kind: FarmIdentityNumberKind;
     /** What was shown for a VERIFIED УРН; null for every other claim. */
     documentSeen: FarmIdentityDocumentKind | null;
+    /**
+     * What our copy of the Търговски регистър calls the company whose ЕИК was
+     * claimed. Null when it has none to show, which says nothing about the
+     * number: it may be a sole trader's, or only missing from the copy.
+     */
+    registeredCompany: RegisteredCompanyView | null;
     claimedByUserId: string;
     /** Who submitted it, to write to about it. Null once that account is erased. */
     claimant: ClaimContact | null;
@@ -158,6 +172,8 @@ export async function listFarmClaims(
         : [];
     const byId = new Map(tenants.map((t) => [t.id, t]));
 
+    const registered = await registeredCompaniesOfClaims(rows.filter((r) => r.kind === 'EIK').map((r) => r.id));
+
     // How to reach the farm, the same way: one `IN` each. An erased account
     // keeps its row with an unroutable address, so it is left out.
     const [claimants, owners] = rows.length
@@ -198,6 +214,7 @@ export async function listFarmClaims(
             status: r.status as ClaimStatus,
             kind: r.kind,
             documentSeen: r.documentSeen,
+            registeredCompany: registered.get(r.id) ?? null,
             claimedByUserId: r.claimedByUserId,
             claimant: claimantById.get(r.claimedByUserId) ?? null,
             owners: ownersOf(r.tenantId),
@@ -301,6 +318,14 @@ export async function verifyFarmClaim(input: VerifyFarmClaimInput): Promise<Veri
             });
             if (count === 0) return;
             promoted = true;
+            // The registered name is tied to the claim's hash, and during a key
+            // change the line above has just moved it.
+            if (currentHash !== claim.eikHash) {
+                await tx.farmClaimRegisterEntry.updateMany({
+                    where: { claimId: claim.id, tenantId: claim.tenantId, eikHash: claim.eikHash },
+                    data: { eikHash: currentHash },
+                });
+            }
 
             // The ONLY write path to `eik` — see #1352 and the removal of
             // `eik` from the free-edit profile list — and, from here on, to

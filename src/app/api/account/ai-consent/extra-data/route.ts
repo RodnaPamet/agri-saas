@@ -20,6 +20,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest } from '@/lib/errors/types';
 import {
     AI_CONSENT_VERSION,
+    consentClientOf,
     recordExtraDataConsent,
     withdrawExtraDataConsent,
 } from '@/lib/legal/ai-consent';
@@ -40,7 +41,7 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
             { currentVersion: AI_CONSENT_VERSION },
         );
     }
-    const state = await recordExtraDataConsent(ctx.userId);
+    const state = await recordExtraDataConsent(ctx.userId, consentClientOf(req));
     logger.info('ai-consent.extra-data.recorded', {
         component: 'ai-consent',
         userId: ctx.userId,
@@ -51,7 +52,7 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
 
 export const DELETE = withApiErrorHandling(async (req: NextRequest) => {
     const ctx = await getUserCtx(req);
-    const state = await withdrawExtraDataConsent(ctx.userId);
+    const state = await withdrawExtraDataConsent(ctx.userId, consentClientOf(req));
     logger.info('ai-consent.extra-data.withdrawn', { component: 'ai-consent', userId: ctx.userId });
     return jsonResponse(state, { headers: NO_STORE });
 });

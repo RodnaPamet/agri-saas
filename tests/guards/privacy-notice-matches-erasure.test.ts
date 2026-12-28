@@ -106,6 +106,12 @@ describe('§2 what SURVIVES is disclosed, which is the exit criterion', () => {
         expect(bg.deleteIncomplete).toMatch(/сигналът остава свързан/i);
     });
 
+    it('discloses that the record of AI consent stays', () => {
+        expect(RETAINED_MODELS).toContain('AiConsentEvent');
+        expect(en.deleteIncomplete).toMatch(/turned the AI features on and off/i);
+        expect(bg.deleteIncomplete).toMatch(/включвали и изключвали функциите с ИИ/i);
+    });
+
     it('discloses that the activity logs are never rewritten', () => {
         // `OrgAuditLog` and `PlatformAuditLog` are RETAIN_ONLY because a hash
         // chain cannot be rewritten without breaking verification. A reader is

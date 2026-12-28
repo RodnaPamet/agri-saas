@@ -155,8 +155,8 @@ Write only what is on for everybody. A feature behind a flag waits until
 launch does not open it and a rollback does not close it. By the
 owner's ruling of 2026-12-21 (#1202) it is on for the owner's cohort only.
 Android offers Agrent in the share sheet for photos to everybody who installed
-it, so until this step the others are told that the feature is
-not switched on for them.
+it, so until this step the others are not offered the hint for a shared photo;
+they can still send it to the diary or to a channel, where they may write there.
 
 Only the owner decides this. Nothing switches it by itself. When they do:
 

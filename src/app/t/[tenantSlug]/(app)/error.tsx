@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import * as Sentry from '@sentry/nextjs';
 import { ErrorState } from '@/components/ui/error-state';
 import { Card } from '@/components/ui/card';
+import { useCrashCopy } from '@/lib/i18n/crash-copy';
 import { useChunkErrorRecovery } from '@/lib/pwa/use-chunk-error-recovery';
 
 /**
@@ -34,6 +35,7 @@ export default function AppSectionError({
     // old SW bundle) throws a ChunkLoadError into this boundary. Reload once onto
     // the fresh assets instead of stranding the operator — see the hook.
     const recovering = useChunkErrorRecovery(error);
+    const copy = useCrashCopy();
 
     useEffect(() => {
         console.error('[AppSectionError]', error);
@@ -56,21 +58,20 @@ export default function AppSectionError({
         <div className="space-y-section animate-fadeIn">
             <Card className="max-w-xl mx-auto mt-12">
                 <ErrorState
-                    title="Something went wrong"
+                    title={copy.heading}
                     description={
                         <>
-                            This page encountered an error. You can try again or
-                            navigate to another section using the sidebar.
+                            {copy.section}
                             {error.digest && (
                                 <span className="block mt-2 text-xs font-mono text-content-subtle">
-                                    Error ID: {error.digest}
+                                    {copy.errorId} {error.digest}
                                 </span>
                             )}
                         </>
                     }
                     onRetry={() => reset()}
                     secondaryAction={{
-                        label: 'Go to Dashboard',
+                        label: copy.dashboard,
                         onClick: () => {
                             window.location.href = new URL('/dashboard', window.location.origin).href;
                         },

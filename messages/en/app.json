@@ -128,6 +128,10 @@
         "ageDeclarationLabel": "I confirm that I am 18 or older"
     },
     "dashboard": {
+        "listingPrices": {
+            "title": "Lowest prices on the Exchange",
+            "from": "from {price}"
+        },
         "publicProfilePrompt": {
             "title": "Publish your farm",
             "body": "A public page with your farm’s name, crops and region lets buyers and partners find you, and share the link on Viber or as a QR code.",
@@ -885,7 +889,17 @@
             "confirmRevokeTitleGeneric": "Revoke API key?",
             "confirmRevokeDesc": "Key prefix {prefix}… will stop working immediately. Any integration using it will lose access. This cannot be undone.",
             "newApiKeyButton": "API Key",
-            "unavailableNotice": "API keys cannot currently authenticate requests, so new keys can't be created. Existing keys are listed below and can still be revoked."
+            "unavailableNotice": "API keys cannot currently authenticate requests, so new keys can't be created. Existing keys are listed below and can still be revoked.",
+            "expiry": {
+                "30": "30 days",
+                "90": "90 days",
+                "180": "180 days",
+                "365": "1 year"
+            },
+            "scopeAction": {
+                "read": "read",
+                "write": "write"
+            }
         },
         "billing": {
             "events": {
@@ -2159,6 +2173,7 @@
             "editColumns": "Edit columns",
             "resetToDefaults": "Reset to defaults",
             "bulkDeleteDescription": "This removes the selected {noun} from your workspace. This can’t be undone.",
+            "bulkDeleteDescriptionOne": "This removes the selected item from your workspace. This can’t be undone.",
             "pagination": {
                 "viewing": "Viewing",
                 "of": "of",
@@ -2170,7 +2185,34 @@
                 "nextPage": "Go to next page"
             },
             "emptyResults": "No results.",
-            "emptyItems": "No {resource} found."
+            "emptyItems": "No {resource} found.",
+            "nouns": {
+                "tasks": {
+                    "one": "task",
+                    "many": "tasks"
+                },
+                "links": {
+                    "one": "link",
+                    "many": "links"
+                },
+                "entries": {
+                    "one": "entry",
+                    "many": "entries"
+                },
+                "articles": {
+                    "one": "article",
+                    "many": "articles"
+                }
+            },
+            "bulkVerb": {
+                "Delete": "Delete",
+                "Remove": "Remove",
+                "Revoke": "Revoke",
+                "Archive": "Archive",
+                "Discard": "Discard"
+            },
+            "bulkTitleOne": "{verb} {count} {noun}?",
+            "bulkTitleMany": "{verb} {count} {noun}?"
         },
         "userCombobox": {
             "unassigned": "Unassigned",
@@ -3551,6 +3593,18 @@
             "removeBody": "It will no longer appear in the archive.",
             "saveFailed": "Could not save. Please try again.",
             "otherWeed": "Other"
+        },
+        "rentUnits": {
+            "perDca": {
+                "eur": "€/dca",
+                "leva": "BGN/dca",
+                "kg": "kg/dca"
+            },
+            "total": {
+                "eur": "€",
+                "leva": "BGN",
+                "kg": "kg"
+            }
         }
     },
     "evidenceForm": {
@@ -3820,97 +3874,11 @@
         "switchContext": "Switch context",
         "organizations": "Organizations",
         "workspaces": "Workspaces",
-        "orgRole": "org · {role}",
         "noWorkspaces": "No workspaces in this session.",
         "noOrganizations": "No organizations in this session.",
         "manageWorkspaces": "Manage workspaces",
         "currentWorkspace": "Current workspace: {name}. Click to switch.",
         "currentOrganization": "Current organization: {name}. Click to switch."
-    },
-    "onboarding": {
-        "bannerTitle": "Complete your setup",
-        "continueSetup": "Continue Setup",
-        "stepCompanyProfile": "Company Profile",
-        "stepTeam": "Team",
-        "errLoadState": "Failed to load onboarding state",
-        "errStart": "Failed to start",
-        "errSave": "Failed to save",
-        "errCompleteStep": "Failed to complete step",
-        "errFinish": "Failed to finish",
-        "accessRestricted": "Access Restricted",
-        "accessRestrictedDesc": "Only tenant administrators can access the onboarding wizard.",
-        "onboardingCompleteBang": "Onboarding Complete!",
-        "workspaceReady": "Your workspace is ready. Redirecting to dashboard...",
-        "welcome": "Welcome! Let's set up your workspace.",
-        "startSetup": "Start Setup",
-        "onboardingComplete": "Onboarding Complete",
-        "onboardingCompleteDesc": "Your workspace has been configured. You can always update settings from the admin panel.",
-        "goToDashboard": "Go to Dashboard",
-        "setupWizard": "Setup Wizard",
-        "saveAndExit": "Save & Exit",
-        "progress": "Progress",
-        "stepXofY": "Step {current} of {total}",
-        "completed": "Completed",
-        "back": "Back",
-        "continue": "Continue",
-        "completeSetup": "Complete Setup",
-        "unknownStep": "Unknown step",
-        "companyProfileIntro": "Tell us about your farm. This information helps tailor Agrent to the way you work.",
-        "companyName": "Company / Legal Name *",
-        "companyNamePlaceholder": "Acme Corporation",
-        "industry": "Industry",
-        "industryTechnology": "Technology",
-        "industryFinance": "Finance & Banking",
-        "industryHealthcare": "Healthcare",
-        "industryManufacturing": "Manufacturing",
-        "industryGovernment": "Government",
-        "industryEnergy": "Energy & Utilities",
-        "industryRetail": "Retail & E-commerce",
-        "industryOther": "Other",
-        "selectIndustry": "Select industry...",
-        "country": "Country",
-        "countryPlaceholder": "e.g. Germany",
-        "companySize": "Company Size",
-        "size1": "1–50 employees",
-        "size2": "51–200 employees",
-        "size3": "201–1,000 employees",
-        "size4": "1,000+ employees",
-        "selectPlaceholder": "Select...",
-        "frameworkIntro": "Select the compliance frameworks you want to implement. You can add more later.",
-        "fwIso": "ISO 27001:2022",
-        "fwIsoDesc": "International information security management standard. Installs 93 practices across 4 domains.",
-        "fwIsoBadge": "Most Popular",
-        "fwNis2": "NIS2 Directive",
-        "fwNis2Desc": "EU cybersecurity directive for essential and important entities. Installs sector-specific requirements.",
-        "fwNis2Badge": "EU Required",
-        "selected": "Selected",
-        "selectAtLeastOne": "Select at least one framework to continue.",
-        "assetIntro": "Add your key information assets. These are the systems, databases, and services you need to protect.",
-        "assetPlaceholder": "e.g. Customer Database, Cloud Infrastructure...",
-        "add": "Add",
-        "assetHint": "You can import assets in bulk later from the Assets page.",
-        "practiceIntro": "We'll install baseline practices from your selected frameworks. This creates your initial practice register.",
-        "noFrameworksSelected": "No frameworks selected. Go back to the Frameworks step to select at least one.",
-        "baselineInstalled": "Baseline practices will be installed",
-        "confirmBaseline": "I confirm installing baseline practices",
-        "teamIntro": "Invite your team members. They'll receive an email invitation to join your workspace.",
-        "emailPlaceholder": "colleague@company.com",
-        "invite": "Invite",
-        "teamHint": "You can skip this step and invite team members later from the Admin panel.",
-        "summaryCompanyProfile": "Company Profile",
-        "summaryFrameworks": "Frameworks",
-        "summaryAssets": "Assets",
-        "summaryPractices": "Practices",
-        "summaryTeam": "Team",
-        "detailNotConfigured": "Not configured",
-        "detailNoneSelected": "None selected",
-        "detailAssetsAdded": "{count} assets added",
-        "detailBaselineConfirmed": "Baseline install confirmed",
-        "detailPendingConfirmation": "Pending confirmation",
-        "detailSkipped": "Skipped",
-        "detailInvitationsPending": "{count} invitations pending",
-        "reviewIntro": "Review your setup before completing onboarding.",
-        "reviewNotice": "Click \"Complete Setup\" below to finish onboarding and go to your dashboard."
     },
     "onboardingTour": {
         "next": "Next",
@@ -4192,7 +4160,9 @@
             "stockNoPrice": "no price",
             "subtitle": "Records a treatment already carried out, in the ДНЕВНИК.",
             "targetNote": "Pest",
-            "technique": "Application technique"
+            "technique": "Application technique",
+            "photoAlt": "The photo for this entry",
+            "photoWillAttach": "The photo will be attached when you save the entry. This needs an internet connection."
         },
         "treatmentSummary": "{area} daa · {count, plural, one {# parcel} other {# parcels}}",
         "treatmentBlocks": "Blocks: {blocks}",
@@ -5803,12 +5773,13 @@
             },
             "gddTooltipTarget": "Base {temp}°C · {target} GDD to maturity",
             "plannedYield": {
-                "colHeader": "Planned yield (кг/дка)",
-                "fieldLabel": "Planned yield (кг/дка)",
+                "colHeader": "Planned yield (kg/dca)",
+                "fieldLabel": "Planned yield (kg/dca)",
                 "aria": "Set planned yield for succession {num}",
                 "save": "Save",
                 "clear": "Clear"
-            }
+            },
+            "successionDetail": "Succession {num}"
         },
         "detail": {
             "methodDirectSow": "Direct sow",
@@ -6242,6 +6213,10 @@
             "fitHolding": "Back to this holding",
             "stepNextParcel": "Go to the next parcel, north to south",
             "stepPosition": "{name} · {index} of {total}, north to south"
+        },
+        "status": {
+            "ACTIVE": "Active",
+            "ARCHIVED": "Archived"
         }
     },
     "org": {
@@ -6277,7 +6252,9 @@
             "emptyDescReader": "No widgets configured. Contact an org admin.",
             "deleteWidgetAria": "Delete {name} widget",
             "tenantSingular": "tenant",
-            "tenantPlural": "tenants"
+            "tenantPlural": "tenants",
+            "layoutFailed": "The layout was not saved. Try again.",
+            "deleteFailed": "The widget was not deleted. Try again."
         },
         "sections": {
             "emptyTenantsTitle": "No tenants linked",
@@ -6291,7 +6268,12 @@
             "coverageTrendAria": "{name} activity trend",
             "ctaEvidence": "Overdue Evidence",
             "ctaItemsOne": "item across the portfolio",
-            "ctaItemsOther": "items across the portfolio"
+            "ctaItemsOther": "items across the portfolio",
+            "rag": {
+                "GREEN": "Healthy",
+                "AMBER": "At risk",
+                "RED": "Critical"
+            }
         },
         "audit": {
             "actionMemberAdded": "Member added",
@@ -6425,6 +6407,20 @@
             "cancel": "Cancel",
             "creating": "Creating…",
             "createTenant": "Create tenant"
+        },
+        "widgets": {
+            "title": {
+                "overdueEvidence": "Overdue Evidence",
+                "tenants": "Tenants",
+                "healthDistribution": "Tenant Health Distribution",
+                "health": "Tenant Health",
+                "coverage": "Coverage by Tenant",
+                "drillDown": "Drill-down"
+            },
+            "dueWithin7Days": "{count} due within 7 days",
+            "snapshotted": "{count} snapshotted",
+            "active": "Active",
+            "pendingSnapshot": "Pending snapshot"
         }
     },
     "account": {
@@ -6451,7 +6447,7 @@
         },
         "pushAlerts": {
             "title": "Notifications in this browser",
-            "description": "Agrent tells you even when it is closed: when you get a direct message, a message in Exchange, a mention or a reply in a channel, a task, or an alert about the field, and when a lease or a grain delivery window ends soon. This switch is for this browser only.",
+            "description": "Agrent tells you even when it is closed: when you get a direct message, a message in Exchange, interest in your listing, a mention or a reply in a channel, a task, or an alert about the field, and when a lease or a grain delivery window ends soon. This switch is for this browser only.",
             "onAll": "On for all your farms",
             "onSome": "On, but not for: {farms}",
             "addMissing": "Add the missing farms",
@@ -6464,14 +6460,20 @@
             "description": "Choose for each farm. It covers notifications in the browser and on the phone.",
             "choiceFor": "When to notify you about {farm}",
             "immediate": "Immediately",
-            "immediateHelp": "As soon as you get a task, an alert about the field, a direct message, a message in Exchange, a mention or a reply in a channel, and when a lease or a grain delivery window ends soon. We do not disturb you from 22:00 to 06:00. What came in overnight is gathered and arrives at 06:00: one notification for each farm, and one for messages and channels.",
+            "immediateHelp": "As soon as you get a task, an alert about the field, a direct message, a message in Exchange, interest in your listing, a mention or a reply in a channel, and when a lease or a grain delivery window ends soon. We do not disturb you from 22:00 to 06:00. What came in overnight is gathered and arrives at 06:00: one notification for each farm, and one for messages and channels.",
             "daily": "Once a day",
-            "dailyHelp": "No separate notifications. At 07:15 you get one with the mentions and replies in your channels. Tasks, alerts, leases and delivery windows ending soon, direct messages and messages in Exchange are not in it, so look for them in Agrent.",
+            "dailyHelp": "No separate notifications. At 07:15 you get one with the mentions and replies in your channels. Tasks, alerts, leases and delivery windows ending soon, direct messages and anything from Exchange are not in it, so look for them in Agrent.",
             "off": "Off",
             "offHelp": "No notifications at all. Everything still waits for you in Agrent.",
             "severalFarms": "Direct messages and channels do not belong to one farm. The quietest choice you have made applies to them.",
             "emails": "Emails do not depend on this choice, including those about tasks, deadlines and your account, and legal notices.",
             "saveFailed": "Your choice was not saved. Please try again."
+        },
+        "readReceipts": {
+            "title": "“Seen” in direct messages",
+            "description": "When you read a message, the other person sees “Seen” and the time. If you turn this off, nobody sees when you have read a message, and you do not see when yours are read.",
+            "label": "Show “Seen”",
+            "saveFailed": "The setting was not saved. Please try again."
         },
         "channelDigest": {
             "title": "Daily channel digest",
@@ -7255,15 +7257,15 @@
     "pwa": {
         "share": {
             "unavailableTitle": "This feature is not available yet",
-            "unavailableBody": "Sharing photos to Agrent is not switched on for you yet. The photo has not been kept.",
+            "unavailableBody": "Sharing to Agrent is not switched on for you yet. What you shared has not been kept.",
             "back": "Back to Agrent",
             "pickFarmTitle": "Which farm?",
-            "pickFarmSubtitle": "Choose the farm this photo is for.",
-            "reading": "Loading the photo…",
-            "nothingTitle": "No photo",
-            "nothing": "We found no shared photo. It may already have been used, or it has expired.",
-            "lost": "The photo did not reach Agrent. Open it in your gallery and share it again.",
-            "failed": "The photo could not be received. Try sharing it again.",
+            "pickFarmSubtitle": "Choose the farm you will use it from.",
+            "reading": "Loading…",
+            "nothingTitle": "Nothing shared",
+            "nothing": "We found nothing shared. It may already have been used, or it has expired.",
+            "lost": "What you shared did not reach Agrent. Share it once more.",
+            "failed": "What you shared could not be received. Try again.",
             "unsupported": "This file cannot be used. Share a JPEG, PNG or WebP photo of up to 8 MB.",
             "toDashboard": "To the dashboard",
             "title": "Shared photo",
@@ -7274,8 +7276,38 @@
             "cancel": "Cancel",
             "done": "Done",
             "error": "The hint could not be fetched. Please try again.",
-            "unusableHere": "This photo cannot be used here — AI suggestions are not switched on for you in this farm.",
-            "hintUnavailable": "Photo suggestions are not set up on this server."
+            "unusableHere": "This photo cannot be used here: nothing that takes a photo is switched on for you in this farm.",
+            "hintUnavailable": "Photo suggestions are not set up on this server.",
+            "diaryIntro": "Add the photo to a new diary entry. You fill in the entry and save it.",
+            "toNewEntry": "New diary entry",
+            "diaryPhotoLabel": "Shared photo",
+            "diaryAttaching": "The entry is saved. Attaching the photo…",
+            "diaryWaiting": "The entry has not been fully sent yet. The phone will try again by itself. The photo is not attached: add it from the entry itself once it has been sent.",
+            "diaryRefused": "The entry was not accepted. Open the diary to decide what happens to it. The photo is not attached.",
+            "diaryPhotoFailed": "The entry is saved, but the photo was not attached. Try again, or add it from the entry itself.",
+            "diaryPhotoTooLarge": "The entry is saved, but the photo is too large and was not attached. Add a smaller photo from the entry itself.",
+            "diaryRetry": "Attach again",
+            "toDiary": "To the diary",
+            "empty": "We found no photo, text or link. If you shared text or a link, open Agrent, accept the new version if you are offered one, and share again.",
+            "titleText": "Shared text",
+            "textOnlyInChannel": "The text is used only in a channel post.",
+            "textUnusable": "Text and links can only be shared to a channel, and channels are not switched on for you.",
+            "joinFirst": "Text and links can only be shared to a channel, and there is no channel you can post in right now. Join a channel and share again.",
+            "toChannels": "To the channels",
+            "channelsFailed": "The channels could not be loaded.",
+            "channelIntro": "Post it to a channel you are in. Before it is sent, you will see what you are posting and where.",
+            "toChannel": "Channel post",
+            "channelLabel": "Channel",
+            "channelPlaceholder": "Choose a channel",
+            "channelSearch": "Search channels…",
+            "channelText": "Text",
+            "channelTextTooLong": "The text is too long. Shorten it to {max} characters.",
+            "channelPost": "Post",
+            "channelBack": "Back",
+            "channelConfirmTitle": "Post to the channel “{channel}”?",
+            "channelConfirmBody": "Everybody in Agrent will be able to see the post, together with your farm's name and your own name, if you have added one.",
+            "channelWithoutPhoto": "Continue without the photo",
+            "joinFirstPhoto": "Here this photo can only be used in a channel, and there is no channel you can post in right now. Join a channel and share again."
         },
         "whatsNew": {
             "title": "What's new",
@@ -7450,7 +7482,8 @@
                 "average": "average price"
             },
             "region": {
-                "world": "world price"
+                "world": "world price",
+                "eu": "EU"
             },
             "unit": {
                 "usdPerTonne": "USD per tonne"
@@ -7642,17 +7675,19 @@
     },
     "privacy": {
         "exportTitle": "Getting a copy of your data",
-        "exportBody": "You can download everything we hold about you from your account settings, as a machine-readable file. It contains your account details, the notices you have filed, the statements of reasons written to you, your messages, enquiries and blocks, and your conversations with the assistant. It does NOT contain farm records you authored — those belong to the farm, which has its own record-keeping duties — nor your sign-in credentials, nor blocks other people have made against you. The file itself lists what it leaves out.",
+        "exportBody": "You can download everything we hold about you from your account settings, as a machine-readable file. It contains your account details, the notices you have filed, the statements of reasons written to you, when you turned the AI features on and off, your messages, enquiries and blocks, and your conversations with the assistant. It does NOT contain farm records you authored — those belong to the farm, which has its own record-keeping duties — nor your sign-in credentials, nor blocks other people have made against you. The file itself lists what it leaves out.",
         "deleteTitle": "Deleting your account",
         "deleteRequest": "You can ask us to delete your account from your account settings, or in the app. When you do, we sign you out everywhere and your account stops being visible to other farms straight away. Nothing is removed for {graceDays} days: if you change your mind, sign in again and cancel. That waiting period is there to protect you from a hasty decision or from someone else using your account.",
         "deleteWhatHappens": "After {graceDays} days we remove the information that identifies you. Your name is deleted and your email address is replaced, which also frees that address so you can sign up again. Your sign-in credentials and registered devices, your notifications and preferences, your conversations with the assistant and what it remembers about you, the emails we queued to your address, your social blocks and your feature-trial memberships are deleted outright. Your sign-in sessions are ended, and the address and browser they came from are removed. Listings, conversations, messages and enquiries stay, with your name replaced by a random code that we do not keep a key to — those records also belong to the farm you dealt with, or to the person on the other side of the conversation. Records you entered for a farm stay with that farm, without your name.",
-        "deleteIncomplete": "We cannot delete everything, and we would rather say so than imply otherwise. Where you have reported content to us, the report stays linked to you. The law that requires us to act on reports about illegal or harmful content (the EU Digital Services Act) also requires us to keep an auditable record of what was reported and what we did about it, and Article 17(3)(b) of the GDPR allows us to keep personal data where we have that kind of legal obligation. For the same reason, our tamper-evident activity logs are never rewritten. So after deletion you are no longer identifiable from your account, and a regulator asking about a specific report can still be answered. The plant protection and fertilising diary of a farm you worked for keeps, for treatments already carried out, the certificate numbers and the agronomist's name printed with them, because the farm is required by law to keep that register.",
+        "deleteIncomplete": "We cannot delete everything, and we would rather say so than imply otherwise. Where you have reported content to us, the report stays linked to you. The law that requires us to act on reports about illegal or harmful content (the EU Digital Services Act) also requires us to keep an auditable record of what was reported and what we did about it, and Article 17(3)(b) of the GDPR allows us to keep personal data where we have that kind of legal obligation. For the same reason, our tamper-evident activity logs are never rewritten. So after deletion you are no longer identifiable from your account, and a regulator asking about a specific report can still be answered. We also keep the record of when you turned the AI features on and off, and under which text, because the law requires us to be able to show that you agreed; after deletion it holds neither your name nor your email address. The plant protection and fertilising diary of a farm you worked for keeps, for treatments already carried out, the certificate numbers and the agronomist's name printed with them, because the farm is required by law to keep that register.",
         "title": "Privacy notice",
         "intro": "How Agrent handles the information you enter, and what happens to a request when you ask a supplier for an offer.",
         "collectTitle": "What we hold",
         "collectAccount": "Account details: your name, email address and the language you chose for the interface.",
         "collectFarm": "Farm records you enter: fields and parcels, crops, field operations, journal entries, documents, photographs you attach to them, and the other operational data the application exists to keep.",
         "collectFarmNumber": "The number we verify the farm by: the ЕИК or УРН you submit, and who submitted it. For a УРН we ask you to email us a photo or a copy of an official document with the ЕГН (personal identity number) covered. We use it only to compare the number and the name, note which kind of document we saw, and delete the email once the check is finished. We do not collect the ЕГН.",
+        "collectReadReceipts": "When you read a direct message: the person who sent it to you sees “Seen” and the time. It is on by default and works both ways — if you turn it off in Profile, you will not see when your own messages were read either.",
+        "collectWaitingMessages": "Direct messages waiting to be sent: when you send a direct message from the iPhone app, the app keeps it encrypted on your phone until the server has it, until you delete it or until you sign out. It also keeps the names of your conversations, so you can open them with no signal. Other people’s messages are not kept on the phone.",
         "collectRequests": "Offer requests: when you ask a supplier for an offer, the message you write and the promotion it refers to, together with the moment you gave consent.",
         "collectInsurance": "Insurance quote requests: the parcel (name, crop, area), its satellite risk reading at that moment, the quote we showed you, and the message you wrote.",
         "collectUsage": "How the application is used: which screens you open and which actions you take — saving a treatment, downloading a diary. It is linked to your account. We do not record what you typed, where you were, or anything about a specific field or crop, and it is never used to track you across other services or shared with an advertising network.",
@@ -7727,6 +7762,10 @@
         "loadFailed": "Couldn't load support schemes. Reload the page to try again."
     },
     "notificationInApp": {
+        "exchangeInterest": {
+            "title": "New interest",
+            "pushBody": "Someone is interested in your listing in Exchange. See it in My listings."
+        },
         "exchangeMessage": {
             "title": "New message",
             "body": "You have a new message about {commodity}.",
@@ -8558,6 +8597,7 @@
     },
     "statementOfReasons": {
         "subject": "A decision about your content on Agrent",
+        "subjectAccessBack": "You can use your Agrent account again",
         "intro": "We are writing because we took a decision about something you posted on Agrent. This notice sets out what we did and why, as required by Article 17 of the EU Digital Services Act.",
         "channelLine": "Channel: {channel}",
         "reasonLabel": "Why:",
@@ -8571,7 +8611,8 @@
             "CHANNEL_BANNED": "We banned you from posting in the channel named below. You can still read the posts in it, but not open photos and recordings. The ban lasts until a moderator lifts it.",
             "CHANNEL_BAN_LIFTED": "We lifted the ban on posting in the channel named below. If you are a member of the channel, you can post in it again. If you are not, join it first.",
             "ACCOUNT_SUSPENDED": "We suspended your account. While the suspension is in force you cannot open your farm, and other people cannot see your active listings in the exchange. Everything already recorded is kept.",
-            "ACCOUNT_TERMINATED": "We closed your account."
+            "ACCOUNT_TERMINATED": "We closed your account.",
+            "ACCOUNT_SUSPENSION_LIFTED": "We have given you back access to your Agrent account, and you can use it again. Sign in as you did before."
         }
     },
     "suspended": {
@@ -8593,6 +8634,11 @@
         },
         "title": "Your account is suspended",
         "body": "You cannot open your farm while the suspension is in force. Everything already recorded is kept.",
+        "reasonByEmail": "We send the reason to the email address you registered with.",
+        "objectWrite": "If you think the decision is wrong, write to <mail>{address}</mail> and a person will look at it again.",
+        "objectReply": "If you think the decision is wrong, reply to the email we sent you and a person will look at it again.",
+        "objectNone": "The same email says what you can do if you disagree with the decision.",
+        "contactPage": "More about contacting us",
         "signOut": "Sign out"
     },
     "channels": {
@@ -8690,6 +8736,17 @@
             "hintOn": "You will not be notified when somebody mentions you or replies to you in this channel. Applies from the next post.",
             "failed": "Notifications could not be changed. Try again."
         },
+        "helpful": "Useful",
+        "helpfulCount": "Useful: {count}",
+        "mention": {
+            "open": "Mention someone",
+            "search": "Search by name…",
+            "hint": "Type at least two letters of the name. Only people in this channel who have set a display name are found.",
+            "none": "Nobody found with that name. Only people in this channel who have set a display name are found.",
+            "failed": "The search failed. Try again.",
+            "full": "One post can mention at most five people.",
+            "reply": "Reply to this person"
+        },
         "search": {
             "label": "Search channels",
             "placeholder": "Search channels…",
@@ -8732,10 +8789,13 @@
         "tooManyRequests": "Too many requests. Try again in a little while.",
         "send": "Post",
         "joinToPost": "Join this channel to post in it:",
-        "bannedHere": "You can no longer post in this channel.",
+        "bannedHere": "A moderator banned you from posting in this channel. You can still read the posts, but not open photos and recordings. We send the reason to your email.",
+        "bannedAppeal": "How to ask for a review",
         "group": {
+            "suggested": "Suggested for you",
             "crop": "Crops",
             "oblast": "Regions",
+            "topic": "Topics",
             "input": "Fuels and fertilisers",
             "other": "Other"
         },
@@ -8833,13 +8893,17 @@
         "title": "Farm verification",
         "breadcrumbAdmin": "Administration",
         "breadcrumbCurrent": "Farm verification",
-        "howToVerify": "The number is not shown here, because we do not keep it in readable form. Find it yourself and type it in: that is what checks the claim.",
+        "howToVerify": "The number is not shown here, because we do not keep it in readable form. Find it yourself and type it in: that is what checks the claim. Search by the farm’s name, not by the name from the register below it: that one comes from the claimed number itself. If the two names differ, ask the farm.",
         "loadError": "The queue could not be loaded.",
         "tenantGone": "(farm deleted)",
         "claimedOn": "claimed {date}",
         "slug": "Address",
+        "registeredName": "Name in the commercial register",
+        "registeredClosed": "File closed",
+        "registeredAsOf": "as of {date}",
+        "registeredNone": "We have no name from the commercial register for this number. That does not mean it is wrong. Look the farm up by hand.",
         "eikLabel": "ЕИК from the register",
-        "eikHint": "Look the farm up in the commercial register and type the ЕИК recorded there.",
+        "eikHint": "Search the commercial register by the farm’s name and type the ЕИК recorded there.",
         "urnLabel": "УРН from the document",
         "urnHint": "Copy it from the document the farmer sent. Compare the name on it too, with the farm and with the person who submitted the number. Do not write down anything else from the document. Once you have decided, delete the email with it.",
         "deleteDocument": "Delete the email with the document as soon as you no longer need it: Agrent keeps no copy.",
@@ -8986,6 +9050,7 @@
 
         "INVALID_NAV_TRIAL_LAYOUT": "Choose one of the two layouts.",
         "INVALID_EPORD_REMINDER": "The ЕПОРД reminder setting must be on or off.",
+        "INVALID_READ_RECEIPTS": "The read-receipts setting must be on or off.",
         "INVALID_DIGEST_OPT_IN": "The daily-digest setting must be on or off.",
         "VOICE_NOTE_TOO_LONG": "That recording is longer than two minutes.",
         "VOICE_NOTE_DURATION_REQUIRED": "That recording has no length.",
@@ -9097,7 +9162,8 @@
         "CHANNEL_NOT_FOUND": "That channel does not exist.",
         "CHANNEL_NOT_THE_ASKER": "Only the person who asked can mark a question answered.",
         "CHANNEL_NOT_THE_AUTHOR": "Only the author can delete this post.",
-        "CHANNEL_POST_DELETED": "That post was removed, so it cannot be replied to.",
+        "CHANNEL_OWN_POST_HELPFUL": "You cannot mark your own post as useful.",
+        "CHANNEL_POST_DELETED": "That post was removed.",
         "CHANNEL_POST_IS_A_REPLY": "That post is a reply, so it has no replies of its own.",
         "CHANNEL_POST_NOT_FOUND": "That post does not exist.",
         "CHANNEL_POST_REQUIRED": "A post cannot be empty.",
@@ -9436,9 +9502,13 @@
         "MFA_REQUIRED": "This farm requires a second factor. Confirm with a code from your authenticator app.",
         "MFA_TICKET_INVALID": "This sign-in attempt is no longer valid. Start again from the beginning.",
         "SSO_SESSION_NOT_ALLOWED": "You are signed in through the farm's single sign-on. Sign in with your own method to do this.",
+        "CHANNEL_BAN_NEEDS_ACTIONED_NOTICE": "Decide the notice first. A ban can only be added to a notice that was already acted on.",
+        "CHANNEL_BAN_NOT_A_BAN": "That decision is not a channel ban.",
+        "CHANNEL_BAN_TARGET_NOT_FOUND": "There is nobody to ban: the post is gone, it is automatic, or its author no longer has an account.",
         "MODERATION_ACTION_NOT_FOUND": "That moderation action was not found.",
         "MODERATION_ACTION_NOT_PERFORMABLE": "This platform cannot carry out that outcome, so it was not recorded.",
         "MODERATION_ACTION_NOT_REVERSIBLE": "Only a content removal can be restored.",
+        "MODERATION_EVIDENCE_MEDIA_NOT_FOUND": "This notice has no saved photo or recording.",
         "MODERATION_EVIDENCE_UNRECORDED": "The opening could not be recorded, so the copy was not shown. Try again.",
         "MODERATION_NOTICE_NOT_FOUND": "That notice no longer exists.",
         "MODERATION_SUBJECT_GONE": "That content is no longer there to remove.",
@@ -9565,6 +9635,21 @@
         "INSURANCE_COVER_NOT_OFFERED": "This risk cannot be insured for this crop."
     },
     "chat": {
+        "respondFailed": "Your answer was not saved. Try again.",
+        "editMessage": "Edit",
+        "editTitle": "Edit message",
+        "editLabel": "Message text",
+        "editSave": "Save",
+        "editCancel": "Cancel",
+        "editFailed": "The change was not saved. Try again.",
+        "reactionHint": "Choose a reaction you gave again to remove it.",
+        "reactionFailed": "The reaction was not saved. Try again.",
+        "reactionLike": "Like",
+        "reactionHeart": "Heart",
+        "reactionLaugh": "Laugh",
+        "reactionSurprise": "Surprise",
+        "reactionSad": "Sad",
+        "reactionThanks": "Thanks",
         "awaitingAcceptance": "Waiting for a reply. You can write again once they accept.",
         "composerPlaceholder": "Write a message…",
         "loadError": "We could not load this conversation. Try again.",
@@ -9605,17 +9690,46 @@
         "voiceTooMany": "You sent many recordings and photos in a short time. Please try again later.",
         "voiceAttachment": "Voice note",
         "attachmentMembersOnly": "Join the channel to see this attachment.",
+        "attachmentBanned": "You cannot open this attachment while you are banned from this channel.",
         "replyToMessage": "Reply",
         "sendFailed": "Could not send. Please try again.",
         "clearQuote": "Stop replying",
         "replyingTo": "Replying to",
         "edited": "edited",
         "messageDeleted": "Message deleted",
+        "seenAt": "Seen {time}",
         "newMessages": "New messages",
         "today": "Today",
         "yesterday": "Yesterday"
     },
     "moderationQueue": {
+        "channels": {
+            "title": "Channels",
+            "intro": "Slow down a channel where too much is being posted, or close it. The change applies to everybody at once.",
+            "loadFailed": "The channels could not be loaded.",
+            "allNormal": "Every channel is open, with no wait between posts.",
+            "pickLabel": "Channel",
+            "pickPlaceholder": "Choose a channel",
+            "pickSearch": "Search channels…",
+            "closed": "closed",
+            "slowed": "{wait} wait",
+            "waitLabel": "Wait between two posts",
+            "waitHint": "For each member separately, for posts and replies alike.",
+            "noWait": "No wait",
+            "seconds": "{count} s",
+            "minutes": "{count} min",
+            "saveWait": "Save the wait",
+            "waitSaved": "The wait has been changed.",
+            "close": "Close the channel",
+            "closeTitle": "Close the channel “{channel}”",
+            "closeBody": "The channel leaves the list and nobody can write in it. What is written and its members are kept, and you can open it again.",
+            "closeConfirm": "Close the channel",
+            "cancel": "Cancel",
+            "closedDone": "The channel is closed.",
+            "reopen": "Open the channel again",
+            "reopened": "The channel is open.",
+            "failed": "The change was not saved. Try again."
+        },
         "title": "Notices",
         "breadcrumbAdmin": "Admin",
         "status": {
@@ -9660,9 +9774,20 @@
             "hide": "Hide",
             "accounts": "Accounts responsible for this content",
             "useAccount": "Use in the decision",
+            "media": {
+                "photo": "The item has a photo. Opening it is recorded too.",
+                "voice": "The item has a voice note ({seconds} s). Opening it is recorded too.",
+                "openPhoto": "Show the photo",
+                "openVoice": "Open the voice note",
+                "photoAlt": "The saved photo from the notice",
+                "voiceLabel": "The saved voice note from the notice",
+                "photoFailed": "The item’s photo was not saved ({reason}).",
+                "voiceFailed": "The item’s voice note was not saved ({reason})."
+            },
             "failure": {
                 "UNRECORDED": "The opening could not be recorded, so the copy was not shown. Try again.",
                 "NOT_FOUND": "That notice no longer exists.",
+                "MISSING": "The file is no longer in storage.",
                 "FAILED": "The saved copy could not be loaded."
             }
         },
@@ -9683,9 +9808,30 @@
             "undeliveredNone": "No undelivered statements.",
             "unalerted": "Notices nobody has been alerted about yet: {count}."
         },
+        "unexplained": {
+            "title": "Decisions without a statement of reasons",
+            "intro": "Decisions no statement was written for: the affected person has not been told, and will not be until you queue one. Newest first.",
+            "notice": "Decisions without a statement: {count}. The people affected have not been told.",
+            "noticeLink": "See them",
+            "loadFailed": "The decisions without a statement could not be loaded.",
+            "empty": "Every decision has a statement.",
+            "capped": "Showing the newest {count}. There may be older ones.",
+            "prepare": "Prepare a statement",
+            "preparedAccount": "The action id and the recipient account are filled in below. The text is left to you.",
+            "preparedContent": "The action id is filled in below. Name the recipient: the decision does not record whose account it affects.",
+            "kind": {
+                "CONTENT_REMOVED": "Content removed",
+                "CONTENT_AUTO_HIDDEN": "Content hidden automatically",
+                "CONTENT_RESTORED": "Content restored",
+                "CHANNEL_BANNED": "Channel ban",
+                "CHANNEL_BAN_LIFTED": "Channel ban lifted",
+                "ACCOUNT_SUSPENDED": "Account suspended",
+                "ACCOUNT_TERMINATED": "Account closed"
+            }
+        },
         "statements": {
             "title": "Statements not yet sent",
-            "intro": "These are statements that EXIST and have not been sent. This is NOT a list of decisions that produced no statement at all — nothing answers that question.",
+            "intro": "Statements that were written and have not been sent yet. Decisions that produced no statement at all are in the separate list above.",
             "loadFailed": "The list could not be loaded.",
             "empty": "Every statement has been sent.",
             "row": "action {actionId} · locale {locale}",
@@ -9719,7 +9865,7 @@
             "userIdLabel": "Account id",
             "userIdHint": "Paste the id. There is no search by name or email — it would let one person enumerate every account on the platform.",
             "reasonLabel": "Reason for suspending",
-            "reasonHint": "Required to suspend. Not required to reinstate — reinstatement is not a decision a statement is composed from.",
+            "reasonHint": "Required to suspend. Not required to reinstate: the person only gets an email saying they have access again.",
             "submit": "Suspend access",
             "done": "Access has been suspended.",
             "already": "Access was already suspended. The date was not changed.",
@@ -9732,6 +9878,17 @@
             "failed": "Access was not reinstated. Try again.",
             "caveat": "Reinstating restores the ability to sign in. It does NOT return revoked sessions, and it does NOT cancel an erasure the person requested themselves."
         },
+        "showMore": "Show more",
+        "channelBan": {
+            "inForce": "The author is banned from posting in the channel “{channel}”.",
+            "ban": "Ban the author from the channel “{channel}”",
+            "banHint": "The author will receive a statement of reasons by email.",
+            "lift": "Lift the ban",
+            "liftHint": "The author will be told the ban was lifted, with this text.",
+            "submitBan": "Ban",
+            "submitLift": "Lift the ban",
+            "failed": "The change was not recorded. Try again."
+        },
         "decide": "Decide",
         "record": "Record the decision",
         "cancel": "Cancel",
@@ -9739,12 +9896,14 @@
         "kind": {
             "NONE": "No action",
             "CONTENT_REMOVED": "Remove the content",
+            "CHANNEL_BANNED": "Ban from the channel",
             "ACCOUNT_SUSPENDED": "Suspend the account",
             "ACCOUNT_TERMINATED": "Close the account"
         },
         "kindHint": {
             "NONE": "You looked and are taking no action. That is a decision and is recorded as one.",
             "CONTENT_REMOVED": "The content stops being visible. The text is kept so this is reversible.",
+            "CHANNEL_BANNED": "Only for a channel post. The author can no longer post in that channel, and the post stays visible. If it was hidden automatically, it will show again. If the post should go too, remove it first, then add the ban from “Decided”.",
             "ACCOUNT_SUSPENDED": "The person can no longer sign in, and their active listings are hidden until the suspension is lifted. Requires an account to be named.",
             "ACCOUNT_TERMINATED": "Suspends and erases the data after 30 days. Requires an account to be named."
         },

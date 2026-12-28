@@ -464,3 +464,21 @@ it('no pencil with the module off, though withdraw survives', () => {
     expect(screen.queryByRole('button', { name: /^Edit$/i })).toBeNull();
     expect(screen.getByRole('button', { name: /^Withdraw$/i })).toBeInTheDocument();
 });
+
+it('arriving from an alert, the page scrolls to the offer it names once the offers are here', () => {
+    const scrolled: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.id); };
+    try {
+        swrData = [listing(), listing({ id: 'lst-2' })];
+        // Control: opened without a fragment, nothing moves.
+        renderClient();
+        expect(scrolled).toEqual([]);
+        window.location.hash = '#listing-lst-2';
+        renderClient();
+        expect(scrolled).toEqual(['listing-lst-2']);
+    } finally {
+        window.location.hash = '';
+        Element.prototype.scrollIntoView = original;
+    }
+});

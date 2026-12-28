@@ -9,7 +9,13 @@
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
-import { ActOnNoticeSchema, RestoreContentSchema, QueueStatementSchema } from '@/lib/schemas';
+import {
+    ActOnNoticeSchema,
+    BanFromChannelSchema,
+    LiftChannelBanSchema,
+    QueueStatementSchema,
+    RestoreContentSchema,
+} from '@/lib/schemas';
 import { op, codedErrorResponses } from './helpers';
 
 const KEY_GATE =
@@ -62,6 +68,18 @@ const QueuedNoticeSchema = z
                     'The newest decision recorded on this notice, or NULL while it is undecided. '
                     + 'Its `id` is the action id the restore and statement forms ask for.',
             }),
+        channelBan: z
+            .object({
+                channelNameBg: z.string(),
+                channelNameEn: z.string(),
+                banned: z.boolean(),
+                banActionId: z.string().nullable(),
+            })
+            .nullable()
+            .openapi({
+                description:
+                    'For a CHANNEL_POST notice, whether the post\u2019s author is banned from its channel now, by any decision (#3785). `banActionId` is the newest ban decision, which is what lifting it names. NULL for every other kind, and when there is nobody to ban: an automatic card, or an author whose account was erased.',
+            }),
     })
     .openapi('QueuedNotice', { description: 'A notice as the triage queue shows it.' });
 
@@ -72,7 +90,7 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
         operationId: 'listModerationNotices',
         summary: 'Moderation — the triage queue',
         description:
-            'Notices awaiting or past triage, **oldest first within a status**. That ordering is the operational one: P5’s exit criterion is a median handling time, and a newest-first queue optimises the wrong end of it.'
+            'Notices awaiting or past triage, **oldest first within a status**. That ordering is the operational one: P5’s exit criterion is a median handling time, and a newest-first queue optimises the wrong end of it. ACTIONED and REJECTED are **newest first**: nothing waits there, and they are read to restore, or to add a channel ban to a notice just decided.'
             + '\n\nFilter with `?status=RECEIVED|TRIAGED|ACTIONED|REJECTED`.'
             + KEY_GATE,
         tags: ['Moderation'],
@@ -94,10 +112,11 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
             + '\n\n**The moderator is taken from the verified key and is never read from the body.** It records which key GENERATION authorised the action (current or previous), which narrows a compromise window to one side of a rotation. It is deliberately **not a person**: there is one platform key for every operator, so a regulator asking "who decided this" gets "somebody holding the key". Per-moderator attribution needs per-moderator credentials — tracked in #2735. (P5.8 was expected to own this and closed without it: `verifyPlatformApiKey` still returns a key generation and no person.)'
             + '\n\nThe subject is denormalised from the notice, so an action cannot be recorded against content it was not about. `rationale` is REQUIRED — unlike a notice’s `detail`, because a decision without a reason is what Art 17 exists to prevent, and it is the text the statement is built from.'
             + '\n\n**`CONTENT_REMOVED` REMOVES THE CONTENT**, in the same transaction as the decision (#2865). It did not until then: the action row was written, the notice read ACTIONED, and `statement-dispatch` delivered an Art 17 statement saying «Премахнахме съдържанието.» while the listing or message stayed live and visible. The rule P5.9 set for the account kinds applies here verbatim — the outcome cannot be recorded without being performed.'
-            + '\n\nSo three outcomes can be REFUSED, and a refusal writes nothing at all:'
+            + '\n\nSo four outcomes can be REFUSED, and a refusal writes nothing at all:'
             + '\n- `MODERATION_ACTION_NOT_PERFORMABLE` — `CONTENT_REMOVED` on a `THREAD` or `DIRECT_MESSAGE`, whose removable surface nobody has decided (or, for a direct message, the owner ruled suspension the remedy). It is a property of the action/subject PAIR, which is why no enum can express it. `NONE` is always available and is what "looked and could do nothing" means.'
             + '\n- `MODERATION_SUBJECT_GONE` — the notice names content that is not there. A notice may name an id nothing has (`captureSnapshot` records `SUBJECT_NOT_FOUND` for exactly that, and the reporter cannot tell it from success), and recording a removal against it would deliver a statement about content we never had.'
             + '\n- `SUSPEND_TARGET_NOT_FOUND` — `ACCOUNT_SUSPENDED` naming a `suspendUserId` no account has. Recording it would mark the notice ACTIONED and queue a statement to nobody while suspending nobody (P11.9).'
+            + '\n- `CHANNEL_BAN_TARGET_NOT_FOUND`: `CHANNEL_BANNED` on a post with nobody to ban, i.e. an automatic card or an author whose account was erased (#3785).'
             + '\n\n**A `PROFILE` is a public farm page, named by its HANDLE** (owner ruling 2026-12-21). Removing it takes `/f/{handle}` down at commit — the public projection, its images and its directory entry together — and holds it down: the owner cannot publish over it (`FARM_BRAND_REMOVED_BY_MODERATION`) until a restore lifts the hold, which brings the page back only if the owner had left it published. Every ACTIVE OWNER of the farm receives their own Art 17 statement, in their own language.'
             + '\n\nRemoving twice is IDEMPOTENT: two notices about one listing is the ordinary case and the second moderator must be able to close theirs. A removal is a nullable timestamp rather than a delete, because an Art 17 statement carries redress — the restore ROUTE is #2867.'
             + '\n\n404 when the notice does not exist. Unlike the public notice route, a platform admin is entitled to that difference — there it would be an enumeration oracle.'
@@ -309,6 +328,7 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
             'Restores access on the next request. This is the DSA redress path: a suspension with no way back is a permanent ban wearing a temporary name.'
             + '\n\nTakes a BODY rather than a path or query parameter, for the reason P5.2b\u2019s unblock route does: iOS logs the full URL including the query string, unsuppressably, so a third party\u2019s user id in a device log is the disclosure this phase exists to prevent.'
             + '\n\n`sessionVersion` is NOT decremented and revoked sessions are NOT restored. Both are one-way: reinstatement returns the ability to sign in, not the credentials that existed before \u2014 un-revoking one would resurrect a session that may since have been shared or captured.'
+            + '\n\nThe person is emailed, in their language, that they can use their account again. Lifting a suspension that was not there emails nobody.'
             + KEY_GATE,
         tags: ['Moderation'],
         body: z
@@ -326,6 +346,53 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
                         'False when the account was not suspended \u2014 the call is idempotent rather than an error.',
                 }),
             }),
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/admin/moderation/channel-bans',
+        operationId: 'banFromChannel',
+        summary: 'Ban a reported post\u2019s author from its channel',
+        description:
+            '**`POST` adds a ban to a notice that was already acted on**: the usual pair is removing the post, then banning its author. On an undecided notice send `CHANNEL_BANNED` as the decision instead.'
+            + '\n\nThe channel and the person come from the post, so neither is a field. '
+            + 'Records a `CHANNEL_BANNED` action on the same case and queues the Art 17 statement, which names the channel. The notice keeps its status.'
+            + '\n\nIdempotent: somebody already banned answers 200 with `alreadyBanned: true` and a NULL `actionId`, and nothing is written.'
+            + KEY_GATE,
+        tags: ['Moderation'],
+        body: BanFromChannelSchema,
+        extraResponses: codedErrorResponses({
+            400: 'MODERATION_ACTION_NOT_PERFORMABLE (not a channel post) or CHANNEL_BAN_TARGET_NOT_FOUND (nobody to ban).',
+            404: 'MODERATION_NOTICE_NOT_FOUND.',
+            409: '`CHANNEL_BAN_NEEDS_ACTIONED_NOTICE`: the notice is undecided or was rejected.',
+        }),
+        success: {
+            status: 200,
+            description: 'Banned, or already was.',
+            schema: z.object({ actionId: z.string().nullable(), alreadyBanned: z.boolean() }),
+        },
+    });
+
+    op(registry, {
+        method: 'delete',
+        path: '/api/admin/moderation/channel-bans',
+        operationId: 'liftChannelBan',
+        summary: 'Lift a channel ban',
+        description:
+            'Records a second action (`CHANNEL_BAN_LIFTED`) on the same case and queues a statement telling the person. Addressed by the ban\u2019s action id: `channelBan.banActionId` on a queued notice.'
+            + '\n\n`lifted: false` is a SUCCESS: there was no ban to lift, and nothing was written.'
+            + KEY_GATE,
+        tags: ['Moderation'],
+        body: LiftChannelBanSchema,
+        extraResponses: codedErrorResponses({
+            400: 'CHANNEL_BAN_NOT_A_BAN or CHANNEL_BAN_TARGET_NOT_FOUND.',
+            404: 'MODERATION_ACTION_NOT_FOUND.',
+        }),
+        success: {
+            status: 200,
+            description: 'Lifted, or there was nothing to lift.',
+            schema: z.object({ liftActionId: z.string().nullable(), lifted: z.boolean() }),
         },
     });
 }

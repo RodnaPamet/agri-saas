@@ -88,6 +88,7 @@ describeFn('getTenantCtx — session holds', () => {
         await expect(ctx(api('/journal'))).resolves.toMatchObject({ userSessionId: 'session-1' });
         signedInAs(editorId);
         expect((await ctx(api('/journal'))).userSessionId).toBeUndefined();
+        expect((await ctx(api('/journal'))).confinedOperator).toBeUndefined();
     });
 
     describe('machine operator', () => {
@@ -100,7 +101,7 @@ describeFn('getTenantCtx — session holds', () => {
             'keeps its own API %s',
             async (path) => {
                 signedInAs(operatorId);
-                await expect(ctx(api(path))).resolves.toMatchObject({ role: 'MECHANISATOR' });
+                await expect(ctx(api(path))).resolves.toMatchObject({ role: 'MECHANISATOR', confinedOperator: true });
             },
         );
 

@@ -4,11 +4,12 @@ import { Line } from "@visx/shape";
 import { getStringWidth } from "@visx/text";
 import { useLayoutEffect, useMemo } from "react";
 
+import { useNumberFormat } from "@/lib/i18n/use-number-format";
+
 import { useChartContext } from "./chart-context";
 import {
     AXIS_LABEL_FONT_SIZE,
     DEFAULT_Y_AXIS_TICK_AXIS_SPACING,
-    formatNumericTick,
     pickYAxisTickCount,
 } from "./layout";
 
@@ -25,7 +26,7 @@ export type YAxisProps = {
     /** Tick values to override dynamic tick generation. */
     tickValues?: number[];
 
-    /** Custom formatting function for tick labels. */
+    /** Custom tick label. Defaults to the number in the viewer's language. */
     tickFormat?: (value: number) => string;
 
     /** Amount of space between tick labels and the axis line / chart area. */
@@ -44,9 +45,11 @@ export function YAxis({
     showGridLines = false,
     integerTicks = false,
     tickValues: tickValuesProp,
-    tickFormat = formatNumericTick,
+    tickFormat: tickFormatProp,
     tickAxisSpacing = DEFAULT_Y_AXIS_TICK_AXIS_SPACING,
 }: YAxisProps) {
+    const { formatDecimal } = useNumberFormat();
+    const tickFormat = tickFormatProp ?? ((value: number) => formatDecimal(value, 6));
     const {
         width,
         height,

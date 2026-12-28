@@ -104,6 +104,9 @@ const ALIASES: Record<string, string> = {
     'eur/dka': RENT_UNIT_EUR,
     'eur/dca': RENT_UNIT_EUR,
     'euro/dka': RENT_UNIT_EUR,
+    // How the English screens print this unit (`ag.rentUnits`). It has to fold
+    // back: a farmer types what they read, and an unknown unit leaves the roll.
+    '€/dca': RENT_UNIT_EUR,
     // money per decare — LEVA (every lease recorded before 2026-10-31)
     'лв/дка': RENT_UNIT_LEVA,
     'лв./дка': RENT_UNIT_LEVA,

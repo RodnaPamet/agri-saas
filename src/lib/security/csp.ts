@@ -178,7 +178,9 @@ export function buildCspHeader(nonce: string, isDev = false): string {
             // so `style-src` is now 'self' + 'unsafe-inline' only.
         ],
         'img-src': ["'self'", 'data:', 'https:'],
-        // Sound. `blob:` is a voice note listened to before it is sent (#3857).
+        // Sound. `blob:` is a voice note listened to before it is sent (#3857),
+        // or a reported one this page has already fetched, which must be one
+        // request (#3758). No other origin.
         'media-src': ["'self'", 'blob:'],
         // Self-hosted woff2 under /fonts/ (#779) — no third-party font
         // origin. `data:` stays for inline icon fonts.

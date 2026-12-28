@@ -75,14 +75,19 @@ import {
     type ChannelAttachmentWire,
 } from '@/lib/channels/attachment-view';
 
+import { useHelpful } from '../channel-helpful';
+import { useMentions } from '../channel-mentions';
 import { useChannelPostSafety } from '../channel-post-safety';
 import { useChannelPostText } from '../channel-post-text';
-import { ComposerOption, PostingNotice, postingState, questionBadge, useChannelSend } from '../channel-posting';
+import {
+    ComposerOption, PostingNotice, postingState, questionBadge, useChannelSend, type ChannelDirectoryPage,
+} from '../channel-posting';
 import { ChannelMuteSwitch } from './ChannelMuteSwitch';
 import { DisplayNamePrompt } from './DisplayNamePrompt';
 import { PricesTodayStrip } from './PricesTodayStrip';
 import { EMPTY_FEED, useMarkChannelRead } from './use-mark-channel-read';
-import { useNewestInView } from './use-newest-in-view';
+import { useNewestInView } from '@/components/chat/use-newest-in-view';
+import { channelDirectoryPath } from '../directory-path';
 
 interface PostWire {
     id: string;
@@ -100,6 +105,7 @@ interface PostWire {
     deleted: boolean;
     resolvedAt: string | null;
     replyCount: number;
+    helpful?: { count: number; mine: boolean };
     /**
      * P9.4's machine-written card, or null for a post somebody wrote.
      *
@@ -153,6 +159,7 @@ export function ChannelFeedClient({
             photo: tChat('photoAttachment'),
             voice: tChat('voiceAttachment'),
             membersOnly: tChat('attachmentMembersOnly'),
+            banned: tChat('attachmentBanned'),
         }),
         [tChat],
     );
@@ -170,18 +177,22 @@ export function ChannelFeedClient({
     // A second request rather than a field on the feed: `readChannelFeed`
     // returns posts, and widening it to carry membership would make every
     // poll re-read a row that changes when the person presses a button.
-    const directory = useSWR<{ channels: ChannelWire[] }>(
-        '/api/social/channels',
-        (url: string) => apiGet<{ channels: ChannelWire[] }>(url),
+    const directory = useSWR<ChannelDirectoryPage<ChannelWire>>(
+        channelDirectoryPath(tenantSlug),
+        (url: string) => apiGet<ChannelDirectoryPage<ChannelWire>>(url),
     );
     const mutateDir = directory.mutate;
     const channel = directory.data?.channels.find((c) => c.id === channelId);
+    // Closed: still read, with its name and its photos, by whoever is in it.
+    const closed = directory.data?.closed?.find((c) => c.id === channelId);
+    const named = channel ?? closed;
 
     // The directory shares this key, so what is written here is what it shows.
     const patchChannel = React.useCallback(
         (over: Partial<ChannelWire>, revalidate: boolean) => {
             void mutateDir(
                 (cur) => cur && {
+                    ...cur,
                     channels: cur.channels.map((c) => (c.id === channelId ? { ...c, ...over } : c)),
                 },
                 { revalidate },
@@ -307,15 +318,16 @@ export function ChannelFeedClient({
         onDeleted: () => { void mutate(); },
     });
     const { isBlockable, isDeletedHere } = safety;
-    const channelKnown = Boolean(channel);
-    const joined = channel?.joined === true;
-    const banned = channel?.banned === true;
+    const channelKnown = directory.data !== undefined;
+    const joined = channel?.joined === true || closed !== undefined;
+    const banned = named?.banned === true;
     const membership = React.useMemo(
         () => (channelKnown ? { joined, banned } : undefined),
         [channelKnown, joined, banned],
     );
     const posting = postingState(directory, channelId);
     const canPost = posting === 'open';
+    const { helpfulFor, ...helpful } = useHelpful({ posts: allPosts, myUserId, canPress: canPost });
 
     const messages: TimelineMessage[] = React.useMemo(() => {
         const newestFirst = allPosts;
@@ -345,6 +357,7 @@ export function ChannelFeedClient({
                 attachment: channelAttachmentView(p, membership, attachmentLabels),
                 blockable: isBlockable(p),
                 badge: questionBadge(p, t),
+                helpful: helpfulFor(p),
                 // Answers live on the post's own page (#3857). With none yet
                 // the same link is the way to give the first one.
                 thread:
@@ -357,7 +370,7 @@ export function ChannelFeedClient({
             }));
     }, [
         allPosts, postText, membership, attachmentLabels, isBlockable, isDeletedHere,
-        canPost, t, tenantSlug, channelId,
+        canPost, t, tenantSlug, channelId, helpfulFor,
     ]);
 
     const sending = useChannelSend(`${feedPath}/posts`, () => {
@@ -370,22 +383,24 @@ export function ChannelFeedClient({
     // One attachment a post: while there is one, the other's button waits.
     const voice = useVoiceNote({ sending: sending.pending, open: canPost });
     const photo = usePhotoAttach({ sending: sending.pending || voice.active });
+    const { mentionsFor, clearMentions, ...mentions } = useMentions(channelId, sending.pending);
     const send = async (body: string) => {
         const { file, fail } = voice.file ? voice : photo;
         const sent = await sending.send(
-            { body, tenantSlug, ...(asQuestion ? { kind: 'QUESTION' } : {}) },
+            { body, tenantSlug, ...(asQuestion ? { kind: 'QUESTION' } : {}), ...mentionsFor(body) },
             file ? { path: `${feedPath}/media`, file, fail, voiceMs: voice.durationMs } : undefined,
         );
         // Both: what one of them said went wrong is over as well.
         if (sent) {
             voice.clear();
             photo.clear();
+            clearMentions();
         }
         return sent;
     };
 
-    const name = channel
-        ? (locale === 'bg' ? channel.nameBg : channel.nameEn)
+    const name = named
+        ? (locale === 'bg' ? named.nameBg : named.nameEn)
         : '';
 
     return (
@@ -407,7 +422,7 @@ export function ChannelFeedClient({
                         onFailed={() => void mutateDir()}
                     />
                 ) : null}
-                <PricesTodayStrip tenantSlug={tenantSlug} channelKey={channel?.key} />
+                <PricesTodayStrip tenantSlug={tenantSlug} channelKey={named?.key} />
             </div>
 
             {/* A failed poll keeps the posts, and the words being typed. */}
@@ -442,8 +457,10 @@ export function ChannelFeedClient({
                             className="min-h-0 flex-1"
                             newestEndRef={setNewestEnd}
                             {...safety.timelineProps}
+                            onToggleHelpful={helpful.onToggleHelpful}
                         />
                     )}
+                    {helpful.notice}
                     {safety.dialogs}
                     {canPost ? (
                         <div className="shrink-0 space-y-default pt-default">
@@ -465,7 +482,10 @@ export function ChannelFeedClient({
                                 disabled={sending.pending}
                                 error={sending.error}
                             />
+                            {mentions.notice}
                             <MessageComposer
+                                handle={mentions.composer}
+                                leading={mentions.button}
                                 onSend={send}
                                 pending={sending.pending || photo.preparing || voice.busy}
                                 photo={{

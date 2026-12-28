@@ -12,12 +12,14 @@ import { runInTenantContext, withTenantDb, PrismaTx } from '@/lib/db-context';
 import { createOnceInTenantContext } from '@/lib/db/create-once';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { EXCHANGE_CURRENCY } from '@/lib/exchange/currency';
+import { CANONICAL_COMMODITIES } from '@/lib/market/commodity-vocabulary';
 import { codedBadRequest, codedConflict, codedForbidden, codedNotFound } from '@/lib/errors/types';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { regionByCode } from '@/lib/geo/bulgaria-regions';
 import { logger } from '@/lib/observability/logger';
 import { publishListingChange } from '@/lib/realtime/listing-broadcast';
 import { takeExchangeEmail } from '@/app-layer/notifications/exchange-email-limit';
+import { queueExchangePushes } from '@/app-layer/notifications/exchange-message-push';
 import { sendInquiryEmail } from '@/lib/email/inquiry-email';
 import { assertWithinLimit } from '@/lib/billing/entitlements';
 import { assertNotPastDueRestricted } from '@/lib/billing/entitlements';
@@ -179,6 +181,29 @@ export async function listActiveListings(
     // Attribution is resolved for THIS page's sellers only — one extra query
     // per page, bounded by the page size, and never an unfiltered read.
     return { rows: await withFarmAttribution(rows), nextCursor };
+}
+
+/**
+ * The lowest asking price per crop on the exchange, for the strip on «Табло»
+ * (owner, 2026-12-28). In the vocabulary's order; a crop nobody offers at a
+ * price is absent, so an empty list means there is nothing to show.
+ */
+export async function getLowestListingPrices(ctx: RequestContext) {
+    assertCanRead(ctx);
+    await assertNotPastDueRestricted(ctx, 'exchange');
+    const excludeSellerTenantIds = await sellerTenantsWithExchangeOff();
+    const rows = await runInTenantContext(ctx, (db) =>
+        ExchangeRepository.lowestSellPrices(db, {
+            commodities: [...CANONICAL_COMMODITIES],
+            currency: EXCHANGE_CURRENCY,
+            excludeSellerTenantIds,
+        }),
+    );
+    const byCrop = new Map(rows.map((r) => [r.commodity, r.pricePerTonne.toString()]));
+    return CANONICAL_COMMODITIES.flatMap((commodity) => {
+        const pricePerTonne = byCrop.get(commodity);
+        return pricePerTonne ? [{ commodity, pricePerTonne, priceCurrency: EXCHANGE_CURRENCY }] : [];
+    });
 }
 
 /**
@@ -887,13 +912,14 @@ export async function createInquiry(ctx: RequestContext, input: CreateInquiryInp
 }
 
 /**
- * Notify a listing's seller-tenant admins/owners that a new inquiry landed:
- * an in-app Notification (in the SELLER's tenant context) + a best-effort
- * email. Swallows every error (logs) so it can never roll back the inquiry.
+ * Tell the seller's farm that a new inquiry landed: an in-app Notification (in
+ * the SELLER's tenant context) and a phone alert for the owners, the admins and
+ * whoever listed the offer, plus a best-effort email to the owners and admins.
+ * Swallows every error (logs) so it can never roll back the inquiry.
  */
 async function notifySellerOfInquiry(
     inquirerUserId: string,
-    listing: { id: string; sellerTenantId: string; commodity: string; side: string },
+    listing: { id: string; sellerTenantId: string; sellerUserId: string; commodity: string; side: string },
     message: string,
     quantityTonnes: string | null,
 ) {
@@ -904,24 +930,37 @@ async function notifySellerOfInquiry(
         // RLS-forced, so a context-less read would return zero rows; binding
         // the seller's context is both correct and the only way to write the
         // cross-tenant Notification. Email auto-decrypts via the PII middleware.
-        const { admins, inquiriesUrl } = await withTenantDb(
+        const { people, inquiriesUrl } = await withTenantDb(
             listing.sellerTenantId,
             async (sellerDb) => {
-                const admins = await sellerDb.tenantMembership.findMany({
+                const people = await sellerDb.tenantMembership.findMany({
                     where: {
                         tenantId: listing.sellerTenantId,
                         status: 'ACTIVE',
-                        role: { in: ['OWNER', 'ADMIN'] },
+                        OR: [
+                            { role: { in: ['OWNER', 'ADMIN'] } },
+                            // Not a MECHANISATOR: the row carries the buyer's
+                            // words, and they cannot open the offer.
+                            { userId: listing.sellerUserId, role: { not: 'MECHANISATOR' } },
+                        ],
                         // Never an erased sole owner (last-OWNER trigger).
                         user: { pseudonymisedAt: null },
                     },
                     select: {
-                        userId: true,
+                        role: true,
                         // `uiLanguage` so the email is written in the
                         // RECIPIENT's language rather than the inquirer's —
                         // this is the one Exchange channel that crosses a
                         // tenant boundary, so the two are different people.
-                        user: { select: { email: true, uiLanguage: true } },
+                        user: {
+                            select: {
+                                id: true,
+                                email: true,
+                                uiLanguage: true,
+                                suspendedAt: true,
+                                deletionRequestedAt: true,
+                            },
+                        },
                         tenant: { select: { slug: true } },
                     },
                     // Bounded fanout — a listing's seller has a handful of
@@ -929,14 +968,14 @@ async function notifySellerOfInquiry(
                     // that caps both the notification write and the email blast.
                     take: 25,
                 });
-                if (admins.length === 0) return { admins, inquiriesUrl: '' };
+                if (people.length === 0) return { people, inquiriesUrl: '' };
 
                 // Deep link straight to THIS listing's card on the seller's
                 // management page (native #anchor scroll) so the seller lands on
                 // the row they can Accept/Decline — not the top of the list.
-                const inquiriesUrl = `/t/${admins[0].tenant.slug}/exchange/my-listings#listing-${listing.id}`;
+                const inquiriesUrl = `/t/${people[0].tenant.slug}/exchange/my-listings#listing-${listing.id}`;
 
-                // In-app Notification for each seller admin/owner, each in
+                // In-app Notification for each of them, each in
                 // THEIR language. `uiLanguage` is already selected above for
                 // the email, so this costs no extra query — the title was
                 // simply never using it (#2511).
@@ -945,10 +984,10 @@ async function notifySellerOfInquiry(
                 // BUYER's own words. Translating it would rewrite what one
                 // farmer said to another.
                 const rows = [];
-                for (const a of admins) {
+                for (const a of people) {
                     rows.push({
                         tenantId: listing.sellerTenantId,
-                        userId: a.userId,
+                        userId: a.user.id,
                         type: 'GENERAL' as const,
                         title: await translateFor(
                             resolveRecipientLocale(a.user?.uiLanguage),
@@ -963,10 +1002,22 @@ async function notifySellerOfInquiry(
                     data: rows,
                     skipDuplicates: true,
                 });
-                return { admins, inquiriesUrl };
+                return { people, inquiriesUrl };
             },
         );
-        if (admins.length === 0) return;
+        if (people.length === 0) return;
+
+        // Before the email, which is sent here and may take 30 seconds to fail.
+        // This never throws and gives up after 2.
+        await queueExchangePushes({
+            kind: 'interest',
+            id: listing.id,
+            tenantId: listing.sellerTenantId,
+            senderUserId: inquirerUserId,
+            ownPrincipalUserId: listing.sellerUserId,
+            otherPrincipalUserId: inquirerUserId,
+            recipients: people,
+        });
 
         // Email each admin — the one cross-tenant channel. Done AFTER the
         // seller-context block so no DB transaction is held open over network.
@@ -977,7 +1028,9 @@ async function notifySellerOfInquiry(
         // a user holding several admin memberships is one person with one
         // language preference.
         const byEmail = new Map<string, string | null>();
-        for (const a of admins) {
+        for (const a of people) {
+            // Whoever listed the offer may hold a smaller role: no email then.
+            if (a.role !== 'OWNER' && a.role !== 'ADMIN') continue;
             const email = a.user.email;
             if (email && !byEmail.has(email)) byEmail.set(email, a.user.uiLanguage);
         }

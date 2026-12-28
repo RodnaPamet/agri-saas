@@ -38,9 +38,10 @@ import { Popover } from '@/components/ui/popover';
 import { NumberStepper } from '@/components/ui/number-stepper';
 import { CircleCheck, Pen2, Plus } from '@/components/ui/icons/nucleo';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { cardVariants } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
-import { dcaToHa, haToDca, trimNumber } from '@/lib/agro/rate-calc';
+import { dcaToHa, haToDca } from '@/lib/agro/rate-calc';
 import type { CalendarEvent } from '@/app-layer/schemas/calendar.schemas';
 
 /** Lifecycle stage a "record actual" click realises. */
@@ -98,6 +99,7 @@ interface ProgressPayload {
  */
 function GddCell({ plantingId }: { plantingId: string }) {
     const t = useTranslations('planning.board');
+    const { formatDecimal } = useNumberFormat();
     const { data, isLoading } = useTenantSWR<{
         totalGdd: number;
         baseTempC: number;
@@ -121,12 +123,12 @@ function GddCell({ plantingId }: { plantingId: string }) {
         <Tooltip
             content={
                 pct != null
-                    ? t('gddTooltipTarget', { temp: data.baseTempC, target: data.targetGdd! })
-                    : t('gddTooltip', { temp: data.baseTempC })
+                    ? t('gddTooltipTarget', { temp: formatDecimal(data.baseTempC, 1), target: formatDecimal(data.targetGdd, 1) })
+                    : t('gddTooltip', { temp: formatDecimal(data.baseTempC, 1) })
             }
         >
             <span className="text-xs text-content-muted tabular-nums">
-                {total.toLocaleString()}
+                {formatDecimal(total, 1)}
                 {pct != null ? <span className="text-content-subtle"> · {pct}%</span> : null}
             </span>
         </Tooltip>
@@ -349,6 +351,7 @@ function PlannedYieldCell({
     onSaved: () => Promise<unknown>;
 }) {
     const t = useTranslations('planning.board');
+    const { formatDecimal } = useNumberFormat();
     const buildUrl = useTenantApiUrl();
     const [open, setOpen] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -405,7 +408,7 @@ function PlannedYieldCell({
                 aria-label={t('plannedYield.aria', { num: row.successionNumber })}
                 id={`planned-yield-${row.plantingId}`}
             >
-                {displayKgPerDca != null ? trimNumber(displayKgPerDca) : '—'}
+                {formatDecimal(displayKgPerDca, 2)}
             </Button>
         </Popover>
     );
@@ -419,6 +422,7 @@ export function PlantingBoard({
     cropPlanId: string;
 }) {
     const t = useTranslations('planning.board');
+    const { formatDecimal } = useNumberFormat();
     const tSoil = useTranslations('ag.soil');
     const { permissions } = useTenantContext();
     const canWrite = permissions.canWrite;
@@ -478,10 +482,10 @@ export function PlantingBoard({
                 entityType: 'TASK',
                 entityId: r.plantingId,
                 href: `/t/${tenantSlug}/planning/${cropPlanId}`,
-                detail: `Succession ${r.successionNumber}`,
+                detail: t('successionDetail', { num: r.successionNumber }),
             }));
         return { from: new Date(min - pad), to: new Date(max + pad), events };
-    }, [progress, tenantSlug, cropPlanId]);
+    }, [progress, tenantSlug, cropPlanId, t]);
 
     const columns = useMemo(
         () =>
@@ -547,7 +551,7 @@ export function PlantingBoard({
                         const g = plantingById.get(row.original.plantingId)?.seedQuantityGrams;
                         return (
                             <span className="text-xs text-content-muted tabular-nums">
-                                {g != null ? Number(g).toLocaleString() : '—'}
+                                {formatDecimal(g, 3)}
                             </span>
                         );
                     },
@@ -560,7 +564,7 @@ export function PlantingBoard({
                         const n = plantingById.get(row.original.plantingId)?.plantCount;
                         return (
                             <span className="text-xs text-content-muted tabular-nums">
-                                {n != null ? n.toLocaleString() : '—'}
+                                {formatDecimal(n, 0)}
                             </span>
                         );
                     },
@@ -575,7 +579,7 @@ export function PlantingBoard({
                         ) : (
                             <span className="text-xs text-content-muted tabular-nums">
                                 {row.original.plannedYieldKgPerHa != null
-                                    ? trimNumber(dcaToHa(row.original.plannedYieldKgPerHa))
+                                    ? formatDecimal(dcaToHa(row.original.plannedYieldKgPerHa), 2)
                                     : '—'}
                             </span>
                         ),
@@ -620,7 +624,7 @@ export function PlantingBoard({
                       ]
                     : []),
             ]),
-        [plantingById, t, tSoil, canWrite, planName, onRecorded],
+        [plantingById, t, tSoil, formatDecimal, canWrite, planName, onRecorded],
     );
 
     if (progressSWR.isLoading && !progressSWR.data) {

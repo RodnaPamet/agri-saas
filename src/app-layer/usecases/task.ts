@@ -10,8 +10,10 @@ import { assertCanDeleteTask, assertCanDeleteTasks, assertCanEditTasks,
     assertCanCommentOnTasks,
     assertCanEditTask,
     canDeleteTask,
+    seesOwnTasksOnly,
 } from '../policies/task.policies';
 import { logEvent } from '../events/audit';
+import { evidenceRef } from '@/lib/audit/subject-refs';
 import { assertActiveMembers } from '../policies/member.policies';
 import { assertNotWithheld, isWithheld } from '../policies/common';
 import { findActiveRecipient } from '../notifications/active-recipients';
@@ -69,13 +71,42 @@ async function assertMayReadTask(ctx: RequestContext, taskId: string) {
         if (own) return;
     }
     assertCanReadTasks(ctx);
+    await assertOperatorMayOpenTask(ctx, taskId);
+}
+
+/**
+ * A machine operator opens their own tasks, and any task on a parcel, which
+ * that parcel's screen lists for them. The rest answer as a task that does not
+ * exist, so an id cannot be tried to see whether it is somebody's. Nobody else
+ * is asked anything.
+ *
+ * `tx` for a caller already inside a transaction.
+ */
+export async function assertOperatorMayOpenTask(ctx: RequestContext, taskId: string, tx?: PrismaTx) {
+    if (!seesOwnTasksOnly(ctx)) return;
+    const mayOpen = async (db: PrismaTx) => {
+        const own = await db.task.findFirst({
+            where: { id: taskId, tenantId: ctx.tenantId, assigneeUserId: ctx.userId },
+            select: { id: true },
+        });
+        return own !== null || (await taskParcelIds(db, ctx, taskId)).length > 0;
+    };
+    const seen = tx ? await mayOpen(tx) : await runInTenantContext(ctx, mayOpen);
+    if (!seen) throw codedNotFound('TASK_NOT_FOUND', 'Task not found');
+}
+
+/** What this person may list, whatever the request asked for. */
+function mayList(ctx: RequestContext, filters: TaskFilters = {}): TaskFilters {
+    return seesOwnTasksOnly(ctx) ? { ...filters, onlyAssignedTo: ctx.userId } : filters;
 }
 
 export async function listTasks(
     ctx: RequestContext,
-    filters: TaskFilters = {},
+    asked: TaskFilters = {},
     options: { take?: number } = {},
 ) {
+    // Before the cache key is built from it: two people's lists are two entries.
+    const filters = mayList(ctx, asked);
     // "Mine" and nothing wider — see `assertMayReadTask`.
     const mineOnly =
         filters.assigneeUserId?.length === 1 && filters.assigneeUserId[0] === ctx.userId;
@@ -167,8 +198,9 @@ function withMayDelete<T extends { createdByUserId: string; treatmentGroupId: st
     });
 }
 
-export async function listTasksPaginated(ctx: RequestContext, params: TaskListParams) {
+export async function listTasksPaginated(ctx: RequestContext, asked: TaskListParams) {
     assertCanReadTasks(ctx);
+    const params = { ...asked, filters: mayList(ctx, asked.filters) };
     const page = (await cachedListRead({
         ctx,
         entity: 'task',
@@ -722,7 +754,10 @@ export async function setTaskStatus(ctx: RequestContext, taskId: string, status:
         // assignee self-serve rule already applied to FIELD_OPERATION parcel
         // marking in `markOperationParcel`.
         const isAssignee = !!ctx.userId && existing.assigneeUserId === ctx.userId;
-        if (!isAssignee) assertCanWriteTasks(ctx, 'edit');
+        if (!isAssignee) {
+            await assertOperatorMayOpenTask(ctx, taskId, db);
+            assertCanWriteTasks(ctx, 'edit');
+        }
 
         const fromStatus = existing.status;
 
@@ -1834,7 +1869,9 @@ export async function linkTaskEvidence(
             action: 'TASK_EVIDENCE_LINKED',
             entityType: 'Task',
             entityId: taskId,
-            details: `Evidence linked: ${url}`,
+            // Not the address: it can hold a file's name, and a shared link opens
+            // for whoever reads it (#3812).
+            details: `Evidence linked: ${evidenceRef(evidence.id)}`,
             detailsJson: { category: 'relationship', operation: 'linked', sourceEntity: 'Task', sourceId: taskId, targetEntity: 'Evidence', targetId: evidence.id, relation: 'LINK' },
         });
         return evidence;
@@ -1870,7 +1907,7 @@ export async function unlinkTaskEvidence(
             action: 'TASK_EVIDENCE_UNLINKED',
             entityType: 'Task',
             entityId: taskId,
-            details: `Evidence unlinked: ${evidenceId}`,
+            details: `Evidence unlinked: ${evidenceRef(evidenceId)}`,
             detailsJson: { category: 'relationship', operation: 'unlinked', sourceEntity: 'Task', sourceId: taskId, targetEntity: 'Evidence', targetId: evidenceId },
         });
         return { success: true };
@@ -2159,7 +2196,7 @@ export async function deleteParcelComment(
 
 export async function getTaskMetrics(ctx: RequestContext) {
     assertCanReadTasks(ctx);
-    return runInTenantContext(ctx, (db) => WorkItemRepository.metrics(db, ctx));
+    return runInTenantContext(ctx, (db) => WorkItemRepository.metrics(db, ctx, mayList(ctx).onlyAssignedTo));
 }
 
 // ─── Activity Feed ───

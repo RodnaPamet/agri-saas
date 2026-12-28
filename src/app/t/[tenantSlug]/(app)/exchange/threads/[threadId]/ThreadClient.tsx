@@ -25,6 +25,7 @@ import { MetaStrip } from '@/components/ui/meta-strip';
 import { Textarea } from '@/components/ui/textarea';
 import { useEnterSubmit, useUnsavedChanges } from '@/components/ui/hooks';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { commodityLabel } from '@/lib/market/commodity-label';
 import { apiDelete, apiGet, apiPost } from '@/lib/api-client';
 import { ReportButton } from '@/components/trust-safety/ReportButton';
 import { BlockPersonButton } from '@/components/trust-safety/BlockPersonButton';
@@ -84,6 +85,7 @@ export function ThreadClient({
 }) {
     const { formatDateTime } = useDateFormat();
     const t = useTranslations('exchange.messaging');
+    const tCommodity = useTranslations('trends.commodities');
     const triggerUndoToast = useToastWithUndo();
     const tenantHref = useTenantHref();
     const buildApiUrl = useTenantApiUrl();
@@ -259,9 +261,9 @@ export function ThreadClient({
                 { label: t('breadcrumbDashboard'), href: tenantHref('/dashboard') },
                 { label: t('breadcrumbExchange'), href: tenantHref('/exchange') },
                 { label: t('breadcrumbCurrent'), href: tenantHref('/exchange/threads') },
-                { label: data?.listingCommodity ?? t('threadTitle') },
+                { label: data ? commodityLabel(tCommodity, data.listingCommodity) : t('threadTitle') },
             ]}
-            title={data?.listingCommodity ?? t('threadTitle')}
+            title={data ? commodityLabel(tCommodity, data.listingCommodity) : t('threadTitle')}
             meta={
                 data ? (
                     <MetaStrip

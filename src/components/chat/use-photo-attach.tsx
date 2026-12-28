@@ -44,7 +44,10 @@ export function usePhotoAttach({
         const picked = event.target.files?.[0];
         // Emptied, or choosing the same file again would change nothing.
         event.target.value = '';
-        if (!picked) return;
+        if (picked) await take(picked);
+    };
+
+    const take = async (picked: File) => {
         clear();
         if (!DM_PHOTO_TYPES.includes(picked.type)) {
             setProblem(t('photoWrongType'));
@@ -115,7 +118,11 @@ export function usePhotoAttach({
 
     return {
         file: photo?.file ?? null,
+        /** Attach a photo that did not come from the button: one shared from the phone (#3685). */
+        take,
         preparing,
+        /** A photo was given and could not be taken: what is sent now would go without it. */
+        refused: photo === null && problem !== null,
         clear,
         /** Say why the photo was not sent, or null before trying again. */
         fail: setProblem,

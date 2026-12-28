@@ -30,7 +30,7 @@ import { runInTenantContext, withTenantDb, type PrismaTx } from '@/lib/db-contex
 import { afterCommit } from '@/lib/db/after-commit';
 import { takeExchangeEmail } from '@/app-layer/notifications/exchange-email-limit';
 import { enqueueEmail } from '../notifications/enqueue';
-import { queueExchangeMessagePushes, type ExchangePushRecipient } from '../notifications/exchange-message-push';
+import { queueExchangePushes, type ExchangePushRecipient } from '../notifications/exchange-message-push';
 import { encodeCursor, decodeCursor, keysetBefore } from '@/lib/exchange/cursor';
 import { isUniqueViolation } from '@/lib/errors/prisma';
 import { translateFor } from '@/lib/i18n/server-messages';
@@ -964,14 +964,7 @@ async function notifyOtherParty(
             // messages it was built for.
             emails = [...byEmail].map(([toEmail, v]) => ({ toEmail, ...v }));
             // One membership per person per farm, so this is one entry each.
-            pushTo = admins.map((a) => ({
-                userId: a.user.id,
-                role: a.role,
-                slug: a.tenant.slug,
-                locale: isLocale(a.user.uiLanguage) ? a.user.uiLanguage : RECIPIENT_FALLBACK_LOCALE,
-                suspendedAt: a.user.suspendedAt,
-                deletionRequestedAt: a.user.deletionRequestedAt,
-            }));
+            pushTo = admins;
         });
 
         // ── After the commit ──
@@ -1032,9 +1025,10 @@ async function notifyOtherParty(
 
         // The phone, on the bell's cadence rather than the email's. Last,
         // so an unreachable queue cannot cost anybody their email.
-        await queueExchangeMessagePushes({
+        await queueExchangePushes({
+            kind: 'message',
+            id: thread.id,
             tenantId: recipientTenantId,
-            threadId: thread.id,
             senderUserId,
             ownPrincipalUserId: recipientPrincipalUserId,
             otherPrincipalUserId: toSeller ? thread.inquirerUserId : thread.listing.sellerUserId,

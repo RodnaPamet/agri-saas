@@ -176,15 +176,18 @@ export const PLATFORM_ACTIONS: readonly AssistantAction[] = [
     {
         key: 'platform.moderation',
         title: 'Сигнали',
-        words: ['прегледай сигналите', 'скрий съдържание', 'спри достъпа на профил'],
+        words: ['прегледай сигналите', 'скрий съдържание', 'спри достъпа на профил', 'забави или затвори канал'],
         way: 'SCREEN',
         web: '/t/[tenantSlug]/admin/moderation',
         covers: [
             'POST /api/t/[tenantSlug]/admin/moderation/notices',
             'POST /api/t/[tenantSlug]/admin/moderation/restore',
+            'POST /api/t/[tenantSlug]/admin/moderation/channel-bans',
+            'DELETE /api/t/[tenantSlug]/admin/moderation/channel-bans',
             'POST /api/t/[tenantSlug]/admin/moderation/statements',
             'POST /api/t/[tenantSlug]/admin/moderation/suspensions',
             'DELETE /api/t/[tenantSlug]/admin/moderation/suspensions',
+            'PATCH /api/t/[tenantSlug]/admin/moderation/channels/[channelId]',
         ],
     },
 ];

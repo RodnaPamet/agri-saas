@@ -35,7 +35,8 @@ import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { useOfflineSync } from '@/lib/offline/use-offline-sync';
 import { apiGet, apiPatch } from '@/lib/api-client';
-import { haToDca, totalLabel, trimNumber } from '@/lib/agro/rate-calc';
+import { haToDca, totalLabel } from '@/lib/agro/rate-calc';
+import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
 import { CROP_VALUES, cropLabel, localizedCropOptions } from '@/lib/agriculture/crop-options';
 import type { SoilProfile } from '@/lib/soil/types';
 import type { LocationSmartDefaults } from '@/app-layer/usecases/smart-defaults';
@@ -118,6 +119,8 @@ export function ParcelDetailSheet({
 }: ParcelDetailSheetProps) {
 
     const t = useTranslations('ag.map');
+    const locale = useAppLocale();
+    const { formatDecimal } = useNumberFormat();
     const tc = useTranslations('common');
     const tCrops = useTranslations('crops');
     // The ПРЗ labels already exist under `inventory`; borrowing them keeps one
@@ -299,12 +302,12 @@ export function ParcelDetailSheet({
     const selectedWaterUnit = unitOptions.find((o) => o.value === waterRateUnitId)?.meta ?? null;
 
     const areaSummary =
-        areaHa > 0 ? t('parcelSheet.areaDca', { dca: trimNumber(haToDca(areaHa)) }) : null;
+        areaHa > 0 ? t('parcelSheet.areaDca', { dca: formatDecimal(haToDca(areaHa)) }) : null;
     const inputTotal =
-        doseValid && selectedUnit && areaHa > 0 ? totalLabel(doseNumber, selectedUnit.symbol, areaHa) : null;
+        doseValid && selectedUnit && areaHa > 0 ? totalLabel(doseNumber, selectedUnit.symbol, areaHa, locale) : null;
     const waterTotal =
         kind === 'PRODUCT' && waterValid && selectedWaterUnit && areaHa > 0
-            ? totalLabel(waterNumber, selectedWaterUnit.symbol, areaHa)
+            ? totalLabel(waterNumber, selectedWaterUnit.symbol, areaHa, locale)
             : null;
 
     const canSubmit =

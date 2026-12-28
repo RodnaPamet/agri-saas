@@ -13,8 +13,8 @@
  * enforcement ran under the other and blocking silently stopped working.
  *
  * The one tenant-scoped piece in P9.2's rule — suggesting channels from a
- * farm's crops and oblast — therefore cannot live here. It is its own
- * tenant-route read, and it returns CANDIDATES and joins nobody.
+ * farm's crops and oblast — is `channel-suggestions.ts`. `listChannels` calls
+ * it BEFORE its own transaction, and it returns CANDIDATES and joins nobody.
  *
  * ## POSTING runs in USER context, and that is better than the DM arrangement
  *
@@ -86,9 +86,11 @@ import { enqueue } from '@/app-layer/jobs/queue';
 import { jobIdFor } from '@/app-layer/jobs/job-id';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
+import { channelKeysForFarm } from '@/app-layer/usecases/channel-suggestions';
 import { blockedAmong, blockedByMe } from '@/app-layer/usecases/person-blocks';
 import { logger } from '@/lib/observability/logger';
 import { sanitizePlainText } from '@/lib/security/sanitize';
+import { retractedPostData } from '@/lib/privacy/retracted-content';
 import { getStorageProvider } from '@/lib/storage';
 import {
     composeListingCardBody,
@@ -109,6 +111,13 @@ export const CHANNEL_POST_MAX_LENGTH = 4000;
  * write one (only a post's author) and this bounds HOW MANY.
  */
 export const CHANNEL_MENTION_MAX = 5;
+
+/**
+ * «Полезно» — the one reaction a post takes (#3858). `ChannelPostReaction.emoji`
+ * could hold more; the reads count this one, so a second kind would need a
+ * decision rather than a new caller.
+ */
+export const HELPFUL_EMOJI = '\u{1F44D}';
 
 /** Feed page size, and the ceiling a caller may ask for. */
 export const CHANNEL_FEED_PAGE_SIZE = 50;
@@ -222,6 +231,12 @@ export interface ChannelListItem {
      * caught up" — the two states a badge most needs to tell apart.
      */
     readonly unreadCount: number | null;
+    /**
+     * This channel fits the farm the caller named, and they have not joined it
+     * (#3858). Always `false` when no farm was named. A hint and nothing more:
+     * joining stays the person's own press.
+     */
+    readonly suggested: boolean;
 }
 
 /**
@@ -235,8 +250,19 @@ export interface ChannelListItem {
  * `joined` and `banned` come from the caller's OWN membership row — the only
  * one `channel_membership_select` admits — so this is one query per caller and
  * not a per-channel loop (query-shape D1).
+ *
+ * `tenantSlug` is the farm the caller has open, and it changes only
+ * `suggested`. It comes from the client, so `resolveActingFarmId` checks it
+ * against an ACTIVE membership and refuses a farm the caller is not in. Both
+ * reads run before the transaction, so neither wants a second connection while
+ * the first is held (#1191).
  */
-export async function listChannels(ctx: UserContext): Promise<ChannelListItem[]> {
+export async function listChannels(
+    ctx: UserContext,
+    opts: { tenantSlug?: string | null } = {},
+): Promise<ChannelListItem[]> {
+    const farmId = await resolveActingFarmId(ctx.userId, opts.tenantSlug);
+    const fits = farmId ? await channelKeysForFarm(farmId) : null;
     return runInUserContext(ctx, async (tx) => {
         const [channels, mine] = await Promise.all([
             tx.channel.findMany({
@@ -268,8 +294,36 @@ export async function listChannels(ctx: UserContext): Promise<ChannelListItem[]>
                 // NULL, not 0, for a channel the caller has not joined — see
                 // `ChannelListItem`.
                 unreadCount: m === undefined ? null : (unread.get(c.id) ?? 0),
+                // A ban keeps its membership row, so this is never true on one.
+                suggested: m === undefined && fits?.has(c.key) === true,
             };
         });
+    });
+}
+
+/** A closed channel the caller is in: enough to read what was written there. */
+export interface ClosedChannel {
+    readonly id: string;
+    readonly key: string;
+    readonly nameBg: string;
+    readonly nameEn: string;
+    readonly banned: boolean;
+}
+
+/**
+ * The closed channels the caller is a member of. `listChannels` leaves a closed
+ * channel out, and a screen that finds no row cannot tell a member, whose
+ * photos and voice notes stay readable, from somebody the route will refuse.
+ */
+export async function listMyClosedChannels(ctx: UserContext): Promise<ClosedChannel[]> {
+    return runInUserContext(ctx, async (tx) => {
+        const rows = await tx.channelMembership.findMany({
+            where: { userId: ctx.userId, channel: { archivedAt: { not: null } } },
+            orderBy: { joinedAt: 'desc' },
+            take: 200,
+            select: { bannedAt: true, channel: { select: { id: true, key: true, nameBg: true, nameEn: true } } },
+        });
+        return rows.map((r) => ({ ...r.channel, banned: r.bannedAt !== null }));
     });
 }
 
@@ -615,7 +669,12 @@ export async function leaveChannel(ctx: UserContext, channelId: string): Promise
             );
         }
 
-        await tx.channelMembership.delete({ where: { id: membership.id } });
+        // Conditional on there still being no ban, so one recorded after the read
+        // above is not deleted with the row (#3785).
+        const { count } = await tx.channelMembership.deleteMany({
+            where: { id: membership.id, bannedAt: null },
+        });
+        if (count === 0) return;
         await tx.channel.update({
             where: { id: channelId },
             // `decrement` floors at nothing in SQL, so a counter that has
@@ -724,6 +783,11 @@ export interface ChannelPostView {
      */
     readonly replyCount: number;
     /**
+     * «Полезно» (#3858): how many people, and whether the caller is one. Never
+     * WHO, and zero on a hidden post, by the same collapse as the body.
+     */
+    readonly helpful: { readonly count: number; readonly mine: boolean };
+    /**
      * Who wrote it — name and farm (#2989), or null on a hidden post.
      *
      * The owner decided (2026-11-12) that a channel post shows name + farm,
@@ -812,6 +876,8 @@ interface AuthorBook {
     readonly farms: ReadonlyMap<string, string>;
     /** tenantId → the farm's handle, present only where its page is published. */
     readonly handles: ReadonlyMap<string, string>;
+    /** The posts the CALLER found useful. */
+    readonly helpful: ReadonlySet<string>;
 }
 
 /**
@@ -992,16 +1058,23 @@ async function completeBook(
 }
 
 async function resolveAuthors(
-    tx: Pick<typeof prisma, 'personProfile' | 'tenant'>,
-    rows: readonly { authorUserId: string; authorTenantId: string | null }[],
+    tx: Pick<typeof prisma, 'personProfile' | 'tenant' | 'channelPostReaction'>,
+    readerId: string,
+    rows: readonly { id: string; authorUserId: string; authorTenantId: string | null }[],
 ): Promise<AuthorBook> {
     // The rules are `person-attribution`'s, shared with direct messages, so
     // the two surfaces cannot disagree about whose name may be shown.
-    const [names, farms] = await Promise.all([
+    const [names, farms, mine] = await Promise.all([
         resolvePublishedNames(tx, rows.map((r) => r.authorUserId)),
         resolveFarmNames(tx, rows.map((r) => r.authorTenantId)),
+        // One query for the page; the COUNTS come with the posts themselves.
+        tx.channelPostReaction.findMany({
+            where: { userId: readerId, emoji: HELPFUL_EMOJI, postId: { in: rows.map((r) => r.id) } },
+            select: { postId: true },
+            take: rows.length,
+        }),
     ]);
-    return { names, farms, handles: new Map() };
+    return { names, farms, handles: new Map(), helpful: new Set(mine.map((m) => m.postId)) };
 }
 
 /**
@@ -1034,7 +1107,7 @@ const POST_VIEW_SELECT = {
     attachmentKey: true, attachmentMime: true,
     attachmentBytes: true, attachmentDurationMs: true,
     cardKind: true, cardPayloadJson: true,
-    _count: { select: { replies: true } },
+    _count: { select: { replies: true, reactions: { where: { emoji: HELPFUL_EMOJI } } } },
 } as const;
 
 /**
@@ -1128,7 +1201,7 @@ function toPostView(
         // deliberately does not pretend to be the second line of defence.
         cardKind?: unknown;
         cardPayloadJson?: unknown;
-        _count: { replies: number };
+        _count: { replies: number; reactions: number };
     },
     authors: ViewBook,
 ): ChannelPostView {
@@ -1180,6 +1253,9 @@ function toPostView(
             unavailable: false,
         }),
         replyCount: r._count.replies,
+        helpful: hidden
+            ? { count: 0, mine: false }
+            : { count: r._count.reactions, mine: authors.helpful.has(r.id) },
         // Suppressed on a hidden post — see the field's docblock. Written as
         // part of the SAME collapse as the empty body, so the two cannot
         // drift: a reader of this function sees one rule for one state.
@@ -1267,15 +1343,14 @@ export interface ActivityItem {
  * same reason, and a surface that disagreed would show a person their own
  * activity as if somebody else had done it.
  *
- * ## A BLOCKED person's mention still appears here, deliberately
+ * ## People I blocked are left out; people who blocked ME are not
  *
- * #3065 stopped a blocked person from INTERRUPTING the blocker — no push, no
- * SSE frame. It did not make their posts invisible, and this surface is a PULL:
- * the reader opens it. P5.2b's axes are what decide it — visibility is
- * one-directional and a public channel makes the post readable either way,
- * while contact is what a block refuses. Filtering here would also be a
- * half-measure: the post is still in the channel feed, so hiding it from this
- * list protects nobody and makes two reads of the same row disagree.
+ * This list used to show both, because the feed did too, and two reads of one
+ * row must not disagree. The feed, the replies and the search have since left
+ * out the people the reader blocked, and the block dialog promises it
+ * («Публикациите му в каналите вече няма да се показват за Вас»), so this read
+ * follows them. Somebody who blocked ME still appears: their post is readable
+ * in the feed, and hiding it here would only tell me about the block.
  */
 /**
  * The keyset `before` clause, shared by every paged channel read.
@@ -1363,7 +1438,7 @@ export interface ChannelSearchHit {
  * they cannot look into first.
  *
  * So `scope` defaults to `joined` for RELEVANCE — a farmer in three channels
- * does not want 43 channels of noise — and `all` stays available because the
+ * does not want every channel's noise — and `all` stays available because the
  * data is public either way (owner ruling 2026-11-15). Stating which it is
  * matters: a `where` clause justified by a false premise is one a later reader
  * will not dare to change.
@@ -1453,7 +1528,7 @@ export async function searchChannelPosts(
 
         const hasMore = rows.length > limit;
         const page = rows.slice(0, limit);
-        const authors = await resolveAuthors(tx, page);
+        const authors = await resolveAuthors(tx, ctx.userId, page);
         return { page, authors, hasMore };
     });
 
@@ -1483,6 +1558,7 @@ export async function readMyActivity(
     );
 
     const inner = await runInUserContext(ctx, async (tx) => {
+        const hidden = await blockedByMe(tx, ctx.userId);
         const rows = await tx.channelPost.findMany({
             where: {
                 // `AND`, never sibling keys: the cursor clause and the
@@ -1493,7 +1569,7 @@ export async function readMyActivity(
                 AND: [
                     ...beforeClause(opts?.before, opts?.beforeId),
                     // Never my own act — see the docblock.
-                    { authorUserId: { not: ctx.userId } },
+                    { authorUserId: { notIn: [ctx.userId, ...hidden] } },
                     {
                         OR: [
                             { mentions: { some: { userId: ctx.userId } } },
@@ -1517,7 +1593,7 @@ export async function readMyActivity(
 
         const hasMore = rows.length > limit;
         const page = rows.slice(0, limit);
-        const authors = await resolveAuthors(tx, page);
+        const authors = await resolveAuthors(tx, ctx.userId, page);
         return { page, authors, hasMore };
     });
 
@@ -1611,7 +1687,7 @@ export async function readTopThreads(
                 channel: { select: { id: true, nameBg: true, nameEn: true } },
             },
         });
-        const authors = await resolveAuthors(tx, rows);
+        const authors = await resolveAuthors(tx, ctx.userId, rows);
         return { rows, authors };
     });
 
@@ -1663,7 +1739,7 @@ export async function readChannelFeed(
         // Resolved for the PAGE, after the slice — the extra `limit + 1` row
         // is a hasMore probe that is never rendered, so looking its author up
         // would be one wasted id per page.
-        const authors = await resolveAuthors(tx, page);
+        const authors = await resolveAuthors(tx, ctx.userId, page);
         // The rows and the names come out; the HANDLES are resolved after the
         // transaction closes — see `resolveFarmHandles`. Mapping inside here
         // would need that privileged read while this connection is held.
@@ -1877,7 +1953,7 @@ export async function readPost(
         if (!row) {
             throw codedNotFound('CHANNEL_POST_NOT_FOUND', 'That post does not exist.');
         }
-        const authors = await resolveAuthors(tx, [row]);
+        const authors = await resolveAuthors(tx, ctx.userId, [row]);
         return { row, authors };
     });
 
@@ -1962,7 +2038,7 @@ export async function readPostReplies(
         });
         const hasMore = rows.length > limit;
         const page = rows.slice(0, limit);
-        const authors = await resolveAuthors(tx, page);
+        const authors = await resolveAuthors(tx, ctx.userId, page);
         return { page, authors, hasMore, parentHidden: false as const };
     });
     if (inner.parentHidden || inner.authors === null) {
@@ -2334,6 +2410,60 @@ export async function setQuestionResolved(
 }
 
 /**
+ * «Полезно» on somebody else's post or answer, given or taken back (#3858).
+ *
+ * It tells NOBODY: no event, no push, no line in «За Вас». The author sees a
+ * number when they look, and nobody can use it to reach a person.
+ *
+ * Giving it needs what posting needs, less the wait. Taking your own back
+ * always works — after leaving, after a ban, on a post that has since gone —
+ * for `deleteOwnChannelPost`'s reason. Both are safe to repeat: the unique index on
+ * (post, person, emoji) keeps it at one.
+ */
+export async function setHelpful(
+    ctx: UserContext,
+    postId: string,
+    helpful: boolean,
+): Promise<{ count: number; mine: boolean }> {
+    return runInUserContext(ctx, async (tx) => {
+        const post = await tx.channelPost.findUnique({
+            where: { id: postId },
+            select: {
+                authorUserId: true, channelId: true, deletedAt: true,
+                removedByModerationAt: true, autoHiddenAt: true,
+                channel: { select: { archivedAt: true } },
+            },
+        });
+        if (!post) throw codedNotFound('CHANNEL_POST_NOT_FOUND', 'That post does not exist.');
+        const gone = post.deletedAt ?? post.removedByModerationAt ?? post.autoHiddenAt;
+
+        if (helpful) {
+            if (gone) throw codedBadRequest('CHANNEL_POST_DELETED', 'That post was removed.');
+            if (post.authorUserId === ctx.userId) {
+                throw codedBadRequest('CHANNEL_OWN_POST_HELPFUL', 'You cannot mark your own post as useful.');
+            }
+            if (post.channel.archivedAt) {
+                throw codedBadRequest('CHANNEL_ARCHIVED', 'That channel is closed.');
+            }
+            await assertMayPost(tx, post.channelId, ctx.userId, 0);
+            await tx.channelPostReaction.createMany({
+                data: [{ postId, userId: ctx.userId, emoji: HELPFUL_EMOJI }],
+                skipDuplicates: true,
+            });
+        } else {
+            await tx.channelPostReaction.deleteMany({
+                where: { postId, userId: ctx.userId, emoji: HELPFUL_EMOJI },
+            });
+        }
+        // A hidden post shows no count, here as on every read.
+        const count = gone
+            ? 0
+            : await tx.channelPostReaction.count({ where: { postId, emoji: HELPFUL_EMOJI } });
+        return { count, mine: helpful };
+    });
+}
+
+/**
  * Delete your own post or reply — SOFT, and for good (#3853).
  *
  * `deletedAt` is the author's own retraction, one of the three removal columns.
@@ -2344,8 +2474,8 @@ export async function setQuestionResolved(
  *
  * What a moderator already holds is untouched. `ReportSnapshot` is a separate
  * copy taken when the notice was filed, so deleting a reported post does not
- * erase the evidence — of its TEXT. A photograph or recording was never copied
- * into a snapshot (only its type, size and sha256 are), so its bytes go here.
+ * erase the evidence. A photograph or recording has a copy there too, under a
+ * key of its own (#3758), so deleting the bytes here does not reach it.
  *
  * Deliberately NOT refused for a banned member, an archived channel or a post
  * already hidden by moderation: taking your own words down is not speaking in
@@ -2375,15 +2505,7 @@ export async function deleteOwnChannelPost(ctx: UserContext, postId: string): Pr
 
         await tx.channelPost.updateMany({
             where: { id: postId, authorUserId: ctx.userId, deletedAt: null },
-            data: {
-                deletedAt: new Date(),
-                body: '',
-                attachmentKey: null,
-                attachmentMime: null,
-                attachmentBytes: null,
-                attachmentSha256: null,
-                attachmentDurationMs: null,
-            },
+            data: retractedPostData(new Date()),
         });
         return post.attachmentKey;
     });
@@ -2501,7 +2623,7 @@ async function resolveAuthorTenantId(
     return resolveActingFarmId(userId, tenantSlug);
 }
 
-async function resolveMentionable(
+export async function resolveMentionable(
     channelId: string,
     authorUserId: string,
     mentionUserIds: readonly string[],
@@ -2544,7 +2666,7 @@ async function resolveMentionable(
  * withheld the arm because a mention is a push trigger, and authorship plus an
  * unbanned membership is what answers that.
  */
-async function recordMentions(
+export async function recordMentions(
     tx: Parameters<Parameters<typeof runInUserContext>[1]>[0],
     postId: string,
     recordable: readonly string[],
@@ -2809,7 +2931,7 @@ async function reachableTargets(args: ChannelActivityTargets): Promise<ChannelTa
  * throttle costs one extra push and a failed push costs the message — and a
  * push that fails to enqueue gives its window back.
  */
-function queueChannelActivityNotify(args: ChannelActivityTargets): void {
+export function queueChannelActivityNotify(args: ChannelActivityTargets): void {
     afterCommit('channel-activity-notify', async () => {
         const targets = await reachableTargets(args);
         if (targets.length === 0) return;

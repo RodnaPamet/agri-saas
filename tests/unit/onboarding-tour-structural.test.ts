@@ -1,19 +1,10 @@
 /**
  * Structural ratchets for the Driver.js product tour.
  *
- * Two intents to lock:
- *
- *   1. The guided tour exists and is wired correctly:
- *      - mounted inside ClientProviders
- *      - the sidebar carries the anchors it points at
- *      - tenant layout passes the userId to ClientProviders
- *
- *   2. The guided tour is SEPARATE from the existing tenant
- *      setup wizard at src/components/onboarding/OnboardingWizard.tsx.
- *      Conflating them in a future refactor would be a serious
- *      regression — the wizard is a DB-backed multi-step config
- *      flow; the tour is an in-page overlay. The two never share
- *      code.
+ * The guided tour exists and is wired correctly:
+ *   - mounted inside ClientProviders
+ *   - the sidebar carries the anchors it points at
+ *   - tenant layout passes the userId to ClientProviders
  */
 
 import * as fs from 'fs';
@@ -27,7 +18,6 @@ const TOUR_STEPS = path.join(REPO_ROOT, 'src/lib/onboarding-steps.ts');
 const CLIENT_PROVIDERS = path.join(REPO_ROOT, 'src/components/layout/ClientProviders.tsx');
 const SIDEBAR = path.join(REPO_ROOT, 'src/components/layout/SidebarNav.tsx');
 const TENANT_LAYOUT = path.join(REPO_ROOT, 'src/app/t/[tenantSlug]/(app)/layout.tsx');
-const WIZARD_DIR = path.join(REPO_ROOT, 'src/components/onboarding');
 
 function read(p: string): string {
     return fs.readFileSync(p, 'utf-8');
@@ -107,37 +97,8 @@ describe('Driver.js product tour — exists + wired', () => {
     });
 });
 
-// ─── Tour is conceptually separate from the setup wizard ──────────────
-
-describe('Tour vs OnboardingWizard — separation of concerns', () => {
-    const tour = read(TOUR_COMPONENT);
-    const steps = read(TOUR_STEPS);
-
-    it('tour does not import anything from src/components/onboarding/', () => {
-        // The wizard lives at src/components/onboarding/. The tour
-        // MUST NOT pull from it — they are different concepts
-        // (DB-backed setup vs in-page overlay).
-        expect(tour).not.toMatch(/from\s*['"]@\/components\/onboarding\//);
-        expect(steps).not.toMatch(/from\s*['"]@\/components\/onboarding\//);
-    });
-
-    it('wizard module exists (sanity) and is unchanged by this refactor', () => {
-        expect(fs.existsSync(WIZARD_DIR)).toBe(true);
-        const wizard = read(path.join(WIZARD_DIR, 'OnboardingWizard.tsx'));
-        // Wizard must NOT be re-exporting tour symbols — that would
-        // be the most likely confusion path in a future cleanup PR.
-        expect(wizard).not.toMatch(/OnboardingTour/);
-        expect(wizard).not.toMatch(/StartTourButton/);
-        expect(wizard).not.toMatch(/driver\.js/);
-    });
-
-    it('tour completion key is namespaced separately from any wizard/onboarding key', () => {
-        // Wizard state lives in the DB (TenantOnboarding table);
-        // the tour uses localStorage. Even if a future refactor
-        // moves the wizard's "have you started" flag into
-        // localStorage, it must not collide with the tour's key.
-        // Match the prefix in either ' or ` quoted form (the
-        // template-literal form is what the source uses).
-        expect(steps).toMatch(/['`]inflect:onboarding-tour:completed:/);
+describe('Tour completion key', () => {
+    it('carries the tour\'s own prefix', () => {
+        expect(read(TOUR_STEPS)).toMatch(/['`]inflect:onboarding-tour:completed:/);
     });
 });

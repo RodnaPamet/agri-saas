@@ -14,6 +14,7 @@ import * as React from 'react';
 import { makeAuthorLabel, type ChannelAuthor } from '@/lib/channels/author-label';
 import { cardOpenHref, composeCardText, type CardCopy, type CardView } from '@/lib/channels/card-text';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { commodityLabel } from '@/lib/market/commodity-label';
 
 export interface ChannelPostWords {
@@ -36,6 +37,7 @@ export function useChannelPostText() {
     // Bound ONCE: `t` is stable for a locale, and rebuilding this inside the
     // mapping would make a new object per render for no reason.
     const { formatDate } = useDateFormat();
+    const { formatDecimal } = useNumberFormat();
     const cardCopy: CardCopy = React.useMemo(
         () => ({
             newsHeading: t('card.news.heading'),
@@ -49,7 +51,7 @@ export function useChannelPostText() {
             eventHeading: t('card.event.heading'),
             eventWhen: (vars) => t('card.event.when', vars),
             /*
-             * The two conversions the composer cannot do itself.
+             * The conversions the composer cannot do itself.
              *
              * A LISTING payload carries `commodity: "wheat"` and a SCHEME
              * payload a day key — facts, deliberately, because a channel is
@@ -60,8 +62,9 @@ export function useChannelPostText() {
              */
             commodityName: (slug) => commodityLabel(tCommodity, slug),
             dayLabel: (iso) => formatDate(iso),
+            amount: (decimal) => formatDecimal(decimal, 3),
         }),
-        [t, tCommodity, formatDate],
+        [t, tCommodity, formatDate, formatDecimal],
     );
 
     /**

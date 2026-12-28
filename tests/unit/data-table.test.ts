@@ -800,7 +800,6 @@ import {
   getPageRange,
   getPaginationState,
   clampPage,
-  formatPageRange,
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
 } from '@/components/ui/table/pagination-utils';
@@ -941,26 +940,6 @@ describe('clampPage', () => {
 
   it('returns 1 when pageCount is 0', () => {
     expect(clampPage(5, 0)).toBe(1);
-  });
-});
-
-describe('formatPageRange', () => {
-  it('formats basic range', () => {
-    expect(formatPageRange({ from: 1, to: 25, total: 100 })).toBe('1–25 of 100 items');
-  });
-
-  it('formats with custom resource name', () => {
-    const name = (plural: boolean) => plural ? 'practices' : 'practice';
-    expect(formatPageRange({ from: 1, to: 25, total: 100 }, name)).toBe('1–25 of 100 practices');
-  });
-
-  it('formats singular resource name', () => {
-    const name = (plural: boolean) => plural ? 'practices' : 'practice';
-    expect(formatPageRange({ from: 1, to: 1, total: 1 }, name)).toBe('1–1 of 1 practice');
-  });
-
-  it('returns empty string for empty range', () => {
-    expect(formatPageRange({ from: 0, to: 0, total: 0 })).toBe('');
   });
 });
 

@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from
 import { useTranslations } from 'next-intl';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { apiGet, apiPost } from '@/lib/api-client';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { FormField } from '@/components/ui/form-field';
@@ -78,6 +79,7 @@ export function NewCropPlanModal({
     onSaved,
 }: NewCropPlanModalProps) {
     const t = useTranslations('planning.newPlan');
+    const { formatDecimal } = useNumberFormat();
     const buildUrl = useTenantApiUrl();
     const writeKey = useWriteKey();
     /** A season, crop or variety made on the way to the plan. */
@@ -301,9 +303,9 @@ export function NewCropPlanModal({
         () =>
             parcels.map((p) => ({
                 value: p.id,
-                label: p.areaHa != null ? `${p.name} (${p.areaHa} ha)` : p.name,
+                label: p.areaHa != null ? `${p.name} (${formatDecimal(p.areaHa, 4)} ha)` : p.name,
             })),
-        [parcels],
+        [parcels, formatDecimal],
     );
 
     // Picking a variety auto-fills the crop type + default method when

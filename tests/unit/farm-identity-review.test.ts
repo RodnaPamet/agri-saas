@@ -21,6 +21,7 @@ const mockFindUnique = jest.fn();
 const mockFindMany = jest.fn();
 const mockClaimUpdate = jest.fn();
 const mockProfileUpsert = jest.fn();
+const mockEntryUpdate = jest.fn();
 // Typed explicitly, not inferred. `jest.fn(async () => [])` infers `never[]`
 // and then rejects every `mockResolvedValue` carrying real rows — the same
 // trap as the Turnstile mock in #1350, which CI caught and a stale
@@ -100,6 +101,7 @@ function runTx() {
         cb({
             farmIdentityClaim: { updateMany: (...a: unknown[]) => mockClaimUpdate(...a) },
             farmProfile: { upsert: (...a: unknown[]) => mockProfileUpsert(...a) },
+            farmClaimRegisterEntry: { updateMany: (...a: unknown[]) => mockEntryUpdate(...a) },
         }),
     );
 }
@@ -238,6 +240,11 @@ describe('verifyFarmClaim requires the reviewer to supply the right number', () 
         const data = mockClaimUpdate.mock.calls[0][0].data;
         expect(data.eikHash).toBe(`H:eik:${VALID_EIK}`);
         expect(data.status).toBe('VERIFIED');
+        // The registered name kept beside the claim is tied to that hash.
+        expect(mockEntryUpdate).toHaveBeenCalledWith({
+            where: { claimId: 'c1', tenantId: 't1', eikHash: `OLD:eik:${VALID_EIK}` },
+            data: { eikHash: `H:eik:${VALID_EIK}` },
+        });
     });
 
     it('writes FarmProfile.eik in the SAME transaction as the promotion', async () => {

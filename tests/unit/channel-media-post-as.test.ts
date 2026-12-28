@@ -60,3 +60,18 @@ it.each(['CARD', 'question', ''])('refuses kind «%s», so nobody can forge a ca
     expect((await res.json()).error.code).toBe('INVALID_BODY');
     expect(postPhoto).not.toHaveBeenCalled();
 });
+
+it('passes on everybody the caption names, one field each', async () => {
+    const form = new FormData();
+    form.set('photo', new File([new Uint8Array([1])], 'f', { type: 'image/jpeg' }));
+    form.append('mentionUserIds', 'u2');
+    form.append('mentionUserIds', 'u3');
+    form.append('mentionUserIds', '');
+    await POST(
+        new NextRequest('https://x.test/api/social/channels/c1/media', {
+            method: 'POST', body: form, headers: { 'content-length': '500' },
+        }),
+        { params: Promise.resolve({ channelId: 'c1' }) },
+    );
+    expect(postPhoto.mock.calls[0][2]).toMatchObject({ mentionUserIds: ['u2', 'u3'] });
+});

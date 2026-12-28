@@ -22,19 +22,6 @@ export const FARM_ACTIONS: readonly AssistantAction[] = [
         ],
     },
     {
-        key: 'farm.setup',
-        title: 'Първоначална настройка на стопанството',
-        words: ['довърши настройката', 'започни настройката отначало'],
-        way: 'SCREEN',
-        web: '/t/[tenantSlug]/onboarding',
-        covers: [
-            'POST /api/t/[tenantSlug]/onboarding/start',
-            'POST /api/t/[tenantSlug]/onboarding/step',
-            'POST /api/t/[tenantSlug]/onboarding/finish',
-            'POST /api/t/[tenantSlug]/onboarding/restart',
-        ],
-    },
-    {
         key: 'farm.sample-add',
         title: 'Зареди примерни данни',
         words: ['искам да разгледам с примерни данни', 'покажи ми как изглежда'],

@@ -11,6 +11,8 @@
  *
  * @module components/trends/trends-helpers
  */
+import type { Locale } from '@/lib/i18n/locales';
+import { formatFixed } from '@/lib/number-format';
 import { normalizeCommodity } from '@/lib/market/commodity-vocabulary';
 import { choosePriceSeries, currentForDays, isNationalAverage } from '@/lib/market/price-choice';
 import { TrendCommodity } from '@/app-layer/schemas/trends.schemas';
@@ -509,20 +511,20 @@ export function leadSeriesOf(group: ChartGroup, generatedAt: string): TrendSerie
     );
 }
 
-/** Round-trip-safe display number: fixed to at most 2 decimals, trimmed. */
-export function formatPrice(value: number): string {
-    return Number.isInteger(value) ? String(value) : value.toFixed(2);
+/** A price in the reader's format: whole as it is, otherwise always two decimals. */
+export function formatPrice(value: number, locale: Locale): string {
+    return formatFixed(value, locale, Number.isInteger(value) ? 0 : 2);
 }
 
 /** Display price with its ISO currency suffix (e.g. `"512 EUR"`). */
-export function formatPriceWithCurrency(value: number, currency: string): string {
-    return currency ? `${formatPrice(value)} ${currency}` : formatPrice(value);
+export function formatPriceWithCurrency(value: number, currency: string, locale: Locale): string {
+    return currency ? `${formatPrice(value, locale)} ${currency}` : formatPrice(value, locale);
 }
 
-/** Signed, 2-decimal delta for the WoW tile (`+12.5` / `-3.2`). */
-export function formatDelta(value: number): string {
+/** Signed, 2-decimal delta for the WoW tile: "+12.50" (en) / «+12,50» (bg). */
+export function formatDelta(value: number, locale: Locale): string {
     const sign = value > 0 ? '+' : value < 0 ? '−' : '';
-    return `${sign}${Math.abs(value).toFixed(2)}`;
+    return `${sign}${formatFixed(Math.abs(value), locale, 2)}`;
 }
 
 /**

@@ -76,7 +76,15 @@ import { scanOrRefuse } from '@/lib/upload/ingest';
 import { assertChatMediaRoom, recordingChatMedia, reserveChatMedia } from '@/lib/upload/person-media-quota';
 
 import type { UserContext } from '../types';
-import { assertMayPost, cleanCaption, replayOf, withReplayOnRace } from './channels';
+import {
+    assertMayPost,
+    cleanCaption,
+    queueChannelActivityNotify,
+    recordMentions,
+    replayOf,
+    resolveMentionable,
+    withReplayOnRace,
+} from './channels';
 import { resolveActingFarmId } from './person-attribution';
 
 /**
@@ -215,6 +223,8 @@ interface PostAs {
     kind?: 'POST' | 'QUESTION';
     /** The farm to post as, by slug. Absent, the post carries no farm. */
     tenantSlug?: string;
+    /** The people the caption names, as on a text post. Five at most. */
+    mentionUserIds?: readonly string[];
     idempotencyKey?: string;
 }
 
@@ -278,6 +288,8 @@ export async function postChannelPhoto(
     // shape the rate limiter cannot help with.
     await assertPostable(ctx, channelId);
     const authorTenantId = await resolveActingFarmId(ctx.userId, input.tenantSlug);
+    // As for a text post: people named in the caption are told (#3858).
+    const mentioned = await resolveMentionable(channelId, ctx.userId, input.mentionUserIds ?? []);
     // Early and lock-free; the insert decides.
     await assertChatMediaRoom(ctx, input.bytes.byteLength);
 
@@ -313,6 +325,7 @@ export async function postChannelPhoto(
         durationMs: null,
         authorTenantId,
         kind: input.kind,
+        mentioned,
         idempotencyKey: input.idempotencyKey,
     });
 }
@@ -361,6 +374,8 @@ export async function postChannelVoiceNote(
 
     await assertPostable(ctx, channelId);
     const authorTenantId = await resolveActingFarmId(ctx.userId, input.tenantSlug);
+    // As for a text post: people named in the caption are told (#3858).
+    const mentioned = await resolveMentionable(channelId, ctx.userId, input.mentionUserIds ?? []);
     // Early and lock-free; the insert decides.
     await assertChatMediaRoom(ctx, input.bytes.byteLength);
 
@@ -382,6 +397,7 @@ export async function postChannelVoiceNote(
         durationMs,
         authorTenantId,
         kind: input.kind,
+        mentioned,
         idempotencyKey: input.idempotencyKey,
     });
 }
@@ -429,6 +445,7 @@ async function writePost(
         durationMs: number | null;
         authorTenantId: string | null;
         kind?: 'POST' | 'QUESTION';
+        mentioned: readonly string[];
         idempotencyKey?: string;
     },
 ): Promise<PostedMedia> {
@@ -470,6 +487,15 @@ async function writePost(
                     ...(media.idempotencyKey ? { idempotencyKey: media.idempotencyKey } : {}),
                 },
                 select: { id: true, createdAt: true },
+            });
+            await recordMentions(tx, post.id, media.mentioned);
+            queueChannelActivityNotify({
+                channelId,
+                postId: post.id,
+                authorUserId: ctx.userId,
+                mentionedUserIds: media.mentioned,
+                parentAuthorUserId: null,
+                occurredAt: post.createdAt,
             });
             return { postId: post.id, createdAt: post.createdAt };
         })),

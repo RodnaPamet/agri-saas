@@ -84,6 +84,7 @@ import { runInUserContext, type PrismaTx } from '@/lib/db-context';
 import { encodeCursor, decodeCursor, keysetBefore } from '@/lib/exchange/cursor';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import prisma from '@/lib/prisma';
+import { retractedMessageData } from '@/lib/privacy/retracted-content';
 import { getStorageProvider } from '@/lib/storage';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
 import { publishPersonEvent } from '@/lib/notifications/notification-bus';
@@ -92,6 +93,8 @@ import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { logger } from '@/lib/observability/logger';
 import { sanitizePlainText } from '@/lib/security/sanitize';
+
+import { isFarmVerifiedById } from '@/lib/farm-identity/verification-status';
 
 import { personBlockExists, amIBlockedByAnyOf } from './person-blocks';
 import { fetchLinkCard } from './direct-message-link-cards';
@@ -247,6 +250,16 @@ export interface DirectMessageView {
     readonly replyTo: MessageReplyView | null;
 }
 
+/**
+ * «Видяно» (OD19, #3859): the newest of the CALLER's own messages the other
+ * person has seen, and when. One message rather than a cursor, so a client
+ * compares no clocks: it shows the time under that message and nothing else.
+ */
+export interface ReadReceiptView {
+    readonly messageId: string;
+    readonly readAt: Date;
+}
+
 export interface ConversationView {
     readonly id: string;
     readonly state: 'REQUEST' | 'ACCEPTED' | 'DECLINED';
@@ -260,6 +273,8 @@ export interface ConversationView {
     readonly counterparty: CounterpartyView | null;
     readonly lastMessageAt: Date | null;
     readonly lastReadAt: Date | null;
+    /** Null whenever there is nothing to show, and never says which reason. */
+    readonly readReceipt: ReadReceiptView | null;
     /**
      * ONE PAGE, oldest-first for display — #2820.
      *
@@ -487,6 +502,68 @@ export async function assertMaySeeConversation(
 }
 
 /**
+ * May these two people see each other's receipts now? OD19's whole rule, asked
+ * when a reading is RECORDED and again when it is SHOWN:
+ *
+ *   - both have «Видяно» on, so whoever turns it off neither shows nor sees;
+ *   - the conversation is ACCEPTED, so an unanswered request tells nothing;
+ *   - no block stands either way;
+ *   - neither is waiting to be deleted: they were told they stop being visible
+ *     to others at once (#1655).
+ *
+ * Asking at recording time as well is what keeps a reading done with the
+ * switch off private after it is turned on again.
+ *
+ * Privileged, outside any user-context transaction (#1191), and only after the
+ * caller is known to be in the conversation.
+ */
+async function receiptsShared(state: string, me: string, members: readonly string[]): Promise<boolean> {
+    const others = members.filter((m) => m !== me);
+    if (state !== 'ACCEPTED' || others.length !== 1 || !members.includes(me)) return false;
+    const willing = await prisma.user.count({
+        where: { id: { in: [me, others[0]] }, readReceiptsEnabled: true, deletionRequestedAt: null },
+    });
+    if (willing !== 2) return false;
+    return !(await blockStandsBetween(prisma as unknown as PrismaTx, me, others));
+}
+
+/** The receipt the caller may be shown. Call only after the visibility check. */
+async function readReceiptFor(me: string, conversationId: string): Promise<ReadReceiptView | null> {
+    const conversation = await prisma.conversation.findUnique({
+        where: { id: conversationId },
+        select: {
+            state: true, openedDirectly: true, initiatedByUserId: true,
+            participants: { select: { userId: true, receiptThroughAt: true, receiptAt: true } },
+        },
+    });
+    const theirs = conversation?.participants.find((p) => p.userId !== me);
+    if (!conversation || !theirs?.receiptThroughAt || !theirs.receiptAt) return null;
+    const members = conversation.participants.map((p) => p.userId);
+    if (!(await receiptsShared(conversation.state, me, members))) return null;
+    // Written to directly (OD13), they never agreed to this conversation. It
+    // tells its opener nothing until they have answered, as a request would not.
+    if (conversation.openedDirectly && conversation.initiatedByUserId === me) {
+        const answered = await prisma.directMessage.findFirst({
+            where: { conversationId, senderUserId: theirs.userId },
+            select: { id: true },
+        });
+        if (!answered) return null;
+    }
+
+    // THE message the time belongs to. Once it is deleted there is nothing to
+    // show: the one before it was seen earlier, and this time would be false.
+    const seen = await prisma.directMessage.findFirst({
+        where: {
+            conversationId, senderUserId: me, deletedAt: null,
+            createdAt: theirs.receiptThroughAt,
+        },
+        orderBy: { id: 'desc' },
+        select: { id: true },
+    });
+    return seen ? { messageId: seen.id, readAt: theirs.receiptAt } : null;
+}
+
+/**
  * At most this many distinct reactions one person may put on one message.
  *
  * A reaction is up to 16 characters the other party sees, so without a cap the
@@ -687,6 +764,38 @@ export async function recordActingFarmOnce(
 }
 
 /**
+ * What every sent message, words or photograph, leaves on its conversation.
+ * Inside the transaction that inserted it: the request rule reads
+ * `lastMessageAt`.
+ *
+ * One's own message is not news to oneself, so the sender's cursor moves too.
+ * Only for somebody who had read everything before it, or this would pass over
+ * what they have not seen. It records no «Видяно»: nothing new was read.
+ */
+export async function stampSentMessage(
+    tx: Pick<PrismaTx, '$queryRaw' | 'conversation' | 'conversationParticipant'>,
+    conversationId: string,
+    senderUserId: string,
+    at: Date,
+): Promise<void> {
+    // Locked, so a message landing meanwhile is not taken for one already read.
+    await tx.$queryRaw`SELECT 1 FROM "Conversation" WHERE "id" = ${conversationId} FOR UPDATE`;
+    const before = await tx.conversation.findUnique({
+        where: { id: conversationId },
+        select: { lastMessageAt: true },
+    });
+    await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: at } });
+    await tx.conversationParticipant.updateMany({
+        where: {
+            conversationId,
+            userId: senderUserId,
+            ...(before?.lastMessageAt ? { lastReadAt: { gte: before.lastMessageAt } } : {}),
+        },
+        data: { lastReadAt: at },
+    });
+}
+
+/**
  * Open a conversation with the person behind a farm handle, or return the one
  * that already exists.
  *
@@ -694,6 +803,11 @@ export async function recordActingFarmOnce(
  * existing-conversation lookup is what makes a REQUEST unrepeatable — a
  * stranger cannot escape the one-message rule by opening a second thread,
  * because there is no second thread to open.
+ *
+ * OD13 (#3859): a member of a VERIFIED farm, speaking as it, asks nobody. The
+ * conversation simply starts ACCEPTED, so neither the send path nor
+ * `direct_message_insert` has a second rule to keep in step. Blocks and the
+ * hourly limit are asked before any of this and apply to everybody.
  */
 export async function openConversationFromHandle(
     ctx: UserContext,
@@ -726,6 +840,8 @@ export async function openConversationFromHandle(
     // After the block check, so a blocked caller learns nothing new from a
     // membership refusal; before the transaction, for #1191.
     const openerFarmId = await resolveActingFarmId(ctx.userId, tenantSlug);
+    // Read here, outside the transaction, for #1191.
+    const direct = openerFarmId !== null && (await isFarmVerifiedById(openerFarmId));
 
     return prisma.$transaction(async (tx) => {
         // SERIALISE opens for this PAIR, then look. Without the lock this was
@@ -747,7 +863,10 @@ export async function openConversationFromHandle(
                 userId: ctx.userId,
                 conversation: { participants: { some: { userId: recipientUserId } } },
             },
-            select: { conversation: { select: { id: true, state: true } } },
+            select: {
+                farmTenantId: true,
+                conversation: { select: { id: true, state: true, initiatedByUserId: true } },
+            },
         });
         if (existing) {
             // REOPENING CHANGES NO RECORDED FARM — the opener's own row is
@@ -756,6 +875,21 @@ export async function openConversationFromHandle(
             // through a different farm's handle must not relabel what they
             // already said.
             await recordActingFarmOnce(tx, existing.conversation.id, ctx.userId, openerFarmId);
+            // Their OWN unanswered request becomes direct once the farm it was
+            // sent as is verified. Never a request somebody else opened (that
+            // answer is a person's to give), never one that was declined, and
+            // never through a farm other than the one the reader was shown.
+            if (
+                direct
+                && existing.conversation.initiatedByUserId === ctx.userId
+                && (existing.farmTenantId ?? openerFarmId) === openerFarmId
+            ) {
+                const { count } = await tx.conversation.updateMany({
+                    where: { id: existing.conversation.id, state: 'REQUEST' },
+                    data: { state: 'ACCEPTED', openedDirectly: true },
+                });
+                if (count > 0) return { conversationId: existing.conversation.id, state: 'ACCEPTED' };
+            }
             return {
                 conversationId: existing.conversation.id,
                 state: existing.conversation.state,
@@ -764,7 +898,8 @@ export async function openConversationFromHandle(
 
         const conversation = await tx.conversation.create({
             data: {
-                state: 'REQUEST',
+                state: direct ? 'ACCEPTED' : 'REQUEST',
+                openedDirectly: direct,
                 initiatedByUserId: ctx.userId,
                 participants: {
                     create: [
@@ -1032,10 +1167,7 @@ export async function sendDirectMessage(
         // Atomic with the insert, which is the whole reason this path is
         // privileged. A stamp that lands outside the transaction leaves a
         // crash window in which a REQUEST admits a second message.
-        await tx.conversation.update({
-            where: { id: conversation.id },
-            data: { lastMessageAt: message.createdAt },
-        });
+        await stampSentMessage(tx, conversation.id, ctx.userId, message.createdAt);
 
         return { messageId: message.id, createdAt: message.createdAt, deduplicated: false };
     });
@@ -1217,14 +1349,15 @@ export async function respondToConversation(
     // a requester who blocked the recipient has hidden the request from them,
     // so answering it must be the not-found reading it is.
     await assertMaySeeConversation(ctx, conversationId, notThere);
-    return prisma.$transaction(async (tx) => {
+    const answered = await prisma.$transaction(async (tx) => {
         const conversation = await tx.conversation.findUnique({
             where: { id: conversationId },
             select: {
                 id: true,
                 state: true,
                 initiatedByUserId: true,
-                participants: { select: { userId: true } },
+                openedDirectly: true,
+                participants: { select: { userId: true, lastReadAt: true } },
             },
         });
         if (!conversation) notThere();
@@ -1232,7 +1365,16 @@ export async function respondToConversation(
         if (!members.includes(ctx.userId)) notThere();
         // The opener cannot answer their own request.
         if (conversation.initiatedByUserId === ctx.userId) notThere();
-        if (conversation.state !== 'REQUEST') {
+        // The request may have become direct (OD13) while it was on their
+        // screen. A no given before they ever wrote is still a no.
+        const stillTheirs = decision === 'DECLINE'
+            && conversation.state === 'ACCEPTED'
+            && conversation.openedDirectly
+            && !(await tx.directMessage.findFirst({
+                where: { conversationId, senderUserId: ctx.userId },
+                select: { id: true },
+            }));
+        if (conversation.state !== 'REQUEST' && !stillTheirs) {
             throw codedBadRequest(
                 'DM_REQUEST_ALREADY_ANSWERED',
                 'This request has already been answered.',
@@ -1241,8 +1383,31 @@ export async function respondToConversation(
 
         const state = decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED';
         await tx.conversation.update({ where: { id: conversation.id }, data: { state } });
-        return { state };
+        return {
+            state,
+            readUpTo: conversation.participants.find((p) => p.userId === ctx.userId)?.lastReadAt ?? null,
+        } as const;
     });
+    // What they read while it was a request counts as seen from the moment they
+    // accept, and not before: nothing was recorded while it waited.
+    if (answered.state === 'ACCEPTED' && answered.readUpTo) {
+        const upTo = answered.readUpTo;
+        try {
+            if (await mayRecordReceipt(ctx, conversationId)) {
+                await runInUserContext(ctx, (db) =>
+                    writeReceipt(db, ctx, conversationId, { after: null, upTo }, new Date()));
+            }
+        } catch (err) {
+            // The answer has been given and stands. What is lost is one
+            // «Видяно», and it is said here because nothing asks for it again.
+            logger.error('dm.receipt_not_recorded', {
+                component: 'direct-messages',
+                conversationId,
+                error: err instanceof Error ? err.message : String(err),
+            });
+        }
+    }
+    return { state: answered.state };
 }
 
 /**
@@ -1276,6 +1441,7 @@ export async function readConversation(
     // AFTER the visibility check and outside the transaction — see
     // `resolveConversationIdentities`.
     const people = (await resolveConversationIdentities([conversationId])).get(conversationId);
+    const readReceipt = await readReceiptFor(ctx.userId, conversationId);
     return runInUserContext(ctx, async (db) => {
         const conversation = await db.conversation.findUnique({
             where: { id: conversationId },
@@ -1367,6 +1533,7 @@ export async function readConversation(
             counterparty: counterpartyOf(people, ctx.userId, conversation.initiatedByUserId),
             lastMessageAt: conversation.lastMessageAt,
             lastReadAt: mine?.lastReadAt ?? null,
+            readReceipt,
             olderCursor:
                 hasOlder && oldestOnPage
                     ? encodeCursor({ at: oldestOnPage.createdAt, id: oldestOnPage.id })
@@ -1485,22 +1652,7 @@ export async function deleteDirectMessage(ctx: UserContext, messageId: string): 
             // message has nothing left, and without that arm the database
             // would refuse the update and the DELETION would fail rather than
             // the photograph stopping.
-            data: {
-                deletedAt: new Date(),
-                body: '',
-                attachmentKey: null,
-                attachmentMime: null,
-                attachmentBytes: null,
-                attachmentSha256: null,
-                // The link card goes with it. A retracted message keeping its
-                // card would still show what was shared, which is the
-                // disclosure the retraction is for — and the CHECK's
-                // `deletedAt` arm is what permits a row with nothing left.
-                linkUrl: null,
-                linkTitle: null,
-                linkDescription: null,
-                linkFetchedAt: null,
-            },
+            data: retractedMessageData(new Date()),
         });
         return n;
     });
@@ -1534,6 +1686,12 @@ export async function deleteDirectMessage(ctx: UserContext, messageId: string): 
  * nothing needs it: «Нови съобщения» is computed from the cursor, so the
  * client that wants to re-show the divider re-renders rather than rewinding
  * the server.
+ *
+ * It also records «Видяно» (OD19, #3859), when a message from the other person
+ * is passed for the first time. A second visit to the same messages records
+ * nothing, so the other person never learns when somebody was merely here. The
+ * time is the server's: the caller's instant only says WHICH messages were
+ * seen, because a phone's clock may be wrong.
  */
 export async function markConversationRead(
     ctx: UserContext,
@@ -1548,7 +1706,15 @@ export async function markConversationRead(
     // instant at which anything can truthfully have been read.
     const now = new Date();
     const at = requestedAt.getTime() > now.getTime() ? now : requestedAt;
+    // Asked before anything is written, and the receipt is written with the
+    // cursor: once the cursor has passed a message, no later call records it. A
+    // fault on either side leaves both as they were, and the client asks again.
+    const receipts = await mayRecordReceipt(ctx, conversationId);
     const count = await runInUserContext(ctx, async (db) => {
+        const mine = await db.conversationParticipant.findFirst({
+            where: { conversationId, userId: ctx.userId },
+            select: { lastReadAt: true },
+        });
         const { count: n } = await db.conversationParticipant.updateMany({
             where: {
                 conversationId,
@@ -1557,6 +1723,9 @@ export async function markConversationRead(
             },
             data: { lastReadAt: at },
         });
+        if (receipts) {
+            await writeReceipt(db, ctx, conversationId, { after: mine?.lastReadAt ?? null, upTo: at }, now);
+        }
         return n;
     });
     // Zero is not an error: the cursor was already at or past `at`. A 404 here
@@ -1564,6 +1733,51 @@ export async function markConversationRead(
     if (count === 0) {
         logger.debug('dm.read_cursor_not_moved', { component: 'direct-messages' });
     }
+}
+
+/** Whether reading is told to the other person at all. Privileged, so outside any transaction (#1191). */
+async function mayRecordReceipt(ctx: UserContext, conversationId: string): Promise<boolean> {
+    const conversation = await prisma.conversation.findUnique({
+        where: { id: conversationId },
+        select: { state: true, participants: { select: { userId: true } } },
+    });
+    if (!conversation) return false;
+    return receiptsShared(conversation.state, ctx.userId, conversation.participants.map((p) => p.userId));
+}
+
+/**
+ * The «Видяно» half of {@link markConversationRead}. Under the caller's own
+ * context, so the policies decide whose messages are read and whose row is
+ * written.
+ *
+ * `after` is where the reader's cursor stood. A message it had already passed
+ * was read some other time: before receipts existed, or with the switch off.
+ * Stamping it now would be false, and would tell when they came back.
+ */
+async function writeReceipt(
+    db: PrismaTx,
+    ctx: UserContext,
+    conversationId: string,
+    read: { after: Date | null; upTo: Date },
+    now: Date,
+): Promise<void> {
+    const newest = await db.directMessage.findFirst({
+        where: {
+            conversationId, senderUserId: { not: ctx.userId }, deletedAt: null,
+            createdAt: { lte: read.upTo, ...(read.after ? { gt: read.after } : {}) },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { createdAt: true },
+    });
+    if (!newest) return;
+    await db.conversationParticipant.updateMany({
+        where: {
+            conversationId,
+            userId: ctx.userId,
+            OR: [{ receiptThroughAt: null }, { receiptThroughAt: { lt: newest.createdAt } }],
+        },
+        data: { receiptThroughAt: newest.createdAt, receiptAt: now },
+    });
 }
 
 /**

@@ -44,6 +44,7 @@ export default async function TenantsPage() {
     await redirectIfSuspended(session.user.id);
 
     const t = await getTranslations('tenants');
+    const tRoles = await getTranslations('authEnums.role');
 
     // Complete, authoritative membership list — see the file header.
     const rows = await prisma.tenantMembership.findMany({
@@ -85,8 +86,8 @@ export default async function TenantsPage() {
                         >
                             <div>
                                 <p className="font-medium text-content-default">{m.slug}</p>
-                                <p className="text-sm text-content-muted capitalize">
-                                    {m.role.toLowerCase()}
+                                <p className="text-sm text-content-muted">
+                                    {tRoles(m.role)}
                                 </p>
                             </div>
                             <svg

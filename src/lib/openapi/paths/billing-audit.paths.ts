@@ -237,9 +237,12 @@ export function registerBillingAuditPaths(registry: OpenAPIRegistry): void {
             + 'structured payload columns.\n\n'
             + 'Entries are hash-chained and immutable. Use the `verify` sibling to check '
             + 'the chain rather than inferring integrity from a successful read.\n\n'
-            + '`details` is resolved when read: on a member entry, `user <id>` is replaced '
-            + 'by that member\'s current address, or by `(erased account)`. Nothing else in '
-            + 'an entry is rewritten.',
+            + '`details` is resolved when read. On a member entry, `user <id>` is replaced '
+            + 'by that member\'s current address, or by `(erased account)`. On any entry, '
+            + '`contract <id>`, `file <id>` and `evidence <id>` are replaced by the '
+            + 'counterparty, the file\'s name and the evidence\'s title, as they are now; '
+            + 'a record that has been purged stays an id. Entries from before 2026-12-28 '
+            + 'hold those names in their text. Nothing else in an entry is rewritten.',
         tags: AUDIT_TAGS,
         params: TenantParams,
         success: {

@@ -72,12 +72,11 @@ import { MODERATION_ACTION_KINDS } from '@/lib/schemas';
  * say what sending it to the notices route would record.
  */
 const NOT_A_NOTICE_DECISION: Readonly<Record<string, string>> = {
-    CHANNEL_BANNED:
-        'READ-ONLY in this image (#3785). It can show and explain a channel ban '
-        + 'and records none, so that it is a safe image to roll back to once the '
-        + 'next one has banned somebody. Accepting it on a notice would record a '
-        + 'ban that nothing here performs, which is the defect of #1635. '
-        + 'The image that performs it removes this entry.',
+    ACCOUNT_SUSPENSION_LIFTED:
+        'The reversal of an account suspension or closure, recorded by '
+        + '`DELETE /api/admin/moderation/suspensions` and addressed by the person. '
+        + 'Sending it to the notices route would mark a notice ACTIONED by an act '
+        + 'that judged nothing in it, and would give nobody their account back.',
     CHANNEL_BAN_LIFTED:
         'The reversal of a `CHANNEL_BANNED` (#3785), recorded by '
         + '`DELETE /api/admin/moderation/channel-bans` and addressed by the ban\'s '
@@ -277,6 +276,17 @@ describe('MODERATION_ACTION_KINDS mirrors the enum, minus a named difference', (
                 for (const v of enumValues) {
                     expect(copy[v].trim().length).toBeGreaterThan(10);
                 }
+            });
+
+            // «Решения без изложение на мотивите» names each kind by a key built
+            // from the row, so a kind with no name there shows the key itself.
+            // `NONE` changed nothing, so it owes nobody a statement; a lifted
+            // suspension is never in that list (`unexplained-decisions.test.ts`).
+            it(`${locale}: the console can name every kind in its list of unexplained decisions`, () => {
+                const { moderationQueue } = JSON.parse(
+                    readFileSync(join(process.cwd(), `messages/${locale}/app.json`), 'utf8'),
+                ) as { moderationQueue: { unexplained: { kind: Record<string, string> } } };
+                expect(Object.keys(moderationQueue.unexplained.kind).sort()).toEqual(enumValues.filter((v) => !['NONE', 'ACCOUNT_SUSPENSION_LIFTED'].includes(v)).sort());
             });
         }
     });

@@ -38,8 +38,8 @@ export type RefusalParams = Readonly<Record<string, unknown>>;
  *
  * `Intl.NumberFormat` rather than `toFixed`: Bulgarian writes «7,2 MB» with a
  * comma, and the whole reason `params` carry integers is that the server
- * cannot know which. One decimal place, matching `FileDropzone`'s own
- * formatter so a farmer sees the same shape on both screens.
+ * cannot know which. One decimal place. `FileDropzone` and the evidence form
+ * use this too, so a farmer sees the same shape on every screen.
  */
 export function formatBytesIn(locale: string, bytes: number): string {
     if (!Number.isFinite(bytes) || bytes < 0) return '';

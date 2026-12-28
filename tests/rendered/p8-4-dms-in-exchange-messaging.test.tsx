@@ -21,6 +21,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
+import { installInView } from './in-view';
 import { restoreViewport, setViewport } from './viewport';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
@@ -53,6 +54,7 @@ jest.mock('@/lib/tenant-context-provider', () => ({
 const apiGet = jest.fn();
 const apiPost = jest.fn();
 jest.mock('@/lib/api-client', () => ({
+    ...jest.requireActual('@/lib/api-client'),
     apiGet: (...a: unknown[]) => apiGet(...a),
     apiPost: (...a: unknown[]) => apiPost(...a),
     apiDelete: jest.fn(),
@@ -110,6 +112,7 @@ const DM_ITEM = {
 };
 
 beforeEach(() => {
+    installInView();
     // SAID, not inherited. `tests/rendered/setup.ts` answers `matches: false`
     // to every query, so the default is a phone — and a suite that does not
     // declare which device it means is green about a viewport nobody chose.
@@ -249,6 +252,20 @@ describe('ThreadsClient — one screen, two kinds', () => {
         // Never an id, never an empty row (owner ruling 2026-12-22).
         expect(screen.getByText('personUnknown')).toBeInTheDocument();
         expect(screen.queryByText(THEM)).not.toBeInTheDocument();
+    });
+
+    it('says «Снимка» for a photo and «изтрито» for a deleted message, never one for the other', () => {
+        plainSwr.mockReturnValue(loaded({
+            items: [
+                { ...DM_ITEM, id: 'photo', title: null, newestDeleted: false },
+                { ...DM_ITEM, id: 'gone', title: null, newestDeleted: true },
+            ],
+        }));
+        render(<ThreadsClient exchange={false} directMessages />);
+        const row = (id: string) => screen.getAllByRole('link').find((l) => l.getAttribute('href')?.endsWith(id));
+        expect(row('dm/photo')).toHaveTextContent('photoAttachment');
+        expect(row('dm/photo')).not.toHaveTextContent('messageDeleted');
+        expect(row('dm/gone')).toHaveTextContent('messageDeleted');
     });
 
     it('renders the same rows on a DESKTOP, where ListPageShell behaves differently', () => {
@@ -403,7 +420,7 @@ describe('DmConversationClient', () => {
     });
 
     it('moves the read cursor ONCE per conversation, not once per poll', async () => {
-        const { view, rerender } = mountConversation();
+        const { rerender } = mountConversation();
         await waitFor(() =>
             expect(apiPost).toHaveBeenCalledWith(
                 '/api/social/conversations/c1/read',
@@ -444,7 +461,7 @@ describe('DmConversationClient', () => {
         // nothing asserted it until this case: with `lastReadAt` never moving
         // in the fixture, recomputing gave the same answer and unfreezing the
         // cursor left every other test green.
-        const { view, rerender } = mountConversation({ lastReadAt: null });
+        const { rerender } = mountConversation({ lastReadAt: null });
         expect(screen.getByText('newMessages')).toBeInTheDocument();
 
         // The poll that follows the mark-read: same messages, cursor now PAST

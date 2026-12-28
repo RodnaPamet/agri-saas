@@ -75,6 +75,7 @@ function claim(over: Partial<Record<string, unknown>> = {}) {
         status: 'PENDING',
         kind: 'EIK',
         documentSeen: null,
+        registeredCompany: null,
         claimedByUserId: 'u-1',
         claimant: { name: 'Иван Примеров', email: 'ivan@example.bg' },
         owners: [{ name: 'Иван Примеров', email: 'ivan@example.bg' }],
@@ -104,6 +105,30 @@ beforeEach(() => {
 afterEach(() => {
     global.fetch = realFetch;
     restoreViewport();
+});
+
+describe('the name from the register', () => {
+    const registeredCompany = { name: 'ПРИМЕР ЕООД', closed: false, asOf: '2026-11-17T00:00:00.000Z' };
+
+    it('stands beside the claim, and the number still has to be typed', () => {
+        mount([claim({ registeredCompany })]);
+        expect(screen.getByText('ПРИМЕР ЕООД')).toBeInTheDocument();
+        expect(screen.queryByText('registeredClosed')).toBeNull();
+        expect(screen.getByRole('button', { name: 'verify' })).toBeDisabled();
+    });
+
+    it('says when the register closed the company', () => {
+        mount([claim({ registeredCompany: { ...registeredCompany, closed: true } })]);
+        expect(screen.getByText('registeredClosed')).toBeInTheDocument();
+    });
+
+    it('says when there is none, on a waiting ЕИК claim only', () => {
+        const { unmount } = mount([claim({ registeredCompany: null })]);
+        expect(screen.getByText('registeredNone')).toBeInTheDocument();
+        unmount();
+        mount([claim({ registeredCompany: null, kind: 'URN' }), claim({ id: 'c-2', status: 'VERIFIED' })]);
+        expect(screen.queryByText('registeredNone')).toBeNull();
+    });
 });
 
 describe('the review console', () => {

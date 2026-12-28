@@ -214,6 +214,14 @@ describe('XAxis — rendering + tokens', () => {
 // ─── YAxis ───────────────────────────────────────────────────────────
 
 describe('YAxis — rendering + tokens', () => {
+    it('writes a tick with a decimal comma for a Bulgarian reader', () => {
+        const locale = jest.spyOn(jest.requireMock('next-intl') as { useLocale: () => string }, 'useLocale');
+        locale.mockReturnValue('bg');
+        const { container } = renderAxis(<YAxis tickValues={[70, 70.5]} />);
+        expect([...container.querySelectorAll('text')].map((n) => n.textContent)).toEqual(['70', '70,5']);
+        locale.mockRestore();
+    });
+
     it('renders tick labels using the content-muted token', () => {
         const { container } = renderAxis(<YAxis />);
         const texts = Array.from(container.querySelectorAll('text'));

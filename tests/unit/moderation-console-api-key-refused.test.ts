@@ -47,6 +47,8 @@ jest.mock('@/app-layer/usecases/moderation', () => spyModule([
 ]));
 jest.mock('@/app-layer/usecases/account-suspension', () =>
     spyModule(['suspendAccount', 'liftSuspension']));
+jest.mock('@/app-layer/usecases/channel-bans', () =>
+    spyModule(['banNoticeAuthor', 'liftChannelBan']));
 
 const DIR = 'src/app/api/t/[tenantSlug]/admin/moderation';
 const ROUTES = collectSourceFiles({ roots: [DIR], extensions: ['.ts'], floor: 6 })

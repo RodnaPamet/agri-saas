@@ -552,7 +552,25 @@ const ROOT = path.resolve(__dirname, '../..');
 // 366 → 367 (#3865): `usage-client-versions` — an unreadable counter is not zero.
 // 366 → 367 (#2938): `channel-prices-today-strip` — the price above a channel is
 // the one on «Тенденции», and there is no strip without one.
-const RENDERED_TEST_FLOOR = 369;
+// 366 → 367 (#3785): `moderation-channel-ban` — banning and lifting from «Сигнали».
+// 366 → 368 (#3859): `dm-read-receipts` — «Видяно» and what counts as read;
+// `dm-react-and-edit` — both over the real cache, and with no signal.
+// 366 → 367 (#3863): `moderation-unexplained-decisions` — a decision nobody was
+// told about is listed, and reaches the form that explains it.
+// 367 → 368: `listing-prices-strip` — no strip on «Табло» without an offer.
+// 366 → 368 (#3879): `labels-and-counts-in-both-languages` and `crash-copy` —
+// what a screen counts and names, and an error page with no message provider.
+// 366 → 369 (#3858): `channel-mentions`, `channel-settings-console` and
+// `channel-helpful` — naming a person, slowing or closing a channel, «Полезно».
+// 366 → 367 (#3684): `share-to-diary` — a shared photo records nothing by
+// itself, and follows the entry the person saved.
+// 367 → 368 (#3685): `share-to-channel` — nothing is posted before a question
+// that names the channel is answered.
+// 381 → 382 (#3879): `decimals-in-both-languages` — a decimal comma on «Климат»,
+// the soil card and a file's size.
+// 382 → 383 (#3879): `areas-and-stock-in-both-languages` — areas on the map and
+// in the diary, stock, a channel offer, and a file that is too big.
+const RENDERED_TEST_FLOOR = 383;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
@@ -658,9 +676,6 @@ const RENDERED_TEST_FLOOR = 369;
 // an unsaved form in a window, and the sheet of a phone.
 const E2E_SPEC_FLOOR = 69;
 const REGISTRY_FLOOR = 5;
-
-/** Max a live count may exceed its floor before the floor must rise. */
-const SLACK = { rendered: 8, e2e: 4, registry: 3 } as const;
 
 /**
  * Every matching file under `rel`, RECURSIVELY.

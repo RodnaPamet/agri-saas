@@ -84,6 +84,11 @@ describe('CSP Module', () => {
             expect(csp).toContain("form-action 'self'");
         });
 
+        it('plays media from this site, or that a page has already fetched — nowhere else (#3758)', () => {
+            const media = buildCspHeader(nonce).split(';').map((d) => d.trim()).find((d) => d.startsWith('media-src'));
+            expect(media).toBe("media-src 'self' blob:");
+        });
+
         it('allows NO third-party stylesheet origin — fonts are self-hosted (#779)', () => {
             const csp = buildCspHeader(nonce);
             expect(csp).not.toContain('https://fonts.googleapis.com');

@@ -8,7 +8,7 @@ import { TimestampTooltip } from '@/components/ui/timestamp-tooltip';
 import { Button } from '@/components/ui/button';
 import { Plus, Sparkle3 } from '@/components/ui/icons/nucleo';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
-import { createColumns } from '@/components/ui/table';
+import { createColumns, useTableNoun } from '@/components/ui/table';
 import {
     FilterProvider,
     useFilterContext,
@@ -111,6 +111,7 @@ function KnowledgePageInner({
     permissions,
 }: KnowledgeClientProps) {
     const t = useTranslations('knowledge');
+    const noun = useTableNoun('articles');
     const tFilters = useTranslations('knowledge.filters');
     const tStatus = useTranslations('knowledge.status');
     const tSoil = useTranslations('soilGuide');
@@ -363,7 +364,7 @@ function KnowledgePageInner({
                         description={t('emptyDesc')}
                     />
                 ),
-                resourceName: (a) => (a ? 'articles' : 'article'),
+                resourceName: noun,
                 'data-testid': 'knowledge-table',
                 className: 'hover:bg-bg-muted',
             }}

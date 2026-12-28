@@ -134,15 +134,15 @@ describe('«Рента за година»', () => {
         const table = screen.getByTestId('rent-year-table');
         expect(table.textContent).toContain('Синт Иванов');
         expect(table.textContent).toContain('99871.1.1, 99871.1.2');
-        expect(table.textContent).toContain('150 EUR · 200 кг');
+        expect(table.textContent).toContain('150 EUR · 200 kg');
         // The kg at the farm's own price, and only that.
         expect(table.textContent).toContain(COPY.inEur.replace('{eur}', '60'));
         // A deceased owner with no heirs is marked.
         expect(table.textContent).toContain(COPY.deceased);
         // Control: a kg-only owner is not given a «0 EUR» half.
         const georgi = screen.getByText('Синт Георгиев').closest('tr')!;
-        expect(georgi.textContent).toContain('200 кг');
-        expect(georgi.textContent).not.toContain('EUR · 200 кг');
+        expect(georgi.textContent).toContain('200 kg');
+        expect(georgi.textContent).not.toContain('EUR · 200 kg');
     });
 
     it('says how payments are counted, and lists what could not be counted', () => {
@@ -154,7 +154,7 @@ describe('«Рента за година»', () => {
         expect(unresolved.textContent).toContain(COPY.reasonArea.replace('{parcel}', '99871.1.3'));
         expect(unresolved.textContent).toContain(COPY.reasonHeirs.replace('{name}', 'Синт Георгиев'));
         expect(unresolved.textContent).toContain(
-            COPY.paymentNotShared.replace('{lessor}', 'Синт ЕООД').replace('{amount}', '700 кг'),
+            COPY.paymentNotShared.replace('{lessor}', 'Синт ЕООД').replace('{amount}', '700 kg'),
         );
     });
 
@@ -236,12 +236,22 @@ describe('a person\'s payouts', () => {
         mount(true);
         openRow();
         expect(keys).toContain(`/arenda/rent/payouts?year=${new Date().getFullYear()}&ownerId=o1`);
-        expect(document.getElementById('rent-payout-figures')!.textContent).toContain('120 EUR · 200 кг');
+        expect(document.getElementById('rent-payout-figures')!.textContent).toContain('120 EUR · 200 kg');
         const lines = document.getElementById('rent-payout-lines')!.textContent;
         expect(lines).toContain(COPY.lineShare.replace('{share}', '1/2').replace('{area}', '5'));
         expect(lines).toContain('150 EUR');
-        expect(lines).toContain('200 кг');
+        expect(lines).toContain('200 kg');
         expect(screen.getByText(COPY.noPayouts)).toBeInTheDocument();
+    });
+
+    it('a parcel that earns no produce reads 0 kg, not 0 EUR', () => {
+        const [first, second] = ROLL.owners;
+        served = { ...ROLL, owners: [first, { ...second, lines: [{ ...second.lines[0], rent: 0 }] }] };
+        mount(true);
+        openRow('Синт Георгиев');
+        const lines = document.getElementById('rent-payout-lines')!.textContent;
+        expect(lines).toContain('0 kg');
+        expect(lines).not.toContain('EUR');
     });
 
     it('lists a payout with its number, who took it and its receipt', () => {
@@ -265,7 +275,7 @@ describe('a person\'s payouts', () => {
         fireEvent.change(field('rent-payout-eur'), { target: { value: '100,50' } });
         fireEvent.change(field('rent-payout-converted'), { target: { value: '100' } });
         // 0,1 т at 300 EUR/т.
-        expect(document.getElementById('rent-payout-summary')!.textContent).toContain('130,5 EUR');
+        expect(document.getElementById('rent-payout-summary')!.textContent).toContain('130.5 EUR');
         fireEvent.click(document.getElementById('rent-payout-save')!);
         await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
         const [url, body] = mockPost.mock.calls[0];

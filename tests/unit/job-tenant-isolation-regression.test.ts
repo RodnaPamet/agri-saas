@@ -263,6 +263,9 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         // farm-media-retention (#3806) covers every farm by the age of each
         // image; the farm is on the row.
         'farm-media-retention',
+        // deletion-ledger (#3762) records deletions of accounts, messages and
+        // posts, none of which belongs to a farm.
+        'deletion-ledger',
         // embed-chunks-sweep picks the farms itself (ids only) and embeds each
         // one's chunks inside that farm's own context, through embed-chunks.
         'embed-chunks-sweep',
@@ -505,6 +508,8 @@ describe('Payload Type Contract — tenantId field audit', () => {
         'FarmErasureSweepPayload',
         // One pass over every farm. See 'farm-media-retention' above.
         'FarmMediaRetentionPayload',
+        // Tenantless rows, and nothing to choose. See 'deletion-ledger' above.
+        'DeletionLedgerPayload',
         // Chooses the farms itself. See 'embed-chunks-sweep' above.
         'EmbedChunksSweepPayload',
         // Platform-scoped: the alert is about tenantless notices and goes to a

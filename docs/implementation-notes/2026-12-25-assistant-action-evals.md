@@ -101,7 +101,6 @@ draft fields are strings in the app, so a unit test looks each one up.
   what reached the person.
 - **An error is not a score.** A case whose call failed fails its test, so a run
   without a working key or model cannot look like a quiet pass.
-- **A machine operator never gets to the assistant.** The middleware answers 403
-  for that role, so the runner asks the same function (`isOperatorAllowedPath`)
-  and records that. No model answered, so the case has no marks and is in no
-  total. The sentence «няма достъп» is not measured there.
+- **A machine operator is asked with their own prompt and tools** (since
+  2026-12-28, agrent-ios#915). Before that the middleware refused the role and the
+  case had no marks.

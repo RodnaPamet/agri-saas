@@ -314,6 +314,24 @@ describeFn('P9.7 — the opt-in 07:15 channel digest (#2941)', () => {
         expect(pushTo(ERASED)).toHaveLength(0);
     });
 
+    it('says nothing about a channel the person is BANNED from, and speaks again once it is lifted (#3785)', async () => {
+        fakeNow(INSIDE);
+        const { runChannelDigest } = await import('@/app-layer/jobs/channel-digest');
+        await mentionOf(OPTED, 'в канал със забрана');
+        const where = { channelId_userId: { channelId: CHANNEL, userId: OPTED } };
+        const had = await prisma.channelMembership.findUnique({ where });
+        await prisma.channelMembership.upsert({
+            where, update: { bannedAt: INSIDE }, create: { channelId: CHANNEL, userId: OPTED, bannedAt: INSIDE },
+        });
+        await runChannelDigest();
+        expect(pushTo(OPTED)).toHaveLength(0);
+
+        await prisma.channelMembership.update({ where, data: { bannedAt: null } });
+        await runChannelDigest();
+        expect(pushTo(OPTED)).toHaveLength(1);
+        if (!had) await prisma.channelMembership.delete({ where });
+    });
+
     it('excludes a suspended account', async () => {
         fakeNow(INSIDE);
         const { runChannelDigest } = await import('@/app-layer/jobs/channel-digest');

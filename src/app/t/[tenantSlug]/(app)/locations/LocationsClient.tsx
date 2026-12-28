@@ -127,7 +127,17 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
                 ),
                 meta: { mobileCard: { slot: 'title' } },
             },
-            { accessorKey: 'status', header: t('colStatus'), meta: { mobileCard: { slot: 'status', label: t('colStatus') } } },
+            {
+                accessorKey: 'status',
+                header: t('colStatus'),
+                // The enum value is what the server filters on; «ACTIVE» is not a
+                // word a farmer reads.
+                cell: ({ row }) => {
+                    const key = `status.${row.original.status}`;
+                    return t.has(key) ? t(key) : row.original.status;
+                },
+                meta: { mobileCard: { slot: 'status', label: t('colStatus') } },
+            },
             {
                 id: 'parcels',
                 header: t('colParcels'),

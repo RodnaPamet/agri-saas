@@ -171,6 +171,8 @@ describe('GET /api/readyz — capabilities.platformConsole is REPORTED, never GA
                 // `checks`/`failed`, so a quiet news feed cannot 503 the
                 // endpoint the GCP uptime check reads.
                 'cardHealth',
+                // #3762 — deletions recorded outside the database; watched, never gating.
+                'deletionLedger',
                 'documentStorage',
                 'email',
                 // Vector search; watched, never gating (readyz-embeddings-capability).

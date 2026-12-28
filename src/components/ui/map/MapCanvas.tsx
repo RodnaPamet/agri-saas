@@ -34,6 +34,7 @@ import type { CadastreOverlayStatus } from '@/lib/dto/cadastre-overlay.dto';
 import { CircleInfo, Crosshairs3, LocationPin, MapPosition, Minus, Plus } from '@/components/ui/icons/nucleo';
 import { useReducedMotion } from '@/components/ui/hooks';
 import { cn } from '@/lib/cn';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { OrthoLayers, type OrthoLayersProps } from './OrthoLayers';
 import type { StyleSpecification } from 'maplibre-gl';
 import { SOIL_PENDING_COLOR } from '@/lib/soil/types';
@@ -375,6 +376,7 @@ export function MapCanvas({
     className,
 }: MapCanvasProps) {
     const t = useTranslations('ag.map.canvas');
+    const { formatDecimal } = useNumberFormat();
     const reducedMotion = useReducedMotion();
     const indexActive = !!indexOverlay && indexOverlay.tileUrl.length > 0;
     const cadastreActive = !!cadastreOverlay && cadastreOverlay.tileUrl.length > 0;
@@ -1240,7 +1242,7 @@ export function MapCanvas({
                             </div>
                             {lbl.areaHa != null && (
                                 <div className="text-[10px] leading-tight text-content-muted">
-                                    {Math.round(lbl.areaHa * 10) / 10} ha
+                                    {formatDecimal(lbl.areaHa, 1)} ha
                                 </div>
                             )}
                         </div>

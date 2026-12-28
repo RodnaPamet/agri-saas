@@ -344,14 +344,15 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         /**
          * Owner rulings 2026-12-22: sessions 90 days after they end, e-mail
          * copies 90 days after sent or failed, AI usage unlinked after 12
-         * months, plus the assistant tombstones from before «Изтрий» became a
-         * real delete. Each kind is a DRY RUN until its own `privacy.retention-*` flag is on.
+         * months, direct conversations 24 months after their last message,
+         * notice scores after 90 days, plus the assistant tombstones from
+         * before «Изтрий» became a real delete. Each kind is a DRY RUN until its own `privacy.retention-*` flag is on.
          * 04:35 UTC, inside the retention chain after `usage-event-retention`
          * (04:30) and before `dsa-record-retention` (04:40).
          */
         name: 'personal-data-retention',
         pattern: '35 4 * * *',
-        description: 'Delete ended sessions and old e-mail copies, unlink old AI usage (dry run until switched on)',
+        description: 'Delete ended sessions, old e-mail copies, old direct conversations and notice scores, unlink old AI usage (dry run until switched on)',
         defaultPayload: {},
     },
     {
@@ -365,6 +366,18 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         name: 'farm-erasure-sweep',
         pattern: '50 4 * * *',
         description: 'Erase farms deleted more than 30 days ago (dry run until switched on)',
+        defaultPayload: {},
+    },
+    {
+        /**
+         * #3762 — deletions recorded outside the database, for a restore. Every
+         * minute, because what has not been sent when the server is lost is what
+         * a restore cannot delete again. Off until its bucket is configured; an
+         * idle run is two short queries and no call to Google.
+         */
+        name: 'deletion-ledger',
+        pattern: '* * * * *',
+        description: 'Record deletions outside the database, so a restore can apply them again (#3762)',
         defaultPayload: {},
     },
     {

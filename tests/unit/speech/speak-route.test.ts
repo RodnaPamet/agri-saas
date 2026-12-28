@@ -10,7 +10,10 @@ let mockConfigured = true;
 let mockAiVoice = true;
 
 jest.mock('@/app-layer/context', () => ({ getTenantCtx: jest.fn(async () => mockCtx) }));
-jest.mock('@/lib/feature-flags', () => ({ assertFeatureEnabled: (...a: unknown[]) => mockFlag(...a) }));
+jest.mock('@/lib/feature-flags', () => ({
+    assertFeatureEnabled: (...a: unknown[]) => mockFlag(...a),
+    isFeatureEnabled: async () => false,
+}));
 jest.mock('@/lib/legal/ai-consent', () => ({ assertAiConsent: (...a: unknown[]) => mockAiConsent(...a) }));
 jest.mock('@/lib/legal/voice-consent', () => ({ assertVoiceConsent: (...a: unknown[]) => mockVoiceConsent(...a) }));
 jest.mock('@/lib/billing/entitlements', () => ({ assertAiTierAllowed: async () => undefined }));
@@ -23,7 +26,6 @@ jest.mock('@/app-layer/usecases/voice-speech', () => ({
 }));
 
 import { POST } from '@/app/api/t/[tenantSlug]/assistant/speak/route';
-import { isOperatorAllowedPath } from '@/lib/auth/guard';
 import { codedForbidden, codedNotFound } from '@/lib/errors/types';
 
 import { makeRequestContext } from '../../helpers/make-context';
@@ -79,6 +81,9 @@ it('takes one part of an answer, and nothing else', async () => {
     expect((await post({ text: 'а'.repeat(2000) })).status).toBe(200);
 });
 
-it('a mechanisator does not reach it', () => {
-    expect(isOperatorAllowedPath('/api/t/farm/assistant/speak', 'farm')).toBe(false);
+it('a mechanisator is refused until the owner opens the assistant to them', async () => {
+    mockCtx.role = 'MECHANISATOR';
+    const res = await post({ text: 'а' });
+    expect([res.status, (await res.json()).error.code]).toEqual([403, 'OPERATOR_SCOPE']);
+    expect(mockSpeak).not.toHaveBeenCalled();
 });

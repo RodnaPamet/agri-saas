@@ -12,6 +12,7 @@
  */
 
 import { useTranslations } from 'next-intl';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import type { SoilProfile } from '@/lib/soil/types';
 
 export interface SoilProfileCardProps {
@@ -31,13 +32,13 @@ function Row({ label, value }: { label: string; value: string }) {
 
 export function SoilProfileCard({ profile, compact }: SoilProfileCardProps) {
     const t = useTranslations('ag.soil');
+    const { formatFixed } = useNumberFormat();
 
     if (!profile) {
         return <p className="text-sm text-content-muted">{t('noSoilYet')}</p>;
     }
 
-    const num = (v: number | null | undefined, digits = 1): string =>
-        v == null ? '—' : v.toFixed(digits);
+    const num = (v: number | null | undefined, digits = 1): string => formatFixed(v, digits);
     const phUnc = profile.uncertainty?.phh2o?.uncertainty;
 
     return (

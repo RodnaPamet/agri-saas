@@ -103,6 +103,8 @@ export interface InboxItem {
     readonly awaitingMyAnswer: boolean | null;
     /** Enough to render a row without a second fetch. Shape differs per source. */
     readonly title: string | null;
+    /** A DM whose newest message was deleted. With no `title` and `false` here, it is a photo. */
+    readonly newestDeleted: boolean;
     /**
      * WHO the conversation is with, on a DM row (owner ruling 2026-12-22): the
      * other person's PUBLISHED display name and the farm they speak as there,
@@ -302,6 +304,7 @@ export async function listInbox(
             // A deleted newest message previews as null rather than as its
             // cleared body, so the row does not render an empty string.
             title: newest && !newest.deletedAt ? newest.body : null,
+            newestDeleted: Boolean(newest?.deletedAt),
             counterparty: counterpartyOf(people.get(c.id), ctx.userId, c.initiatedByUserId),
         };
     });
@@ -318,6 +321,7 @@ export async function listInbox(
             // would read as "already answered".
             awaitingMyAnswer: null,
             title: [t.listing.commodity, t.listing.regionName].filter(Boolean).join(' · ') || null,
+            newestDeleted: false,
             counterparty: null,
         };
     });

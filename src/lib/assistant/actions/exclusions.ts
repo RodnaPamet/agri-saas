@@ -38,6 +38,7 @@ export const EXCLUDED_ROUTES: readonly ExcludedRoutes[] = [
             'DELETE /api/admin/agri-events/[id]',
             'DELETE /api/admin/agro-calendar/overrides/[windowId]',
             'DELETE /api/admin/feature-flags/cohorts',
+            'DELETE /api/admin/moderation/channel-bans',
             'DELETE /api/admin/moderation/suspensions',
             'PATCH /api/admin/agri-events/[id]',
             'POST /api/admin/agri-events',
@@ -50,6 +51,7 @@ export const EXCLUDED_ROUTES: readonly ExcludedRoutes[] = [
             'POST /api/admin/launch',
             'POST /api/admin/launch/rollback',
             'POST /api/admin/lookup-rehash',
+            'POST /api/admin/moderation/channel-bans',
             'POST /api/admin/moderation/notices',
             'POST /api/admin/moderation/restore',
             'POST /api/admin/moderation/statements',
@@ -225,13 +227,13 @@ export const EXCLUDED_PAGES: readonly ExcludedPages[] = [
     },
     {
         why:
-            'Where a photo sent from the phone\'s share sheet lands. In the app the same thing is '
-            + 'knowledge.photo-hint.',
+            'Where a photo, text or link sent from the phone\'s share sheet lands. In the app the same '
+            + 'things are done from the photo hint, the diary and a channel.',
         pages: ['/share', '/t/[tenantSlug]/share'],
     },
     {
         why: 'Old addresses that only pass on to the page that replaced them.',
-        pages: ['/t/[tenantSlug]/issues', '/t/[tenantSlug]/issues/[issueId]', '/t/[tenantSlug]/issues/dashboard', '/t/[tenantSlug]/issues/new'],
+        pages: ['/t/[tenantSlug]/issues', '/t/[tenantSlug]/issues/[issueId]', '/t/[tenantSlug]/issues/dashboard', '/t/[tenantSlug]/issues/new', '/t/[tenantSlug]/onboarding'],
     },
     {
         why:

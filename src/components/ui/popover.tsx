@@ -202,6 +202,7 @@ function PopoverRoot({
                 : undefined
             }
             onEscapeKeyDown={onEscapeKeyDown}
+            onCloseAutoFocus={onCloseAutoFocus}
             onPointerDownOutside={(e) => {
               // Prevent dismissal when clicking inside a toast
               if (

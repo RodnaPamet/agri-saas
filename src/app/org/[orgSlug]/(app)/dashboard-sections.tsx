@@ -17,6 +17,7 @@ import { ChevronRight, Layers, Paperclip } from 'lucide-react';
 
 import { AnimatedNumber } from '@/components/ui/animated-number';
 import { CardList } from '@/components/ui/card-list';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { EmptyState } from '@/components/ui/empty-state';
 import { MiniAreaChart } from '@/components/ui/mini-area-chart';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -39,6 +40,7 @@ export function TenantCoverageList({
     limit?: number;
 }) {
     const t = useTranslations('org.sections');
+    const { formatDecimal } = useNumberFormat();
     if (rows.length === 0) {
         return (
             <EmptyState
@@ -89,7 +91,7 @@ export function TenantCoverageList({
                                 </span>
                             </div>
                             <div className="mt-1.5 flex items-center gap-default text-xs text-content-muted">
-                                <span>{row.overdueEvidence ?? 0} {t('overdueEvidence')}</span>
+                                <span>{formatDecimal(row.overdueEvidence ?? 0, 0)} {t('overdueEvidence')}</span>
                             </div>
                         </div>
                         <ChevronRight
@@ -108,7 +110,7 @@ export function RagPill({ rag }: { rag: RagBadge | null }) {
     if (rag === null) return <StatusBadge variant="neutral">{t('pending')}</StatusBadge>;
     const variant: 'success' | 'warning' | 'error' =
         rag === 'GREEN' ? 'success' : rag === 'AMBER' ? 'warning' : 'error';
-    return <StatusBadge variant={variant}>{rag}</StatusBadge>;
+    return <StatusBadge variant={variant}>{t(`rag.${rag}`)}</StatusBadge>;
 }
 
 
@@ -148,6 +150,7 @@ export function TenantCoverageCards({
     trends,
 }: TenantCoverageCardsProps) {
     const t = useTranslations('org.sections');
+    const { formatDecimal } = useNumberFormat();
     if (rows.length === 0) {
         return (
             <EmptyState
@@ -224,7 +227,7 @@ export function TenantCoverageCards({
                             kv={[
                                 {
                                     label: t('cardOverdueEvidence'),
-                                    value: row.overdueEvidence ?? 0,
+                                    value: formatDecimal(row.overdueEvidence ?? 0, 0),
                                 },
                             ]}
                         >

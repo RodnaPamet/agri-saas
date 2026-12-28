@@ -38,8 +38,6 @@ const ALLOWED = new Set<string>([
     'src/components/ui/table/columns-dropdown.tsx',
     // Heat-map cell label sits on the computed heat-scale fill.
     'src/components/ui/RiskHeatmap.tsx',
-    // Sparkles icon inside the brand-gradient onboarding circle.
-    'src/components/onboarding/OnboardingBanner.tsx',
 ]);
 
 const RE = /\btext-(?:white|black)\b/;

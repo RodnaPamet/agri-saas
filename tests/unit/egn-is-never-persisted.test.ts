@@ -11,8 +11,10 @@
  *
  * "Never persisted" is asserted against every store the request can reach:
  *
- *   * the DATABASE — `prisma` is mocked to throw on any access, so a write of
- *     any shape fails the test rather than being checked for by name;
+ *   * the DATABASE — `prisma` is mocked to throw on any access but one, so a
+ *     write of any shape fails the test rather than being checked for by name.
+ *     The one is the read of our company-name table (#3862), which only a valid
+ *     ЕИК reaches; the calls are recorded, and an ЕГН must cause none;
  *   * the LOGS — every logger level is captured and the whole payload searched
  *     for the submitted digits;
  *   * the RESPONSE — the body must not echo it back, because an echo lands in
@@ -29,6 +31,7 @@
  * "never persisted", and the gap belongs on the record.
  */
 const mockLogs: unknown[][] = [];
+const mockCompanyReads: unknown[] = [];
 
 jest.mock('@/lib/observability/logger', () => ({
     __esModule: true,
@@ -54,6 +57,9 @@ jest.mock('@/lib/prisma', () => ({
         {},
         {
             get(_t, prop) {
+                if (prop === 'registeredCompany') {
+                    return { findUnique: async (args: unknown) => (mockCompanyReads.push(args), null) };
+                }
                 throw new Error(
                     `eik-check touched the database (prisma.${String(prop)}). ` +
                         `This endpoint must persist NOTHING: its input may be an ЕГН.`,
@@ -81,6 +87,7 @@ function postReq(eik: string): NextRequest {
 
 beforeEach(() => {
     mockLogs.length = 0;
+    mockCompanyReads.length = 0;
 });
 
 describe('an ЕГН reaches no store', () => {
@@ -104,6 +111,9 @@ describe('an ЕГН reaches no store', () => {
             // the store this endpoint cannot control.
             expect(JSON.stringify(body)).not.toContain(EGN);
 
+            // Nor does it reach the one table a valid number is looked up in.
+            expect(mockCompanyReads).toEqual([]);
+
             // Not logged, at any level.
             expect(JSON.stringify(mockLogs)).not.toContain(EGN);
         },
@@ -121,14 +131,14 @@ describe('an ЕГН reaches no store', () => {
 });
 
 describe('the control: a valid ЕИК behaves the same way', () => {
-    it('is answered without touching the database either', async () => {
-        // Proves the no-database property is about the ENDPOINT, not about the
-        // ЕГН branch returning early. A version that hit the database only on
-        // the valid path would pass every assertion above.
+    it('is written nowhere and logged nowhere; its one read is the company name', async () => {
+        // Proves the property is about the ENDPOINT, not about the ЕГН branch
+        // returning early. It is also what gives «no reads» above its meaning.
         const res = await POST(postReq(EIK) as never, {} as never);
         expect(res.status).toBe(200);
         const body = await res.json();
         expect(body.valid).toBe(true);
+        expect(mockCompanyReads).toEqual([{ where: { eik: EIK } }]);
         expect(JSON.stringify(mockLogs)).not.toContain(EIK);
     });
 

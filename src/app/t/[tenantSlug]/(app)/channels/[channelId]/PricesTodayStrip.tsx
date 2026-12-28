@@ -19,16 +19,9 @@ import { useEffect } from 'react';
 import useSWR from 'swr';
 
 import { TrendCommodity } from '@/app-layer/schemas/trends.schemas';
+import { headlineSeries } from '@/components/trends/headline-series';
 import { SeriesProvenance } from '@/components/trends/SeriesProvenance';
-import {
-    chartSeriesFor,
-    groupSeriesByRegionUnit,
-    latestPoint,
-    leadSeriesOf,
-    selectPrimaryGroup,
-    type TrendPricesResponse,
-    type TrendSeries,
-} from '@/components/trends/trends-helpers';
+import { latestPoint, type TrendPricesResponse } from '@/components/trends/trends-helpers';
 import { useSeriesWords } from '@/components/trends/use-series-words';
 import { Heading, textLinkVariants } from '@/components/ui/typography';
 import { apiGet, type ApiClientError } from '@/lib/api-client';
@@ -57,13 +50,6 @@ export function channelPriceCommodity(channelKey: string | undefined): TrendComm
     const named = /^(?:crop|input):(.+)$/.exec(channelKey ?? '')?.[1];
     const parsed = TrendCommodity.safeParse(named);
     return parsed.success ? parsed.data : null;
-}
-
-/** The series the «Последна цена» tile on «Тенденции» quotes, or null. */
-function headlineSeries(data: TrendPricesResponse | undefined): TrendSeries | null {
-    if (!data?.series) return null;
-    const group = selectPrimaryGroup(groupSeriesByRegionUnit(data.series), data.generatedAt);
-    return group && leadSeriesOf({ ...group, series: chartSeriesFor(group) }, data.generatedAt);
 }
 
 export function PricesTodayStrip({

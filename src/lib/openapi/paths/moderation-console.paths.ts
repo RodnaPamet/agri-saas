@@ -10,13 +10,27 @@
  */
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
+import { SLOW_MODE_STEPS } from '@/lib/channels/slow-mode';
 import { z } from '@/lib/openapi/zod';
+import { BanFromChannelSchema, LiftChannelBanSchema } from '@/lib/schemas';
 
 import { codedErrorResponses, op } from './helpers';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' } }),
 });
+
+const ChannelSettings = z
+    .object({
+        id: z.string(),
+        key: z.string(),
+        nameBg: z.string(),
+        nameEn: z.string(),
+        memberCount: z.number().int(),
+        slowModeSeconds: z.number().int(),
+        archivedAt: z.string().datetime({ offset: true }).nullable(),
+    })
+    .openapi('ChannelSettings');
 
 const QueuedNotice = z
     .object({
@@ -76,6 +90,18 @@ const QueuedNotice = z
                 description:
                     'The newest decision recorded on this notice, or NULL while it is undecided. '
                     + 'Its `id` is the action id the restore and statement forms ask for.',
+            }),
+        channelBan: z
+            .object({
+                channelNameBg: z.string(),
+                channelNameEn: z.string(),
+                banned: z.boolean(),
+                banActionId: z.string().nullable(),
+            })
+            .nullable()
+            .openapi({
+                description:
+                    'For a CHANNEL_POST notice, whether the post\u2019s author is banned from its channel now, by any decision (#3785). `banActionId` is the newest ban decision, which is what lifting it names. NULL for every other kind, and when there is nobody to ban: an automatic card, or an author whose account was erased.',
             }),
     })
     .openapi('QueuedModerationNotice');
@@ -336,8 +362,8 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             + 'sibling and P5.2b\'s rule: iOS logs the full URL unsuppressably, and a '
             + 'third party\'s user id in a device log is a disclosure.'
             + '\n\n**No `reason` field, and that is the signature rather than an '
-            + 'omission.** Restoring the ability to sign in is not a decision the Art 17 '
-            + 'machinery composes a statement from.'
+            + 'omission.** The person is emailed, in their language, only that they can '
+            + 'use their account again.'
             + '\n\n**What it does NOT do:** decrement `sessionVersion`, un-revoke '
             + 'sessions, or cancel an erasure the person requested themselves. '
             + 'Reinstatement restores the ability to sign in, not credentials that may '
@@ -358,6 +384,52 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             description: 'The outcome, including whether it had been suspended.',
             schema: z.object({ applied: z.boolean(), wasSuspended: z.boolean() }),
         },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/admin/moderation/channels',
+        operationId: 'listChannelSettingsFromConsole',
+        summary: 'Every channel, with its slow mode and whether it is closed',
+        description:
+            'The closed channels too, which `GET /api/social/channels` leaves out (#3858). '
+            + 'For a person on the platform tenant; every other farm gets a 404.',
+        tags: ['Admin'],
+        params: TenantParams,
+        extraResponses: codedErrorResponses({ 404: 'Not the platform-support tenant.' }),
+        success: {
+            status: 200,
+            description: 'Every channel, by key.',
+            schema: z.object({ channels: z.array(ChannelSettings) }),
+        },
+    });
+
+    op(registry, {
+        method: 'patch',
+        path: '/api/t/{tenantSlug}/admin/moderation/channels/{channelId}',
+        operationId: 'updateChannelSettingsFromConsole',
+        summary: 'Slow a channel down, close it, or open it again',
+        description:
+            'Send `slowModeSeconds`, `archived`, or both (#3858). A closed channel leaves the '
+            + 'directory and takes no posts, answers or new members (`CHANNEL_ARCHIVED`); its '
+            + 'posts stay readable and its members stay members, so `archived: false` gives '
+            + 'back the same channel. Idempotent: closing it twice keeps the first '
+            + '`archivedAt`. A change is recorded in the platform audit trail with the person '
+            + 'who made it.',
+        tags: ['Admin'],
+        params: TenantParams.extend({ channelId: z.string() }),
+        body: z.object({
+            slowModeSeconds: z.number().int().optional().openapi({
+                enum: [...SLOW_MODE_STEPS],
+                description: 'How long a member waits between two posts. 0 is no wait.',
+            }),
+            archived: z.boolean().optional().openapi({ description: 'True closes the channel, false reopens it.' }),
+        }),
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_BODY.',
+            404: 'CHANNEL_NOT_FOUND, or not the platform-support tenant.',
+        }),
+        success: { status: 200, description: 'The channel as it is now.', schema: ChannelSettings },
     });
 
     op(registry, {
@@ -426,14 +498,16 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
         body: z.object({
             reportId: z.string().min(1).max(200),
             actionKind: z
-                .enum(['NONE', 'CONTENT_REMOVED', 'ACCOUNT_SUSPENDED', 'ACCOUNT_TERMINATED'])
+                .enum(['NONE', 'CONTENT_REMOVED', 'CHANNEL_BANNED', 'ACCOUNT_SUSPENDED', 'ACCOUNT_TERMINATED'])
                 .openapi({
                     description:
                         'A kind the platform cannot carry out for this subject is refused with '
                         + '`MODERATION_ACTION_NOT_PERFORMABLE` BEFORE anything is written — a '
                         + 'direct message is reportable and not removable (owner ruling), and '
                         + 'recording an outcome we cannot perform would deliver a statement of '
-                        + 'reasons asserting something untrue.',
+                        + 'reasons asserting something untrue. `CHANNEL_BANNED` is for a '
+                        + 'CHANNEL_POST only: it bans the post\u2019s author from that channel and '
+                        + 'leaves the post up.',
                 }),
             rationale: z.string().min(1).openapi({
                 description:
@@ -449,7 +523,7 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             }),
         }),
         extraResponses: codedErrorResponses({
-            400: 'SUSPEND_TARGET_REQUIRED, SUSPEND_TARGET_NOT_FOUND (the named account does '
+            400: 'CHANNEL_BAN_TARGET_NOT_FOUND, SUSPEND_TARGET_REQUIRED, SUSPEND_TARGET_NOT_FOUND (the named account does '
                 + 'not exist; nothing is recorded), MODERATION_ACTION_NOT_PERFORMABLE, INVALID_JSON '
                 + '(unparseable body) or INVALID_BODY (a required field missing). The last two '
                 + 'are separate codes because a malformed body and a well-formed one missing '
@@ -536,6 +610,55 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             status: 200,
             description: 'Decisions with no statement of reasons, newest first.',
             schema: z.object({ decisions: z.array(UnexplainedDecision) }),
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/admin/moderation/channel-bans',
+        operationId: 'banFromChannelFromConsole',
+        summary: 'Ban a reported post\u2019s author from its channel',
+        description:
+            '**`POST` adds a ban to a notice that was already acted on**: the usual pair is removing the post, then banning its author. On an undecided notice send `CHANNEL_BANNED` as the decision instead.'
+            + '\n\nThe channel and the person come from the post, so neither is a field. '
+            + 'Records a `CHANNEL_BANNED` action on the same case and queues the Art 17 statement, which names the channel. The notice keeps its status.'
+            + '\n\nIdempotent: somebody already banned answers 200 with `alreadyBanned: true` and a NULL `actionId`, and nothing is written.'
+            + TWO_DOORS,
+        tags: ['Admin'],
+        params: TenantParams,
+        body: BanFromChannelSchema,
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_JSON, INVALID_BODY, MODERATION_ACTION_NOT_PERFORMABLE (not a channel post) or CHANNEL_BAN_TARGET_NOT_FOUND (nobody to ban).',
+            404: 'MODERATION_NOTICE_NOT_FOUND, or not the platform-support tenant.',
+            409: '`CHANNEL_BAN_NEEDS_ACTIONED_NOTICE`: the notice is undecided or was rejected.',
+        }),
+        success: {
+            status: 200,
+            description: 'Banned, or already was.',
+            schema: z.object({ actionId: z.string().nullable(), alreadyBanned: z.boolean() }),
+        },
+    });
+
+    op(registry, {
+        method: 'delete',
+        path: '/api/t/{tenantSlug}/admin/moderation/channel-bans',
+        operationId: 'liftChannelBanFromConsole',
+        summary: 'Lift a channel ban',
+        description:
+            'Records a second action (`CHANNEL_BAN_LIFTED`) on the same case and queues a statement telling the person. Addressed by the ban\u2019s action id: `channelBan.banActionId` on a queued notice.'
+            + '\n\n`lifted: false` is a SUCCESS: there was no ban to lift, and nothing was written.'
+            + TWO_DOORS,
+        tags: ['Admin'],
+        params: TenantParams,
+        body: LiftChannelBanSchema,
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_JSON, INVALID_BODY, CHANNEL_BAN_NOT_A_BAN or CHANNEL_BAN_TARGET_NOT_FOUND.',
+            404: 'MODERATION_ACTION_NOT_FOUND, or not the platform-support tenant.',
+        }),
+        success: {
+            status: 200,
+            description: 'Lifted, or there was nothing to lift.',
+            schema: z.object({ liftActionId: z.string().nullable(), lifted: z.boolean() }),
         },
     });
 }

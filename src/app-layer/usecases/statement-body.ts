@@ -65,6 +65,13 @@ export async function composeStatementBody(
     rationale: string,
     channel?: ChannelName,
 ): Promise<StatementBody> {
+    // Nothing to justify or contest: only that the account is theirs again.
+    if (actionKind === 'ACCOUNT_SUSPENSION_LIFTED') {
+        return {
+            subject: await translateFor(locale, 'statementOfReasons.subjectAccessBack'),
+            body: await translateFor(locale, `statementOfReasons.action.${actionKind}`),
+        };
+    }
     const address = resolveRedressAddress();
     const [subject, intro, actionLine, channelLine, reasonLabel, redress] = await Promise.all([
         translateFor(locale, 'statementOfReasons.subject'),
@@ -139,4 +146,27 @@ export interface ChannelName {
  */
 export function resolveRedressAddress(): string | null {
     return env.DSA_CONTACT_EMAIL ?? env.PRIVACY_CONTACT_EMAIL ?? null;
+}
+
+/**
+ * How a suspended person can object, for the two screens that say so
+ * (`/suspended` and the phone, through `GET /api/auth/me`'s refusal). #3863.
+ *
+ *   write   the published DSA contact address. Named on the screen because the
+ *           person reading it may never have received the email.
+ *   reply   no DSA address, but the statement email still carries a reply
+ *           address a person reads, so "reply to our message" is true.
+ *   none    nothing is configured: a reply would go to the no-reply sender, so
+ *           neither screen may invite one.
+ *
+ * One function, so the two screens and the email cannot name different routes.
+ */
+export type ObjectionRoute =
+    | { readonly via: 'write'; readonly address: string }
+    | { readonly via: 'reply' }
+    | { readonly via: 'none' };
+
+export function resolveObjectionRoute(): ObjectionRoute {
+    if (env.DSA_CONTACT_EMAIL) return { via: 'write', address: env.DSA_CONTACT_EMAIL };
+    return resolveRedressAddress() ? { via: 'reply' } : { via: 'none' };
 }

@@ -111,6 +111,8 @@ export interface PersonalDataExport {
     readonly personProfile: ExportCollection<Record<string, unknown>>;
     readonly contentReports: ExportCollection<Record<string, unknown>>;
     readonly statementsOfReasons: ExportCollection<Record<string, unknown>>;
+    /** Each time they turned one of the two AI switches on or off (#3794). */
+    readonly aiConsentHistory: ExportCollection<Record<string, unknown>>;
     readonly blocksIMade: ExportCollection<Record<string, unknown>>;
     readonly exchangeBlocksAgainstMe: ExportCollection<Record<string, unknown>>;
     readonly exchangeListings: ExportCollection<Record<string, unknown>>;
@@ -325,6 +327,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             // `OMITTED_BY_DECISION` entry in the export guard turns on.
             channelDigestOptIn: true,
             epordReminderEnabled: true,
+            readReceiptsEnabled: true,
             channelDigestSentOn: true,
             // ADR 0003 — the bottom-bar layout this person chose to trial.
             // A preference they set, about nobody else, beside
@@ -346,6 +349,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         personProfile,
         contentReports,
         statements,
+        aiConsentHistory,
         blocksIMade,
         exchangeBlocks,
         listings,
@@ -423,6 +427,12 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
                 deliveryFailedAt: true,
                 lastFailureReason: true,
             },
+            orderBy: { createdAt: 'desc' },
+            take,
+        }),
+        prisma.aiConsentEvent.findMany({
+            where: { userId },
+            select: { id: true, switch: true, on: true, version: true, client: true, createdAt: true },
             orderBy: { createdAt: 'desc' },
             take,
         }),
@@ -607,6 +617,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             where: { initiatedByUserId: userId },
             select: {
                 id: true, state: true, createdAt: true, lastMessageAt: true,
+                openedDirectly: true,
             },
             orderBy: { createdAt: 'desc' },
             take,
@@ -622,6 +633,9 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             select: {
                 id: true, conversationId: true, joinedAt: true,
                 lastReadAt: true, leftAt: true, farmTenantId: true,
+                // When they were recorded as having seen the other person's
+                // messages (#3859), which that person may have been shown.
+                receiptThroughAt: true, receiptAt: true,
             },
             orderBy: { joinedAt: 'desc' },
             take,
@@ -791,6 +805,8 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
                 deletedAt: true,
                 // Whether and when we drew memory points from it.
                 extractedAt: true,
+                // Whether they had it as a machine operator (agrent-ios#915).
+                operatorScope: true,
             },
             orderBy: { lastTurnAt: 'desc' },
             take,
@@ -896,6 +912,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         personProfile: collection(personProfile as Record<string, unknown>[]),
         contentReports: collection(contentReports as Record<string, unknown>[]),
         statementsOfReasons: collection(statements as Record<string, unknown>[]),
+        aiConsentHistory: collection(aiConsentHistory as Record<string, unknown>[]),
         blocksIMade: collection(blocksIMade as Record<string, unknown>[]),
         exchangeBlocksAgainstMe: collection(exchangeBlocks as Record<string, unknown>[]),
         exchangeListings: collection(listings as Record<string, unknown>[]),

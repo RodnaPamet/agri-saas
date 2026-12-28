@@ -35,7 +35,7 @@ import {
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
 import { isUniqueViolation } from '@/lib/errors/prisma';
 import { WorkItemRepository } from '../repositories/WorkItemRepository';
-import { taskParcelIds } from './task';
+import { assertOperatorMayOpenTask, taskParcelIds } from './task';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { WEED_VALUES } from '@/lib/agriculture/weed-options';
 import type { SoilAnalysis } from '@/lib/agriculture/soil-analysis';
@@ -649,6 +649,7 @@ async function assertMayObserveForTask(
 
     const isAssignee = !!ctx.userId && task.assigneeUserId === ctx.userId;
     if (!ctx.permissions.canWrite && !isAssignee) {
+        await assertOperatorMayOpenTask(ctx, taskId, db);
         assertCanWrite(ctx); // throws the canonical 403 for a non-assignee
     }
 

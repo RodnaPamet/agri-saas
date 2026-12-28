@@ -51,7 +51,6 @@ All logs produced by the structured logger include:
 | `api` | Route handler lifecycle (start/end/error) |
 | `sso` | SSO identity linking, config |
 | `mfa` | MFA challenge verification |
-| `onboarding` | Onboarding wizard lifecycle |
 | `report` | Report generation |
 | `file` | File download |
 | `job` | Background job execution |

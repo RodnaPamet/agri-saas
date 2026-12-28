@@ -55,18 +55,39 @@
  *
  * It is a COPY: the live item may since have been edited, retracted or removed,
  * and the snapshot is unaffected. That is what makes it evidence.
+ *
+ * ## The photo or voice note (part 2)
+ *
+ * `media` says whether the item had one and whether it was copied; the bytes
+ * come from `openNoticeEvidenceMedia` alone, which records its own opening
+ * (`part: 'media'`) before it hands anything over, on the same terms as the
+ * text. The storage key stays inside this module.
  */
 import prisma from '@/lib/prisma';
 import { appendPlatformAuditEntry } from '@/lib/audit/platform-audit-writer';
 import { AppError, codedNotFound } from '@/lib/errors/types';
 import { readableOrNull } from '@/lib/db/per-tenant-content';
 import { logger } from '@/lib/observability/logger';
+import { storageErrorCode } from '@/lib/storage/error-code';
+import { storedAttachment, type StoredAttachment } from './channel-media';
 import { resolveContentRecipients } from './statement-queue';
 import {
     actorUserIdFor,
     moderatorRefFor,
     type ModerationActor,
 } from '@/lib/auth/platform-admin';
+
+/** What the reported item had attached, when it was reported. */
+export interface NoticeEvidenceMedia {
+    kind: 'photo' | 'voice';
+    mime: string;
+    sizeBytes: number | null;
+    durationMs: number | null;
+    /** Of the original, as recorded when it was uploaded. */
+    sha256: string | null;
+    /** NULL when the copy can be opened; otherwise why it cannot. */
+    captureError: string | null;
+}
 
 /**
  * One notice's evidence. `state` separates the two answers a moderator acts on
@@ -84,6 +105,8 @@ export type NoticeEvidence =
           body: string;
           /** See `accountsBehind`. */
           accountIds: string[];
+          /** NULL when the item had no attachment, or it was never captured. */
+          media: NoticeEvidenceMedia | null;
       }
     | {
           state: 'not_captured';
@@ -99,6 +122,8 @@ export type NoticeEvidence =
           captureError: string;
           body: null;
           accountIds: string[];
+          /** NULL when the item had no attachment, or it was never captured. */
+          media: NoticeEvidenceMedia | null;
       };
 
 /** `captureError` when a notice has no snapshot row at all. */
@@ -143,14 +168,21 @@ async function accountsBehind(
     return ids.filter((id) => alive.has(id));
 }
 
-export async function openNoticeEvidence(input: {
-    noticeId: string;
-    actor: ModerationActor;
-}): Promise<NoticeEvidence> {
+const MEDIA_COLUMNS = {
+    mediaKey: true,
+    mediaMime: true,
+    mediaBytes: true,
+    mediaSha256: true,
+    mediaDurationMs: true,
+    mediaCaptureError: true,
+} as const;
+
+/** The notice and its newest snapshot, or the not-found. */
+async function loadEvidence(noticeId: string) {
     // `select`, never the whole row: `reporterUserId` must not be loaded into
     // a value that a later edit could spread into the response.
     const notice = await prisma.contentReport.findUnique({
-        where: { id: input.noticeId },
+        where: { id: noticeId },
         select: { id: true, subjectKind: true, subjectId: true },
     });
     if (!notice) {
@@ -162,25 +194,28 @@ export async function openNoticeEvidence(input: {
     const snapshot = await prisma.reportSnapshot.findFirst({
         where: { reportId: notice.id },
         orderBy: [{ capturedAt: 'desc' }, { id: 'desc' }],
-        select: { capturedAt: true, captureError: true, body: true, resolvedSubjectId: true },
+        select: { capturedAt: true, captureError: true, body: true, resolvedSubjectId: true, ...MEDIA_COLUMNS },
     });
+    return { notice, snapshot };
+}
 
-    const body =
-        snapshot && snapshot.captureError === null
-            ? readableOrNull(snapshot.body, 'moderation-evidence', notice.id)
-            : null;
-    const captured = body !== null;
-
+/** Append the opening, or refuse: nothing is handed over unrecorded. */
+async function recordOpening(
+    notice: { id: string; subjectKind: string },
+    actor: ModerationActor,
+    { captured, part }: { captured: boolean; part?: 'media' },
+): Promise<void> {
     try {
         await appendPlatformAuditEntry({
             scope: 'moderation',
             action: 'MODERATION_EVIDENCE_OPENED',
-            actorUserId: actorUserIdFor(input.actor),
+            actorUserId: actorUserIdFor(actor),
             detailsJson: {
                 reportId: notice.id,
                 subjectKind: notice.subjectKind,
-                moderatorRef: moderatorRefFor(input.actor),
+                moderatorRef: moderatorRefFor(actor),
                 captured,
+                ...(part ? { part } : {}),
             },
         });
     } catch (err) {
@@ -195,10 +230,34 @@ export async function openNoticeEvidence(input: {
             503,
         );
     }
+}
+
+export async function openNoticeEvidence(input: {
+    noticeId: string;
+    actor: ModerationActor;
+}): Promise<NoticeEvidence> {
+    const { notice, snapshot } = await loadEvidence(input.noticeId);
+
+    const body =
+        snapshot && snapshot.captureError === null
+            ? readableOrNull(snapshot.body, 'moderation-evidence', notice.id)
+            : null;
+
+    await recordOpening(notice, input.actor, { captured: body !== null });
 
     // After the entry, like the text: who wrote something is part of what an
     // opening discloses.
     const accountIds = await accountsBehind(notice, snapshot);
+    const media: NoticeEvidenceMedia | null = snapshot?.mediaMime
+        ? {
+              kind: snapshot.mediaMime.startsWith('audio/') ? 'voice' : 'photo',
+              mime: snapshot.mediaMime,
+              sizeBytes: snapshot.mediaBytes,
+              durationMs: snapshot.mediaDurationMs,
+              sha256: snapshot.mediaSha256,
+              captureError: snapshot.mediaCaptureError,
+          }
+        : null;
 
     if (!snapshot || body === null) {
         return {
@@ -210,6 +269,7 @@ export async function openNoticeEvidence(input: {
             captureError: !snapshot ? NO_SNAPSHOT : (snapshot.captureError ?? COPY_UNREADABLE),
             body: null,
             accountIds,
+            media,
         };
     }
     return {
@@ -221,5 +281,41 @@ export async function openNoticeEvidence(input: {
         captureError: null,
         body,
         accountIds,
+        media,
     };
+}
+
+/**
+ * The saved copy of the item's photo or voice note.
+ *
+ * One call is one opening, so the route answers no `Range` request: a player
+ * that fetched the file in pieces would write an entry for each.
+ */
+export async function openNoticeEvidenceMedia(input: {
+    noticeId: string;
+    actor: ModerationActor;
+}): Promise<StoredAttachment> {
+    const { notice, snapshot } = await loadEvidence(input.noticeId);
+    const key = snapshot?.mediaCaptureError === null ? snapshot.mediaKey : null;
+
+    let copy: StoredAttachment | null = null;
+    if (key && snapshot?.mediaMime) {
+        try {
+            // `null` for the size: storage is asked, so a file that is gone is
+            // found here and not halfway through the answer.
+            copy = await storedAttachment(key, snapshot.mediaMime, snapshot.mediaSha256, null);
+        } catch (err) {
+            logger.error('moderation.evidence_media_missing', {
+                component: 'moderation',
+                reportId: notice.id,
+                error: storageErrorCode(err),
+            });
+        }
+    }
+
+    await recordOpening(notice, input.actor, { captured: copy !== null, part: 'media' });
+    if (!copy) {
+        throw codedNotFound('MODERATION_EVIDENCE_MEDIA_NOT_FOUND', 'There is no saved photo or recording to open.');
+    }
+    return copy;
 }

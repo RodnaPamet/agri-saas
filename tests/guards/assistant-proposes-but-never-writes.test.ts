@@ -101,6 +101,7 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'journal#listLogEntriesPaginated',
     'knowledge#getSoilSection',
     'land-owners#listLandOwners',
+    'farm-task#listMyFarmTasks',
     'library#listBooks',
     'location#getLocation',
     'location#listLocationsPaginated',

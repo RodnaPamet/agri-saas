@@ -117,6 +117,9 @@ enum PlatformAuditAction {
   // reading a private message with nothing recording who did is what this
   // entry exists to prevent. Notice id and subject kind only, never the text.
   MODERATION_EVIDENCE_OPENED
+  // #3858 — a channel slowed, closed or reopened. One value, with `from` and
+  // `to` in `detailsJson`, so a reopening shows as clearly as a closing.
+  CHANNEL_SETTINGS_CHANGED
   // #1656 — a suspended account's attempt to act was REFUSED. In the same
   // `moderation` scope: a platform admin reading "what has this suspension
   // done" needs the consequences next to the decision, and an attempt to join
@@ -196,4 +199,35 @@ model PlatformAuditLog {
   @@index([scope, occurredAt])
   @@index([scope, action])
   @@index([scope, entryHash])
+}
+
+/// What has been noted for the deletion ledger, the record of deletions kept
+/// outside the database so that a restore can apply them again (#3762). A row
+/// is written by the `deletion-ledger` job from what the database already shows,
+/// sent to the bucket by the same job, and removed after 45 days. Opaque ids,
+/// the kind and times only. `src/lib/privacy/deletion-ledger.ts` has the design.
+model DeletionLedgerEntry {
+  id String @id @default(cuid())
+
+  /// One of `DELETION_LEDGER_KINDS`.
+  kind String
+
+  /// A User, DirectMessage or ChannelPost id, by kind. No foreign key: the
+  /// message may be swept while its entry still waits.
+  subjectId String
+
+  /// When the deletion was made. For a cancellation, when the job saw it.
+  at DateTime
+
+  /// Only on a cancellation: the request that was withdrawn.
+  requestedAt DateTime?
+
+  /// NULL until the bucket has answered 2xx.
+  sentAt    DateTime?
+  attempts  Int       @default(0)
+  createdAt DateTime  @default(now())
+
+  @@unique([kind, subjectId, at])
+  @@index([subjectId, at])
+  @@index([sentAt, attempts, createdAt])
 }

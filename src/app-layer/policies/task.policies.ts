@@ -13,6 +13,21 @@ export function assertCanReadTasks(ctx: RequestContext) {
 }
 
 /**
+ * A machine operator sees their own tasks, and every task on a parcel
+ * (owner, 2026-12-28).
+ *
+ * Their confinement is by address (`isOperatorAllowedPath`), and the task
+ * addresses are open to them, so what they may read THERE is decided here. The
+ * role, or a membership whose custom role calls itself something else.
+ *
+ * Not one whose custom role may change the farm's tasks: a farm that gave
+ * somebody the right to edit and assign every task meant them to see them.
+ */
+export function seesOwnTasksOnly(ctx: Pick<RequestContext, 'role' | 'confinedOperator' | 'permissions'>): boolean {
+    return (ctx.confinedOperator === true || ctx.role === 'MECHANISATOR') && !ctx.permissions.canWrite;
+}
+
+/**
  * ADMIN and EDITOR can create/update/assign/link tasks, less whichever of the
  * three a custom role switched off. The action is REQUIRED so a new call site
  * has to say which switch it answers to.

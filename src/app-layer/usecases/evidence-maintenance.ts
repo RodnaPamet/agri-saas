@@ -14,6 +14,7 @@ import { getProviderByName } from '@/lib/storage';
 // the webpack production bundle (see the note in src/lib/prisma.ts). This path
 // is acyclic, so a plain named import is enough.
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
+import { evidenceRef } from '@/lib/audit/subject-refs';
 
 /**
  * `reconcileUnlinkedEvidence` lived here. It swept for FILE evidence with
@@ -99,7 +100,7 @@ export async function detectBrokenEvidence(tenantId: string) {
                     entity: 'Evidence',
                     entityId: b.id,
                     action: 'EVIDENCE_BROKEN_DETECTED',
-                    details: JSON.stringify({ title: b.title, reason: b.reason }),
+                    details: JSON.stringify({ title: evidenceRef(b.id), reason: b.reason }),
                 });
             }
         }

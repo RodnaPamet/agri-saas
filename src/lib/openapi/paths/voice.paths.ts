@@ -88,7 +88,9 @@ export function registerVoicePaths(registry: OpenAPIRegistry): void {
             + 'converted and no number rewritten.\n\n'
             + '**Nothing is kept.** The sound and the text are not stored or logged; the answer is `no-store`. '
             + 'Names of the farm\'s blocks, parcels, products, crops and people go to the speech service with '
-            + 'the sound, unless the person has the second AI switch off.\n\n'
+            + 'the sound, unless the person has the second AI switch off; for a MECHANISATOR only blocks, '
+            + 'parcels and crops. A MECHANISATOR is answered 403 `OPERATOR_SCOPE` until '
+            + '`assistant.mechanisators` is on.\n\n'
             + 'Cancel the request to stop it. **10 a minute**; 30 minutes a day per person over all their farms, '
             + 'and 20 hours a month per farm. A failed call uses nothing up.',
         tags: ['Assistant'],
@@ -142,7 +144,8 @@ export function registerVoicePaths(registry: OpenAPIRegistry): void {
             + 'The person\'s agreement has to be to `currentVersion`: `required: false` with an older `version` '
             + 'covers dictation alone.\n\n'
             + '**Nothing is kept**, neither the text nor the sound. **30 a minute**; 40,000 characters a day per '
-            + 'person over all their farms, and 400,000 a month per farm. A failed call uses nothing up.',
+            + 'person over all their farms, and 400,000 a month per farm. A failed call uses nothing up. A MECHANISATOR '
+            + 'is answered 403 `OPERATOR_SCOPE` until `assistant.mechanisators` is on.',
         tags: ['Assistant'],
         params: TenantParams,
         body: SpeakAnswerSchema.openapi('SpeakAnswerRequest'),

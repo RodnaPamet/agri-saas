@@ -231,5 +231,4 @@ sixth would make it the odd one out. And note that **a verb is a permanent,
 streamed contract**: `streamAuditEvent` ships it verbatim to a tenant's SIEM,
 so renaming one later breaks their filters.
 
-For domain-specific events, create typed emitter wrappers (see
-`events/onboarding.events.ts`).
+For domain-specific events, create typed emitter wrappers.

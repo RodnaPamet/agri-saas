@@ -45,6 +45,8 @@ import { CheckCircle2, UploadCloud, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { FileTypeIcon } from '@/components/ui/file-type-icon';
+import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
+import { formatBytesIn } from '@/lib/spatial/refusal-copy';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -149,12 +151,6 @@ function uid(): string {
         : `f-${Math.random().toString(36).slice(2)}-${Date.now()}`;
 }
 
-function formatBytes(bytes: number): string {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / 1048576).toFixed(1)} MB`;
-}
-
 /** Whether the dragged item is a file (vs text/etc). */
 function dragHasFiles(e: DragEvent): boolean {
     const dt = e.dataTransfer;
@@ -205,6 +201,8 @@ function FileDropzoneInner(
     ref: ForwardedRef<FileDropzoneHandle>,
 ) {
     const t = useTranslations('ui');
+    const locale = useAppLocale();
+    const { formatDecimal } = useNumberFormat();
     const [entries, setEntries] = useState<FileUploadEntry[]>([]);
     const [dragActive, setDragActive] = useState(false);
     const [hint_, setHintMessage] = useState<string | null>(null);
@@ -326,12 +324,12 @@ function FileDropzoneInner(
             const sliceTo = multiple ? list : list.slice(0, 1);
             for (const file of sliceTo) {
                 if (accept_ && !fileMatchesAccept(file, accept_)) {
-                    rejections.push(`${file.name}: file type not accepted`);
+                    rejections.push(`${file.name}: ${t('fileUpload.fileTypeNotSupported')}`);
                     continue;
                 }
                 if (file.size > maxBytes) {
                     rejections.push(
-                        `${file.name}: exceeds ${maxFileSizeMB} MB limit`,
+                        `${file.name}: ${t('fileUpload.fileSizeTooBig', { maxFileSizeMB: formatDecimal(maxFileSizeMB) })}`,
                     );
                     continue;
                 }
@@ -369,12 +367,14 @@ function FileDropzoneInner(
         [
             accept_,
             autoStart,
+            formatDecimal,
             maxBytes,
             maxFileSizeMB,
             multiple,
             onAllSettled,
             onPick,
             runOne,
+            t,
         ],
     );
 
@@ -574,7 +574,7 @@ function FileDropzoneInner(
                                         {entry.file.name}
                                     </span>
                                     <span className="shrink-0 text-xs text-content-muted">
-                                        {formatBytes(entry.file.size)}
+                                        {formatBytesIn(locale, entry.file.size)}
                                     </span>
                                 </div>
                                 <div className="mt-1 flex items-center gap-tight">

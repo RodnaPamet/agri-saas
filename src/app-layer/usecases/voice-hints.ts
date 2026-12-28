@@ -9,10 +9,12 @@
  *
  * Only names, never a number, an address or an identifier, and only what this
  * person can already list in the app: every signed-in member of the farm may
- * read these registers, which is what `assertCanRead` says. The endpoint itself
- * is closed to a mechanisator, who may not.
+ * read these registers, which is what `assertCanRead` says. A mechanisator may
+ * not, so theirs hold the map alone: blocks, parcels and crops, no product and
+ * nobody's name.
  */
 import type { RequestContext } from '@/app-layer/types';
+import { isConfinedOperator } from '@/app-layer/ai/assistant/operator-scope';
 import { assertCanRead } from '@/app-layer/policies/common';
 import { runInTenantContext } from '@/lib/db-context';
 
@@ -47,12 +49,13 @@ export async function voiceHints(ctx: RequestContext, opts: { farmNames: boolean
 
     // The most recently touched rows first: those are the ones in use. The id
     // breaks ties, so the list is the same for the same data.
+    const mapOnly = isConfinedOperator(ctx);
     const recent = [{ updatedAt: 'desc' as const }, { id: 'asc' as const }];
     const live = { tenantId: ctx.tenantId, deletedAt: null };
     const [blocks, products, parcels, crops, people] = await runInTenantContext(ctx, async (db) => [
-        await db.location.findMany({ where: { ...live, status: 'ACTIVE' }, select: { name: true }, orderBy: recent, take: MAX_BLOCKS }),
+        await db.location.findMany({ where: { ...live, status: 'ACTIVE', ...(mapOnly ? { kind: 'FIELD' as const } : {}) }, select: { name: true }, orderBy: recent, take: MAX_BLOCKS }),
         // Not the sample products every farm starts with: nobody says «Generic».
-        await db.item.findMany({ where: { ...live, isArchetype: false }, select: { name: true }, orderBy: recent, take: MAX_PRODUCTS }),
+        mapOnly ? [] : await db.item.findMany({ where: { ...live, isArchetype: false }, select: { name: true }, orderBy: recent, take: MAX_PRODUCTS }),
         // More than are kept: many parcels are named by number only.
         await db.parcel.findMany({
             where: { tenantId: ctx.tenantId, location: { deletedAt: null, status: 'ACTIVE' } },
@@ -61,7 +64,7 @@ export async function voiceHints(ctx: RequestContext, opts: { farmNames: boolean
             take: MAX_PARCELS * 4,
         }),
         await db.cropType.findMany({ where: live, select: { name: true }, orderBy: recent, take: MAX_CROPS }),
-        await db.tenantMembership.findMany({
+        mapOnly ? [] : await db.tenantMembership.findMany({
             where: { tenantId: ctx.tenantId, status: 'ACTIVE', user: { pseudonymisedAt: null } },
             select: { user: { select: { name: true } } },
             orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],

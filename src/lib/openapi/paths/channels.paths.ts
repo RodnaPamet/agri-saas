@@ -11,10 +11,10 @@
  *
  * Channel policies key on `app.user_id`, which only `runInUserContext` sets.
  * There is no tenant in any of these paths and that is deliberate: a crop
- * channel spans every farm growing that crop. The one tenant-scoped piece of
- * P9.2's rule — suggesting channels from a farm\'s crops and oblast — is a
- * separate tenant route, because a tenant-context read of `ChannelMembership`
- * returns zero rows with no error (#1664).
+ * channel spans every farm growing that crop. The farm a caller has open is
+ * NAMED (`tenantSlug`) and checked against an ACTIVE membership: on a post it
+ * is the farm written beside the name, and on the directory it decides
+ * `suggested`.
  *
  * ## A 404 from these paths may mean the FLAG is off
  *
@@ -44,7 +44,7 @@ const ChannelListItemSchema = z
         id: z.string(),
         key: z.string().openapi({
             description:
-                'The topic key — `crop:wheat`, `input:urea`, `oblast:BG-16`. The PREFIX is '
+                'The topic key — `crop:wheat`, `input:urea`, `oblast:BG-16`, `topic:help`. The PREFIX is '
                 + 'meaningful: a crop channel is suggested to a farm that grows that crop, '
                 + 'while an input channel has no such join because every arable farm buys '
                 + 'diesel and fertiliser, so it is offered to everybody or to nobody.',
@@ -63,11 +63,41 @@ const ChannelListItemSchema = z
         joined: z.boolean(),
         banned: z.boolean().openapi({
             description:
-                'Returned so a ban is not a silent refusal — a banned member sees why '
-                + 'posting fails before they try.',
+                'A moderator banned the caller from this channel (#3785). They still read '
+                + 'the posts and the channel stays in their list; posting, replying, '
+                + 'leaving and opening attachments are refused. Show it in place of the '
+                + 'composer. `joined` is true beside it, even for somebody banned after '
+                + 'they had left.',
+        }),
+        muted: z.boolean().nullable().openapi({
+            description: 'Whether the caller has muted it. Null when they have not joined.',
+        }),
+        unreadCount: z.number().int().nullable().openapi({
+            description:
+                'Top-level posts since the caller last read the channel. Null, never 0, when '
+                + 'they have not joined.',
+        }),
+        suggested: z.boolean().openapi({
+            description:
+                'True when this channel fits the farm named by `tenantSlug` — a crop it grows, '
+                + 'or the oblast its blocks are in — and the caller has not joined it. Always '
+                + 'false without `tenantSlug`, and never true for an `input:` or `topic:` '
+                + 'channel. A hint for the screen: nothing joins anybody.',
         }),
     })
     .openapi('ChannelListItem');
+
+const ClosedChannelSchema = z
+    .object({
+        id: z.string(),
+        key: z.string(),
+        nameBg: z.string(),
+        nameEn: z.string(),
+        banned: z.boolean().openapi({
+            description: 'As on `ChannelListItem`: a banned member cannot open attachments.',
+        }),
+    })
+    .openapi('ClosedChannel');
 
 const PersonProfileSchema = z
     .object({
@@ -96,6 +126,13 @@ const SetDisplayNameSchema = z
         }),
     })
     .openapi('SetDisplayName');
+
+const HelpfulSchema = z
+    .object({
+        count: z.number().int().openapi({ description: 'How many people. Never who.' }),
+        mine: z.boolean().openapi({ description: 'Whether the caller is one of them.' }),
+    })
+    .openapi('ChannelPostHelpful');
 
 const ChannelPostSchema = z
     .object({
@@ -190,6 +227,9 @@ const ChannelPostSchema = z
                     + 'exchange uses to attribute a listing, so the two surfaces cannot '
                     + 'disagree about whether a farm is publicly reachable.',
             }),
+        helpful: HelpfulSchema.openapi({
+            description: '«Полезно» (#3858). Zero and false on a deleted post.',
+        }),
         replyCount: z.number().int().openapi({
             description:
                 'How many replies hang off this post, so a feed can show that a thread '
@@ -268,10 +308,27 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             + 'policy admits — so this is one query per caller rather than a lookup per '
             + 'channel.',
         tags: TAGS,
+        query: z.object({
+            tenantSlug: z.string().optional().openapi({
+                description:
+                    'The farm the caller has open. Decides `suggested` and nothing else.',
+            }),
+        }),
+        extraResponses: codedErrorResponses({
+            403: 'NOT_A_MEMBER_OF_THAT_FARM — `tenantSlug` names a farm the caller has no ACTIVE membership in, or no such farm.',
+        }),
         success: {
             status: 200,
             description: 'The directory.',
-            schema: z.object({ channels: z.array(ChannelListItemSchema) }),
+            schema: z.object({
+                channels: z.array(ChannelListItemSchema),
+                closed: z.array(ClosedChannelSchema).openapi({
+                    description:
+                        'Closed channels the caller is a member of. Not part of the directory: '
+                        + 'nobody can join or write in one. Listed so a screen that opens one from '
+                        + 'a link has its name, and can show a member its photos and voice notes.',
+                }),
+            }),
         },
     });
 
@@ -537,6 +594,44 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
 
     op(registry, {
         method: 'get',
+        path: '/api/social/channels/{channelId}/mentionable',
+        operationId: 'findMentionablePeople',
+        summary: 'Find a member of the channel to mention',
+        description:
+            'For the «@» picker (#3858). It finds one person by name and is not a member '
+            + 'list: at most 8 people, in name order, with no "there are more".\n\n'
+            + 'Only an unbanned member of THIS channel may ask, and the answer holds only '
+            + 'unbanned members with a PUBLISHED display name. A member who has set no name, '
+            + 'the caller, anybody blocked in either direction, and an account that is '
+            + 'suspended or leaving are simply absent; nothing says so.\n\n'
+            + 'Send the chosen `userId` in `mentionUserIds` of the post, reply or media '
+            + 'upload, and write «@» plus the name in the text. The server never reads names '
+            + 'out of the text, and two members may carry the same name.\n\n'
+            + 'Limited to 30 requests a minute per person: search after a pause in the typing.',
+        tags: TAGS,
+        query: z.object({
+            q: z.string().openapi({
+                description:
+                    'Part of the name, case-insensitive. Under 2 characters is '
+                    + '`SEARCH_TOO_SHORT`, over 100 `SEARCH_TOO_LONG`.',
+            }),
+        }),
+        extraResponses: codedErrorResponses({
+            400: 'SEARCH_TOO_SHORT, SEARCH_TOO_LONG or CHANNEL_ARCHIVED.',
+            403: 'CHANNEL_NOT_A_MEMBER or CHANNEL_BANNED.',
+            404: 'CHANNEL_NOT_FOUND, or the flag is off.',
+        }),
+        success: {
+            status: 200,
+            description: 'The people found. Never cached.',
+            schema: z.object({
+                people: z.array(z.object({ userId: z.string(), displayName: z.string() })),
+            }),
+        },
+    });
+
+    op(registry, {
+        method: 'get',
         path: '/api/social/channel-search',
         operationId: 'searchChannelPosts',
         summary: 'Search channel posts',
@@ -633,11 +728,9 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             + 'event was.\n\n'
             + 'Your OWN posts never appear: replying to yourself is not something '
             + 'that happened to you.\n\n'
-            + 'A post from somebody who has BLOCKED you still appears. #3065 '
-            + 'stopped a blocked person from interrupting the blocker — no push, '
-            + 'no SSE frame — and did not make their posts invisible. This is a '
-            + 'PULL surface, so it is governed by visibility rather than contact, '
-            + 'and the post is readable in the channel feed either way.',
+            + 'People you have blocked are left out, as in the channel feed. A post '
+            + 'from somebody who has BLOCKED you still appears: it is readable in '
+            + 'the feed either way.',
         tags: TAGS,
         query: z.object({
             limit: z.string().optional().openapi({
@@ -878,6 +971,39 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
 
     op(registry, {
         method: 'put',
+        path: '/api/social/channel-posts/{postId}/helpful',
+        operationId: 'markChannelPostHelpful',
+        summary: 'Mark a post or an answer as useful',
+        description:
+            'One «Полезно» per person per post (#3858); sending it again changes nothing. '
+            + 'NOBODY is notified, the author included: show it as a number, never as an '
+            + 'event. Not on your own post. The slow mode of the channel does not apply.',
+        tags: TAGS,
+        extraResponses: codedErrorResponses({
+            400: 'CHANNEL_POST_DELETED (deleted, removed or hidden), CHANNEL_OWN_POST_HELPFUL or CHANNEL_ARCHIVED.',
+            403: 'CHANNEL_NOT_A_MEMBER or CHANNEL_BANNED.',
+            404: 'CHANNEL_POST_NOT_FOUND, or the flag is off.',
+        }),
+        success: { status: 200, description: 'The count as it stands.', schema: HelpfulSchema },
+    });
+
+    op(registry, {
+        method: 'delete',
+        path: '/api/social/channel-posts/{postId}/helpful',
+        operationId: 'unmarkChannelPostHelpful',
+        summary: 'Take the mark back',
+        description:
+            'Your own mark only, and always allowed: after leaving the channel, after a ban, '
+            + 'and on a post that has since been removed (where the count reads 0).',
+        tags: TAGS,
+        extraResponses: codedErrorResponses({
+            404: 'CHANNEL_POST_NOT_FOUND, or the flag is off.',
+        }),
+        success: { status: 200, description: 'The count as it stands.', schema: HelpfulSchema },
+    });
+
+    op(registry, {
+        method: 'put',
         path: '/api/social/channel-posts/{postId}/resolved',
         operationId: 'setChannelQuestionResolved',
         summary: 'Mark a «Въпрос» answered, or un-mark it',
@@ -981,6 +1107,10 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
                 description:
                     '«Публикация» or «Въпрос», as on `POST /posts`. Any other value is `INVALID_BODY`.',
             }),
+            mentionUserIds: z.array(z.string()).max(5).optional().openapi({
+                description:
+                    'People the caption names, as on `POST /posts`. One form field per person.',
+            }),
             tenantSlug: z.string().optional().openapi({
                 description:
                     'The farm to post as, as on `POST /posts`. Omitted, the post shows no farm, '
@@ -991,7 +1121,7 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: CHAT_MEDIA_413,
             503: UPLOAD_SERVER_BUSY_503,
-            400: 'INVALID_BODY, FILE_TOO_LARGE, FILE_EMPTY, FILE_TYPE_NOT_ALLOWED, IMAGE_UNREADABLE, IMAGE_ANIMATED_NOT_ALLOWED (an animated or multi-page photograph — its metadata is not stripped frame by frame), VOICE_NOTE_DURATION_REQUIRED, VOICE_NOTE_TOO_LONG, VOICE_NOTE_HAS_LOCATION or CHANNEL_ARCHIVED.',
+            400: 'INVALID_BODY, FILE_TOO_LARGE, FILE_EMPTY, FILE_TYPE_NOT_ALLOWED, IMAGE_UNREADABLE, IMAGE_ANIMATED_NOT_ALLOWED (an animated or multi-page photograph — its metadata is not stripped frame by frame), CHANNEL_TOO_MANY_MENTIONS, VOICE_NOTE_DURATION_REQUIRED, VOICE_NOTE_TOO_LONG, VOICE_NOTE_HAS_LOCATION or CHANNEL_ARCHIVED.',
             403: 'CHANNEL_NOT_A_MEMBER, CHANNEL_BANNED or CHANNEL_SLOW_MODE; or NOT_A_MEMBER_OF_THAT_FARM, as on `POST /posts`.',
             404: 'CHANNEL_NOT_FOUND, or the flag is off.',
         }),

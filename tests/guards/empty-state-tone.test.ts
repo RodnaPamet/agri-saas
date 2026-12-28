@@ -169,7 +169,6 @@ describe('Empty-state copy tone (Roadmap-3 PR-6)', () => {
                 'commandPalette.noResults',
                 'switcher.noWorkspaces',
                 'switcher.noOrganizations',
-                'onboarding.noFrameworksSelected',
                 'orgSwitcher.noTenants',
                 // T05 i18n migration (admin.* namespace) — pre-existing
                 // inline empty-state MESSAGES + descriptions migrated

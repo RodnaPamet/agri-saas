@@ -129,6 +129,12 @@ export const REFERENCED_FLAG_KEYS = [
     // set is on for that cohort ONLY — which is the thing to get right if a
     // narrower rollout is ever wanted.
     'assistant.enabled',
+    // The small assistant of a machine operator, on the phone (agrent-ios#915):
+    // their own tasks, the map, field risk and «Профил». Its own key because
+    // the role is confined for a reason, and opening the assistant to it is
+    // the owner's separate decision. Without the row they are refused as
+    // before. `assistant.enabled` must be on as well.
+    'assistant.mechanisators',
     // «Какво помни асистентът» (#2671). A SEPARATE key from
     // `assistant.enabled` on purpose: what this gates is a STORE of what the
     // product remembers about a person, and that has to be switchable without
@@ -259,7 +265,9 @@ export const REFERENCED_FLAG_KEYS = [
      */
     'privacy.retention-ai-usage',
     'privacy.retention-assistant-tombstones',
+    'privacy.retention-direct-messages',
     'privacy.retention-email-copies',
+    'privacy.retention-notice-scores',
     'privacy.retention-sessions',
     /**
      * P11.5 (#1202) — the installed-PWA touches: the Android share target's
@@ -397,6 +405,11 @@ export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
     // legitimate-interest assessment exists. Delete this entry in the change
     // that inserts the row.
     'moderation.notice-score',
+    // OD65 and OD67 (owner rulings 2026-12-22): both sweeps only count until
+    // the owner has read a count. Delete each entry in the change that inserts
+    // its row.
+    'privacy.retention-direct-messages',
+    'privacy.retention-notice-scores',
 ] as const;
 
 /**

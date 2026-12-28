@@ -221,7 +221,9 @@ describeFn('personal-data retention sweep', () => {
         });
         const r = await runPersonalDataRetention({ db: failing, now: NOW });
         expect(r.failed).toEqual(['sessions']);
-        expect(r.enforced).toEqual(['emailCopies', 'aiUsage', 'hiddenConversations', 'hiddenFacts']);
+        expect(r.enforced).toEqual([
+            'emailCopies', 'aiUsage', 'hiddenConversations', 'hiddenFacts', 'directConversations', 'noticeScores',
+        ]);
         expect(await exists('sessFailing')).toBe(true);
         expect(await exists('factFailing')).toBe(false);
     });

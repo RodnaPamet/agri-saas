@@ -18,13 +18,6 @@
  * lazy import inside `start()` — the lib chunk stays off the
  * critical path, never ships in SSR, and the user pays the
  * download cost only when they actually run the tour.
- *
- * INTENTIONAL SEPARATION from the existing tenant setup wizard
- * (`src/components/onboarding/OnboardingWizard.tsx`). The wizard
- * is a DB-backed multi-step config flow; this is an in-page
- * overlay pointing at real UI elements. No code is shared and
- * the structural ratchet at
- * `tests/unit/onboarding-tour-structural.test.ts` enforces it.
  */
 
 import {

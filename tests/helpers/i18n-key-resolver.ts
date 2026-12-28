@@ -245,8 +245,13 @@ export function resolveTranslationCalls(
                 ident = callee.expression.text;
             }
 
-            if (ident !== null) {
-                const ns = resolve(ident);
+            // Asked for on the spot, with no name: `useTranslations('x')('key')`,
+            // or `(await getTranslations('x'))('key')`.
+            const spot = ts.isParenthesizedExpression(callee) ? callee.expression : callee;
+            const spotNs = ident === null ? namespaceOf(spot) : null;
+
+            if (ident !== null || spotNs !== null) {
+                const ns = ident !== null ? resolve(ident) : spotNs;
                 if (typeof ns === 'string') {
                     const arg = node.arguments[0];
                     if (

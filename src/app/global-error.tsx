@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import * as Sentry from '@sentry/nextjs';
+import { useCrashCopy } from '@/lib/i18n/crash-copy';
 import styles from './global-error.module.css';
 
 /**
@@ -20,6 +21,8 @@ export default function GlobalError({
     error: Error & { digest?: string };
     reset: () => void;
 }) {
+    const copy = useCrashCopy();
+
     useEffect(() => {
         try {
             Sentry.captureException(error, {
@@ -31,7 +34,7 @@ export default function GlobalError({
     }, [error]);
 
     return (
-        <html lang="en">
+        <html lang={copy.locale}>
             <body className={styles.body}>
                 <div className={styles.container}>
                     <div className={styles.card}>
@@ -39,13 +42,13 @@ export default function GlobalError({
                             <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
                         </div>
                         <h2 className={styles.heading}>
-                            Something went wrong
+                            {copy.heading}
                         </h2>
                         <p className={styles.message}>
-                            An unexpected error occurred. Our team has been notified.
+                            {copy.reported}
                             {error.digest && (
                                 <span className={styles.digest}>
-                                    Error ID: {error.digest}
+                                    {copy.errorId} {error.digest}
                                 </span>
                             )}
                         </p>
@@ -53,7 +56,7 @@ export default function GlobalError({
                             onClick={() => reset()}
                             className={styles.retryBtn}
                         >
-                            Try again
+                            {copy.again}
                         </button>
                     </div>
                 </div>

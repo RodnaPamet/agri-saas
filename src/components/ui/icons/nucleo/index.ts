@@ -236,6 +236,7 @@ export * from "./tags";
 export * from "./text-bold";
 export * from "./text-italic";
 export * from "./text-strike";
+export * from "./thumbs-up";
 export * from "./timer2";
 export * from "./toggle2-fill";
 export * from "./toggles";

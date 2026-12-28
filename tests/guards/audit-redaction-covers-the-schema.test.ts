@@ -163,6 +163,10 @@ const NOT_A_CREDENTIAL: ReadonlyArray<[reason: string, columns: readonly string[
         ['attachmentKey'],
     ],
     [
+        'A generated object locator that authenticates NOTHING: `ReportSnapshot.mediaKey` says where the copy of a reported photo or voice note is (#3758). The bytes are served to a moderator only, by the notice id, after the opening is recorded, and no route takes the key.',
+        ['mediaKey'],
+    ],
+    [
         // A separate entry rather than joining the catalogue-slug reason
         // above: that one says "chosen by the tenant", and this is chosen by
         // nobody — it is derived from the clock.

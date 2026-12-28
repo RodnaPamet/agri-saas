@@ -922,7 +922,7 @@ export default function MembersAdminPage() {
                 accessorKey: 'role',
                 cell: ({ row }) => (
                     <StatusBadge variant={ROLE_VARIANT[row.original.role] || 'neutral'} icon={null}>
-                        {row.original.role}
+                        {tEnum.has(`role.${row.original.role}`) ? tEnum(`role.${row.original.role}`) : row.original.role}
                     </StatusBadge>
                 ),
             },
@@ -970,7 +970,7 @@ export default function MembersAdminPage() {
                 },
             },
         ]),
-        [formatDate, t],
+        [formatDate, t, tEnum],
     );
 
     // ─── Loading state ───

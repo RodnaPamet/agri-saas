@@ -45,6 +45,12 @@ import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { suspendAccountOnTx } from './account-suspension';
 import {
+    banPostAuthorOnTx,
+    CHANNEL_BAN_ACTION_KINDS,
+    channelBansForPosts,
+    type ChannelBanState,
+} from './channel-bans';
+import {
     queueStatementForAction,
     resolveContentRecipients,
     STATEMENT_RECIPIENT_KINDS,
@@ -64,8 +70,13 @@ export type ReportStatus = 'RECEIVED' | 'TRIAGED' | 'ACTIONED' | 'REJECTED';
 export type ModerationActionKind =
     | 'NONE'
     | 'CONTENT_REMOVED'
+    | 'CHANNEL_BANNED'
     | 'ACCOUNT_SUSPENDED'
     | 'ACCOUNT_TERMINATED';
+
+function isChannelBanKind(kind: string): boolean {
+    return (CHANNEL_BAN_ACTION_KINDS as readonly string[]).includes(kind);
+}
 
 /** Page size when a caller pins none. Matches the other admin surfaces. */
 const DEFAULT_QUEUE_PAGE = 50;
@@ -118,8 +129,18 @@ export interface QueuedNotice {
      * The newest decision recorded on this notice, or NULL while undecided.
      * Its `id` is what «Възстанови» and the statement form ask for, and until
      * #3758's review nothing on the page showed it.
+     *
+     * A channel ban added to an already decided notice does not replace the
+     * decision here: «Възстанови» needs the REMOVAL's id, and a ban shown in
+     * its place would hide it (#3785).
      */
     latestAction: { id: string; actionKind: string } | null;
+    /**
+     * For a `CHANNEL_POST` notice, whether the post's author is banned from its
+     * channel (#3785). NULL for every other kind and when there is nobody to
+     * ban. Names no account.
+     */
+    channelBan: ChannelBanState | null;
 }
 
 /**
@@ -128,6 +149,10 @@ export interface QueuedNotice {
  * Ordered oldest-first within a status, because the operational question is
  * "what has been waiting longest" — P5's exit criterion is a median handling
  * time, and a newest-first queue optimises the wrong end of it.
+ *
+ * Except ACTIONED and REJECTED, newest first: nothing waits there. They are
+ * read to restore, or to ban the author of a post just removed (#3785), and
+ * oldest first put a notice decided a minute ago beyond the page.
  *
  * `reporterUserId` is deliberately NOT returned. A moderator decides on the
  * CONTENT, and knowing who reported it invites deciding on the reporter —
@@ -148,7 +173,9 @@ export async function listNotices(opts: {
     const rows = await prisma.contentReport.findMany({
         where: opts.status ? { status: opts.status } : undefined,
         // The index P5.1 shipped for exactly this: `[status, createdAt]`.
-        orderBy: { createdAt: 'asc' },
+        orderBy: {
+            createdAt: opts.status === 'ACTIONED' || opts.status === 'REJECTED' ? 'desc' : 'asc',
+        },
         take,
         select: {
             id: true,
@@ -260,7 +287,27 @@ export async function listNotices(opts: {
             take: rows.length,
         })
         : [];
-    const actionByReport = new Map(actions.map((a) => [a.reportId, a]));
+    // The same read for a PERSON's decision about the content, preferred where it
+    // finds one: see `latestAction`. The automatic hide is not one, and it would
+    // otherwise stand in for the ban that decided the notice.
+    const banOnly = actions.filter((a) => isChannelBanKind(a.actionKind)).map((a) => a.reportId);
+    const decisions = banOnly.length
+        ? await prisma.moderationAction.findMany({
+            where: {
+                reportId: { in: banOnly.filter((id): id is string => id !== null) },
+                actionKind: { notIn: [...CHANNEL_BAN_ACTION_KINDS, 'CONTENT_AUTO_HIDDEN'] },
+            },
+            orderBy: [{ reportId: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
+            distinct: ['reportId'],
+            select: { id: true, reportId: true, actionKind: true },
+            take: banOnly.length,
+        })
+        : [];
+    const actionByReport = new Map([...actions, ...decisions].map((a) => [a.reportId, a]));
+
+    const channelBans = await channelBansForPosts(
+        rows.filter((r) => r.subjectKind === 'CHANNEL_POST').map((r) => r.subjectId),
+    );
 
     return rows.map((r) => ({
         id: r.id,
@@ -281,6 +328,7 @@ export async function listNotices(opts: {
         latestAction: actionByReport.has(r.id)
             ? { id: actionByReport.get(r.id)!.id, actionKind: actionByReport.get(r.id)!.actionKind }
             : null,
+        channelBan: r.subjectKind === 'CHANNEL_POST' ? channelBans.get(r.subjectId) ?? null : null,
         snapshot: byReport.has(r.id)
             ? {
                 capturedAt: byReport.get(r.id)!.capturedAt,
@@ -391,8 +439,10 @@ function assertPerformable(
     subjectKind: string,
 ): void {
     if (
-        actionKind === 'CONTENT_REMOVED'
-        && !(REMOVABLE_SUBJECT_KINDS as readonly string[]).includes(subjectKind)
+        (actionKind === 'CONTENT_REMOVED'
+            && !(REMOVABLE_SUBJECT_KINDS as readonly string[]).includes(subjectKind))
+        // Only a channel post names a channel to be banned from (#3785).
+        || (actionKind === 'CHANNEL_BANNED' && subjectKind !== 'CHANNEL_POST')
     ) {
         throw codedBadRequest(
             'MODERATION_ACTION_NOT_PERFORMABLE',
@@ -619,6 +669,15 @@ export async function actOnNotice(input: {
     // inside an open transaction is the #1191 P0.8 deadlock.
     let suspended: boolean | undefined;
     await prisma.$transaction(async (tx) => {
+        // The ban itself, in the decision's transaction (#3785). Banning
+        // somebody already banned is not refused, like removing twice: the
+        // second moderator must be able to close their notice.
+        //
+        // BEFORE the action row, because it waits for the author's lock. A lift
+        // that held it would otherwise be dated after this decision, and read
+        // as having lifted a ban it came before.
+        if (input.actionKind === 'CHANNEL_BANNED') await banPostAuthorOnTx(tx, subjectId);
+
         await tx.moderationAction.create({
             data: {
                 id: actionId,

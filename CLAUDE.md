@@ -323,6 +323,18 @@ with its `Bearer ` scheme).
 The 24 hours is not history. It is what remains if the archive breaks, for
 example when `archive-push-queue-max` drops WAL or the key is lost. The monthly
 drill is what notices that.
+**Deletions are recorded outside the database, once its bucket exists (#3762,
+OD69).** A restore brings deleted people back, so `deletion-ledger` (every
+minute) sends an opaque id, a kind and a time for each deletion to its own
+bucket, with a key that can only create objects, and
+`dist/reapply-deletions.mjs` applies them to a restored database BEFORE `app` and
+`worker` start. **No deletion path calls it**: the job derives what is missing
+from the database (`MISSING_ENTRIES_SQL`), so it can neither block a deletion nor
+miss a new way to make one. A new KIND of deletion a person is promised needs a
+branch there, a kind, and a step in `deletion-reapply.ts`. Unset is off;
+`capabilities.deletionLedger` on readyz says which. Commands:
+`docs/backup-restore.md`.
+
 **What this posture does NOT back up**, by the same ruling: anything on the
 disk that is not the database. `.env` (and with it `DATA_ENCRYPTION_KEY`, the
 #2357 question), uploads, Redis, and the compose files are not covered, except
@@ -1290,6 +1302,13 @@ person, tenant access needs an explicit grant.
   by `getTenantCtx` / `getTenantServerContext` from the membership row
   (`src/lib/auth/session-holds.ts`), which also re-ask the access-key, terms
   and age holds. It is never an SSO-mappable target.
+  **That confinement is by ADDRESS, and the assistant's tools run behind one
+  address**, so there it protects nothing (agrent-ios#915). What does is
+  `ai/assistant/operator-scope.ts`: a closed list of named tools and screens,
+  read from the request's own role wherever a tool is offered or run, behind the
+  flag `assistant.mechanisators`. `ASSISTANT_TOOLS` is never consulted for this
+  role, so a new tool is refused to it until somebody adds it to that list.
+  Anything else that runs many usecases behind one route owes the same.
 - **Membership creation is EXPLICIT and allowlisted.** Only the modules listed
   in `tests/guardrails/no-auto-join.test.ts` may write a `TenantMembership`
   row, each with a written reason; any site not on that list fails CI. There is
@@ -3005,6 +3024,19 @@ the first read. Without the second, a double submit recorded two actions and
 queued two statements of reasons about one decision. Reversal is the restore
 route, never a second decision.
 
+**A channel ban is the one act that can be ADDED to a decided notice (#3785)**,
+because «remove the post, then ban its author» is two decisions. `CHANNEL_BANNED`
+is either the notice's own outcome (the post stays up) or a second action on an
+ACTIONED notice, through `…/moderation/channel-bans`; `DELETE` there lifts it by
+the ban's action id. The channel and the person are read off the POST, never
+taken from the caller. So a notice can hold several actions: read
+`latestAction` (which skips the ban kinds, or «Възстанови» would lose the
+removal's id), never "the newest row". A ban on somebody who had left creates
+their row with `joinedAt = bannedAt`; it is not counted in `memberCount` and the
+lift deletes it. `ChannelMembership.bannedAt` is written only by
+`usecases/channel-bans.ts`. Note:
+`docs/implementation-notes/2026-12-28-channel-ban.md`.
+
 **`/api/admin/moderation/` needed a `PUBLIC_PATH_PREFIXES` entry**, and
 `public-routes-self-authenticate` caught its absence within minutes. The Edge
 401s an `x-platform-admin-key` request before any handler runs, so both routes
@@ -3036,6 +3068,29 @@ here the read has not happened yet, and an unrecorded read of a private
 message is what the entry exists to prevent. The queue still ships no bodies.
 A copy this server cannot decrypt goes through `readableOrNull` and answers
 `not_captured` / `COPY_UNREADABLE`, never the `v1:` envelope as the words.
+
+**A reported photo or voice note is COPIED at filing (part 2), under a key of
+its own (`dsa-evidence/…`)**, so the author's deletion and account erasure do
+not reach it. Channel posts and direct messages only: nothing else carries
+media. It is opened by `…/snapshot/media`, through the same two doors and the
+same record-first rule (`part: 'media'`). Four rules:
+
+- **Filing never fails for it, and waits 2 seconds at most.** The snapshot row is written first,
+  naming the key with `mediaCaptureError: MEDIA_COPY_PENDING`; the copy
+  finishes on its own after those 2 seconds.
+  `MEDIA_COPY_FAILED` means the text is all there is.
+- **One request is one opening**, so the route ignores `Range` and the console
+  plays a voice note from a `blob:` it fetched once (`media-src 'self' blob:`).
+  Never give `<audio>` the route itself.
+- **Notices about one item share a copy**, or an anonymous sender could fill
+  the disk. So `dsa-record-retention` deletes a file only when no other notice
+  names it, deletes it BEFORE the row, and keeps the whole case
+  (`held.mediaNotDeleted`) when the delete fails. For the same reason one
+  AUTHOR's copies stop at 1 GiB (`MEDIA_COPY_OVER_LIMIT`): deleting a photo
+  frees their own limit but not the copy. Never surface that to the author.
+- **The key never leaves the usecase**, logs included (a filesystem error's
+  message spells it out, so its code is logged), and the copy is unencrypted and not in
+  the backups, like the original.
 
 **The console's SESSION door admits a PERSON, never a farm API key.** Every
 `/api/t/{slug}/admin/moderation/*` handler calls `assertModerationConsolePerson`
@@ -3190,7 +3245,8 @@ abuse likelihood, and writes `NoticeScore` (#1596). Nothing reads a score.
 
 **"Shadow mode" is a property somebody has to keep, so it is held by two
 controls at different depths.** `tests/guards/notice-score-is-shadow-only.test.ts`
-is the source half — no file outside the writing path may name the model — and
+is the source half — no file outside the writing path and the two retention
+sweeps that DELETE scores may name the model — and
 the migration is the database half: `NoticeScore` has `superuser_bypass` as its
 ONLY policy, so a request-path read sees zero rows even if the source changed.
 Neither subsumes the other, because a platform-key route runs privileged and
@@ -3212,8 +3268,11 @@ row-level rather than column-level, so every column on it is reporter-readable.
 A score there would be readable by the person it was computed about.
 
 **Idempotence is the UNIQUE index on `reportId`, not a flag.** The queue is
-"notices with no score row", so a re-run cannot double-charge the platform AI
-budget and there is no `scored` boolean for anything to forget to set.
+"notices with no score row, younger than `NOTICE_SCORE_RETENTION_DAYS`", so a
+re-run cannot double-charge the platform AI budget and there is no `scored`
+boolean for anything to forget to set. The age bound is what stops a score
+being written again after `personal-data-retention` deletes it at 90 days
+(OD67); do not remove it.
 
 **Two queries, and the split is load-bearing.** The anti-join is RAW SQL so the
 database does it under a `LIMIT` — collecting every scored `reportId` into a
@@ -3286,6 +3345,15 @@ without being performed.
 listing belongs to a FARM whose members are several. Which account to lock out
 is a judgement, not a lookup.
 
+**The suspended screen says how to object (#3863), from ONE function.**
+`resolveObjectionRoute()` (`statement-body.ts`) answers `write` (the DSA
+contact address), `reply` (no DSA address, but the statement email's reply
+address is read) or `none`, and both `/suspended` and `/api/auth/me`'s
+`ACCOUNT_SUSPENDED` params (`objection`, `objectionAddress`) use it. Never
+invite a reply outside it: with nothing configured, a reply goes to the
+no-reply sender. A decision that produced no statement at all is listed on the
+moderation console («Решения без изложение на мотивите»).
+
 **One route opts OUT, and the rule is the one P5.5a already wrote.**
 `DELETE /api/account/deletion` passes `allowSuspended` (#1667): a way out must
 never be gated on the condition it escapes, and `ACCOUNT_TERMINATED` sets
@@ -3352,6 +3420,13 @@ nothing else could reach. `listing-hiding-columns-are-filtered` holds every read
 to all three. An open exchange thread answers `counterpartyUnavailable` for a
 suspended person as for a leaving one and for a deleted FARM, and never says
 which.
+
+**A lift emails the person that they can use their account again** (owner ruling
+2026-12-28), as an `ACCOUNT_SUSPENSION_LIFTED` action through the statement
+outbox. It carries no reason and is never listed as an unexplained decision. If
+they are suspended again or erased before it went out, the dispatch withdraws
+it, and it waits for an older statement to the same person that is still to be
+sent, so the suspension's own email never arrives after it.
 
 **The two fail directions are OPPOSITE, and that asymmetry is the design.**
 Redis unreadable falls THROUGH to Postgres, because Redis is an optimisation
@@ -4046,6 +4121,37 @@ They work in both session contexts only because `UserBlock` carries an arm for
 each — `user_block_select` and #1664's `user_block_select_actor` — so removing
 the second as "redundant" now breaks TWO features, silently.
 
+### «Видяно», and who writes without asking first (#3859)
+
+**OD19 — receipts are on by default and symmetric.** `User.readReceiptsEnabled`,
+`PUT /api/account/read-receipts`, `user.readReceipts` on `/api/auth/me`;
+`readConversation` returns `readReceipt: { messageId, readAt } | null` for ONE
+message, the newest of the caller's own that was seen.
+
+- **`lastReadAt` is not the receipt and must never be shown.** It moves on every
+  visit, so it would tell when somebody was last online, and it is the client's
+  clock. The receipt is `receiptThroughAt` / `receiptAt` on the participant row,
+  written by the server's clock the first time a message is passed.
+- **Consent is asked when it is RECORDED and again when it is SHOWN**, in one
+  function, `receiptsShared`: ACCEPTED, both switches on, no block either way,
+  neither person awaiting deletion. Only a message the reader's cursor had NOT
+  passed is recorded, so what was read with the switch off, or before receipts
+  existed, stays untold. Accepting a request records what was read in it. A `null` never says why.
+- **A client marks read only what was on the screen**: it sends the newest shown
+  message's own `createdAt`, in a visible tab. The web marked on arrival until
+  this, while opening at the OLDEST message.
+
+**OD13 — an active member of a VERIFIED farm writes directly.** The server opens
+the conversation as `ACCEPTED`; `direct_message_insert` is unchanged and there is
+no second rule in the send path. It needs `tenantSlug`: verified is the farm the
+person speaks AS, not any farm of theirs. Blocks and `DM_OPEN_LIMIT` come first.
+Opening again promotes only the caller's OWN waiting request, sent as that same
+farm. `Conversation.openedDirectly` keeps it apart from a conversation somebody
+agreed to: its opener sees no «Видяно» until the other person has written.
+
+**On the web a reaction's control stays visible on a coarse pointer**, unlike the
+swipe-backed reply: Android takes a long press on text for selecting it.
+
 ### P8.5 — one inbox, and why it is TWO queries where the phase says one
 
 `listInbox` plus `GET /api/social/inbox` (#2799). Two Prisma reads over
@@ -4593,7 +4699,7 @@ until 2026-12-21. The claim returned on 2026-11-12 (owner ruling, once
 agrent-ios#538 shipped `PublicFarmView` and its `onOpenURL` route), with
 `/f/*/opengraph-image` excluded first so crawlers still get the image. The live
 document at `https://app.agrent.bg/.well-known/apple-app-site-association`
-lists `/f/*/opengraph-image` (exclude), `/m/*` and `/f/*`, matching
+lists `/f/*/opengraph-image` (exclude) and `/f/*`, matching
 `APPLINK_COMPONENTS` in `src/lib/ios/app-site-association.ts`, whose docblock
 carries the history. Read that constant, not this sentence, for the current
 claim.
@@ -4706,7 +4812,8 @@ before merge** (owner ruling 2026-12-22). «Табло» already shows prices in
 see two different wheat prices, or "3 tasks today" under a greeting saying
 there are none. They were also taken out of the PAYLOAD, not only the page:
 removing a field after iOS decodes it is a breaking change. Extend the
-existing card; do not add a second.
+existing card; do not add a second. (`ListingPricesStrip` is not one: it shows
+asking prices from the exchange, by the owner's ruling of 2026-12-28.)
 
 **Every block carries a `state`, and a failing block never fails the read.**
 `off` (a flag says the block does not exist for this person — render NOTHING),
@@ -4819,6 +4926,12 @@ for an update rather than recording old words as new consent. Both switches
 start OFF on the screen; never pre-tick either. Note:
 `docs/implementation-notes/2026-12-22-ai-consent-two-switches.md`.
 
+**Both switches change only through `changeConsent` in `ai-consent.ts` (#3794).** It
+writes `User` and one `AiConsentEvent` per changed switch in one transaction. A new
+way to turn a switch on or off uses it, or the history has a hole nothing reports.
+The rows outlive an erasure (Art 7(1)) and are in the export; the voice agreement
+has no history. Note: `docs/implementation-notes/2026-12-28-ai-consent-history.md`.
+
 ### P11.5 — the Android share target, the icon badge and «Какво ново»
 
 Android users get the PWA; there is no native Android app. All three are behind
@@ -4831,12 +4944,13 @@ sheet lists Agrent for everybody (owner ruling 2026-12-21). Note:
 
 **The share POST is answered by `public/sw.js`, and it is the worker's ONE
 non-GET.** The manifest's `share_target` POSTs multipart to `/share-target`;
-the worker stashes the photo in its own `${CACHE_VERSION}-share` bucket (one
+the worker stashes the photo, or text and links (#3685, in a header of the same
+entry), in its own `${CACHE_VERSION}-share` bucket (one
 entry, a new share replaces the last) and 303s to `/share`, which picks a farm
 and goes on to `/t/{slug}/share`. Signed out, the Edge sends the person to
 `/login?next=/share` and the photo is still in the stash afterwards. **The
 worker is not an upload path and must not become one**: the landing hands the
-`File` to the EXISTING `POST /photo-hint`, so scanning, the flag, the
+`File` to an EXISTING route, so scanning, the flag, the
 permission and the budget are that route's. `src/app/share-target/route.ts` is
 the no-worker fallback and deliberately does not read the body — reading it
 there would be an unscanned upload path. The stash's names are mirrored in
@@ -4844,10 +4958,15 @@ there would be an unscanned upload path. The stash's names are mirrored in
 real worker against the real manifest and reads the result with that module.
 
 **The flag gates where a share LANDS, not the share sheet.** The manifest is
-static, so Agrent is listed for images whatever the flag says. Its `accept`
-list is exactly `PHOTO_HINT_MEDIA`, because the hint is the one destination
-(owner ruling 2026-12-21; a journal destination is #3684 and a chooser with a
-channel post is #3685 — follow-ups, not a widening of `accept`).
+static, so Agrent is listed whatever the flag says. **The person chooses what
+the share becomes, and only what they may use is offered** (#3684, #3685): the
+AI hint; a NEW DIARY ENTRY, which opens the diary's own treatment form and
+attaches the photo to the entry after the person's own save (a share never
+records anything); or a CHANNEL POST, never one tap, because a channel is
+public: the confirmation names the channel. Text can only become a channel
+post. `accept` stays `PHOTO_HINT_MEDIA` and 8 MB: the hint and a channel take
+nothing else. A changed worker waits for the person's consent, so the page must
+go on reading a stash with no text in it.
 
 **The badge is a SUM of reported sources** (`src/lib/pwa/app-badge.ts`): the
 bell reports its unread count, `<AppBadgeSync>` reports the unread rows on the
@@ -4997,6 +5116,13 @@ warning all read it, through `isPriceCurrent` / `currentForDays`; each had
 numbers of its own before. And **a typed price is served whatever the chosen
 range**: entered before it, the price arrives with its one newest point, or the
 feed it replaces would be drawn in its place.
+
+**The dashboard card never falls back to asking prices from our own exchange**
+(owner ruling 2026-12-28): where Bulgaria has no price it shows the EU's, named
+as such. Asking prices have their own strip on «Табло», `ListingPricesStrip`:
+the LOWEST open sell offer per crop from `GET /exchange/lowest-prices`, absent
+when nothing is on offer. It is named for the exchange because it is not a
+market price. Feed codes are put into words in `use-series-words.ts` alone.
 
 ### WHO DECIDED is never a value the caller chose
 
@@ -5445,6 +5571,15 @@ something — and it enqueues `person-push-send`, so a person with the app CLOSE
 is told as well. `direct-messages.ts` enqueues the same job; the two are the
 only producers.
 
+**A person is named with the «@» picker, or by answering them (#3858).**
+`GET /api/social/channels/{id}/mentionable?q=` is a PRIVILEGED read whose
+`WHERE` is the whole fence: unbanned members of that channel with a PUBLISHED
+name, never the caller, never anybody blocked in either direction, nobody
+suspended or leaving; two letters at least, eight people at most, 30 a minute.
+It finds a person and must not become a member list. The web writes «@Име» into
+the text and sends only the ids whose name still stands in it
+(`channel-mentions.tsx`), so deleting the name takes the mention back.
+
 Three sentences that stood here are retired rather than deleted, because each
 was true when written and the dates are the point. *"A background push needs a
 person-scoped transport that does not exist yet"* — #2987 built it: every other
@@ -5488,9 +5623,10 @@ reading before changing a policy.
 
 ### P9.2 — the channel catalogue, and why the KEY PREFIX decides a query
 
-`dist/seed.mjs channels` (#2936) writes **43** channels: 10 `CROP` from
+`dist/seed.mjs channels` (#2936) writes **49** channels: 10 `CROP` from
 `CANONICAL_COMMODITIES`, 5 `TOPIC` from `INPUT_COMMODITIES`, 28 `OBLAST` from
-`src/lib/geo/bulgaria-regions.ts`. A fifth subcommand on the existing CLI, in
+`src/lib/geo/bulgaria-regions.ts`, and since #3858 the 6 `topic:` channels OD17
+decided (`TOPIC_CHANNELS`), which no card rule and no suggestion names. A fifth subcommand on the existing CLI, in
 `all` as well, because it is idempotent and needs neither a tenant nor an
 embeddings backend.
 
@@ -5519,6 +5655,17 @@ join path, `slowModeSeconds` is an operator throttling a flooded channel, and
 create-shape every run would reset all three on every deploy, silently undoing
 an operator's action. Idempotence itself is the UNIQUE INDEX on `Channel.key`,
 not a flag — so a renamed channel keeps its membership.
+
+**The suggestion is `suggested` on `GET /api/social/channels?tenantSlug=`
+(#3858).** `channel-suggestions.ts` reads the named farm's crops
+(`CropType.commodityCanonical`, or the crop's NAME through the same vocabulary,
+because nothing writes that column for a crop added after its backfill; plus the
+crops on its parcels) and the oblast its blocks are in, falling back to the
+oblast on the diary cover for a farm with nothing drawn. The slug comes from the
+client, so `resolveActingFarmId` refuses a farm the caller is not an ACTIVE
+member of. The path stays person-scoped; the farm read runs under the farm's own
+RLS, before the user transaction opens. The web spells the path once
+(`directory-path.ts`), because it is also the shared SWR key.
 
 **NOTHING joins anybody**, which is the clause this phase is actually about:
 *"Channels are suggested from the farm's crops and oblast, never joined
@@ -5578,6 +5725,15 @@ after commit. A copy already in `ReportSnapshot` is kept, but that copy is TEXT:
 a reported photograph is destroyed with its post (#3758, part 2). Banned
 members, archived channels and already-hidden posts are allowed on purpose.
 
+**Slow mode and archiving are set in the moderation console (#3858)** —
+`/api/t/{slug}/admin/moderation/channels`, the session door: `admin.manage` plus
+`assertModerationConsolePerson`. Until then both columns were enforced and only
+a database write could set them. The waits are `SLOW_MODE_STEPS` (0/30/60/300)
+and nothing between. A change that changes nothing writes nothing; a real one
+appends `CHANNEL_SETTINGS_CHANGED` (from, to, who) to the `moderation` chain
+after the commit, best-effort like #1619. Reopening clears `archivedAt` and
+touches no post.
+
 `Channel.archivedAt` is a FOURTH state and not a fourth removal: it drops the
 channel from the directory and refuses joins, posts and replies, while
 everything already written stays readable. Retiring a channel is not a
@@ -5614,6 +5770,17 @@ erasure runs privileged. Until then RLS was disabled and the
 `published: true` clause in `resolveAuthors` was the only thing withholding an
 unpublished name. That clause stays — the test still asserts an unpublished
 profile is not rendered — but the database is the backstop again.
+
+**«Полезно» is the one reaction (#3858), and it tells nobody.** `PUT` /
+`DELETE /api/social/channel-posts/{postId}/helpful` write `ChannelPostReaction`
+rows with ONE emoji (`HELPFUL_EMOJI`), and the read path is `helpful: { count,
+mine }` on every `ChannelPostView`, through `toPostView`, so a hidden post
+answers zero. Never WHO: no route lists the people, and adding one is a
+disclosure decision. No event, push or «За Вас» line either; an alert per press
+would be a way to reach a person without writing anything they would read. Not
+on your own post. Giving one needs membership (and no ban, no closed channel);
+taking your own back always works. A second emoji needs a decision, because
+every read counts this one.
 
 **The entry point is part of the feature, not a nicety.** Production held
 **zero** `PersonProfile` rows because nothing ever wrote one, so without a way
@@ -5720,7 +5887,8 @@ absent one, which is what the inverted polarity buys.
 
 **The production ROW is a different fact, and it is ON.** Measured on
 `agrent_production` 2026-11-14: `enabled = t`, zero cohorts, since 2026-11-13,
-so channels are live for everyone and 43 channels are seeded. This paragraph
+so channels are live for everyone. 43 channels were seeded that day; the
+catalogue holds 49 since #3858. This paragraph
 read "default-OFF, so for most tenants the surface answers 404" until then, and
 the second half had been false since the owner flipped the row — a sentence
 whose two halves are different claims, one about a schema default and one about
@@ -5833,7 +6001,7 @@ entered through the console's usecase is enough to wake it.
 data.** LISTING is the ONLY route to the 28 oblast channels — the news
 vocabulary carries no regional tag — and keys on `ExchangeListing.regionCode`,
 whose value is the `oblast:` key's suffix verbatim (measured, not assumed).
-SCHEME goes to the 15 crop and topic channels and NEVER the oblast ones (owner
+SCHEME goes to the 15 `crop:` and `input:` channels and NEVER the oblast ones (owner
 ruling 2026-11-15), following the precedent NEWS set when it declined to show
 one national item in every regional channel; `SupportScheme.measureCode` is
 NULL on both production rows, so there is nothing to narrow a national scheme
@@ -6052,9 +6220,9 @@ of restoring nothing while reporting `rolledBack`.
 
 ### Which «Известия» rows also reach the phone (#2929)
 
-Owner decision 2026-12-28: exactly three more, a new message in «Борса», a
-rent contract about to expire and a grain delivery period about to END (not one
-already over). They join the task, field-alert, machine-area and ЕПОРД pushes.
+Owner decisions 2026-12-28: exactly four more, a new message in «Борса», a new
+interest in an offer there, a rent contract about to expire and a grain delivery
+period about to END (not one already over). They join the task, field-alert, machine-area and ЕПОРД pushes.
 Every other `Notification` row stays in the list only; sending another one is an
 owner decision. All go through `push-send`, which asks `resolveDelivery`.
 
@@ -6063,6 +6231,13 @@ owner decision. All go through `push-send`, which asks `resolveDelivery`.
   never the writer, never across a person block with the writer or the other
   farm's principal, never a MECHANISATOR or a farm with EXCHANGE off. The sender
   waits at most 2 s for it (`within`): with Redis down `queue.add` never settles.
+- **An interest («Заяви интерес»)** goes through the same function
+  (`kind: 'interest'`) and the same rules, one banner per listing. Told: the
+  farm's OWNER/ADMINs and whoever listed the offer (not a MECHANISATOR), who
+  also gets the «Известия» row; the email stays with OWNER/ADMIN. One alert per
+  press: the press writes no message, and a repeat is refused by the unique
+  (listing, buyer's farm) before anybody is told. Its text does not say «отговорете»: the
+  iPhone app shows an interest but cannot answer it.
 - **The two sweeps** (`sweep-push.ts`): ONE push per person per farm per run,
   because leases of one farm end on the same day. Only the rows THIS run wrote
   count (`rowsWrittenBy`), so overlapping runs do not both push.
@@ -6184,6 +6359,17 @@ kept. An ЕГН typed as a УРН is refused by `assertNoEgnAsUrn` before anythi
 hashed, and one in a reviewer's reason by the review usecases. `FarmProfile.urn`
 stays a plain typed field until a claim is verified, so a filled `urn` proves
 nothing.
+
+**The registered company name is a HELP and verifies nothing (OD21, #3862).**
+`RegisteredCompany` is filled by hand with `dist/company-register.mjs`
+(`docs/runbooks/company-register.md`), and is empty until then. **It never holds a
+natural person's name**: only legal forms in `NAMEABLE_LEGAL_FORMS`
+(`src/lib/company-register/format.ts`) enter, never ЕТ or a partnership, and an
+unknown form stays out. A number that was left out answers exactly as one nobody
+has; do not add a reason. The name is kept per claim in `FarmClaimRegisterEntry`
+because a claim holds only a hash, and the reviewer still types the number. The
+register's own files, and the ready-made list used instead of them, name people
+and never go to the server.
 
 **A PLATFORM-KEY ROUTE CANNOT BACK A PAGE, and the answer is a second door —
 never a key in the browser.** `route-permissions.ts` says it for the flag
@@ -6503,7 +6689,7 @@ mechanism.
   `select`**: `token` is a bearer credential, a bare `include` returns it, and
   the org list served it into a page's RSC payload for as long as #1450's fix
   covered only the farm one.
-- **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table. `logEvent(db, …)` writes on the transaction it is given; a caller with NONE uses `logEventStandalone(ctx, …)`, never the global client (`log-event-takes-a-transaction`). Do not tell the two apart by `'$transaction' in db`: Prisma 7.10 leaves it on a transaction client. The three chain writers pass a payload through `toStoredJson` BEFORE redacting and hashing, so the hash covers the JSON the row stores; hashing a raw Date or Decimal writes a row that fails verification for ever. A row is plaintext and outlives an erasure, so it names a changed encrypted field and never holds its value: both writers redact by KEY from the encryption manifests (`redactProtectedValues`), and a value put into a `details` sentence is the call site's to avoid — `docs/epic-b-encryption.md`. Rows older than 2026-12-22 are cleaned once, in the columns outside the hash only, by `dist/redact-audit-log.mjs` (`docs/runbooks/audit-log-cleanup.md`); the append-only trigger has no exception and must not get one.
+- **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table. `logEvent(db, …)` writes on the transaction it is given; a caller with NONE uses `logEventStandalone(ctx, …)`, never the global client (`log-event-takes-a-transaction`). Do not tell the two apart by `'$transaction' in db`: Prisma 7.10 leaves it on a transaction client. The three chain writers pass a payload through `toStoredJson` BEFORE redacting and hashing, so the hash covers the JSON the row stores; hashing a raw Date or Decimal writes a row that fails verification for ever. A row is plaintext and outlives an erasure, so it names a changed encrypted field and never holds its value: both writers redact by KEY from the encryption manifests (`redactProtectedValues`), and a value put into a `details` sentence is the call site's to avoid — `docs/epic-b-encryption.md`. A counterparty, a supplier, a file name and an evidence title are kept out the same way (`FREE_TEXT_NAMES`): write `contractRef` / `fileRef` / `evidenceRef` from `@/lib/audit/subject-refs` in `details`, and `resolveAuditSubjects` shows the record's current name when the log is read (#3812). Rows older than 2026-12-22 are cleaned once, in the columns outside the hash only, by `dist/redact-audit-log.mjs` (`docs/runbooks/audit-log-cleanup.md`); the append-only trigger has no exception and must not get one.
 - **Audit verbs: domain verbs are the deliberate majority, not a wart.**
   `AuditEventPayload.action` is a bare `string` with no enum, no registry
   and no guard, so the convention is the only thing holding it. Measured

@@ -1,19 +1,20 @@
 /**
- * #3758, part 1 — the two doors onto a notice's saved copy, driven as
+ * #3758 — the two doors onto a notice's saved copy, driven as
  * handlers. The usecase's own properties (decryption, the chain entry, the
  * text withheld when it cannot be written) are executed against a real
- * database in `tests/integration/moderation-evidence-open.test.ts`; this suite
- * holds what only the ROUTES decide: who may knock, who the opening is
+ * database in `tests/integration/moderation-evidence-open.test.ts` and
+ * `report-media-evidence.test.ts`; this suite holds what only the ROUTES decide: who may knock, who the opening is
  * attributed to, that the Edge admits the keyed door, and `no-store`.
  */
-import type { NextRequest } from 'next/server';
+import { Readable } from 'node:stream';
 
-export {};
+import type { NextRequest } from 'next/server';
 
 const HEADER = 'x-platform-admin-key';
 const REAL_KEY = 'q'.repeat(48); // pragma: allowlist secret -- test fixture, never a real credential
 
 const openSpy = jest.fn();
+const mediaSpy = jest.fn();
 const enforceSpy = jest.fn();
 
 function makeReq(path: string, key?: string): NextRequest {
@@ -38,22 +39,39 @@ const EVIDENCE = {
 
 beforeEach(() => {
     openSpy.mockReset().mockResolvedValue(EVIDENCE);
+    mediaSpy.mockReset().mockImplementation(async () => ({
+        mime: 'audio/mp4', sha256: null, sizeBytes: 9, open: () => Readable.from([Buffer.from('recording')]),
+    }));
     enforceSpy.mockReset().mockResolvedValue({ response: null });
 });
 
+/** The whole file, not cached, not sniffed, and no invitation to ask for pieces. */
+async function expectWholeFile(res: Response) {
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('recording');
+    expect(Object.fromEntries(res.headers)).toMatchObject({
+        'content-type': 'audio/mp4', 'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff', 'content-length': '9',
+    });
+    expect(res.headers.has('accept-ranges')).toBe(false);
+}
+
 describe('keyed door — /api/admin/moderation/notices/{noticeId}/snapshot', () => {
-    function loadRoute(key: string | undefined): { GET: Handler } {
+    function loadRoute(key: string | undefined, media = false): { GET: Handler } {
         jest.resetModules();
         jest.doMock('@/env', () => ({
             env: { PLATFORM_ADMIN_API_KEY: key, PLATFORM_ADMIN_API_KEY_PREVIOUS: undefined },
         }));
         jest.doMock('@/app-layer/usecases/moderation-evidence', () => ({
             openNoticeEvidence: (...a: unknown[]) => openSpy(...a),
+            openNoticeEvidenceMedia: (...a: unknown[]) => mediaSpy(...a),
         }));
         jest.doMock('@/lib/security/rate-limit-middleware', () => ({
             enforceRateLimit: (...a: unknown[]) => enforceSpy(...a),
         }));
-        return require('@/app/api/admin/moderation/notices/[noticeId]/snapshot/route');
+        return media
+            ? require('@/app/api/admin/moderation/notices/[noticeId]/snapshot/media/route')
+            : require('@/app/api/admin/moderation/notices/[noticeId]/snapshot/route');
     }
     const path = '/api/admin/moderation/notices/cr-1/snapshot';
     const args = { params: Promise.resolve({ noticeId: 'cr-1' }) };
@@ -94,6 +112,26 @@ describe('keyed door — /api/admin/moderation/notices/{noticeId}/snapshot', () 
         expect(openSpy).not.toHaveBeenCalled();
     });
 
+    it('serves the photo or recording on the same terms', async () => {
+        const { GET } = loadRoute(REAL_KEY, true);
+        expect((await GET(makeReq(`${path}/media`), args)).status).toBe(401);
+        expect((await GET(makeReq(`${path}/media`, 'z'.repeat(48)), args)).status).toBe(401);
+        expect(mediaSpy).not.toHaveBeenCalled();
+        expect(enforceSpy).not.toHaveBeenCalled();
+
+        const req = makeReq(`${path}/media`, REAL_KEY);
+        req.headers.set('range', 'bytes=0-1');
+        await expectWholeFile(await GET(req, args));
+        expect(mediaSpy).toHaveBeenCalledWith({
+            noticeId: 'cr-1', actor: { kind: 'platform-key', generation: 'current' },
+        });
+        expect(enforceSpy.mock.calls[0]![1]).toMatchObject({ scope: 'platform-moderation-evidence' });
+
+        enforceSpy.mockResolvedValue({ response: new Response('slow down', { status: 429 }) });
+        expect((await GET(makeReq(`${path}/media`, REAL_KEY), args)).status).toBe(429);
+        expect(mediaSpy).toHaveBeenCalledTimes(1);
+    });
+
     it('is admitted by the Edge — the handler is the only gate', async () => {
         jest.resetModules();
         const { isPublicPath } = jest.requireActual('@/lib/auth/guard');
@@ -107,7 +145,7 @@ describe('session door — /api/t/{slug}/admin/moderation/notices/{noticeId}/sna
     const permissionKeys: string[] = [];
     const assertPlatformSupport = jest.fn();
 
-    function loadRoute(extraCtx: Record<string, unknown> = {}): { GET: Handler } {
+    function loadRoute(extraCtx: Record<string, unknown> = {}, media = false): { GET: Handler } {
         jest.resetModules();
         jest.doMock('@/lib/security/permission-middleware', () => ({
             requirePermission:
@@ -127,8 +165,11 @@ describe('session door — /api/t/{slug}/admin/moderation/notices/{noticeId}/sna
         }));
         jest.doMock('@/app-layer/usecases/moderation-evidence', () => ({
             openNoticeEvidence: (...a: unknown[]) => openSpy(...a),
+            openNoticeEvidenceMedia: (...a: unknown[]) => mediaSpy(...a),
         }));
-        return require('@/app/api/t/[tenantSlug]/admin/moderation/notices/[noticeId]/snapshot/route');
+        return media
+            ? require('@/app/api/t/[tenantSlug]/admin/moderation/notices/[noticeId]/snapshot/media/route')
+            : require('@/app/api/t/[tenantSlug]/admin/moderation/notices/[noticeId]/snapshot/route');
     }
     const path = '/api/t/platform/admin/moderation/notices/cr-1/snapshot';
     const args = { params: Promise.resolve({ tenantSlug: 'platform', noticeId: 'cr-1' }) };
@@ -176,5 +217,21 @@ describe('session door — /api/t/{slug}/admin/moderation/notices/{noticeId}/sna
         expect(((await res.json()) as { error: { code: string } }).error.code)
             .toBe('API_KEY_FAMILY_NOT_ENABLED');
         expect(openSpy).not.toHaveBeenCalled();
+    });
+
+    it('serves the photo or recording to a person on the platform tenant only', async () => {
+        await expectWholeFile(await loadRoute({}, true).GET(makeReq(`${path}/media`), args));
+        expect(permissionKeys).toEqual(['admin.manage']);
+        expect(mediaSpy).toHaveBeenCalledWith({
+            noticeId: 'cr-1', actor: { kind: 'user', userId: 'u-moderator' },
+        });
+
+        mediaSpy.mockClear();
+        expect((await loadRoute({ apiKeyId: 'ak-1' }, true).GET(makeReq(`${path}/media`), args)).status).toBe(403);
+        const { GET } = loadRoute({}, true);
+        const { codedNotFound } = require('@/lib/errors/types');
+        assertPlatformSupport.mockImplementation(() => { throw codedNotFound('NOT_FOUND', 'Not found'); });
+        expect((await GET(makeReq(`${path}/media`), args)).status).toBe(404);
+        expect(mediaSpy).not.toHaveBeenCalled();
     });
 });

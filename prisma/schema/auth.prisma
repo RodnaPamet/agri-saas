@@ -432,6 +432,8 @@ model OrgDashboardWidget {
   @@index([organizationId])
 }
 
+/// `status`, `currentStep`, `completedSteps`, `stepData`, `startedAt` and
+/// `completedAt` belonged to the removed setup page: nothing reads them.
 model TenantOnboarding {
   id             String           @id @default(cuid())
   tenantId       String           @unique
@@ -833,6 +835,11 @@ model User {
   /// the phone and the switch in «Профил» write it off.
   epordReminderEnabled Boolean @default(true)
 
+  /// «Видяно» in direct messages (OD19, #3859). ON by default and SYMMETRIC:
+  /// a person who turns it off neither shows nor sees receipts. Enforced by
+  /// the server in `direct-messages.ts`; a client only shows what it is given.
+  readReceiptsEnabled Boolean @default(true)
+
   /// ADR 0003 — which bottom-bar layout this person is trialling, for the
   /// `nav.hub-trial` cohort only. NULL means "never chose" and renders
   /// Layout A (USAGE).
@@ -948,6 +955,36 @@ model User {
   /// table. Same divergence as `suspendedAt` above.
   @@index([deletionRequestedAt])
   @@index([pseudonymisedAt])
+}
+
+/// Which of the two AI switches an `AiConsentEvent` is about.
+enum AiConsentSwitch {
+  /// «Функции с ИИ»: `User.aiConsentAt`.
+  AI
+  /// «Асистентът да вижда данните на стопанството»: `User.aiExtraDataConsentAt`.
+  EXTRA_DATA
+}
+
+/// One change of one AI switch by the person it belongs to (#3794). `User`
+/// holds the current state only, and turning a switch off clears it, so this
+/// is what answers "what had this person agreed to on that date, and under
+/// which text". Written by `@/lib/legal/ai-consent` in the transaction that
+/// changes `User`; never updated. Kept through an erasure and exported.
+///
+/// Tenantless, bypass-only RLS. No FK, like the other records that must
+/// outlive what they describe.
+model AiConsentEvent {
+  id        String          @id @default(cuid())
+  userId    String
+  switch    AiConsentSwitch
+  on        Boolean
+  /// On: the `AI_CONSENT_VERSION` agreed to. Off: the one that was withdrawn.
+  version   String
+  /// `web`, `ios` or `android`; NULL when the request did not say.
+  client    String?
+  createdAt DateTime        @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model Account {

@@ -413,6 +413,7 @@ export function useOfflineSync(): OfflineSync {
                         if (input.completeWhen === undefined) return settle('sent');
                         const body = await res.json().catch(() => undefined);
                         if (responseSatisfiesExpectation(input.completeWhen, body)) {
+                            input.onDelivered?.(body);
                             return settle('sent');
                         }
                         // Partly done: queue it under the SAME id, so the

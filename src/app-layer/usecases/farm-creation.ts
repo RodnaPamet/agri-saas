@@ -26,6 +26,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { ownedFarmBySlugEnding } from '@/app-layer/usecases/my-farms';
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
 import { toSlug } from '@/lib/bg-transliterate';
+import { afterCommit } from '@/lib/db/after-commit';
+import { noteRegisteredCompanyOnClaim } from '@/app-layer/usecases/company-register';
 import { fileUrnClaim } from '@/app-layer/usecases/farm-identity-claim';
 import { assertUsableEik } from '@/lib/farm-identity/eik-input';
 import { usableUrn } from '@/lib/farm-identity/urn-input';
@@ -324,6 +326,7 @@ async function fileIdentityClaims(
                     claimedByUserId: creator.userId,
                 },
             });
+            afterCommit('farm-eik.registered-name', () => noteRegisteredCompanyOnClaim({ tenantId, eik }));
         });
         return 'pending_review';
     } catch (err) {

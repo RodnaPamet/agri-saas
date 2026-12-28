@@ -46,7 +46,7 @@ const CACHE_VERSION = 'agrent-v1';
  * `tests/guards/sw-revision-stamp.test.ts` recomputes it and prints the
  * expected value on failure, so updating it is a paste.
  */
-const SW_REVISION = '2c7f6977c6e0';
+const SW_REVISION = '3a4ac324be88';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_VERSION}-pages`;
 const DATA_CACHE = `${CACHE_VERSION}-fielddata`;
@@ -717,10 +717,17 @@ const SHARE_LANDING_PATH = '/share';
 const SHARE_STASH_KEY = '/__share-stash/photo';
 // The manifest's `params.files[0].name`.
 const SHARE_FILE_FIELD = 'photo';
+// The manifest's `params.title` / `text` / `url` (#3685). They travel in a
+// header of the ONE entry, beside the photo or with no photo at all, so the
+// stash stays one entry and a page that knows nothing of text still reads the
+// photo. The cut only bounds what a POST can leave here: it is far past what a
+// channel post holds, so the page says a cut text is too long.
+const SHARE_TEXT_FIELDS = ['title', 'text', 'url'];
+const SHARE_TEXT_MAX = 8000;
 // P11.9 — what the stash will hold. Mirrored by hand (this file cannot import
 // from src/): the manifest's `accept` list, which is `PHOTO_HINT_MEDIA`, and
-// `PHOTO_HINT_MAX_BYTES` from src/app-layer/usecases/photo-hint.ts — the only
-// destination, so a larger or other file could never be used anyway. Held
+// `PHOTO_HINT_MAX_BYTES` from src/app-layer/usecases/photo-hint.ts, the
+// strictest destination, so every choice can take what is stashed. Held
 // equal by tests/unit/pwa/share-target-sw.test.ts. The declared type is the
 // sender's claim; the server still sniffs the bytes.
 //
@@ -747,21 +754,29 @@ async function stashShare(request) {
         const file = form
             .getAll(SHARE_FILE_FIELD)
             .find((f) => f && typeof f === 'object' && typeof f.arrayBuffer === 'function' && f.size > 0);
+        const text = {};
+        for (const field of SHARE_TEXT_FIELDS) {
+            const value = form.get(field);
+            if (typeof value === 'string' && value.trim()) text[field] = value.slice(0, SHARE_TEXT_MAX);
+        }
         const cache = await caches.open(SHARE_CACHE);
         // One share at a time: whatever an earlier, unfinished share left
         // goes before this one lands.
         for (const key of await cache.keys()) await cache.delete(key);
-        if (!file) return Response.redirect(`${SHARE_LANDING_PATH}?state=empty`, 303);
-        if (file.size > SHARE_MAX_BYTES || !SHARE_ACCEPT.includes(file.type)) {
+        if (!file && Object.keys(text).length === 0) {
+            return Response.redirect(`${SHARE_LANDING_PATH}?state=empty`, 303);
+        }
+        if (file && (file.size > SHARE_MAX_BYTES || !SHARE_ACCEPT.includes(file.type))) {
             return Response.redirect(`${SHARE_LANDING_PATH}?state=unsupported`, 303);
         }
         await cache.put(
             SHARE_STASH_KEY,
-            new Response(file, {
+            new Response(file || '', {
                 headers: {
-                    'content-type': file.type || 'application/octet-stream',
+                    'content-type': file ? file.type : 'text/plain',
                     'x-agrent-shared-at': String(Date.now()),
-                    'x-agrent-file-name': encodeURIComponent(file.name || 'photo'),
+                    'x-agrent-file-name': encodeURIComponent((file && file.name) || 'photo'),
+                    'x-agrent-share-text': encodeURIComponent(JSON.stringify(text)),
                 },
             }),
         );
@@ -775,7 +790,7 @@ async function stashShare(request) {
 self.addEventListener('fetch', (event) => {
     const { request } = event;
     // The ONE non-GET the worker answers: the Web Share Target POST (P11.5).
-    // It is not a write to this app — it is Android handing us a photo — and
+    // It is not a write to this app — it is Android handing us a share — and
     // it is answered entirely on the device, so nothing reaches the server.
     if (isShareTargetPost(request)) {
         event.respondWith(stashShare(request));

@@ -4,6 +4,7 @@ import { WorkItemRepository } from '../repositories/WorkItemRepository';
 import type { TaskLinkEntityType } from '@prisma/client';
 import { assertCanRead, assertCanWrite, assertCanAdmin, assertNotWithheld } from '../policies/common';
 import { logEvent } from '../events/audit';
+import { evidenceRef } from '@/lib/audit/subject-refs';
 import { assertActiveMembers } from '../policies/member.policies';
 import { codedNotFound } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
@@ -443,7 +444,9 @@ export async function linkAssetEvidence(
             action: 'ASSET_EVIDENCE_LINKED',
             entityType: 'Asset',
             entityId: assetId,
-            details: `Evidence linked: ${url}`,
+            // Not the address: it can hold a file's name, and a shared link opens
+            // for whoever reads it (#3812).
+            details: `Evidence linked: ${evidenceRef(evidence.id)}`,
             detailsJson: { category: 'relationship', operation: 'linked', sourceEntity: 'Asset', sourceId: assetId, targetEntity: 'Evidence', targetId: evidence.id, relation: 'LINK' },
         });
         return evidence;
@@ -474,7 +477,7 @@ export async function unlinkAssetEvidence(
             action: 'ASSET_EVIDENCE_UNLINKED',
             entityType: 'Asset',
             entityId: assetId,
-            details: `Evidence unlinked: ${evidenceId}`,
+            details: `Evidence unlinked: ${evidenceRef(evidenceId)}`,
             detailsJson: { category: 'relationship', operation: 'unlinked', sourceEntity: 'Asset', sourceId: assetId, targetEntity: 'Evidence', targetId: evidenceId },
         });
         return { success: true };

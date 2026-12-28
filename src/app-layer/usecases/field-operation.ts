@@ -12,7 +12,7 @@ import {
 import { afterCommit } from '@/lib/db/after-commit';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { withDeleted } from '@/lib/soft-delete';
-import { createTask } from './task';
+import { assertOperatorMayOpenTask, createTask } from './task';
 import { WorkItemRepository, TaskLinkRepository } from '../repositories/WorkItemRepository';
 import { ParcelRepository } from '../repositories/ParcelRepository';
 import { TERMINAL_WORK_ITEM_STATUSES } from '../domain/work-item-status';
@@ -809,6 +809,7 @@ export async function createFieldOperation(
  */
 export async function getFieldOperation(ctx: RequestContext, taskId: string) {
     assertCanRead(ctx);
+    await assertOperatorMayOpenTask(ctx, taskId);
     return runInTenantContext(ctx, async (db) => {
         const task = await db.task.findFirst({
             where: { id: taskId, tenantId: ctx.tenantId, type: 'FIELD_OPERATION' },

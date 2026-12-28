@@ -40,8 +40,8 @@ import { requirePermission } from '@/lib/security/permission-middleware';
  * is not recordable without one (#1667).
  *
  * Lifting requires none, and that is the signature rather than an omission:
- * restoring the ability to sign in is not a decision the Art 17 machinery
- * composes a statement from. `liftSuspension` takes no `reason` field at all.
+ * the person is told only that they can use their account again.
+ * `liftSuspension` takes no `reason` field at all.
  *
  * ## What lifting does NOT do
  *

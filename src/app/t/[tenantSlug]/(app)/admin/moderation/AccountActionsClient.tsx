@@ -30,9 +30,9 @@
  *
  * A suspension requires a reason — it is the rationale the Art 17 statement is
  * composed from, and a decision that withholds a farm from a person is not
- * recordable without one. Lifting requires none: restoring the ability to sign
- * in is not a decision that machinery composes a statement from. So the reason
- * field belongs to the suspend action alone rather than to the section.
+ * recordable without one. Lifting requires none: the person is told only that
+ * they can use their account again. So the reason field belongs to the suspend
+ * action alone rather than to the section.
  *
  * ## What lifting does NOT do, stated where the operator can read it
  *

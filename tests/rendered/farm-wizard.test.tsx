@@ -12,6 +12,7 @@
  *     a colliding claim is invisible at creation;
  *   * the slug comes from the RESPONSE, since it carries a uniqueness suffix.
  */
+import { FARM_NAME_MAX } from '@/lib/schemas/farm-limits';
 import { cleanup, render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 const mockPush = jest.fn();
@@ -137,6 +138,76 @@ describe('the ЕИК check travels in a BODY, never a query string', () => {
         // The interpolated name, so the «Валиден ЕИК — ЗК ПОБЕДА» copy is
         // actually carrying the registry's answer.
         expect(screen.getByText(/ЗК ПОБЕДА/)).toBeInTheDocument();
+    });
+
+    /** Types a number, waits for its answer, and reads the name on the next step. */
+    async function nameAfter(eik: string, registryName: string | null) {
+        routes['/api/public/eik-check'] = { ok: true, body: { valid: true, looksLikeEgn: false, registryName } };
+        fireEvent.change(screen.getByLabelText('eikLabel'), { target: { value: eik } });
+        await waitFor(() => expect(screen.getByRole('button', { name: 'eikYesMine' })).not.toBeDisabled());
+        fireEvent.click(screen.getByRole('button', { name: 'eikYesMine' }));
+        return document.getElementById('w-farm-name') as HTMLInputElement;
+    }
+    const back = () => fireEvent.click(screen.getByText('back'));
+
+    it('a corrected number takes its own name, or none, never the first one’s', async () => {
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        chooseCompany();
+        expect((await nameAfter('831641791', 'ГРЕШНА ЕООД')).value).toBe('ГРЕШНА ЕООД');
+        back();
+        expect((await nameAfter('999000015', 'ВЯРНА ЕООД')).value).toBe('ВЯРНА ЕООД');
+        back();
+        expect((await nameAfter('999000022', null)).value).toBe('');
+    });
+
+    it('the name goes with the number: cleared, or a farm without an ЕИК', async () => {
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        chooseCompany();
+        await nameAfter('831641791', 'ЧУЖДА ЕООД');
+        back();
+        fireEvent.change(screen.getByLabelText('eikLabel'), { target: { value: '' } });
+        fireEvent.click(screen.getByRole('button', { name: 'eikSkip' }));
+        const field = () => document.getElementById('w-farm-name') as HTMLInputElement;
+        expect(field().value).toBe('');
+        back();
+        await nameAfter('831641791', 'ЧУЖДА ЕООД');
+        back();
+        back();
+        fireEvent.click(screen.getByRole('button', { name: /typeIndividual/ }));
+        expect(field().value).toBe('');
+    });
+
+    it('a registered name too long for a farm is shown and not filled in', async () => {
+        const long = `${'Д'.repeat(FARM_NAME_MAX)} ЕООД`;
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        chooseCompany();
+        await nameAfter('831641791', 'КРАТКА ЕООД');
+        back();
+        routes['/api/public/eik-check'] = { ok: true, body: { valid: true, looksLikeEgn: false, registryName: long } };
+        fireEvent.change(screen.getByLabelText('eikLabel'), { target: { value: '999000015' } });
+        expect(await screen.findByText(new RegExp(long))).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'eikYesMine' }));
+        const field = document.getElementById('w-farm-name') as HTMLInputElement;
+        expect(field.value).toBe('');
+        expect(field.maxLength).toBe(FARM_NAME_MAX);
+    });
+
+    it('keeps what the person wrote even when it is the register’s own words', async () => {
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        chooseCompany();
+        const field = await nameAfter('831641791', 'МОЯТА ЕООД');
+        fireEvent.change(field, { target: { value: 'МОЯТА' } });
+        fireEvent.change(field, { target: { value: 'МОЯТА ЕООД' } });
+        back();
+        expect((await nameAfter('999000015', 'ДРУГА ЕООД')).value).toBe('МОЯТА ЕООД');
+    });
+
+    it('never touches a name the person wrote', async () => {
+        render(<FarmWizard startAtFarmType termsVersion={TERMS_VERSION} />);
+        chooseCompany();
+        fireEvent.change(await nameAfter('831641791', 'ОТ РЕГИСТЪРА ЕООД'), { target: { value: 'Моята ферма' } });
+        back();
+        expect((await nameAfter('999000015', 'ДРУГА ЕООД')).value).toBe('Моята ферма');
     });
 });
 

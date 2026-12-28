@@ -104,12 +104,14 @@ export interface BoundAnswer {
 
 export function boundByRules(
     text: string,
-    { question, read, answers, today }: {
+    { question, read, answers, today, cannotCheck = false }: {
         question: string;
         /** All that this turn read: the tools' results, as the model saw them. */
         read: readonly string[];
         answers: readonly HarvestAnswer[];
         today: string;
+        /** Whoever asks has no tool for it (a machine operator): no field they name would help. */
+        cannotCheck?: boolean;
     },
 ): BoundAnswer {
     const known = answers.filter(({ answer }) => answer !== 'WHICH_FIELD');
@@ -117,6 +119,14 @@ export function boundByRules(
     if (known.length === 0) {
         // Asked, and answered from nothing.
         if (!asksToHarvest(question) || !permits(text)) return { text, changed: null };
+        if (cannotCheck) {
+            return {
+                changed: 'NOT_CHECKED',
+                text: english
+                    ? 'I cannot check that here. Ask the owner or the administrator of the farm.'
+                    : 'Не мога да проверя това тук. Попитайте собственика или администратора на стопанството.',
+            };
+        }
         return {
             changed: 'NOT_CHECKED',
             text: english

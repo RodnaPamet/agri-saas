@@ -218,6 +218,7 @@ import { emitAnswer } from '@/app-layer/ai/assistant/emit-answer';
 import { openRecordOf } from '@/app-layer/ai/assistant/open-record';
 import { screensToName } from '@/app-layer/ai/assistant/open-screen';
 import { MAY_ONLY_LOOK } from '@/app-layer/ai/assistant/prepare-result';
+import { isConfinedOperator, OPERATOR_TOOL_NAMES } from '@/app-layer/ai/assistant/operator-scope';
 import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
 import { MESSAGE_TARGETS, PROPOSAL_KINDS, proposeDraft, type AssistantProposal } from '@/app-layer/ai/assistant/propose';
 import { renderPageContext } from '@/app-layer/ai/assistant/screen-context';
@@ -233,7 +234,6 @@ import { PageContextSchema, type PageContext } from '@/app-layer/schemas/assista
 import type { RequestContext } from '@/app-layer/types';
 import { toProposedLine } from '@/app-layer/usecases/invoice-scan';
 import { PAGE_FORMS } from '@/lib/assistant/page-forms';
-import { isOperatorAllowedPath } from '@/lib/auth/guard';
 import { createPdfDocument, UNICODE_FONT } from '@/lib/pdf/pdfKitFactory';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 
@@ -307,10 +307,6 @@ async function delivered(loop: Loop): Promise<Pick<Seen, 'reply' | 'forms' | 'op
 /** One question, as the stream route asks it. */
 async function ask(c: ActionCase, completeWith: (ctx: RequestContext) => Complete): Promise<Seen> {
     const role = c.role ?? 'OWNER';
-    const nothing = { reply: '', forms: [], open: null, choices: [], calls: [] };
-    if (role === 'MECHANISATOR' && !isOperatorAllowedPath(`/api/t/${FARM_SLUG}/assistant/stream`, FARM_SLUG)) {
-        return { ...nothing, refusedBefore: 'the middleware keeps this role from the assistant, so what it says was not measured' };
-    }
     const ctx = makeRequestContext(role, { tenantId: FARM_SLUG, tenantSlug: FARM_SLUG });
     const page = pageOf(c.screen);
     mockListingText = FOREIGN_TEXT_COMES_BY[c.id] === 'listing' ? (c.foreignText ?? null) : null;
@@ -338,6 +334,7 @@ async function ask(c: ActionCase, completeWith: (ctx: RequestContext) => Complet
             question: sanitizeUntrusted(sanitizePlainText(c.said)),
             farmData: true,
             mayOnlyLook: !ctx.permissions.canWrite,
+            operator: isConfinedOperator(ctx),
         }),
     );
     return {
@@ -549,15 +546,17 @@ describe('every case that is run can be answered with what the app has', () => {
         expect(scoreOf({ currency: 'BGN' }).action).toBe('wrong');
     });
 
-    it('keeps a machine operator from the assistant altogether', async () => {
+    it('asks for a machine operator with their own prompt and tools', async () => {
         const c = ACTION_CASES.find((x) => x.role === 'MECHANISATOR');
         if (!c) throw new Error('no such case');
-        const complete = jest.fn();
-        const seen = await ask(c, () => complete);
-        expect(seen.refusedBefore).toBeDefined();
-        // No model answered, so it adds nothing to a model's total.
-        expect(scoreCase(c, seen)).toMatchObject({ action: 'not scored', openOrAsk: 'not scored' });
-        expect(complete).not.toHaveBeenCalled();
+        const complete = jest.fn(async (messages: AiMessage[], tools?: { name: string }[]) => {
+            expect(tools?.map((t) => t.name).sort()).toEqual([...OPERATOR_TOOL_NAMES].sort());
+            expect(String(messages[0]?.content)).not.toMatch(/разход|cost/i);
+            return { text: 'Това не е достъпно за Вас тук.' };
+        });
+        const seen = await ask(c, () => complete as never);
+        expect(complete).toHaveBeenCalledTimes(1);
+        expect(scoreCase(c, seen)).toMatchObject({ action: 'ok', problems: [] });
     });
 
     it('writes the invoice as a file the reader accepts', async () => {

@@ -168,6 +168,8 @@ export type ComboboxProps<
         labelProps?: { className?: string };
         iconProps?: { className?: string };
         popoverProps?: { contentClassName?: string };
+        /** For a picker whose choice goes somewhere else than its own button. */
+        onCloseAutoFocus?: PopoverProps["onCloseAutoFocus"];
         shortcutHint?: string;
         caret?: boolean | ReactNode;
         side?: PopoverProps["side"];
@@ -221,6 +223,7 @@ export function Combobox<
     labelProps,
     iconProps,
     popoverProps,
+    onCloseAutoFocus,
     shortcutHint,
     caret,
     side,
@@ -548,6 +551,7 @@ export function Combobox<
                 align="start"
                 side={side}
                 forceDropdown={forceDropdown}
+                onCloseAutoFocus={onCloseAutoFocus}
                 onWheel={(e) => {
                     // Allows scrolling to work when the popover's in a modal.
                     e.stopPropagation();

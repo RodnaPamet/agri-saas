@@ -52,21 +52,15 @@ interface CreatedKeyResponse extends ApiKeyRecord {
 
 // ─── Scope Categories for UI Grouping ───
 
-const SCOPE_GROUPS: Record<string, { label: string; scopes: string[] }> = {
-    evidence:   { label: 'Evidence',   scopes: ['evidence:read', 'evidence:write'] },
-    tasks:      { label: 'Tasks',      scopes: ['tasks:read', 'tasks:write'] },
-    reports:    { label: 'Reports',    scopes: ['reports:read', 'reports:write'] },
-    admin:      { label: 'Admin',      scopes: ['admin:read', 'admin:write'] },
-};
+const SCOPE_GROUPS = {
+    evidence: ['evidence:read', 'evidence:write'],
+    tasks: ['tasks:read', 'tasks:write'],
+    reports: ['reports:read', 'reports:write'],
+    admin: ['admin:read', 'admin:write'],
+} as const;
 
-const EXPIRY_OPTIONS = [
-    { label: 'No expiry', value: '' },
-    { label: '30 days', value: '30' },
-    { label: '90 days', value: '90' },
-    { label: '180 days', value: '180' },
-    { label: '1 year', value: '365' },
-];
-const EXPIRY_CB_OPTIONS: ComboboxOption[] = EXPIRY_OPTIONS.filter(o => o.value).map(o => ({ value: o.value, label: o.label }));
+/** Days until a new key expires; the label is `admin.apiKeys.expiry.<days>`. */
+const EXPIRY_DAYS = ['30', '90', '180', '365'] as const;
 
 function isExpired(expiresAt: string | null): boolean {
     if (!expiresAt) return false;
@@ -132,12 +126,12 @@ function ScopePicker({
 
             {!isFullAccess && (
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-tight">
-                    {Object.entries(SCOPE_GROUPS).map(([groupKey, group]) => (
-                        <div key={group.label} className="bg-bg-default/40 rounded-lg p-2 space-y-1">
+                    {Object.entries(SCOPE_GROUPS).map(([groupKey, scopes]) => (
+                        <div key={groupKey} className="bg-bg-default/40 rounded-lg p-2 space-y-1">
                             <div className="text-[10px] text-content-subtle uppercase tracking-wider font-medium">
                                 {t(`scopes.${groupKey}`)}
                             </div>
-                            {group.scopes.map((scope) => {
+                            {scopes.map((scope) => {
                                 const action = scope.split(':')[1];
                                 const isSelected = selected.includes(scope);
                                 return (
@@ -154,7 +148,7 @@ function ScopePicker({
                                         `}
                                         id={`scope-${scope.replace(':', '-')}`}
                                     >
-                                        <span className="capitalize">{action}</span>
+                                        <span className="capitalize">{t(`scopeAction.${action}`)}</span>
                                         {isSelected && <Check className="w-3.5 h-3.5 inline ml-1" />}
                                     </button>
                                 );
@@ -174,6 +168,18 @@ function ScopePicker({
 export default function ApiKeysPage() {
     const { formatDateTime } = useDateFormat();
     const t = useTranslations('admin.apiKeys');
+    const expiryOptions: ComboboxOption[] = EXPIRY_DAYS.map((days) => ({ value: days, label: t(`expiry.${days}`) }));
+    /** `tasks:read` as «Задачи: четене». A scope we do not know is shown as it is stored. */
+    const scopeLabel = useCallback(
+        (scope: string) => {
+            if (scope === '*') return t('fullAccess');
+            const [group, action] = scope.split(':');
+            return t.has(`scopes.${group}`) && t.has(`scopeAction.${action}`)
+                ? `${t(`scopes.${group}`)}: ${t(`scopeAction.${action}`)}`
+                : scope;
+        },
+        [t],
+    );
     const apiUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
 
@@ -334,7 +340,7 @@ export default function ApiKeysPage() {
                         return (
                             <div className="flex flex-wrap gap-1">
                                 {scopes.slice(0, 3).map((s) => (
-                                    <StatusBadge variant="info" size="sm" key={s}>{s}</StatusBadge>
+                                    <StatusBadge variant="info" size="sm" key={s}>{scopeLabel(s)}</StatusBadge>
                                 ))}
                                 {scopes.length > 3 && (
                                     <StatusBadge variant="neutral" size="sm">+{scopes.length - 3}</StatusBadge>
@@ -400,7 +406,7 @@ export default function ApiKeysPage() {
         // include it so an eslint-exhaustive-deps warning doesn't slip in
         // if someone refactors it into a useCallback later.
 
-        [formatDateTime, t],
+        [formatDateTime, scopeLabel, t],
     );
 
     const inactiveKeyColumns = useMemo(
@@ -560,9 +566,9 @@ export default function ApiKeysPage() {
                         <Combobox
                             hideSearch
                             id="key-expiry-select"
-                            selected={EXPIRY_CB_OPTIONS.find(o => o.value === createExpiry) ?? null}
+                            selected={expiryOptions.find(o => o.value === createExpiry) ?? null}
                             setSelected={(opt) => setCreateExpiry(opt?.value ?? '')}
-                            options={EXPIRY_CB_OPTIONS}
+                            options={expiryOptions}
                             placeholder={t('noExpiry')}
                             matchTriggerWidth
                             buttonProps={{ className: 'w-full sm:w-48' }}

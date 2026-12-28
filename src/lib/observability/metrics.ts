@@ -37,6 +37,7 @@
  *   audit_stream.buffer.overflow_dropped — Counter
  *   audit_stream.buffer.depth      — Observable Gauge
  *   audit.write.failures           — Counter   (model, action)
+ *   deletion_ledger.write.failures — Counter   (step)
  *   encryption.ciphertext_egress   — Counter   (route)
  *     One delivery-outcome record per batch (after the retry loop).
  *     success + failures give the delivery success ratio; attempts
@@ -399,6 +400,14 @@ export function recordJobMetrics(attrs: {
 
     getJobCount().add(1, labels);
     getJobDuration().record(attrs.durationMs, labels);
+}
+
+let _deletionLedgerFailures: ReturnType<ReturnType<typeof getMeter>['createCounter']> | null = null;
+
+/** A deletion that did not reach the ledger bucket this time (#3762). It is retried. */
+export function recordDeletionLedgerFailure(step: 'sign' | 'token' | 'upload' | 'unknown'): void {
+    _deletionLedgerFailures ??= getMeter().createCounter('deletion_ledger.write.failures');
+    _deletionLedgerFailures.add(1, { step });
 }
 
 // ════════════════════════════════════════════════════════════════════════

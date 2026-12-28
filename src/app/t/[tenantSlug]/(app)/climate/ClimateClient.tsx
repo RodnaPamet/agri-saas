@@ -28,6 +28,7 @@ import { Combobox } from '@/components/ui/combobox';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import {
     TimeSeriesChart,
@@ -63,10 +64,6 @@ const TEMP_MAX_LINE = 'text-content-error';
 const TEMP_MIN_LINE = 'text-brand-default';
 
 type TempValues = { max: number; min: number };
-
-function fmtNum(v: number | null, digits = 0): string {
-    return v == null ? '—' : v.toFixed(digits);
-}
 
 function hh(hour: number): string {
     return `${String(hour).padStart(2, '0')}:00`;
@@ -213,6 +210,7 @@ export function ClimateClient({
     canConfigure,
 }: ClimateClientProps) {
     const t = useTranslations('ag.climate');
+    const { formatDecimal, formatFixed } = useNumberFormat();
     const router = useRouter();
     const pathname = usePathname();
 
@@ -300,12 +298,12 @@ export function ClimateClient({
                                     )}
                                 </div>
                                 <div className="mt-default grid grid-cols-2 gap-default sm:grid-cols-3 lg:grid-cols-6">
-                                    <StatTile label={t('tempMean')} value={fmtNum(current?.tempMeanC ?? null)} unit="°C" />
-                                    <StatTile label={t('tempMax')} value={fmtNum(current?.tempMaxC ?? null)} unit="°C" />
-                                    <StatTile label={t('tempMin')} value={fmtNum(current?.tempMinC ?? null)} unit="°C" />
-                                    <StatTile label={t('precip')} value={fmtNum(current?.precipMm ?? null, 1)} unit={t('mm')} />
-                                    <StatTile label={t('wind')} value={fmtNum(current?.windMaxKmh ?? null)} unit={t('kmh')} />
-                                    <StatTile label={t('humidity')} value={fmtNum(current?.humidityMean ?? null)} unit="%" />
+                                    <StatTile label={t('tempMean')} value={formatFixed(current?.tempMeanC, 0)} unit="°C" />
+                                    <StatTile label={t('tempMax')} value={formatFixed(current?.tempMaxC, 0)} unit="°C" />
+                                    <StatTile label={t('tempMin')} value={formatFixed(current?.tempMinC, 0)} unit="°C" />
+                                    <StatTile label={t('precip')} value={formatFixed(current?.precipMm, 1)} unit={t('mm')} />
+                                    <StatTile label={t('wind')} value={formatFixed(current?.windMaxKmh, 0)} unit={t('kmh')} />
+                                    <StatTile label={t('humidity')} value={formatFixed(current?.humidityMean, 0)} unit="%" />
                                 </div>
 
                                 {/* Spray window strip */}
@@ -343,7 +341,7 @@ export function ClimateClient({
                                 {chartData.length > 0 ? (
                                     <div className="h-48" role="img" aria-label={t('tempTrendAria', { days: chartData.length })}>
                                         <TimeSeriesChart<TempValues> type="area" data={chartData} series={series}>
-                                            <YAxis showGridLines />
+                                            <YAxis showGridLines tickFormat={(v) => formatDecimal(v, 1)} />
                                             <Areas />
                                             <XAxis />
                                         </TimeSeriesChart>

@@ -391,11 +391,15 @@ export interface LiftSuspensionResult {
  * A SELF-requested erasure is LEFT ALONE. Lifting a suspension says the
  * suspension was wrong, not that the person changed their mind about leaving —
  * cancelling it for them would overrule a decision that was theirs.
+ *
+ * The person is emailed that they have their account back, through the outbox
+ * the suspension's own statement uses.
  */
 export async function liftSuspension(input: {
     readonly userId: string;
     readonly actor: ModerationActor;
 }): Promise<LiftSuspensionResult> {
+    const actionId = `ma-${randomUUID()}`;
     const result = await prisma.$transaction(async (tx) => {
         // The erasure's row lock, first — a lift that stops a moderation
         // erasure must not race the sweep (see `eraseAccount`).
@@ -458,6 +462,16 @@ export async function liftSuspension(input: {
         // column, and the only other restore is behind a cancel that has
         // nothing left to cancel once this lift stops the erasure (#3863).
         if (erasureStopped) await restoreListingsAfterCancel(tx, input.userId);
+        await tx.moderationAction.create({
+            data: {
+                id: actionId,
+                moderatorRef: moderatorRefFor(input.actor),
+                actionKind: 'ACCOUNT_SUSPENSION_LIFTED',
+                subjectKind: 'ACCOUNT',
+                subjectId: input.userId,
+                rationale: '',
+            },
+        });
         return { applied: true, wasSuspended: true, erasureStopped };
     });
 
@@ -500,6 +514,15 @@ export async function liftSuspension(input: {
                 error: err instanceof Error ? err.message : String(err),
             });
         }
+
+        // Never throws: a mail that cannot be queued does not undo the lift.
+        await queueStatementForAction({
+            actionId,
+            recipientUserId: input.userId,
+            actionKind: 'ACCOUNT_SUSPENSION_LIFTED',
+            rationale: '',
+            actor: input.actor,
+        });
     }
 
     logger.info('account-suspension.lifted', {
