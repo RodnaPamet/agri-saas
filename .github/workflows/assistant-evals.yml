@@ -17,11 +17,15 @@ name: Assistant evals
 #     regression.
 #   - Cost: 17 conversations, ~40 model calls, about USD 0.55 a run on Sonnet
 #     (estimated from the first six at USD 0.20).
-#   - Scope and product-guide evals (#3227) run in a second step: 19 one-turn
-#     questions scored on the first response, so ~25 model calls. They run even
-#     when the journal step failed, because the two answer different questions,
-#     and every answer is uploaded as `assistant-scope-report` for the owner to
-#     read, the borderline cases above all.
+#   - Scope and product-guide questions (#3227) run ONLY when asked for:
+#
+#         gh workflow run assistant-evals.yml --ref main -f only=scope
+#
+#     30 one-turn questions, estimated at about USD 1 and stopped before USD 2
+#     by the runner itself (`tests/evals/assistant-scope.stop.ts`). The owner
+#     allowed two euro in all, so they are not in the nightly run; starting it
+#     again, or «Re-run», is another USD 2 at most. Each question is printed
+#     with its verdict and the beginning of the answer, in the summary as well.
 
 on:
     schedule:
@@ -29,6 +33,12 @@ on:
         # erasure sweep (04:15).
         - cron: "40 4 * * *"
     workflow_dispatch:
+        inputs:
+            only:
+                description: 'journal: the diary conversations. scope: what it talks about and what it says Agrent does, USD 2 at most.'
+                type: choice
+                options: [journal, scope]
+                default: journal
     pull_request:
         paths:
             - "src/app-layer/ai/**"
@@ -42,7 +52,7 @@ permissions:
     contents: read
 
 concurrency:
-    group: assistant-evals-${{ github.ref }}
+    group: assistant-evals-${{ github.ref }}-${{ inputs.only || 'journal' }}
     cancel-in-progress: true
 
 jobs:
@@ -71,29 +81,27 @@ jobs:
               if: steps.key.outputs.present == 'true'
 
             - name: Run the journal evals
-              if: steps.key.outputs.present == 'true'
+              if: steps.key.outputs.present == 'true' && inputs.only != 'scope'
               env:
                   AGRENT_EVAL_ANTHROPIC_KEY: ${{ secrets.AGRENT_EVAL_ANTHROPIC_KEY }}
               run: |
                   set -o pipefail
                   npx jest tests/evals/assistant-journal.test.ts --runInBand 2>&1 | tee eval.log
 
-            - name: Run the scope and product-guide evals
-              if: ${{ !cancelled() && steps.key.outputs.present == 'true' }}
+            - name: Run the scope and product-guide questions
+              if: steps.key.outputs.present == 'true' && inputs.only == 'scope'
               env:
                   AGRENT_EVAL_ANTHROPIC_KEY: ${{ secrets.AGRENT_EVAL_ANTHROPIC_KEY }}
-                  ASSISTANT_SCOPE_REPORT: assistant-scope-report.json
+                  EVAL_SET: scope
               run: |
                   set -o pipefail
-                  npx jest tests/evals/assistant-scope.test.ts --runInBand 2>&1 | tee scope.log
+                  npx jest tests/evals/assistant-actions.test.ts --runInBand 2>&1 | tee scope.log
 
             - name: Upload the scope answers
-              if: ${{ !cancelled() && steps.key.outputs.present == 'true' }}
+              if: ${{ !cancelled() && steps.key.outputs.present == 'true' && inputs.only == 'scope' }}
               uses: actions/upload-artifact@v7
               with:
                   name: assistant-scope-report
-                  path: |
-                      assistant-scope-report.json
-                      scope.log
+                  path: scope.log
                   if-no-files-found: warn
                   retention-days: 30

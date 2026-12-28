@@ -41,6 +41,13 @@ draft fields are strings in the app, so a unit test looks each one up.
 - the news and an exchange conversation: no tool reads them, so those two cases
   cannot be run.
 
+**A second set, on what the assistant talks about** (#3227, 2026-12-28). The same
+runner with `EVAL_SET=scope` asks 30 questions about Agrent's services, farming,
+things it should decline and three borderline ones. It is offered the tools the
+website asks for today (`OPENS` in `src/components/assistant/ask.ts`). The tools are scored on the first response,
+the words on what the person got. It replaced a runner of its own with 19
+questions, which had no limit on its cost and no test of its scorer.
+
 ## Files
 
 | File | Role |
@@ -57,6 +64,10 @@ draft fields are strings in the app, so a unit test looks each one up.
 | `tests/unit/ai/assistant-action-evals-map.test.ts` | The table names only what the app has. |
 | `src/app-layer/ai/assistant/screen-context.ts` | `renderPageContext`, moved out of the stream route unchanged so the runner sends the same block. |
 | `src/app-layer/usecases/invoice-scan.ts` | `toProposedLine` is exported for the runner. |
+| `tests/evals/assistant-scope.{cases,score,script}.ts` | The scope questions, their scorer and an answer to each. |
+| `tests/evals/assistant-scope.stop.ts` | The spending stop. |
+| `tests/unit/ai/assistant-scope-evals.test.ts` | The scorer's traps, the stop, and when the workflow asks them. |
+| `.github/workflows/assistant-evals.yml` | `only=scope` asks the scope questions and nothing else. |
 | `.github/workflows/assistant-action-evals.yml` | On demand, about USD 1.5 to 2 a run. |
 
 ## Decisions
@@ -104,3 +115,11 @@ draft fields are strings in the app, so a unit test looks each one up.
 - **A machine operator is asked with their own prompt and tools** (since
   2026-12-28, agrent-ios#915). Before that the middleware refused the role and the
   case had no marks.
+- **The scope questions stop before USD 2** (owner, 2026-12-28: two euro in all).
+  The stop stands in front of `fetch`, so retries and the fallback model count. A
+  request goes out only when the dearest it can turn out still fits, so the last
+  20 cents or so stay unused. The action set has no such stop: its limit is the
+  key's own.
+- **They run only when asked for**, not nightly: the two euro are a total.
+- **The borderline questions are asked first and never fail.** They are what the
+  owner reads, so the stop must not reach them.
