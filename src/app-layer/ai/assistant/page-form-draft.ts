@@ -31,6 +31,7 @@ import { UpdateFarmBrandSchema } from '@/app-layer/schemas/farm-brand.schemas';
 import { UpdateFarmProfileSchema } from '@/app-layer/schemas/farm-profile.schemas';
 import {
     CreateBinSchema,
+    SetExpectedYieldSchema,
     CreateContractSchema,
     CreateGrainDeliverySchema,
     CreateYieldRecordSchema,
@@ -152,6 +153,7 @@ const YIELD = {
     areaDca: z.number().finite().positive().max(1_000_000),
     chosenBlock: Chosen,
 };
+const EXPECTED_YIELD = { ...saidFieldsFrom(SetExpectedYieldSchema, ['commodity', 'kgPerDca'], 'SetExpectedYieldSchema'), kgPerDca: z.number().positive().max(20_000) };
 const SEASON = {
     ...saidFieldsFrom(CreateSeasonSchema, ['name', 'startDate', 'endDate'], 'CreateSeasonSchema'),
     startDate: CalendarDay,
@@ -336,6 +338,7 @@ export const PAGE_FORM_DRAFTS = {
     delivery: draftOf('delivery', DELIVERY),
     bin: draftOf('bin', BIN),
     yield: draftOf('yield', YIELD),
+    expected_yield: draftOf('expected_yield', EXPECTED_YIELD),
     season: draftOf('season', SEASON),
     crop_plan: draftOf('crop_plan', CROP_PLAN),
     variety: draftOf('variety', VARIETY),
@@ -366,6 +369,7 @@ export const PageFormDraftSchema = z.discriminatedUnion('form', [
     PAGE_FORM_DRAFTS.delivery,
     PAGE_FORM_DRAFTS.bin,
     PAGE_FORM_DRAFTS.yield,
+    PAGE_FORM_DRAFTS.expected_yield,
     PAGE_FORM_DRAFTS.season,
     PAGE_FORM_DRAFTS.crop_plan,
     PAGE_FORM_DRAFTS.variety,
@@ -396,7 +400,7 @@ const Words = z.string().min(1).max(200);
 const Tonnes = z.number().finite().positive().max(1_000_000);
 
 export const MACHINE_FORMS = ['machine', 'service'] as const satisfies readonly PageFormName[];
-export const GRAIN_FORMS = ['contract', 'delivery', 'bin', 'yield'] as const satisfies readonly PageFormName[];
+export const GRAIN_FORMS = ['contract', 'delivery', 'bin', 'yield', 'expected_yield'] as const satisfies readonly PageFormName[];
 export const PLANNING_FORMS = ['season', 'crop_plan', 'variety'] as const satisfies readonly PageFormName[];
 export const RENT_FORMS = ['lease', 'land_owner', 'land_property', 'rent_payment'] as const satisfies readonly PageFormName[];
 export const FARM_FORMS = [
@@ -453,6 +457,7 @@ export const GrainFormToolArgs = z
         reference: z.string().min(1).max(120),
         name: Words,
         storeKind: z.enum(BIN_KINDS),
+        kgPerDca: z.number().finite(),
         blockName: Words,
         moisturePct: z.number().finite().min(0),
         areaDca: z.number().finite().positive(),
@@ -669,6 +674,7 @@ export const VALUE_FIELDS: Readonly<Record<PageFormName, Readonly<Record<string,
         moisturePct: 'moisturePct',
         areaDca: 'areaDca',
     },
+    expected_yield: { crop: 'commodity', kgPerDca: 'kgPerDca' },
     season: { name: 'name', startDate: 'startDate', endDate: 'endDate' },
     crop_plan: {
         name: 'name',
@@ -795,6 +801,7 @@ export const RECORD_FIELDS: Readonly<Record<PageFormName, Readonly<Record<string
     delivery: { contract: 'chosenContract' },
     bin: {},
     yield: { blockName: 'chosenBlock' },
+    expected_yield: {},
     season: {},
     crop_plan: {
         crop: 'chosenCrop',
@@ -848,6 +855,7 @@ const NEEDED: Readonly<Record<PageFormName, Readonly<Record<string, string>>>> =
     delivery: { chosenContract: 'which contract', tonnes: 'how many tonnes' },
     bin: { name: 'what the bin or the store is called' },
     yield: { commodity: 'crop', grossTonnes: 'how many tonnes' },
+    expected_yield: { commodity: 'crop' },
     season: { name: 'what the season is called' },
     crop_plan: { chosenCrop: 'crop' },
     variety: { chosenCrop: 'crop', name: 'name of the variety' },

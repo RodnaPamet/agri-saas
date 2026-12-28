@@ -202,7 +202,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
     },
     {
         name: 'Зърно',
-        what: 'Договори, силози с наличната продукция и действителният добив по полета.',
+        what: 'Договори, силози с наличното зърно и добивът по полета.',
         where: '«Договори», «Силози», «Добив»',
         route: '/grain/contracts',
         gate: moduleOn('GRAIN'),
@@ -211,6 +211,7 @@ export const AGRENT_SERVICES: readonly AgrentService[] = [
             { kind: 'page_form', page: 'delivery', form: 'доставка' },
             { kind: 'page_form', page: 'bin', form: 'силоз' },
             { kind: 'page_form', page: 'yield', form: 'добив' },
+            { kind: 'page_form', page: 'expected_yield', form: 'очакван добив' },
         ],
     },
     {

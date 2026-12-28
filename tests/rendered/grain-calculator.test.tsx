@@ -65,6 +65,7 @@ jest.mock('next/navigation', () => ({
     useParams: () => ({ tenantSlug: 'acme' }),
 }));
 
+let mockCanWrite = true;
 jest.mock('@/lib/tenant-context-provider', () => {
     // The tenant CONTEXT is what needs stubbing here (there is no provider
     // in this render); the money FORMATTER does not. Binding the mock hook
@@ -84,6 +85,7 @@ jest.mock('@/lib/tenant-context-provider', () => {
             tenantName: 'Acme Farms',
             tenantSlug: 'acme',
             currencySymbol: '€',
+            permissions: { canWrite: mockCanWrite },
         }),
     };
 });
@@ -229,6 +231,7 @@ function wheatRow(over: Partial<CalculatorRow> = {}): CalculatorRow {
         standingCropAreaHa: 12.5,
         occupiedAreaHa: 12.5,
         standingCropExpectedKg: 60_000,
+        farmYieldKgPerDca: null,
         standingCropValue: 15_000,
 
         grainOnHandTonnes: 40,
@@ -274,6 +277,7 @@ function maizeRow(over: Partial<CalculatorRow> = {}): CalculatorRow {
         standingCropAreaHa: 8,
         occupiedAreaHa: 8,
         standingCropExpectedKg: 32_000,
+        farmYieldKgPerDca: null,
         standingCropValue: null,
 
         grainOnHandTonnes: 0,
@@ -330,6 +334,7 @@ function data(over: Partial<CalculatorData> = {}): CalculatorData {
     return {
         generatedAt: '2026-08-11T06:00:00.000Z',
         seasonId: null,
+        harvestYear: 2027,
         rows,
         farm: {
             totals: foldFarmTotals(rows),
@@ -1116,8 +1121,8 @@ describe('grain calculator — on a PHONE (setViewport("mobile"))', () => {
         // surfaces stating one refusal is agreement, not duplication.
         const answer = firstSum();
         expect(within(answer).getByText(COPY.perAreaNoArea)).toBeVisible();
-        // And where to enter one (#4082).
-        expect(within(answer).getByText(COPY.yieldEnteredIn)).toBeVisible();
+        // And where to enter one (#4085).
+        expect(within(answer).getByRole('button', { name: 'Expected yield: Wheat' })).toBeVisible();
     });
 
     // ─────────────────────────────────────────────────────────────────
@@ -2109,5 +2114,57 @@ describe('GrainCalculator — the subsidies on a crop’s land', () => {
         setViewport('mobile');
         renderPage();
         expect(screen.queryByText(COPY.supportLabel)).not.toBeInTheDocument();
+    });
+});
+
+describe('the expected yield of a crop (#4085)', () => {
+    const fetchMock = jest.fn();
+    const realFetch = global.fetch;
+    beforeEach(() => {
+        mockCanWrite = true;
+        fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, headers: new Map(), json: async () => ({}), text: async () => '{}' });
+        global.fetch = fetchMock as unknown as typeof fetch;
+    });
+    afterEach(() => { global.fetch = realFetch; });
+    const sent = () => fetchMock.mock.calls.map(([url, init]) => [url, init?.method, JSON.parse(String(init?.body))]);
+    const open = async (over: Partial<CalculatorRow> = {}) => {
+        const user = userEvent.setup();
+        renderPage(data({ rows: [wheatRow(over)] }));
+        await user.click(screen.getByRole('button', { name: 'Expected yield: Wheat' }));
+        return user;
+    };
+
+    it('is entered on the crop, with a comma or a point', async () => {
+        const user = await open();
+        await user.type(await screen.findByLabelText(/Expected yield \(kg\/dca\)/), '550,5');
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+        expect(sent()).toEqual([['/api/t/acme/grain/expected-yields', 'PUT', { commodity: 'wheat', kgPerDca: 550.5 }]]);
+    });
+
+    it('starts from the saved number, and can be deleted', async () => {
+        const user = await open({ farmYieldKgPerDca: 500 });
+        expect(screen.getByText('500 kg/dca')).toBeVisible();
+        expect(await screen.findByLabelText(/Expected yield \(kg\/dca\)/)).toHaveValue('500');
+        await user.click(screen.getByRole('button', { name: 'Delete' }));
+        expect(sent()).toEqual([['/api/t/acme/grain/expected-yields', 'PUT', { commodity: 'wheat', kgPerDca: null }]]);
+    });
+
+    it('sends nothing that is no yield', async () => {
+        const user = await open();
+        const field = await screen.findByLabelText(/Expected yield \(kg\/dca\)/);
+        for (const text of ['0', '-5', 'много', '20001']) {
+            await user.clear(field);
+            await user.type(field, text);
+            await user.click(screen.getByRole('button', { name: 'Save' }));
+            expect(await screen.findByText(COPY.expectedYield.invalid)).toBeVisible();
+        }
+        expect(sent()).toEqual([]);
+    });
+
+    it('somebody who may only look sees the number and no button', () => {
+        mockCanWrite = false;
+        renderPage(data({ rows: [wheatRow({ farmYieldKgPerDca: 500 })] }));
+        expect(screen.getByText('500 kg/dca')).toBeVisible();
+        expect(screen.queryByRole('button', { name: 'Expected yield: Wheat' })).toBeNull();
     });
 });
