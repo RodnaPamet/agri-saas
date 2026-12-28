@@ -690,7 +690,7 @@ const WaitingSpraySchema = z
 const WaitingPeriodsSchema = z
     .object({
         day: z.string(),
-        harvestFrom: z.string().nullable().openapi({ description: 'The first day every parcel asked about may be harvested, as far as is recorded. Null when nothing is waiting.' }),
+        harvestFrom: z.string().nullable().openapi({ description: 'The first day every parcel asked about may be harvested, as far as is recorded. Null when nothing is waiting, and while `unknown` is not empty: the days in `waiting` then say only «not before».' }),
         waiting: z.array(WaitingSpraySchema).openapi({ description: 'Still inside their period on that day, the one that lasts longest first.' }),
         unknown: z.array(WaitingSpraySchema).openapi({ description: 'Sprayed in the last 120 days with no period recorded. Say so; it is not permission.' }),
     })
@@ -734,14 +734,15 @@ const ReasonSchema = z
 
 const FieldConclusionSchema = z
     .discriminatedUnion('code', [
-        z.object({ code: z.literal('HARVEST_WAITS'), from: z.string(), because: z.array(ReasonSchema) }),
-        z.object({ code: z.literal('PLAN_TOO_EARLY'), planned: z.string(), from: z.string(), because: z.array(ReasonSchema) }),
+        z.object({ code: z.literal('HARVEST_WAITS'), from: z.string(), periodUnknown: z.boolean(), because: z.array(ReasonSchema) }),
+        z.object({ code: z.literal('PLAN_TOO_EARLY'), planned: z.string(), from: z.string(), periodUnknown: z.boolean(), because: z.array(ReasonSchema) }),
         z.object({ code: z.literal('PERIOD_NOT_RECORDED'), because: z.array(ReasonSchema) }),
         z.object({ code: z.literal('NOT_IN_REGISTER'), findings: z.array(RegisterFindingSchema), because: z.array(ReasonSchema) }),
     ])
     .openapi('FieldConclusion', {
         description:
             '`HARVEST_WAITS`: not to be harvested on `day`, and `from` when it may be. `PLAN_TOO_EARLY`: a planned harvest falls inside a waiting period. '
+            + '`periodUnknown: true` on either: another spray there has no period recorded, so `from` is a «not before» and never permission. '
             + '`PERIOD_NOT_RECORDED`: sprayed, with no period recorded. `NOT_IN_REGISTER`: a recent spraying does not agree with the БАБХ register. Leave out a code you do not know.',
     });
 

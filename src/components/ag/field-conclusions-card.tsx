@@ -27,8 +27,8 @@ export function FieldConclusionsCard({ parcelIds }: { parcelIds: readonly string
 
     const sentence = (one: FieldConclusion): string => {
         switch (one.code) {
-            case 'HARVEST_WAITS': return t('HARVEST_WAITS', { from: formatDate(one.from) });
-            case 'PLAN_TOO_EARLY': return t('PLAN_TOO_EARLY', { planned: formatDate(one.planned), from: formatDate(one.from) });
+            case 'HARVEST_WAITS': return t(one.periodUnknown ? 'HARVEST_WAITS_OPEN' : 'HARVEST_WAITS', { from: formatDate(one.from) });
+            case 'PLAN_TOO_EARLY': return t(one.periodUnknown ? 'PLAN_TOO_EARLY_OPEN' : 'PLAN_TOO_EARLY', { planned: formatDate(one.planned), from: formatDate(one.from) });
             case 'PERIOD_NOT_RECORDED': return t('PERIOD_NOT_RECORDED');
             case 'NOT_IN_REGISTER': return t('NOT_IN_REGISTER', { day: data.registerOf ? formatDate(data.registerOf) : '' });
         }

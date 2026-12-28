@@ -30,7 +30,7 @@ import { computeAppliedQuantity, recordedAppliedQuantity } from '@/lib/units/app
 import { RATE_NUMERATOR_KEYS } from '@/lib/units/unit-conversion';
 import { storedUnitCost } from '@/lib/inventory/stored-unit-cost';
 import { sharesAbove, sharesBelow, type AmountLink, type LotShare } from '@/lib/inventory/trace-amounts';
-import { earlyGrainIn, type EarlyGrain, type HarvestLot } from '@/lib/rules/field-conclusions';
+import { earlyGrainIn, type EarlyGrain, type HarvestLot, type UnclearGrain } from '@/lib/rules/field-conclusions';
 import { walkBounded, type TraceDirectionCompleteness } from '@/lib/inventory/trace-walk';
 import {
     DERIVATION_LINK_NOTE,
@@ -1558,6 +1558,8 @@ export interface TraceLotResult {
     unharvestedUsesTruncated: boolean;
     /** Harvests in the traced lot, its own or blended into it, that were made inside a spray's waiting period (#4041). */
     earlyHarvests: EarlyGrain[];
+    /** Harvests in it after a spray with no period recorded, and no other: nobody can say if they were late enough (#4060). */
+    unclearHarvests: UnclearGrain[];
     /** Not all of it was worked out: there may be more. */
     earlyHarvestsTruncated: boolean;
 }
@@ -1729,7 +1731,7 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
                 ? [{ lotId: l.id, parcelId, parcel: fieldNameById.get(parcelId) ?? parcelId, day: farmDayOf(new Date(at)) }] : [];
         });
         const days = harvests.map((h) => h.day).sort();
-        const early = days.length === 0 ? { found: [], cut: false } : earlyGrainIn(
+        const early = days.length === 0 ? { found: [], unclear: [], cut: false } : earlyGrainIn(
             rootLotId,
             harvests,
             up.links.filter((l) => l.type === 'MERGE').map((l) => ({ from: l.parentLotId, into: l.childLotId })),
@@ -1822,6 +1824,7 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
             })),
             unharvestedUsesTruncated: unharvested.truncated,
             earlyHarvests: early.found,
+            unclearHarvests: early.unclear,
             earlyHarvestsTruncated: early.cut,
         };
     }, { timeout: TRACE_TRANSACTION_TIMEOUT_MS });

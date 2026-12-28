@@ -2505,6 +2505,8 @@
     },
     "ag": {
         "conclusions": {
+            "HARVEST_WAITS_OPEN": "The waiting period has not ended. Harvest not before {from}, and only after checking the label: another spraying has no period recorded.",
+            "PLAN_TOO_EARLY_OPEN": "The harvest planned for {planned} is before the waiting period ends. Not before {from}, and only after checking the label: another spraying has no period recorded.",
             "title": "What follows from the records",
             "why": "Why?",
             "HARVEST_WAITS": "Harvest from {from}: the waiting period has not ended.",
@@ -2518,9 +2520,10 @@
             "cut": "There are many records and not everything was checked."
         },
         "waitingPeriod": {
+            "titleNotBefore": "The waiting period has not ended. Not before {from}, and another spraying has no period recorded.",
             "title": "The waiting period has not ended. Harvest from {from}.",
             "titleUnknown": "No waiting period is recorded",
-            "waiting": "{product}, sprayed on {sprayedOn}: a waiting period of {days, plural, one {# day} other {# days}}, harvest from {from}. Parcels: {parcels}.",
+            "waiting": "{product}, sprayed on {sprayedOn}: a waiting period of {days, plural, one {# day} other {# days}}, not before {from}. Parcels: {parcels}.",
             "unknown": "{product}, sprayed on {sprayedOn}, has no waiting period recorded. Check its label. Parcels: {parcels}.",
             "stillSaves": "The record can still be saved now."
         },
@@ -5380,7 +5383,9 @@
         }
     },
     "inventory": {
-        "traceEarlyIntro": "The lot holds a harvest made before a waiting period had ended:",
+        "traceEarlyOpen": "{code} from {field}, harvested on {harvested}. After {products} not before {from}, and {unknown} has no period recorded.",
+        "traceEarlyUnknown": "{code} from {field}, harvested on {harvested}. {unknown} has no waiting period recorded, so it is not known whether it was too early.",
+        "traceEarlyIntro": "Harvests in the lot made before a waiting period had ended, or with none recorded:",
         "traceEarlyHarvest": "{code} from {field}, harvested on {harvested}. After {products} it could be from {from}.",
         "traceEarlyCut": "There are many records, and there may be more.",
         "colTraceShareUp": "Share of the traced lot",
