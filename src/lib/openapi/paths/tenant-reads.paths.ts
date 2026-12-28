@@ -176,7 +176,7 @@ export function registerTenantReadPaths(registry: OpenAPIRegistry): void {
             + 'itself.\n\n'
             + 'A MECHANISATOR is answered 403 `OPERATOR_SCOPE` until the flag '
             + '`assistant.mechanisators` is on (it is in `featureFlags` of `/api/auth/me`). Then '
-            + 'they have a small assistant: their own tasks, a note on one of them, the map, '
+            + 'they have a small assistant: their own tasks, a comment on one of them, the map, '
             + 'field risk and their profile. No other tool or screen exists for them, whatever '
             + 'the headers list.',
         tags: TAGS,

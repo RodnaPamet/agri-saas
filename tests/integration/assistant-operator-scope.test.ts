@@ -170,6 +170,27 @@ describeFn('a machine operator asks the assistant', () => {
         expect(out.everything).not.toContain(HIDDEN);
     });
 
+    it('tells what they finished, the last finished first, whatever day it was due', async () => {
+        const finished = async (title: string, completedAt: string | null, dueAt: string | null) =>
+            (await prisma.task.create({
+                data: {
+                    tenantId, title, type: 'FARM_TASK', status: completedAt ? 'RESOLVED' : 'CANCELED', assigneeUserId: ids.operator!,
+                    createdByUserId: ids.owner!, completedAt: completedAt && new Date(completedAt), dueAt: dueAt && new Date(dueAt),
+                },
+            })).id;
+        const cancelled = await finished('Отменена', null, '2026-06-30T09:00:00Z');
+        const oldUndated = await finished('Стара без срок', '2026-03-02T09:00:00Z', null);
+        const lastDated = await finished('Последна със срок', '2026-06-10T09:00:00Z', '2026-05-01T09:00:00Z');
+        const undated = await finished('Без срок', '2026-06-09T22:30:00Z', null);
+        const out = await conversation([{ name: 'list_farm_tasks', arguments: { status: ['RESOLVED', 'CLOSED', 'CANCELED'] } }]);
+        const rows: { id: string; finishedOn?: string }[] = JSON.parse(out.results[0]!).rows;
+        // 22:30 UTC is the next day on the farm.
+        expect(rows.map((r) => [r.id, r.finishedOn])).toEqual([
+            [lastDated, '2026-06-10'], [undated, '2026-06-10'], [oldUndated, '2026-03-02'], [cancelled, undefined],
+        ]);
+        await prisma.task.deleteMany({ where: { id: { in: [cancelled, oldUndated, lastDated, undated] } } });
+    });
+
     it('cannot reach another\'s task by its name, its id or the screen it is on', async () => {
         for (const id of [ids.theirs!, ids.nobodys!]) {
             const out = await conversation(

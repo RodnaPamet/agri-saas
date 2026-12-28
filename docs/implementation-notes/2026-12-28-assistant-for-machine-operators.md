@@ -11,7 +11,7 @@ behind those tools admit this role: `assertCanRead` refuses no role. So opening
 
 What says no is a list of its own, `operator-scope.ts`:
 
-- six tools: their tasks, a note on one of them, the blocks of land, field risk
+- six tools: their tasks, a comment on one of them, the blocks of land, field risk
   (two), and opening a screen;
 - seven screens: their tasks, the map, field risk and «Профил».
 

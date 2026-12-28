@@ -12,7 +12,6 @@
 import { WorkItemStatus } from '@prisma/client';
 import { z } from 'zod';
 
-import { TERMINAL_WORK_ITEM_STATUSES } from '@/app-layer/domain/work-item-status';
 import type { RequestContext } from '@/app-layer/types';
 import { getLocation, listLocationsPaginated } from '@/app-layer/usecases/location';
 import { codedNotFound } from '@/lib/errors/types';
@@ -32,8 +31,6 @@ import type { AssistantTool } from './tools';
 
 /** Rows of one list. The farm's lists stop at the same number. */
 const MAX_ROWS = 20;
-
-const DONE: ReadonlySet<string> = new Set(TERMINAL_WORK_ITEM_STATUSES);
 
 const OwnTasksArgs = z
     .object({
@@ -65,7 +62,7 @@ const listOwnTasks: AssistantTool = {
         name: 'list_farm_tasks',
         description:
             'The tasks assigned to THIS person and to nobody else, soonest due first. Without `status`: what they '
-            + 'still have to do. Returns at most 20. It cannot show another person\'s tasks, and no argument changes that.',
+            + 'still have to do. Finished ones come last finished first, each with `finishedOn`. Returns at most 20. It cannot show another person\'s tasks, and no argument changes that.',
         parameters: {
             type: 'object',
             properties: {
@@ -85,8 +82,6 @@ const listOwnTasks: AssistantTool = {
     run: async (ctx, args) => {
         const asked = OwnTasksArgs.parse(args);
         const mine = await ownTasks(ctx, asked);
-        // «Какво свърших?» is about the latest, and only the first 20 are told.
-        if (asked.status?.length && asked.status.every((status) => DONE.has(status))) mine.reverse();
         const locale = resolveRequestLocale();
         return {
             rows: await Promise.all(
@@ -96,6 +91,7 @@ const listOwnTasks: AssistantTool = {
                     status: await enumLabel('taskStatus', task.status, locale),
                     priority: task.priority,
                     dueOn: task.dueAt ? dayKeyInTz(new Date(task.dueAt), FARM_TIME_ZONE) : null,
+                    ...(task.completedAt ? { finishedOn: dayKeyInTz(new Date(task.completedAt), FARM_TIME_ZONE) } : {}),
                 })),
             ),
             hasMore: mine.length > MAX_ROWS,
@@ -109,7 +105,7 @@ const prepareOwnTaskNote: AssistantTool = {
     def: {
         name: 'propose_task_comment',
         description:
-            'PREPARE a note on ONE of this person\'s own open tasks, for them to confirm. Writes NOTHING. Use it when they '
+            'PREPARE a comment on ONE of this person\'s own open tasks, for them to confirm. Writes NOTHING. Use it when they '
             + 'want something written on a task («запиши към оранта, че чакаме гориво»). While the result has '
             + '`prepared: false`, ask what is `missing`, offering the `candidates`, then call again. Never send an id; '
             + 'never add to what they said. It does not close a task: that is done on the task itself.',
@@ -118,7 +114,7 @@ const prepareOwnTaskNote: AssistantTool = {
             properties: {
                 taskName: { type: 'string', description: 'A word or two from the title of the task, as said: «оранта».' },
                 onScreen: ON_SCREEN_ARG,
-                body: { type: 'string', description: 'The note, in the person\'s own words.' },
+                body: { type: 'string', description: 'The comment, in the person\'s own words.' },
             },
             additionalProperties: false,
         },
