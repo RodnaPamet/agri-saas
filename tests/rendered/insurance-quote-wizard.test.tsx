@@ -481,16 +481,19 @@ describe('step 4 — schedule, and sending', () => {
             expect(offer()).toBeNull();
         });
 
-        it('warns only when fire is among the risks', async () => {
+        it('gives nothing when fire is among the risks, by itself or brought along', async () => {
             await openToPayment();
             expect(screen.queryByText(AID.withFire)).toBeNull();
             cleanup();
-            await openToRisks();
-            await userEvent.click(cover('fire'));
+            await openToRisks({ cropType: 'Maize' });
+            // Drought is insured only with the storm and the fire.
+            await userEvent.click(cover('drought'));
             await userEvent.click(nextBtn());
             await userEvent.type(sumInput(), '100 000');
             await userEvent.click(nextBtn());
             expect(await screen.findByText(AID.withFire)).toBeInTheDocument();
+            expect(amount()).toBeNull();
+            expect(offer()).toBeNull();
         });
     });
 
