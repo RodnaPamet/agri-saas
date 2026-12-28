@@ -30,7 +30,7 @@ You need a checkout of this repository after `npm ci`, and Node 22.13 or newer.
 
    ```bash
    mkdir ~/company-list
-   curl -L -o ~/company-list/bg_tr.sqlite.gz https://github.com/StephenAbbott/opencheck/releases/download/bg-tr-index/bg_tr.sqlite.gz
+   curl -fL -o ~/company-list/bg_tr.sqlite.gz https://github.com/StephenAbbott/opencheck/releases/download/bg-tr-index/bg_tr.sqlite.gz
    ```
 
    **This file names managers, partners and owners. It never goes to the server,
@@ -38,7 +38,7 @@ You need a checkout of this repository after `npm ci`, and Node 22.13 or newer.
 2. **Take the companies out**, in the repository:
 
    ```bash
-   npx tsx scripts/company-register-extract.ts ~/company-list/bg_tr.sqlite.gz companies.ndjson.gz
+   npx tsx scripts/company-register-extract.ts ~/company-list/bg_tr.sqlite.gz ~/companies.ndjson.gz
    ```
 
    Node says that SQLite is experimental. That is expected.
@@ -51,9 +51,10 @@ You need a checkout of this repository after `npm ci`, and Node 22.13 or newer.
 4. **Compare the numbers** with the real run of 28 December 2026: 993,182
    companies written and 42,630 left out, of them ET 31,356, FOUND 5,192,
    SD 4,657, KCHT 842, KD 281, EOOD 127, OOD 49, BFLE 47, KDA 37, EUIE 34, and
-   8 others. The few under EOOD and OOD are names with «ЕТ» or a personal number
-   in them, or records with a wrong number. A new code with a large number means
-   the list has changed: stop and report it.
+   8 others. The few under EOOD, OOD and the last 8 are names with «ЕТ», «ЕГН» or
+   nine digits in a row, 184 in all; 44 of them are ordinary names with «ЕГН»
+   inside a longer word. A new code with a large number means the list has
+   changed: stop and report it.
 5. **Delete the downloaded list:**
 
    ```bash
@@ -91,7 +92,7 @@ from the register's published export tool (`github.com/governmentbg/brra-opendat
    the list:
 
    ```bash
-   npx tsx scripts/company-register-extract.ts <folder> companies.ndjson.gz
+   npx tsx scripts/company-register-extract.ts <folder> ~/companies.ndjson.gz
    ```
 
    It also prints which files it did not read, and the gaps of more than a week.
@@ -111,12 +112,12 @@ fewer companies, and the import refuses it.
 1. **Look at it** before it leaves your computer. It must hold companies only:
 
    ```bash
-   gzip -dc companies.ndjson.gz | head -5
+   gzip -dc ~/companies.ndjson.gz | head -5
    ```
 2. **Send it and import it:**
 
    ```bash
-   gcloud compute scp companies.ndjson.gz agrent:/tmp/ --zone europe-west1-b
+   gcloud compute scp ~/companies.ndjson.gz agrent:/tmp/ --zone europe-west1-b
    gcloud compute ssh agrent --zone europe-west1-b
    cd /opt/agrent
    sudo docker compose -f docker-compose.vm.yml exec -T app sh -c 'cat > /tmp/companies.ndjson.gz' < /tmp/companies.ndjson.gz
