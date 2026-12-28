@@ -20,7 +20,7 @@ session that wrote them, which is what makes signing out stop them.
 `GET`/`PUT /api/account/notification-preferences`) stores
 `UserNotificationPreference`, which every push decision already read.
 
-| | Farm push (task, alert) | Message, mention, reply | 07:15 digest | Email, in-app list |
+| | Farm push (task, alert; «Борса», rent and grain deadlines since #2929) | Message, mention, reply | 07:15 digest | Email, in-app list |
 |---|---|---|---|---|
 | Immediately | yes; 22:00–06:00 held until 06:00 | yes; same hold | only with the digest switch | unaffected |
 | Once a day | no | no | yes, mentions and replies only | unaffected |

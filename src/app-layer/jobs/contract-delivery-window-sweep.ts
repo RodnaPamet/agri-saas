@@ -28,6 +28,12 @@
  * of every morning for a month. Moving the delivery date mints a fresh
  * bucket, which is correct: a renegotiated window is a new deadline.
  *
+ * ## The phone hears about `closing`, not `overdue`
+ *
+ * The rows a run writes for a period about to END also become ONE push per
+ * person per farm (`sweep-push`; owner, #2929, 2026-12-28). A period already
+ * over stays in «Известия» only: it was not among the three the owner named.
+ *
  * The message carries the OUTSTANDING tonnage (from the GrainDelivery
  * ledger), because "your window closes in 3 days" is far less useful
  * than "300 t of 500 t still to deliver by Friday".
@@ -46,6 +52,8 @@ import prisma from '@/lib/prisma';
 import { runJob } from '@/lib/observability/job-runner';
 import { logger } from '@/lib/observability/logger';
 import { publishFreshNotifications } from '@/app-layer/notifications/publish-fresh';
+import { queueSweepPushes, type SweptRow } from '@/app-layer/notifications/sweep-push';
+import { rowsWrittenBy } from '@/app-layer/notifications/rows-written';
 import { CLOSING_SOON_DAYS, daysUntil } from '@/lib/grain/contract-window';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
@@ -174,6 +182,8 @@ export async function runContractDeliveryWindowSweep(
                         role: { in: ['OWNER', 'ADMIN'] },
                         // Never an erased account (its sole-owner row stays ACTIVE).
                         user: { pseudonymisedAt: null },
+                        // Nor a deleted farm, whose pages answer 404.
+                        tenant: { deletedAt: null },
                     },
                     select: {
                         tenantId: true,
@@ -210,7 +220,10 @@ export async function runContractDeliveryWindowSweep(
                 // is async and one row's copy is resolved per RECIPIENT — two
                 // OWNERs of one farm with different `uiLanguage` must get two
                 // languages, which a synchronous map over contracts cannot do.
+                /** The `closing` rows' recipients, by dedupeKey. */
+                const pushFor = new Map<string, SweptRow>();
                 const candidates: {
+                    id: string;
                     tenantId: string;
                     userId: string;
                     type: 'CONTRACT_DELIVERY_DUE';
@@ -266,7 +279,16 @@ export async function runContractDeliveryWindowSweep(
                                   )
                                 : '';
 
+                        const dedupeKey = deliveryWindowDedupeKey(
+                            contract.tenantId,
+                            contract.id,
+                            r.userId,
+                            endYmd,
+                            phase,
+                        );
+                        if (phase === 'closing') pushFor.set(dedupeKey, { tenantId: contract.tenantId, ...r });
                         candidates.push({
+                            id: crypto.randomUUID(),
                             tenantId: contract.tenantId,
                             userId: r.userId,
                             type: 'CONTRACT_DELIVERY_DUE' as const,
@@ -289,13 +311,7 @@ export async function runContractDeliveryWindowSweep(
                                 },
                             ),
                             linkUrl: `/t/${r.slug}/grain/contracts`,
-                            dedupeKey: deliveryWindowDedupeKey(
-                                contract.tenantId,
-                                contract.id,
-                                r.userId,
-                                endYmd,
-                                phase,
-                            ),
+                            dedupeKey,
                         });
                     }
                 }
@@ -330,6 +346,11 @@ export async function runContractDeliveryWindowSweep(
                                 userId: row.userId,
                                 dedupeKey: row.dedupeKey,
                             })),
+                        );
+                        const written = await rowsWrittenBy(prisma, fresh, res.count);
+                        await queueSweepPushes(
+                            'contract-delivery',
+                            written.flatMap((row) => pushFor.get(row.dedupeKey) ?? []),
                         );
                     }
                 }

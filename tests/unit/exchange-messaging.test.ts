@@ -52,6 +52,9 @@ const mockPrisma = {
     // A deleted farm: `requireParty` reads the other farm's `deletedAt`. null (no
     // row) means NOT deleted.
     tenant: { findUnique: jest.fn().mockResolvedValue(null) },
+    // The phone alert asks whether the farm has «Борса» at all. No rows: it does.
+    billingAccount: { findUnique: jest.fn(async () => null) },
+    tenantModuleSettings: { findUnique: jest.fn(async () => null) },
 };
 jest.mock('@/lib/prisma', () => ({ __esModule: true, prisma: mockPrisma, default: mockPrisma }));
 jest.mock('@/app-layer/events/audit', () => ({ logEvent: jest.fn() }));

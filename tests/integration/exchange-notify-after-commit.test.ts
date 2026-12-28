@@ -56,6 +56,11 @@
  * per-process tenant-DEK cache for the seller tenant; see the concurrency
  * test's comment for why a cold tenant costs an extra connection.
  */
+const mockEnqueue = jest.fn().mockResolvedValue(undefined);
+jest.mock('@/app-layer/jobs/queue', () => ({
+    enqueue: (...a: unknown[]) => mockEnqueue(...a),
+}));
+
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
@@ -313,6 +318,10 @@ describeFn('Exchange notify fires only after the sender transaction commits', ()
             expect(after.outbox - before.outbox).toBe(sellerUserIds.length);
             // The publish is the half that cannot be taken back once sent.
             expect(watch.events).toHaveLength(sellerUserIds.length);
+            // And so is a phone alert (#2929).
+            expect(mockEnqueue.mock.calls.map(([job]) => job)).toEqual(
+                sellerUserIds.map(() => 'push-send'),
+            );
             // Was `e.type === 'EXCHANGE_MESSAGE'`. The event carries ids only
             // as of #1990, so the type is no longer on it — the assertion
             // becomes that every publish carries a usable id, which is what a
@@ -328,6 +337,7 @@ describeFn('Exchange notify fires only after the sender transaction commits', ()
     // ── THE ROLLBACK ──
     it('a send that rolls back AT COMMIT leaves 0 notifications, 0 outbox rows and 0 publishes', async () => {
         const threadId = await seedThread(ROLLBACK_BUYER);
+        mockEnqueue.mockClear();
 
         // DEFERRABLE INITIALLY DEFERRED so it fires at COMMIT — after the
         // callback has queued the notify. A plain AFTER-INSERT trigger would
@@ -367,6 +377,7 @@ describeFn('Exchange notify fires only after the sender transaction commits', ()
             expect(after.notifications - before.notifications).toBe(0);
             expect(after.outbox - before.outbox).toBe(0);
             expect(watch.events).toEqual([]);
+            expect(mockEnqueue).not.toHaveBeenCalled();
         } finally {
             watch.stop();
             await globalPrisma.$executeRawUnsafe(

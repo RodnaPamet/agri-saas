@@ -6030,6 +6030,27 @@ widened state. A `LAUNCH_OPENED` whose snapshot cannot be parsed now closes
 every launch key on rollback (`snapshotUnreadable: true` in the chain) instead
 of restoring nothing while reporting `rolledBack`.
 
+### Which «Известия» rows also reach the phone (#2929)
+
+Owner decision 2026-12-28: exactly three more, a new message in «Борса», a
+rent contract about to expire and a grain delivery period about to END (not one
+already over). They join the task, field-alert, machine-area and ЕПОРД pushes.
+Every other `Notification` row stays in the list only; sending another one is an
+owner decision. All go through `push-send`, which asks `resolveDelivery`.
+
+- **«Борса»** (`exchange-message-push.ts`): one banner per thread through
+  `collapseKey`, as a direct message has. Fewer people than the row reaches:
+  never the writer, never across a person block with the writer or the other
+  farm's principal, never a MECHANISATOR or a farm with EXCHANGE off. The sender
+  waits at most 2 s for it (`within`): with Redis down `queue.add` never settles.
+- **The two sweeps** (`sweep-push.ts`): ONE push per person per farm per run,
+  because leases of one farm end on the same day. Only the rows THIS run wrote
+  count (`rowsWrittenBy`), so overlapping runs do not both push.
+- **They open `/notifications`, not `/rent` or `/grain/contracts`**: the iPhone
+  app has no screen for either and its `PushLink` answers nil. When it has one,
+  that is the link to change. `person-push-link-resolves` grades the WEB routes
+  only, so it cannot see this.
+
 ### P9.10 — a post's COST does not move with the channel's size
 
 #1200's standing rule — "one publish per post; no per-member DB reads in
