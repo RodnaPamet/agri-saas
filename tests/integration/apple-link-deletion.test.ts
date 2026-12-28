@@ -178,6 +178,12 @@ describeFn('deleting an account ends its Apple link (#3881)', () => {
             expect(server.calls).toHaveLength(0);
         });
 
+        it('one bad field does not lose the code', async () => {
+            const me = await person();
+            apple(me.sub);
+            expect((await ask({ ...CODE, appleConfirmOnWeb: 'yes' })).body.appleLink).toBe('ended');
+        });
+
         it('ends nothing for another Apple ID', async () => {
             const me = await person();
             const server = apple('sub-3881-somebody-else');
