@@ -11,17 +11,19 @@
  *   - submit error path: onSubmit rejection surfaces inline + modal stays open
  *   - cancel + close path: modal toggles and form resets
  *
- * Drag/resize gestures themselves are NOT exercised in jsdom — RGL's
- * mouse-event hooks need a real layout engine to fire correctly. We
- * directly invoke the layout-change diff helper (or the grid's
- * `onLayoutChange` prop) to assert the diff contract. True drag E2E
- * is out of scope for this prompt; an E2E spec is the right place
- * for it (see report).
+ *   - a real drag and a real resize report only the rows that moved;
+ *     a locked grid ignores both and reports nothing
+ *   - server HTML places tiles without knowing the container width
+ *
+ * jsdom has no layout engine, so the gesture tests stub what RGL measures:
+ * the grid's width, a tile's `offsetParent` and a tile's position on screen
+ * (read back from the transform RGL itself wrote).
  */
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
+import { renderToString } from 'react-dom/server';
 
 // Modal calls `useRouter()` from next/navigation; bare jsdom renders
 // don't have an app-router context, so stub the hooks the modal
@@ -175,6 +177,203 @@ describe('Epic 41 — DashboardGrid', () => {
             const changes = args[0] as Array<unknown>;
             expect(changes.length).toBe(0);
         }
+    });
+
+    describe('gestures', () => {
+        // With the default 12 columns, 64px rows and 12px gaps, one column
+        // + gap is (1212 - 12) / 12 = 100px and one row + gap is 76px.
+        const GRID_WIDTH = 1212;
+        const COL = 100;
+        const ROW = 76;
+
+        beforeEach(() => {
+            jest.spyOn(
+                HTMLElement.prototype,
+                'offsetParent',
+                'get',
+            ).mockImplementation(function (this: HTMLElement) {
+                return this.parentElement;
+            });
+            jest.spyOn(
+                HTMLElement.prototype,
+                'clientWidth',
+                'get',
+            ).mockReturnValue(GRID_WIDTH);
+            jest.spyOn(
+                HTMLElement.prototype,
+                'getBoundingClientRect',
+            ).mockImplementation(function (this: HTMLElement) {
+                const [, x, y] =
+                    /^translate\(([\d.]+)px, ?([\d.]+)px\)$/.exec(
+                        this.style.transform,
+                    ) ?? ['', '0', '0'];
+                return new DOMRect(Number(x), Number(y), 0, 0);
+            });
+        });
+        afterEach(() => jest.restoreAllMocks());
+
+        // The fixture's two tiles side by side, plus one under the first.
+        const widgets: TestWidget[] = [
+            ...makeWidgets().slice(0, 2),
+            {
+                id: 'w-d',
+                title: 'D',
+                position: { x: 0, y: 2 },
+                size: { w: 3, h: 2 },
+            },
+        ];
+
+        function renderGrid(props: {
+            editable: boolean;
+            widgets?: TestWidget[];
+            draggableHandle?: string;
+        }) {
+            const onLayoutChange = jest.fn();
+            const ui = (over: Partial<typeof props> = {}) => (
+                <DashboardGrid
+                    widgets={widgets}
+                    onLayoutChange={onLayoutChange}
+                    renderWidget={(w) => <h3>{w.title}</h3>}
+                    {...props}
+                    {...over}
+                />
+            );
+            const { rerender } = render(ui());
+            return {
+                onLayoutChange,
+                update: (over: Partial<typeof props>) => rerender(ui(over)),
+            };
+        }
+
+        const tile = (id: string) =>
+            document.querySelector<HTMLElement>(`[data-widget-id="${id}"]`)!;
+
+        function gesture(from: Element, dx: number, dy: number) {
+            fireEvent.mouseDown(from, { button: 0, clientX: 0, clientY: 0 });
+            fireEvent.mouseMove(document, { clientX: dx / 2, clientY: dy / 2 });
+            fireEvent.mouseMove(document, { clientX: dx, clientY: dy });
+            fireEvent.mouseUp(document, { clientX: dx, clientY: dy });
+        }
+
+        it('a drag reports only the row that moved', () => {
+            const { onLayoutChange } = renderGrid({ editable: true });
+            gesture(tile('w-b'), 3 * COL, 0);
+            expect(onLayoutChange.mock.calls).toEqual([
+                [
+                    [
+                        {
+                            id: 'w-b',
+                            position: { x: 6, y: 0 },
+                            size: { w: 3, h: 2 },
+                        },
+                    ],
+                ],
+            ]);
+        });
+
+        it('a tile dropped where it started reports nothing', () => {
+            const { onLayoutChange } = renderGrid({ editable: true });
+            gesture(tile('w-b'), 4, 4);
+            expect(onLayoutChange).not.toHaveBeenCalled();
+        });
+
+        it('a resize reports the resized row and the one it pushed down', () => {
+            const { onLayoutChange } = renderGrid({ editable: true });
+            gesture(
+                tile('w-a').querySelector(':scope > .react-resizable-handle')!,
+                0,
+                ROW,
+            );
+            expect(onLayoutChange.mock.calls).toEqual([
+                [
+                    [
+                        {
+                            id: 'w-a',
+                            position: { x: 0, y: 0 },
+                            size: { w: 3, h: 3 },
+                        },
+                        {
+                            id: 'w-d',
+                            position: { x: 0, y: 3 },
+                            size: { w: 3, h: 2 },
+                        },
+                    ],
+                ],
+            ]);
+        });
+
+        it('with a drag handle, only the handle starts a drag', () => {
+            const { onLayoutChange } = renderGrid({
+                editable: true,
+                draggableHandle: 'h3',
+            });
+            gesture(tile('w-b'), 3 * COL, 0);
+            expect(onLayoutChange).not.toHaveBeenCalled();
+            gesture(screen.getByText('B'), 3 * COL, 0);
+            expect(onLayoutChange).toHaveBeenCalledTimes(1);
+        });
+
+        it('a locked grid ignores both gestures and reports nothing', () => {
+            const { onLayoutChange } = renderGrid({ editable: false });
+            const before = tile('w-b').style.transform;
+            gesture(tile('w-b'), 3 * COL, 0);
+            const handle = tile('w-a').querySelector(
+                ':scope > .react-resizable-handle',
+            );
+            if (handle) gesture(handle, 0, ROW);
+            expect(onLayoutChange).not.toHaveBeenCalled();
+            expect(tile('w-b').style.transform).toBe(before);
+        });
+
+        it('stored rows that overlap are reported only once editing starts', () => {
+            const overlapping = widgets.map((w) => ({
+                ...w,
+                position: { x: 0, y: 0 },
+            }));
+            const { onLayoutChange, update } = renderGrid({
+                editable: false,
+                widgets: overlapping,
+            });
+            expect(onLayoutChange).not.toHaveBeenCalled();
+            update({ editable: true });
+            const reported = onLayoutChange.mock.calls.flatMap(([c]) =>
+                c.map((change: { id: string }) => change.id),
+            );
+            expect(new Set(reported)).toEqual(new Set(['w-b', 'w-d']));
+        });
+
+        it('closes the gap when a tile is removed, and reports what moved', () => {
+            const { onLayoutChange, update } = renderGrid({ editable: true });
+            update({ widgets: widgets.slice(1) });
+            expect(onLayoutChange.mock.calls).toEqual([
+                [
+                    [
+                        {
+                            id: 'w-d',
+                            position: { x: 0, y: 0 },
+                            size: { w: 3, h: 2 },
+                        },
+                    ],
+                ],
+            ]);
+        });
+    });
+
+    it('server HTML places the tiles as shares of the unknown width', () => {
+        const html = renderToString(
+            <DashboardGrid
+                widgets={makeWidgets()}
+                renderWidget={(w) => <div>{w.title}</div>}
+            />,
+        );
+        const host = document.createElement('div');
+        host.innerHTML = html;
+        const style = host.querySelector<HTMLElement>(
+            '[data-widget-id="w-b"]',
+        )!.style;
+        expect(style.position).toBe('absolute');
+        expect(style.width).toMatch(/%$/);
+        expect(style.transform).toMatch(/^translate\([\d.]+%, 12px\)$/);
     });
 });
 

@@ -3,8 +3,8 @@
 /**
  * Epic 41 — `<DashboardGrid>` interactive composition layer.
  *
- * Wraps `react-grid-layout`'s `WidthProvider(GridLayout)` with the
- * Inflect-flavoured contract:
+ * Wraps `react-grid-layout`'s `GridLayout` + `useContainerWidth` with
+ * our own contract:
  *
  *   - Takes typed widget rows (`OrgDashboardWidgetDto`-shaped) and a
  *     `renderWidget` callback. The grid owns LAYOUT only — what's
@@ -40,29 +40,17 @@
  * boundary local to the component.
  */
 
-// Legacy entry — preserves the v1-style flat-props API + the
-// `WidthProvider(GridLayout)` HOC pattern. The v2 main entry shifted
-// to a hooks API (`useGridLayout`, `useContainerWidth`); we use the
-// legacy wrapper because (a) the documented HOC pattern is more
-// familiar and (b) the legacy module still ships in v2 for back-compat.
-//
-// Path note: `react-grid-layout/legacy` is the package's documented
-// subpath, but `tests/rendered/tsconfig.json` uses
-// `moduleResolution: "node"` which doesn't honour the package's
-// `exports` field. Importing from `dist/legacy` directly resolves
-// under both classic-node (tests) and bundler resolution
-// (`tsc --noEmit` at the repo root) because the file exists at that
-// path in either layout.
-import RGL, {
-    WidthProvider,
+import GridLayout, {
+    useContainerWidth,
+    verticalCompactor,
+    type GridLayoutProps,
     type Layout,
     type LayoutItem,
-} from 'react-grid-layout/legacy';
-import { useMemo, type ReactNode } from 'react';
+    type ResizeHandleAxis,
+} from 'react-grid-layout';
+import { useMemo, type ReactNode, type Ref } from 'react';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
-
-const ResponsiveGridLayout = WidthProvider(RGL);
 
 // ─── Public types ───────────────────────────────────────────────────
 
@@ -135,9 +123,9 @@ function widgetToLayoutItem<T extends DashboardGridWidget>(
         y: widget.position.y,
         w: widget.size.w,
         h: widget.size.h,
-        // RGL treats per-item `static` as forcing isDraggable +
-        // isResizable to false. We hoist the editable flag here so a
-        // global toggle works without re-cloning every widget tile.
+        // RGL never drags or resizes a `static` item. We hoist the
+        // editable flag here so a global toggle works without
+        // re-cloning every widget tile.
         static: !editable,
     };
 }
@@ -145,9 +133,9 @@ function widgetToLayoutItem<T extends DashboardGridWidget>(
 /**
  * Diff a fresh RGL layout against the prop widgets and emit a
  * change record only for entries whose `(x, y, w, h)` actually
- * moved. RGL fires `onLayoutChange` on every render (including the
- * initial mount), and we don't want to PATCH the entire dashboard
- * on first paint.
+ * moved. RGL hands `onLayoutChange` the WHOLE layout, and calls it
+ * after a prop change (a tile added or removed, edit mode toggled) as
+ * well as after a gesture, so we never PATCH the entire dashboard.
  */
 function diffLayoutChanges<T extends DashboardGridWidget>(
     layout: Layout,
@@ -173,6 +161,44 @@ function diffLayoutChanges<T extends DashboardGridWidget>(
         });
     }
     return changes;
+}
+
+/**
+ * Grid width used until the container has been measured: on the server,
+ * in the first client render, inside a hidden parent and in jsdom.
+ */
+const FALLBACK_WIDTH = 1280;
+
+/**
+ * Tile placement while the width is unknown. RGL places tiles in pixels,
+ * which would be wrong for every container that is not `FALLBACK_WIDTH`
+ * wide. Shares of the width put them (within a gap's width) where the
+ * measured layout will, so the first measurement does not move the page.
+ */
+const unmeasuredPosition: GridLayoutProps['positionStrategy'] = {
+    type: 'transform',
+    scale: 1,
+    calcStyle: ({ left, top, width, height }) => ({
+        position: 'absolute',
+        // A percentage in `translate` is a share of the tile's own width.
+        transform: `translate(${(left / width) * 100}%, ${top}px)`,
+        width: `${(width / FALLBACK_WIDTH) * 100}%`,
+        height: `${height}px`,
+    }),
+};
+
+/**
+ * The resize handle, for the pointer only. RGL's own default is a focusable
+ * slider with an English label ("Resize southeast"), which it gives no way
+ * to translate.
+ */
+function renderResizeHandle(axis: ResizeHandleAxis, ref: Ref<HTMLElement>) {
+    return (
+        <span
+            ref={ref}
+            className={`react-resizable-handle react-resizable-handle-${axis}`}
+        />
+    );
 }
 
 // ─── Component ──────────────────────────────────────────────────────
@@ -202,8 +228,16 @@ export function DashboardGrid<T extends DashboardGridWidget>(
         [visibleWidgets, editable],
     );
 
+    const { width: measuredWidth, containerRef } = useContainerWidth({
+        initialWidth: 0,
+    });
+    const isMeasured = measuredWidth > 0;
+
     return (
-        <ResponsiveGridLayout
+        <GridLayout
+            innerRef={containerRef}
+            width={isMeasured ? measuredWidth : FALLBACK_WIDTH}
+            positionStrategy={isMeasured ? undefined : unmeasuredPosition}
             className={[
                 'dashboard-grid',
                 editable ? 'dashboard-grid--editable' : 'dashboard-grid--locked',
@@ -212,18 +246,25 @@ export function DashboardGrid<T extends DashboardGridWidget>(
                 .filter(Boolean)
                 .join(' ')}
             layout={layout}
-            cols={cols}
-            rowHeight={rowHeight}
-            margin={margin}
-            isDraggable={editable}
-            isResizable={editable}
-            draggableHandle={draggableHandle}
-            // `compactType="vertical"` (RGL's default) is what users
-            // expect — a removed widget closes the gap above. Setting
-            // it explicitly so a future RGL-default change doesn't
-            // silently shift our UX.
-            compactType="vertical"
+            gridConfig={{ cols, rowHeight, margin }}
+            dragConfig={{
+                enabled: editable,
+                handle: draggableHandle,
+                // The tile follows the pointer from the first pixel.
+                threshold: 0,
+            }}
+            resizeConfig={{
+                enabled: editable,
+                handleComponent: renderResizeHandle,
+            }}
+            // Vertical compaction (RGL's default) is what users expect —
+            // a removed widget closes the gap above. Setting it explicitly
+            // so a future RGL-default change doesn't silently shift our UX.
+            compactor={verticalCompactor}
             onLayoutChange={(newLayout) => {
+                // RGL also moves locked tiles apart when stored rows
+                // overlap; that is not an edit, so it is not reported.
+                if (!editable) return;
                 const changes = diffLayoutChanges(newLayout, visibleWidgets);
                 if (changes.length === 0) return;
                 onLayoutChange?.(changes);
@@ -234,6 +275,6 @@ export function DashboardGrid<T extends DashboardGridWidget>(
                     {renderWidget(widget)}
                 </div>
             ))}
-        </ResponsiveGridLayout>
+        </GridLayout>
     );
 }
