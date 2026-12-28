@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 
@@ -9,17 +9,19 @@ import { useAiConsentGate } from '@/components/ai/ai-consent';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
-import { NucleoPhoto } from '@/components/ui/icons/nucleo';
+import { NucleoPhoto, Plus } from '@/components/ui/icons/nucleo';
 import { Heading } from '@/components/ui/typography';
 import { readAsDataUrl } from '@/lib/image/read-as-data-url';
 import { discardSharedPhoto, readSharedPhoto } from '@/lib/pwa/share-stash';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 
+import { DiaryDestination } from './DiaryDestination';
+
 /**
  * The client half of the share landing (P11.5). Reads the photo the service
- * worker stashed, shows it, and hands it to the photo-hint route on the
- * person's say-so — never automatically, because a hint spends the farm's AI
- * budget and the person may have shared to the wrong app.
+ * worker stashed, shows it, and lets the person choose what becomes of it. It
+ * goes nowhere on its own: a hint spends the farm's AI budget, the diary is a
+ * compliance register, and the person may have shared to the wrong app.
  *
  * The stash is DISCARDED once the photo has been handed on, or the person
  * cancels, so a photo leaves the device's Agrent storage as soon as it has
@@ -38,10 +40,13 @@ type Phase =
 export function ShareClient({
     tenantSlug,
     photoHint,
+    diary,
     arrival,
 }: {
     tenantSlug: string;
     photoHint: { available: boolean } | null;
+    /** May this person record in this farm's diary? */
+    diary: boolean;
     arrival: 'empty' | 'failed' | 'lost' | 'unsupported' | null;
 }) {
     const t = useTranslations('pwa.share');
@@ -71,7 +76,14 @@ export function ShareClient({
         };
     }, []);
 
-    const usable = photoHint !== null && photoHint.available;
+    const [diaryOpen, setDiaryOpen] = useState(false);
+    const [recorded, setRecorded] = useState(false);
+    const onRecorded = useCallback(() => {
+        setRecorded(true);
+        void discardSharedPhoto();
+    }, []);
+
+    const hintUsable = photoHint !== null && photoHint.available;
     // The photo goes to the AI provider: ask the one-time consent first.
     const { ensure, dialog } = useAiConsentGate();
 
@@ -164,30 +176,46 @@ export function ShareClient({
                         {t('done')}
                     </Button>
                 </div>
-            ) : usable ? (
-                <div className="space-y-default">
-                    <p className="text-sm text-content-muted">{t('hintIntro')}</p>
-                    <p className="text-xs text-content-subtle">{t('notStored')}</p>
-                    {phase.kind === 'error' && (
-                        <p role="alert" className="text-sm text-content-error" id="share-error">
-                            {phase.message}
-                        </p>
+            ) : recorded ? null : hintUsable || diary ? (
+                <div className="space-y-section">
+                    {hintUsable && (
+                        <section className="space-y-tight">
+                            <p className="text-sm text-content-muted">{t('hintIntro')}</p>
+                            <p className="text-xs text-content-subtle">{t('notStored')}</p>
+                            {phase.kind === 'error' && (
+                                <p role="alert" className="text-sm text-content-error" id="share-error">
+                                    {phase.message}
+                                </p>
+                            )}
+                            <Button
+                                variant="secondary"
+                                icon={<NucleoPhoto className="size-4" />}
+                                onClick={() => void askHint()}
+                                loading={busy}
+                                disabled={busy}
+                                id="share-photo-hint"
+                            >
+                                {t('askHint')}
+                            </Button>
+                        </section>
                     )}
-                    <div className="flex flex-wrap gap-tight">
-                        <Button
-                            variant="primary"
-                            icon={<NucleoPhoto className="size-4" />}
-                            onClick={() => void askHint()}
-                            loading={busy}
-                            disabled={busy}
-                            id="share-photo-hint"
-                        >
-                            {t('askHint')}
-                        </Button>
-                        <Button variant="ghost" onClick={() => void cancel()} id="share-cancel" disabled={phase.kind === 'sending'}>
-                            {t('cancel')}
-                        </Button>
-                    </div>
+                    {diary && (
+                        <section className="space-y-tight">
+                            <p className="text-sm text-content-muted">{t('diaryIntro')}</p>
+                            <Button
+                                variant="secondary"
+                                icon={<Plus className="size-4" />}
+                                onClick={() => setDiaryOpen(true)}
+                                disabled={busy}
+                                id="share-diary"
+                            >
+                                {t('toNewEntry')}
+                            </Button>
+                        </section>
+                    )}
+                    <Button variant="ghost" onClick={() => void cancel()} id="share-cancel" disabled={phase.kind === 'sending'}>
+                        {t('cancel')}
+                    </Button>
                 </div>
             ) : (
                 <div className="space-y-default">
@@ -198,6 +226,16 @@ export function ShareClient({
                         {t('cancel')}
                     </Button>
                 </div>
+            )}
+
+            {diary && phase.kind !== 'shown' && (
+                <DiaryDestination
+                    file={phase.file}
+                    previewUrl={phase.previewUrl}
+                    open={diaryOpen}
+                    setOpen={setDiaryOpen}
+                    onRecorded={onRecorded}
+                />
             )}
         </div>
     );

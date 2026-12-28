@@ -146,7 +146,7 @@ const SURFACES: Record<string, Surface> = {
         },
     },
     'the share landing': {
-        ui: <ShareClient tenantSlug="acme" photoHint={{ available: true }} arrival={null} />,
+        ui: <ShareClient tenantSlug="acme" photoHint={{ available: true }} diary={false} arrival={null} />,
         open: async () => {
             await screen.findByRole('button', { name: messages.pwa.share.askHint });
         },

@@ -537,7 +537,10 @@ export class JournalRepository {
         const items = await db.logEntry.findMany({
             where,
             distinct: ['treatmentGroupId'],
-            orderBy: [{ occurredAt: 'desc' }, { treatmentGroupId: 'desc' }],
+            // `id` decides which of a treatment's entries stands for it: they all
+            // carry the same day, so without it the row could open a different
+            // entry on each read, and a photo is on ONE of them (#3684).
+            orderBy: [{ occurredAt: 'desc' }, { treatmentGroupId: 'desc' }, { id: 'asc' }],
             take: limit + 1,
             include: ENTRY_LIST_INCLUDE,
         });

@@ -20,6 +20,8 @@
  *   7. A parcel the tenant does not own is refused with the shared
  *      cross-tenant code, as a 400 rather than a 404.
  */
+import { listLogEntriesPaginated } from '@/app-layer/usecases/journal';
+import { diaryPeriod } from '@/lib/journal/period';
 import { PrismaClient, Role, MembershipStatus } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
@@ -163,6 +165,34 @@ describeFn('recordDiaryTreatment (DB-backed)', () => {
             select: { entityId: true },
         });
         expect(new Set(linked.map((l) => l.entityId))).toEqual(new Set([blockA, blockB]));
+    });
+
+    /**
+     * The share page (#3684) looks a saved treatment up among its own day's rows
+     * and puts the photo on the entry the row names. All of a treatment's
+     * entries carry one instant, so which of them stands for it has to be
+     * decided by something, or the row opens an entry without the photo.
+     */
+    it('is one row of its own day, and always the same one of its entries', async () => {
+        const entries = await globalPrisma.logEntry.findMany({
+            where: { tenantId, treatmentGroupId: KEY }, select: { id: true }, orderBy: { id: 'asc' },
+        });
+        expect(entries).toHaveLength(3);
+        const rowId = async () => {
+            const page = (await listLogEntriesPaginated(ctx(), { limit: 100, filters: diaryPeriod(`${DAY}|${DAY}`) })) as {
+                items: { id: string; treatmentGroupId: string }[];
+            };
+            return page.items.filter((r) => r.treatmentGroupId === KEY).map((r) => r.id);
+        };
+        expect(await rowId()).toEqual([entries[0].id]);
+        // Corrected to another day and back: the same values, in a new place in the
+        // index, which is all that ordered the entries before.
+        for (const step of ['+', '-']) {
+            await globalPrisma.$executeRawUnsafe(
+                `UPDATE "LogEntry" SET "occurredAt" = "occurredAt" ${step} interval '1 day' WHERE "id" = $1`, entries[0].id,
+            );
+        }
+        expect(await rowId()).toEqual([entries[0].id]);
     });
 
     it('stamps the same handle on every task, and it is the idempotency key', async () => {

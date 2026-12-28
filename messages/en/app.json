@@ -4150,7 +4150,9 @@
             "stockNoPrice": "no price",
             "subtitle": "Records a treatment already carried out, in the ДНЕВНИК.",
             "targetNote": "Pest",
-            "technique": "Application technique"
+            "technique": "Application technique",
+            "photoAlt": "The photo for this entry",
+            "photoWillAttach": "The photo will be attached once you save the entry."
         },
         "treatmentSummary": "{area} daa · {count, plural, one {# parcel} other {# parcels}}",
         "treatmentBlocks": "Blocks: {blocks}",
@@ -7212,8 +7214,18 @@
             "cancel": "Cancel",
             "done": "Done",
             "error": "The hint could not be fetched. Please try again.",
-            "unusableHere": "This photo cannot be used here — AI suggestions are not switched on for you in this farm.",
-            "hintUnavailable": "Photo suggestions are not set up on this server."
+            "unusableHere": "This photo cannot be used here: nothing that takes a photo is switched on for you in this farm.",
+            "hintUnavailable": "Photo suggestions are not set up on this server.",
+            "diaryIntro": "Add the photo to a new diary entry. You fill in the entry and save it.",
+            "toNewEntry": "New diary entry",
+            "diaryPhotoLabel": "Shared photo",
+            "diaryAttaching": "The entry is saved. Attaching the photo…",
+            "diaryWaiting": "The entry is waiting for a connection on this phone and will be sent by itself. The photo is not attached: add it from your gallery once the entry has been sent.",
+            "diaryRefused": "The entry was not accepted. Open the diary to decide what happens to it. The photo is not attached.",
+            "diaryPhotoFailed": "The entry is saved, but the photo was not attached. Try again, or add it from the entry itself.",
+            "diaryPhotoTooLarge": "The entry is saved, but the photo is too large and was not attached. Add a smaller photo from the entry itself.",
+            "diaryRetry": "Attach again",
+            "toDiary": "To the diary"
         },
         "whatsNew": {
             "title": "What's new",
