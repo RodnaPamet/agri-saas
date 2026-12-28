@@ -183,4 +183,12 @@ export const RENT_ACTIONS: readonly AssistantAction[] = [
             'GET /api/t/[tenantSlug]/reports/rent-roll',
         ],
     },
+    {
+        key: 'rent.art70',
+        title: 'Заявление по чл. 70',
+        words: ['заявление по член 70', 'декларация за ползване на земята', 'участие в масиви за ползване'],
+        way: 'SCREEN',
+        web: '/t/[tenantSlug]/rent/art70',
+        covers: ['POST /api/t/[tenantSlug]/arenda/art70/pdf'],
+    },
 ];

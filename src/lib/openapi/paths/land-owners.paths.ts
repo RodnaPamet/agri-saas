@@ -15,7 +15,7 @@ import {
     LandPropertyUpdateSchema,
     LeasePropertiesSchema,
 } from '@/app-layer/schemas/land-property.schemas';
-import { RentPayoutSchema, RentPriceSchema } from '@/app-layer/schemas/land-rent.schemas';
+import { Art70DocumentSchema, RentPayoutSchema, RentPriceSchema } from '@/app-layer/schemas/land-rent.schemas';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
@@ -52,6 +52,47 @@ const Owner = z
         heirOf: z.array(z.object({ deceasedId: z.string(), numerator: z.number().int(), denominator: z.number().int() })),
     })
     .openapi('LandOwner');
+
+const Art70DataSchema = z
+    .object({
+        farmingYear: z.number().int(),
+        applicant: z.object({
+            name: z.string().nullable(),
+            eik: z.string().nullable().openapi({ description: 'Only a structurally valid ЕИК.' }),
+            street: z.string().nullable(),
+            settlement: z.string().nullable(),
+            municipality: z.string().nullable(),
+            oblast: z.string().nullable(),
+            egnWithheld: z.boolean().openapi({ description: 'The farm\'s name or address had an ЕГН typed into it, so that field is null.' }),
+        }),
+        settlements: z.array(z.object({
+            ekatte: z.string(),
+            name: z.string().nullable(),
+            properties: z.array(z.object({
+                propertyId: z.string(),
+                cadastralId: z.string(),
+                areaDca: z.number().nullable(),
+                contracts: z.array(z.object({
+                    leaseId: z.string(),
+                    lessorName: z.string(),
+                    kind: z.enum(['ARENDA', 'NAEM']),
+                    number: z.string().nullable(),
+                    startsOn: z.string().nullable().openapi({ example: '2026-10-01' }),
+                    endsOn: z.string().nullable().openapi({ example: '2036-09-30' }),
+                })),
+                gaps: z.array(z.object({
+                    reason: z.enum(['NO_AREA', 'NO_CONTRACT_NUMBER', 'NO_START', 'NO_END', 'PART_OF_YEAR', 'SEVERAL_CONTRACTS']),
+                    lessorName: z.string().nullable(),
+                })),
+            })),
+        })),
+        contractsWithoutProperties: z.array(z.object({ leaseId: z.string(), lessorName: z.string(), parcelName: z.string() })).openapi({
+            description: 'In force that year but listing no имот from the register, so they are on no application.',
+        }),
+        truncated: z.boolean(),
+        leaseCap: z.number().int(),
+    })
+    .openapi('Art70Data');
 
 const Person = z.object({ ownerId: z.string(), fullName: z.string() });
 const PropertyOwners = z
@@ -554,6 +595,38 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         params: TenantParams,
         query: RentQuery.omit({ format: true }),
         extraResponses: codedErrorResponses({ 400: 'REPORT_YEAR_INVALID, INHERITANCE_TOO_COMPLEX.' }),
+        success: { status: 200, description: 'The PDF.', content: PdfBytes },
+    });
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/arenda/art70',
+        operationId: 'getArt70Data',
+        summary: 'What «Заявление по чл. 70» would say for a farming year, and what it would leave empty',
+        description:
+            'The register\'s имоти on a contract in force during the farming year (1 October to 30 September), by землище, because the form is filed per землище. '
+            + '`year` is the one it begins in; absent, the coming one. `gaps` names what the form leaves empty or what to check. '
+            + 'Never on the form, whatever is recorded: an ЕГН, the имот\'s permanent use, and the contract\'s entry number. 404 while the runtime flag `arenda.art70` is off.',
+        tags: ['Leases'],
+        params: TenantParams,
+        query: z.object({ year: z.string().regex(/^\d{4}$/).optional().openapi({ example: '2027' }) }),
+        extraResponses: codedErrorResponses({ 400: 'REPORT_YEAR_INVALID.' }),
+        success: { status: 200, description: 'The applicant, the имоти and the gaps.', schema: Art70DataSchema },
+    });
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/arenda/art70/pdf',
+        operationId: 'getArt70Application',
+        summary: '«Заявление по чл. 70, ал. 1 от ППЗСПЗЗ» for one землище',
+        description:
+            'PDF bytes, on the form approved with Заповед № РД 46-241/18.09.2024. It stores nothing; it is a POST because it carries a choice for every имот. '
+            + '`WISH` puts one in приложение 1, `NOT_WISH` in приложение 2, `LEAVE_OUT` in neither. Needs the plan feature PDF_EXPORTS. 404 while the runtime flag `arenda.art70` is off.'
+            + EXPORT_SWITCH_NOTE,
+        tags: ['Leases'],
+        params: TenantParams,
+        body: Art70DocumentSchema,
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_JSON, INVALID_BODY, ART70_REGISTER_CHANGED (`choices` is not exactly the землище\'s имоти), ART70_NOTHING_CHOSEN (every one is left out).',
+        }),
         success: { status: 200, description: 'The PDF.', content: PdfBytes },
     });
 }

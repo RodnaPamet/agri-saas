@@ -248,6 +248,10 @@ export const NOT_OPENED: Readonly<Record<string, string>> = {
     '/f/[handle]': "Another farm's page. Reached from its listing.",
     '/social/message/[handle]': "Opens a conversation with the farm whose page it is reached from.",
 
+    // Switched off for everybody for now.
+    '/t/[tenantSlug]/rent/art70':
+        'Behind `arenda.art70` until the owner has seen a sample. When it goes on, it becomes a row above with a need of its own.',
+
     // Not reachable, or pointless, for somebody who is signed in to a farm.
     '/t/[tenantSlug]/auth/mfa': 'A step of signing in.',
     '/login': 'A step of signing in.',

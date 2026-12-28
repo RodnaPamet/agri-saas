@@ -730,7 +730,22 @@ describe('a Bulgarian reader gets Bulgarian (#1918 batch 5)', () => {
         // used it in batch 4 before noticing the product already had three
         // words for the entity.
         const catalogue = JSON.stringify(readCatalogue('bg'));
-        expect(catalogue).not.toContain('землище');
+        //
+        // Three strings DO mean that territory: «Заявление по чл. 70» is filed
+        // per землище and says so on the approved form (#3636). Exact, so a
+        // fourth fails and a reworded one has to leave the list.
+        const says: string[] = [];
+        const look = (node: unknown, path: string): void => {
+            if (typeof node === 'string') {
+                if (node.includes('землище')) says.push(path);
+            } else if (node && typeof node === 'object') {
+                for (const [k, v] of Object.entries(node)) look(v, path ? `${path}.${k}` : k);
+            }
+        };
+        look(readCatalogue('bg'), '');
+        expect(says.sort()).toEqual([
+            'ag.art70.description', 'ag.art70.handAlways', 'ag.art70.handSettlement',
+        ]);
         // The retired word, gone from the WHOLE Bulgarian catalogue and not
         // merely from `errors.*` — it was 32 strings across the Locations
         // index, journal, nav and billing copy.

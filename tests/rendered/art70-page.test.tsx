@@ -1,0 +1,179 @@
+/**
+ * «Заявление по чл. 70» (#3636): what the paper leaves empty is on the page in
+ * plain sight before the download, taking part is never assumed, and what is
+ * sent is exactly what was marked. Copy comes from the real catalogue through
+ * the project-wide next-intl mock. Synthetic names only.
+ */
+import { readCatalogue } from '../helpers/catalogue';
+import * as React from 'react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+
+jest.mock('next/navigation', () => ({
+    useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn(), prefetch: jest.fn() }),
+    usePathname: () => '/t/acme/rent/art70',
+    useSearchParams: () => new URLSearchParams(),
+    useParams: () => ({ tenantSlug: 'acme' }),
+}));
+let mockCanExport = true;
+jest.mock('@/lib/tenant-context-provider', () => ({
+    useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
+    useTenantHref: () => (p: string) => `/t/acme${p}`,
+    useTenantContext: () => ({ tenantName: 'Acme', tenantSlug: 'acme' }),
+    usePermissions: () => ({ reports: { export: mockCanExport } }),
+}));
+
+import { upcomingFarmingYear, type Art70Data } from '@/lib/arenda/art70';
+import { farmToday } from '@/lib/calendar-day-key';
+
+const YEAR = upcomingFarmingYear(farmToday());
+const contract = { leaseId: 'l1', lessorName: 'Синт Наемодател', kind: 'ARENDA' as const, number: '12/2024', startsOn: '2024-10-01', endsOn: '2034-09-30' };
+const DATA: Art70Data = {
+    farmingYear: YEAR,
+    applicant: { name: 'Синт Стопанство', eik: null, street: null, settlement: 'с. Синтово', municipality: 'Синт', oblast: 'Синтска', egnWithheld: false },
+    settlements: [
+        { ekatte: '99871', name: 'с. Синтово', properties: [
+            { propertyId: 'p1', cadastralId: '99871.1.1', areaDca: 12.5, contracts: [contract], gaps: [] },
+            { propertyId: 'p2', cadastralId: '99871.1.2', areaDca: null, contracts: [{ ...contract, number: null }], gaps: [
+                { reason: 'NO_AREA', lessorName: null }, { reason: 'NO_CONTRACT_NUMBER', lessorName: 'Синт Наемодател' },
+            ] },
+        ] },
+        { ekatte: '99872', name: null, properties: [
+            { propertyId: 'p3', cadastralId: '99872.4.4', areaDca: 7, contracts: [contract], gaps: [] },
+        ] },
+    ],
+    contractsWithoutProperties: [{ leaseId: 'l9', lessorName: 'Синт Несвързан', parcelName: 'SYNTH-70' }],
+    truncated: false,
+    leaseCap: 2000,
+};
+
+let served: unknown = DATA;
+let failed: Error | undefined;
+const mutate = jest.fn();
+jest.mock('@/lib/hooks/use-tenant-swr', () => ({
+    useTenantSWR: () => ({ data: served, isLoading: false, error: failed, mutate }),
+}));
+
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { setViewport, restoreViewport } from './viewport';
+import { Art70Client } from '@/app/t/[tenantSlug]/(app)/rent/art70/Art70Client';
+
+const COPY = readCatalogue('en').ag.art70;
+const fetchMock = jest.fn();
+const realFetch = global.fetch;
+
+const mount = () => render(<TooltipProvider delayDuration={0}><Art70Client /></TooltipProvider>);
+const download = () => document.getElementById('art70-download') as HTMLButtonElement | null;
+const mark = (parcel: string, choice: string) =>
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: COPY.choiceFor.replace('{parcel}', parcel) })).getByRole('radio', { name: choice }));
+const pick = (id: string, option: string | RegExp) => {
+    fireEvent.click(document.getElementById(id)!);
+    fireEvent.click(screen.getByRole('option', { name: option }));
+};
+const press = async () => { await act(async () => { fireEvent.click(download()!); }); };
+
+beforeEach(() => {
+    served = DATA;
+    failed = undefined;
+    mockCanExport = true;
+    mutate.mockClear();
+    fetchMock.mockReset();
+    global.fetch = fetchMock as unknown as typeof fetch;
+    setViewport('desktop');
+});
+afterEach(() => { restoreViewport(); global.fetch = realFetch; });
+
+describe('before the download', () => {
+    it('says in plain sight what stays empty', () => {
+        mount();
+        for (const line of [COPY.handEgn, COPY.handEik, COPY.handAddress, COPY.handAlways, COPY.handColumns]) {
+            expect(screen.getByText(line)).toBeVisible();
+        }
+        // The farm's name and this землище's are known.
+        expect(screen.queryByText(COPY.handName)).toBeNull();
+        expect(screen.queryByText(COPY.handSettlement.replace('{ekatte}', '99871'))).toBeNull();
+        const row = screen.getByText('99871.1.2').closest('tr')!;
+        expect(row).toHaveTextContent(COPY.gapNoArea);
+        expect(row).toHaveTextContent(COPY.gapNoContractNumber);
+        expect(screen.getByText('99871.1.1').closest('tr')).not.toHaveTextContent(COPY.gapNoArea);
+    });
+
+    it('names a contract that can be on no application, and an unnamed землище', () => {
+        mount();
+        expect(document.getElementById('art70-unlinked')).toHaveTextContent('Синт Несвързан, SYNTH-70');
+        pick('art70-settlement', /99872/);
+        expect(screen.getByText(COPY.handSettlement.replace('{ekatte}', '99872'))).toBeVisible();
+        expect(screen.queryByText('99871.1.1')).toBeNull();
+    });
+
+    it('marks no parcel for the farmer, and waits for each', () => {
+        mount();
+        expect(screen.queryAllByRole('radio', { checked: true })).toHaveLength(0);
+        expect(download()).toBeDisabled();
+        mark('99871.1.1', COPY.choiceWish);
+        expect(download()).toBeDisabled();
+        expect(document.getElementById('art70-unsaid')).toHaveTextContent('1 parcel');
+        mark('99871.1.2', COPY.choiceLeaveOut);
+        expect(download()).toBeEnabled();
+        // With everything left out there is nothing to apply for.
+        mark('99871.1.1', COPY.choiceLeaveOut);
+        expect(download()).toBeDisabled();
+        expect(screen.getByText(COPY.nothingChosen)).toBeVisible();
+    });
+
+    it('forgets the choices with the year they were about', () => {
+        mount();
+        fireEvent.click(document.getElementById('art70-all-wish')!);
+        expect(screen.getAllByRole('radio', { checked: true })).toHaveLength(2);
+        served = { ...DATA, farmingYear: YEAR - 1 };
+        pick('art70-year', `${YEAR - 1}/${YEAR}`);
+        expect(screen.queryAllByRole('radio', { checked: true })).toHaveLength(0);
+        expect(screen.getByText('99871.1.1')).toBeInTheDocument();
+    });
+
+    it('never shows another year\'s parcels, and says when it could not load', () => {
+        served = { ...DATA, farmingYear: YEAR - 1 };
+        failed = new Error('down');
+        mount();
+        expect(screen.queryByText('99871.1.1')).toBeNull();
+        expect(screen.getAllByText(COPY.loadFailed).length).toBeGreaterThan(0);
+        expect(download()).toBeNull();
+    });
+
+    it('offers no download to a role that may not export', () => {
+        mockCanExport = false;
+        mount();
+        expect(screen.getByText('99871.1.1')).toBeInTheDocument();
+        expect(download()).toBeNull();
+    });
+});
+
+describe('the download', () => {
+    it('sends the choices of this землище only, as marked', async () => {
+        fetchMock.mockResolvedValue({ ok: false, status: 500, headers: new Headers(), json: async () => ({}) });
+        mount();
+        fireEvent.click(document.getElementById('art70-all-not-wish')!);
+        mark('99871.1.1', COPY.choiceWish);
+        await press();
+        const [url, init] = fetchMock.mock.calls[0];
+        expect(url).toBe('/api/t/acme/arenda/art70/pdf');
+        expect(JSON.parse(init.body)).toEqual({
+            farmingYear: YEAR,
+            ekatte: '99871',
+            choices: [{ propertyId: 'p1', choice: 'WISH' }, { propertyId: 'p2', choice: 'NOT_WISH' }],
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent(COPY.downloadFailed);
+        expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('says the server\'s reason, and reads the register again when it changed', async () => {
+        fetchMock.mockResolvedValue({
+            ok: false, status: 400, headers: new Headers(),
+            json: async () => ({ error: { code: 'ART70_REGISTER_CHANGED', message: 'It changed.' } }),
+        });
+        mount();
+        fireEvent.click(document.getElementById('art70-all-wish')!);
+        await press();
+        expect(screen.getByRole('alert')).toHaveTextContent('It changed.');
+        expect(mutate).toHaveBeenCalledTimes(1);
+    });
+});

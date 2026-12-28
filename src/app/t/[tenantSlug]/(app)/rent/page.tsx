@@ -1,4 +1,5 @@
 import { getTenantCtx } from '@/app-layer/context';
+import { isFeatureEnabled } from '@/lib/feature-flags';
 import { RentClient } from './RentClient';
 
 export default async function RentPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
@@ -9,6 +10,7 @@ export default async function RentPage({ params }: { params: Promise<{ tenantSlu
         <RentClient
             tenantSlug={tenantSlug}
             permissions={{ canWrite: ctx.permissions.canWrite }}
+            art70={await isFeatureEnabled('arenda.art70', ctx.userId)}
         />
     );
 }

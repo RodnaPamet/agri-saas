@@ -20,7 +20,8 @@ jest.mock('next/navigation', () => ({
     useParams: () => ({ tenantSlug: 'acme' }),
 }));
 let mockCanExport = true;
-afterEach(() => { mockCanExport = true; });
+let mockArt70 = false;
+afterEach(() => { mockCanExport = true; mockArt70 = false; });
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
     useTenantHref: () => (p: string) => `/t/acme${p}`,
@@ -91,7 +92,7 @@ function renderClient() {
     return render(
         <QueryClientProvider client={client}>
             <TooltipProvider>
-                <main><RentClient tenantSlug="acme" permissions={{ canWrite: true }} /></main>
+                <main><RentClient tenantSlug="acme" permissions={{ canWrite: true }} art70={mockArt70} /></main>
             </TooltipProvider>
         </QueryClientProvider>,
     );
@@ -177,4 +178,14 @@ it.each([[true, 2], [false, 0]])('offers the rent-roll files only to a role that
     renderClient();
     const files = Array.from(document.querySelectorAll('a')).filter((a) => a.href.includes('/reports/rent-roll'));
     expect(files).toHaveLength(links);
+});
+
+it('links «Заявление по чл. 70» only when the server says it is on', () => {
+    renderClient();
+    expect(document.getElementById('rent-art70-link')).toBeNull();
+    // Control: its neighbour is there either way.
+    expect(document.getElementById('rent-year-link')).not.toBeNull();
+    mockArt70 = true;
+    renderClient();
+    expect(document.getElementById('rent-art70-link')).toHaveAttribute('href', '/t/acme/rent/art70');
 });
