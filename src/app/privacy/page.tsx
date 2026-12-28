@@ -84,7 +84,7 @@ export default async function PrivacyPage() {
         // notice must say what the label says.
         // `collectFarmNumber` (OD76, #3862): a farmer verified by a УРН is asked to
         // email a document, so the notice says what happens to that email.
-        { key: 'collect', body: ['collectAccount', 'collectFarm', 'collectFarmNumber', 'collectRequests', 'collectInsurance', 'collectUsage', 'collectPositions', 'collectWeatherPlace', 'collectDiagnostics'] },
+        { key: 'collect', body: ['collectAccount', 'collectFarm', 'collectFarmNumber', 'collectRequests', 'collectInsurance', 'collectUsage', 'collectPositions', 'collectWeatherPlace', 'collectDiagnostics', 'collectDiagnosticsWeb'] },
         // `useExchange` added with #1348: the exchange now shares a name with
         // the other farm, exactly as an offer request does. The notice said so
         // for offer requests only, and a document that describes one of two
