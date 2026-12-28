@@ -32,6 +32,7 @@ import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { cn } from '@/lib/cn';
 import { refusalMessage } from '@/lib/errors/refusal-message';
+import { MergePersonModal } from './MergePersonModal';
 import { PropertiesSection, propertyLabel, type LandPropertyRow } from './PropertiesSection';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
 
@@ -100,6 +101,7 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
     const ownerFilled = ownerStart !== null && (ownerStart.record === undefined || startOwner !== null);
     const [sharesFor, setSharesFor] = useState<LandOwnerRow | null>(null);
     const [heirsFor, setHeirsFor] = useState<LandOwnerRow | null>(null);
+    const [merging, setMerging] = useState<LandOwnerRow | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [hidden, setHidden] = useState<Set<string>>(new Set());
     const triggerUndoToast = useToastWithUndo();
@@ -186,6 +188,9 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
                                     {o.deceasedAt ? (
                                         <Button variant="secondary" size="sm" onClick={() => setHeirsFor(o)}>{t('heirs')}</Button>
                                     ) : null}
+                                    {visible.length > 1 ? (
+                                        <Button variant="secondary" size="sm" onClick={() => setMerging(o)}>{t('merge')}</Button>
+                                    ) : null}
                                     <Button variant="secondary" size="sm" onClick={() => remove(o)}>{t('remove')}</Button>
                                 </div>
                             ) : null}
@@ -205,6 +210,14 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
                     owner={editing === 'new' ? null : editing}
                     onClose={() => setEditing(null)}
                     onSaved={() => { setEditing(null); void ownersQ.mutate(); }}
+                />
+            ) : null}
+            {merging ? (
+                <MergePersonModal
+                    person={merging}
+                    owners={visible}
+                    onClose={() => setMerging(null)}
+                    onMerged={() => { setMerging(null); setError(null); void ownersQ.mutate(); void propertiesQ.mutate(); }}
                 />
             ) : null}
             {sharesFor ? (

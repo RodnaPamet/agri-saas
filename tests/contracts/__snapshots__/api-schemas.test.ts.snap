@@ -19948,6 +19948,140 @@ exports[`API contract — per-schema snapshots schema: LandOwner 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: LandOwnerMergePreview 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "shares": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "propertyId": {
+            "type": "string"
+          },
+          "cadastralId": {
+            "type": "string"
+          },
+          "moving": {
+            "type": "object",
+            "properties": {
+              "numerator": {
+                "type": "integer"
+              },
+              "denominator": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "numerator",
+              "denominator"
+            ]
+          },
+          "existing": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "numerator": {
+                "type": "integer"
+              },
+              "denominator": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "numerator",
+              "denominator"
+            ],
+            "description": "The kept entry's own share of the same имот."
+          },
+          "total": {
+            "type": "object",
+            "properties": {
+              "numerator": {
+                "type": "integer"
+              },
+              "denominator": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "numerator",
+              "denominator"
+            ],
+            "description": "What the kept entry will have: the sum of the two."
+          }
+        },
+        "required": [
+          "propertyId",
+          "cadastralId",
+          "moving",
+          "existing",
+          "total"
+        ]
+      }
+    },
+    "heirs": {
+      "type": "integer",
+      "description": "Heirs recorded for the entry that goes."
+    },
+    "inherits": {
+      "type": "integer",
+      "description": "Estates the entry that goes is an heir to."
+    },
+    "payouts": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "eur": {
+          "type": "number"
+        },
+        "kg": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "count",
+        "eur",
+        "kg"
+      ]
+    },
+    "namesDiffer": {
+      "type": "boolean"
+    },
+    "becomesDeceased": {
+      "type": "boolean",
+      "description": "Only one of the two has a date of death; the kept entry will have it."
+    },
+    "droppedDetails": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "address",
+          "phone",
+          "notes"
+        ]
+      },
+      "description": "Details the two say differently: the kept entry's stay."
+    }
+  },
+  "required": [
+    "shares",
+    "heirs",
+    "inherits",
+    "payouts",
+    "namesDiffer",
+    "becomesDeceased",
+    "droppedDetails"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: LandProperty 1`] = `
 "{
   "type": "object",

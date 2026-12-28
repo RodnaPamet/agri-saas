@@ -191,7 +191,7 @@ export async function createLandOwner(
  * Taken first, before any read and before the audit lock, so every writer
  * takes the locks in the same order.
  */
-async function lockLandRegister(db: PrismaTx, tenantId: string): Promise<void> {
+export async function lockLandRegister(db: PrismaTx, tenantId: string): Promise<void> {
     await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`land-register:${tenantId}`}))`;
 }
 
@@ -236,9 +236,9 @@ export async function updateLandOwner(
  * Soft-delete. Their shares and inheritance rows go with them: a register
  * that still counted a removed person's 1/3 would not add up.
  *
- * Refused while rent paid to them is on record (#3636): of somebody entered
- * twice, the record without payouts is the one to remove. With the other gone,
- * its payouts would count for nobody and the rent would be paid again.
+ * Refused while rent paid to them is on record (#3636): with them gone, it
+ * would count for nobody and the rent would be paid again. Somebody entered
+ * twice is merged instead (`land-owner-merge.ts`).
  */
 export async function deleteLandOwner(ctx: RequestContext, ownerId: string): Promise<{ id: string }> {
     assertCanWrite(ctx);
@@ -252,7 +252,7 @@ export async function deleteLandOwner(ctx: RequestContext, ownerId: string): Pro
         if (payout) {
             throw codedBadRequest(
                 'LAND_OWNER_HAS_PAYOUTS',
-                'Rent paid to this person is on record. If they were entered twice, remove the other record.',
+                'Rent paid to this person is on record. If they were entered twice, merge the two records.',
             );
         }
         await db.landOwnerShare.deleteMany({ where: { tenantId: ctx.tenantId, ownerId } });

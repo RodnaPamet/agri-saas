@@ -1570,6 +1570,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/arenda/owners/{ownerId}/merge",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/arenda/owners/{ownerId}/shares",
       "status": "live",
       "documented": true
