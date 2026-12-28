@@ -112,6 +112,7 @@ import { Heading } from '@/components/ui/typography';
 import { ApiClientError, apiDelete, apiGet, apiPatch, apiPost, parseApiError } from '@/lib/api-client';
 import { useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
 import { makeAuthorLabel } from '@/lib/channels/author-label';
+import { firstHttpsLink } from '@/lib/messaging/first-https-link';
 
 import { useMarkConversationRead } from './use-mark-conversation-read';
 
@@ -553,9 +554,13 @@ export function DmConversationClient({
         async (body: string) => {
             setSending(true);
             setSendError(null);
+            const linkUrl = firstHttpsLink(body);
             try {
                 await apiPost(`${path}/messages`, {
                     body,
+                    // The server makes the card, and one it cannot make does
+                    // not stop the message.
+                    ...(linkUrl ? { linkUrl } : {}),
                     // `replyingTo`, NOT `replyToId` — see that memo. The id
                     // can name a message that has since been deleted or paged
                     // out, and the derived value is the only one that has

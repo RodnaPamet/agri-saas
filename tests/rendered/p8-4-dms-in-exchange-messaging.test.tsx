@@ -419,6 +419,22 @@ describe('DmConversationClient', () => {
         await waitFor(() => expect(mutate).toHaveBeenCalled());
     });
 
+    it('sends the first https link of the words, so the message gets a card (#4079)', async () => {
+        mountConversation();
+        await userEvent.type(
+            screen.getByLabelText('composerPlaceholder'),
+            'виж https://example.bg/ceni, и https://example.bg/2',
+        );
+        await userEvent.click(screen.getByRole('button', { name: 'send' }));
+        await waitFor(() => expect(apiPost).toHaveBeenCalledWith(
+            '/api/social/conversations/c1/messages',
+            expect.objectContaining({
+                body: 'виж https://example.bg/ceni, и https://example.bg/2',
+                linkUrl: 'https://example.bg/ceni',
+            }),
+        ));
+    });
+
     it('moves the read cursor ONCE per conversation, not once per poll', async () => {
         const { rerender } = mountConversation();
         await waitFor(() =>
