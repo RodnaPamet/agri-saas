@@ -5439,11 +5439,12 @@ here.** `sendDirectMessage` uses a bare `prisma.$transaction`, which opens no
 `db-context` scope, so `afterCommit` fires `void runEffect(...)` un-awaited.
 #1619 verbatim.
 
-**A `!deduplicated` guard at the publish site is DEAD.** The only
-`deduplicated: true` is an early return before the transaction, so the branch
-is unreachable — found by a mutation that changed nothing when forced true. The
-behaviour is still worth a test, and that test now guards the ORDERING: moving
-the publish above the early return reddens it.
+**A deduplicated send returns before the publish, from TWO places.** The replay
+check before the transaction, and since #4079 the same question under the
+conversation's lock: a client that gave up waiting sends again under its key
+while the first attempt still fetches a page for its card, and without the
+second check the request rule refused a message that had arrived. The line
+`if (sent.deduplicated) return sent` is live; it was a dead guard before.
 
 ### P8.9 — the block cutoff needs NO new mechanism, and a filter for it would be vacuous
 

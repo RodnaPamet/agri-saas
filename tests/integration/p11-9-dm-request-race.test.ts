@@ -31,9 +31,10 @@ jest.mock('@/app-layer/usecases/direct-message-link-cards', () => ({
     __esModule: true,
     fetchLinkCard: (...a: unknown[]) => fetchLinkCardMock(...a),
 }));
+const enqueueMock = jest.fn().mockResolvedValue(undefined);
 jest.mock('@/app-layer/jobs/queue', () => ({
     __esModule: true,
-    enqueue: jest.fn().mockResolvedValue(undefined),
+    enqueue: (...a: unknown[]) => enqueueMock(...a),
 }));
 
 import { randomUUID } from 'crypto';
@@ -132,6 +133,42 @@ describeFn('P11.9 — the DM request rule holds under concurrent sends', () => {
         expect(refusedCodes).toEqual(Array(PARALLEL - 1).fill('DM_REQUEST_AWAITING_REPLY'));
         const stored = await prisma.directMessage.count({ where: { conversationId } });
         expect(stored).toBe(1);
+    });
+
+    it('takes the same message asked twice at once as ONE, and tells the other person once (#4079)', async () => {
+        const conversation = await prisma.conversation.create({
+            data: {
+                initiatedByUserId: STRANGER,
+                participants: { create: [{ userId: STRANGER }, { userId: OUTSIDER }] },
+            },
+            select: { id: true },
+        });
+        enqueueMock.mockClear();
+        // Both past the first check before either has stored anything: the
+        // page the card is made from answers only once both are waiting on it.
+        let waiting = 0;
+        let answer!: () => void;
+        const bothWait = new Promise<void>((resolve) => { answer = resolve; });
+        const slowPage = async () => {
+            waiting += 1;
+            if (waiting === 2) answer();
+            await bothWait;
+            return { url: 'https://example.test/', title: null, description: null, fetchedAt: null };
+        };
+        fetchLinkCardMock.mockImplementationOnce(slowPage).mockImplementationOnce(slowPage);
+
+        const send = () => sendDirectMessage(ctxFor(STRANGER), {
+            conversationId: conversation.id,
+            body: 'виж',
+            linkUrl: 'https://example.test/',
+            idempotencyKey: `same-${SUFFIX}`,
+        });
+        const [one, two] = await Promise.all([send(), send()]);
+
+        expect(one.messageId).toBe(two.messageId);
+        expect([one.deduplicated, two.deduplicated].sort()).toEqual([false, true]);
+        expect(await prisma.directMessage.count({ where: { conversationId: conversation.id } })).toBe(1);
+        expect(enqueueMock).toHaveBeenCalledTimes(1);
     });
 
     it('does not fetch a link for a conversation the caller is not in', async () => {
