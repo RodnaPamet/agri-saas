@@ -1787,7 +1787,8 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             description:
                 'Whether a field may be HARVESTED on a day, by the waiting period (карантинен срок) of what was sprayed '
                 + 'on it. ALWAYS use it for «мога ли да жъна/бера», «кога мога да прибера», «изтекла ли е карантината»; never '
-                + 'work the days out yourself from the diary. `WAIT`: say no, the first allowed day in `harvestFrom`, and '
+                + 'work the days out yourself from the diary. A crop alone is enough: «рапицата» is every field growing it, so '
+                + 'use it at once and never ask which field first. `WAIT`: say no, the first allowed day in `harvestFrom`, and '
                 + 'the spray behind it. `UNKNOWN`: a spray has no period recorded; name it and say to check its label. '
                 + '`NOTHING_RECORDED`: say that no recorded spray stands in the way, and that only what is in the diary was '
                 + 'checked; never that it is safe. `WHICH_FIELD`: ask which field, naming the candidates. It says nothing '
@@ -1816,7 +1817,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 'What the farm\'s own records mean for work on a field: a waiting period that has not ended, a PLANNED harvest that falls '
                 + 'inside one, a spraying with no period recorded, one that does not agree with the БАБХ register. Each comes with '
                 + '`because`, the records behind it. Use it for «какво пречи на…», «има ли нещо за Юг 1», «проверка на полето», and '
-                + 'before planning a harvest. Say each conclusion with its reason, and add nothing of your own to them. '
+                + 'before planning a harvest. A crop alone is enough, as in `harvest_waiting_period`. Say each conclusion with its reason, and add nothing of your own to them. '
                 + '`NOTHING_RECORDED`: say that nothing recorded stands in the way and that only what is recorded was checked, never '
                 + 'that the field is safe. `notAllChecked`: say so. `WHICH_FIELD`: ask which field, naming the candidates.',
             parameters: {
