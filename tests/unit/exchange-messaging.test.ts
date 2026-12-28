@@ -511,8 +511,10 @@ describe('the scrollback', () => {
 describe('sending', () => {
     it('sanitises BEFORE measuring, so markup cannot pad past the limit', async () => {
         // 4000 is the cap. This is well over it in raw characters and well
-        // under once the markup is stripped.
-        const padded = '<b>'.repeat(2000) + 'ok' + '</b>'.repeat(2000);
+        // under once the markup is stripped. Side by side rather than nested:
+        // sanitize-html (2.19) stops reading at 1000 elements open at once,
+        // because deeper markup costs time quadratic in its length.
+        const padded = '<b></b>'.repeat(2000) + 'ok';
         await expect(sendExchangeMessage(buyerCtx, 'th1', padded)).resolves.toBeDefined();
     });
 
