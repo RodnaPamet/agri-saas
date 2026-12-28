@@ -35,6 +35,7 @@ jest.mock('react-map-gl/maplibre', () => {
 });
 
 import { useChannelPostText } from '@/app/t/[tenantSlug]/(app)/channels/channel-post-text';
+import { MaintenanceTab } from '@/app/t/[tenantSlug]/(app)/assets/[id]/MaintenanceTab';
 import { TraceEvidenceClient } from '@/app/t/[tenantSlug]/(app)/inventory/lots/[lotId]/trace/TraceEvidenceClient';
 import { JournalClient } from '@/app/t/[tenantSlug]/(app)/journal/JournalClient';
 import { FileDropzone } from '@/components/ui/FileDropzone';
@@ -106,6 +107,19 @@ describe.each(LANGUAGES)('in %s', (locale, written) => {
         };
         const { container } = show(locale, <TraceEvidenceClient tenantSlug="acme" lotId="n1" />);
         expect(container.textContent).toContain(written('40.2505 t'));
+    });
+
+    it("a machine's meter reading and what its service cost", () => {
+        mockSwr = [{
+            id: 'm1', kind: 'REPAIR', openedAt: '2026-03-09T00:00:00.000Z', closedAt: null, description: 'x',
+            meterAtService: '812.5', cost: '180.75', nextDueAt: null, nextDueMeter: null,
+        }];
+        const { container } = show(
+            locale,
+            <MaintenanceTab assetId="a1" canWrite={false} assetStatus="ACTIVE" onStatusChange={() => {}} />,
+        );
+        expect(container.textContent).toContain(written('812.5'));
+        expect(container.textContent).toContain(written('180.75'));
     });
 
     it('the quantity and price of an offer in a channel', () => {

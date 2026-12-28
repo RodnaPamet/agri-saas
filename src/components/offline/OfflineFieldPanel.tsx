@@ -340,7 +340,7 @@ export function OfflineFieldPanel({
                         <div className="mb-3">
                             <div className="text-base font-semibold">{l.parcel?.name ?? t('parcelDefault')}</div>
                             <div className="text-sm text-content-muted">
-                                {l.product?.name} · {formatDecimal(l.doseValue, 4)} {l.doseUnit?.symbol} · {formatDecimal(l.parcel?.areaHa, 2, '–')} ha
+                                {l.product?.name} · {formatDecimal(l.doseValue, 4)} {l.doseUnit?.symbol} · {formatDecimal(l.parcel?.areaHa, 4, '–')} ha
                             </div>
                         </div>
                         {l.status === 'PENDING' ? (

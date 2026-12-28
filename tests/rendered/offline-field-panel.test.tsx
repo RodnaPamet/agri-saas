@@ -96,7 +96,7 @@ function fieldOp(status: 'PENDING' | 'DONE' = 'PENDING') {
                 id: 'line-1',
                 status,
                 doseValue: 2,
-                parcel: { id: 'p1', name: 'North 40', areaHa: 40 },
+                parcel: { id: 'p1', name: 'North 40', areaHa: 40.0042 },
                 product: { id: 'i1', name: 'GlyphoMax' },
                 doseUnit: { id: 'u1', symbol: 'L/ha' },
             },
@@ -132,6 +132,8 @@ describe('OfflineFieldPanel — offline operator flow', () => {
 
         // The snapshot's line renders — NOT "Field operation not found".
         expect(await screen.findByText('North 40')).toBeInTheDocument();
+        // All four stored decimals: two would drop the last 42 m².
+        expect(screen.getByText(/· 40\.0042 ha/)).toBeInTheDocument();
         expect(screen.queryByText(/not found/i)).not.toBeInTheDocument();
         await waitFor(() => expect(screen.getByText('Offline')).toBeInTheDocument());
     });

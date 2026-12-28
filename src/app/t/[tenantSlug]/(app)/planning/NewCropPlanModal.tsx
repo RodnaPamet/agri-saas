@@ -303,7 +303,7 @@ export function NewCropPlanModal({
         () =>
             parcels.map((p) => ({
                 value: p.id,
-                label: p.areaHa != null ? `${p.name} (${formatDecimal(p.areaHa)} ha)` : p.name,
+                label: p.areaHa != null ? `${p.name} (${formatDecimal(p.areaHa, 4)} ha)` : p.name,
             })),
         [parcels, formatDecimal],
     );

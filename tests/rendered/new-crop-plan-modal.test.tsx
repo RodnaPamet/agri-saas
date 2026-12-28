@@ -646,11 +646,11 @@ describe('NewCropPlanModal — parcel picker', () => {
     it('loads the location’s parcels largest-first and labels them with area', async () => {
         // Break: dropping the area sort buries the field the operator means
         // under a long alphabetical list; dropping the `areaHa != null` check
-        // renders "Ъгъл (null ha)".
+        // renders "Ъгъл (null ha)"; two decimals would call the garden "0 ha".
         const u = user();
         apiGet.mockResolvedValue({
             parcels: [
-                { id: 'p-small', name: 'Градина', areaHa: 0.4 },
+                { id: 'p-small', name: 'Градина', areaHa: 0.0042 },
                 { id: 'p-big', name: 'Нива 1', areaHa: 12.5 },
                 { id: 'p-none', name: 'Ъгъл', areaHa: null },
             ],
@@ -663,7 +663,7 @@ describe('NewCropPlanModal — parcel picker', () => {
 
         await waitFor(() => expect(comboboxFor('Parcel')).not.toBeDisabled());
         const options = (await openPicker(u, 'Parcel')).map((o) => o.textContent);
-        expect(options).toEqual(['Нива 1 (12.5 ha)', 'Градина (0.4 ha)', 'Ъгъл']);
+        expect(options).toEqual(['Нива 1 (12.5 ha)', 'Градина (0.0042 ha)', 'Ъгъл']);
     });
 
     it('says the parcels could not be LOADED, not that there are none (#862)', async () => {
