@@ -3,13 +3,14 @@
  *
  * `public/sw.js` answers the manifest's `share_target` POST on the device and
  * 303s here. A share arrives with NO farm — Android knows nothing about farms
- * — and every destination for a photo is farm-scoped, so this page's only job
+ * — and every destination needs one (a channel post is
+ * made AS a farm), so this page's only job
  * is choosing one:
  *
  *   - signed out → the middleware sends the person to `/login?next=/share`;
- *     the photo waits in the worker's stash and is still there afterwards;
+ *     the share waits in the worker's stash and is still there afterwards;
  *   - one farm   → straight on to `/t/{slug}/share`;
- *   - several    → pick one. The photo is not read here: it stays in the stash
+ *   - several    → pick one. It is not read here: it stays in the stash
  *     until the farm's page takes it.
  *
  * Behind `pwa.app-integration`, resolved for this person. Off, it renders
@@ -68,7 +69,7 @@ export default async function SharePage({
             tenant: { select: { slug: true, name: true } },
         },
     });
-    // A farm whose Entra group gate holds this person out cannot take a photo.
+    // A farm whose Entra group gate holds this person out cannot take a share.
     const held = await farmsHeldByEntraGate(memberships);
     const rows = memberships.filter((m) => !held.has(m.tenantId));
 

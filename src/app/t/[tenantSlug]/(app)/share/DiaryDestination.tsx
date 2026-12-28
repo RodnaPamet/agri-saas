@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 
@@ -80,6 +80,14 @@ export function DiaryDestination({
     const [result, setResult] = useState<Result | null>(null);
     // Two taps on «опитайте пак» in one frame both see the old result.
     const attaching = useRef(false);
+    // Somebody who went elsewhere meanwhile is not pulled back to the entry.
+    const here = useRef(false);
+    useEffect(() => {
+        here.current = true;
+        return () => {
+            here.current = false;
+        };
+    }, []);
 
     const attach = useCallback(
         async (saved: TreatmentSaved) => {
@@ -101,7 +109,7 @@ export function DiaryDestination({
                     label: t('diaryPhotoLabel'),
                 });
                 // The entry shows the photo, or the sync bar with it waiting.
-                router.push(href(`/journal/${entryId}`));
+                if (here.current) router.push(href(`/journal/${entryId}`));
             } catch (err) {
                 setResult({ kind: 'failed', saved, tooLarge: err instanceof PhotoTooLargeError });
             } finally {

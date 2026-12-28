@@ -4818,12 +4818,13 @@ sheet lists Agrent for everybody (owner ruling 2026-12-21). Note:
 
 **The share POST is answered by `public/sw.js`, and it is the worker's ONE
 non-GET.** The manifest's `share_target` POSTs multipart to `/share-target`;
-the worker stashes the photo in its own `${CACHE_VERSION}-share` bucket (one
+the worker stashes the photo, or text and links (#3685, in a header of the same
+entry), in its own `${CACHE_VERSION}-share` bucket (one
 entry, a new share replaces the last) and 303s to `/share`, which picks a farm
 and goes on to `/t/{slug}/share`. Signed out, the Edge sends the person to
 `/login?next=/share` and the photo is still in the stash afterwards. **The
 worker is not an upload path and must not become one**: the landing hands the
-`File` to the EXISTING `POST /photo-hint`, so scanning, the flag, the
+`File` to an EXISTING route, so scanning, the flag, the
 permission and the budget are that route's. `src/app/share-target/route.ts` is
 the no-worker fallback and deliberately does not read the body — reading it
 there would be an unscanned upload path. The stash's names are mirrored in
@@ -4831,10 +4832,15 @@ there would be an unscanned upload path. The stash's names are mirrored in
 real worker against the real manifest and reads the result with that module.
 
 **The flag gates where a share LANDS, not the share sheet.** The manifest is
-static, so Agrent is listed for images whatever the flag says. Its `accept`
-list is exactly `PHOTO_HINT_MEDIA`, because the hint is the one destination
-(owner ruling 2026-12-21; a journal destination is #3684 and a chooser with a
-channel post is #3685 — follow-ups, not a widening of `accept`).
+static, so Agrent is listed whatever the flag says. **The person chooses what
+the share becomes, and only what they may use is offered** (#3684, #3685): the
+AI hint; a NEW DIARY ENTRY, which opens the diary's own treatment form and
+attaches the photo to the entry after the person's own save (a share never
+records anything); or a CHANNEL POST, never one tap, because a channel is
+public: the confirmation names the channel. Text can only become a channel
+post. `accept` stays `PHOTO_HINT_MEDIA` and 8 MB: the hint and a channel take
+nothing else. A changed worker waits for the person's consent, so the page must
+go on reading a stash with no text in it.
 
 **The badge is a SUM of reported sources** (`src/lib/pwa/app-badge.ts`): the
 bell reports its unread count, `<AppBadgeSync>` reports the unread rows on the

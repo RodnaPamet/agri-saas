@@ -42,7 +42,7 @@ async function offered(): Promise<Record<string, unknown> & { page: string }> {
 
 beforeEach(() => {
     flags.clear();
-    ['pwa.app-integration', 'ai.photo-hint'].forEach((f) => flags.add(f));
+    ['pwa.app-integration', 'ai.photo-hint', 'social.channels'].forEach((f) => flags.add(f));
     modules.clear();
     modules.add('JOURNAL');
     restricted.value = false;
@@ -50,7 +50,7 @@ beforeEach(() => {
 });
 
 it('CONTROL: a person with everything is offered everything', async () => {
-    expect(await offered()).toMatchObject({ page: 'ShareClient', photoHint: { available: true }, diary: true });
+    expect(await offered()).toMatchObject({ page: 'ShareClient', photoHint: { available: true }, diary: true, channels: true });
 });
 
 it('offers nothing at all while pwa.app-integration is off', async () => {
@@ -70,4 +70,15 @@ it.each([
 it('does not offer the hint without its flag, and still offers the diary', async () => {
     flags.delete('ai.photo-hint');
     expect(await offered()).toMatchObject({ photoHint: null, diary: true });
+});
+
+it('does not ask about channels while they are off for this person', async () => {
+    flags.delete('social.channels');
+    expect(await offered()).toMatchObject({ channels: false, diary: true });
+});
+
+it('offers channels to a person who may not write in the farm: they are theirs, not the farm\'s', async () => {
+    person.canWrite = false;
+    modules.clear();
+    expect(await offered()).toMatchObject({ channels: true, diary: false });
 });

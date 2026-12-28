@@ -45,8 +45,8 @@ export async function sendJournalPhoto({
 async function directUpload(url: string, file: File): Promise<void> {
     const fd = new FormData();
     fd.append('file', file);
-    // Carries an idempotency handle even though it never queues (#924): the
-    // person retrying by hand would otherwise attach the same photo twice.
+    // Carries an idempotency handle like every outbox-bound sender (#924). It is
+    // new on each call, so it covers a repeat of this request, not a second tap.
     const res = await fetch(url, {
         method: 'POST',
         headers: outboxHeaders({ id: newOutboxId(), photo: true }),

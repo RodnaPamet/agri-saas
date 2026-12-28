@@ -3,56 +3,71 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import useSWR from 'swr';
 
 import { HintCard, sendPhotoHint, type PhotoHintView } from '@/components/ag/photo-hint-dialog';
 import { useAiConsentGate } from '@/components/ai/ai-consent';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { ErrorState } from '@/components/ui/error-state';
 import { NucleoPhoto, Plus } from '@/components/ui/icons/nucleo';
 import { Heading } from '@/components/ui/typography';
+import { apiGet } from '@/lib/api-client';
 import { readAsDataUrl } from '@/lib/image/read-as-data-url';
-import { discardSharedPhoto, readSharedPhoto } from '@/lib/pwa/share-stash';
+import { discardShared, readShared } from '@/lib/pwa/share-stash';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 
+import { ChannelDestination, type ShareChannel } from './ChannelDestination';
 import { DiaryDestination } from './DiaryDestination';
 
 /**
- * The client half of the share landing (P11.5). Reads the photo the service
+ * The client half of the share landing (P11.5). Reads what the service
  * worker stashed, shows it, and lets the person choose what becomes of it. It
  * goes nowhere on its own: a hint spends the farm's AI budget, the diary is a
- * compliance register, and the person may have shared to the wrong app.
+ * compliance register, a channel is public, and the person may have shared to
+ * the wrong app. Text and links can only become a channel post.
  *
- * The stash is DISCARDED once the photo has been handed on, or the person
- * cancels, so a photo leaves the device's Agrent storage as soon as it has
+ * The stash is DISCARDED once the share has been handed on, or the person
+ * cancels, so it leaves the device's Agrent storage as soon as it has
  * done its job.
  */
+interface Share {
+    file: File | null;
+    previewUrl: string | null;
+    text: string;
+}
+
 type Phase =
     | { kind: 'reading' }
     | { kind: 'none' }
-    | { kind: 'ready'; file: File; previewUrl: string | null }
+    | { kind: 'ready' }
     /** The consent check is out; the photo has not left, so «cancel» still works. */
-    | { kind: 'asking'; file: File; previewUrl: string | null }
-    | { kind: 'sending'; file: File; previewUrl: string | null }
-    | { kind: 'shown'; hint: PhotoHintView; previewUrl: string | null }
-    | { kind: 'error'; file: File; previewUrl: string | null; message: string };
+    | { kind: 'asking' }
+    | { kind: 'sending' }
+    | { kind: 'shown'; hint: PhotoHintView }
+    | { kind: 'error'; message: string };
 
 export function ShareClient({
     tenantSlug,
     photoHint,
     diary,
+    channels,
     arrival,
 }: {
     tenantSlug: string;
     photoHint: { available: boolean } | null;
     /** May this person record in this farm's diary? */
     diary: boolean;
+    /** Are channels switched on for this person? Whether they are in one is read here. */
+    channels: boolean;
     arrival: 'empty' | 'failed' | 'lost' | 'unsupported' | null;
 }) {
     const t = useTranslations('pwa.share');
     const router = useRouter();
     const apiUrl = useTenantApiUrl();
     const href = useTenantHref();
+    const [share, setShare] = useState<Share>({ file: null, previewUrl: null, text: '' });
     const [phase, setPhase] = useState<Phase>({ kind: 'reading' });
     // The one run under way, from the tap to the answer. A ref, not the phase:
     // two taps in one frame both read the old phase.
@@ -60,15 +75,17 @@ export function ShareClient({
 
     useEffect(() => {
         let cancelled = false;
-        void readSharedPhoto().then(async (shared) => {
+        void readShared().then(async (shared) => {
             if (cancelled) return;
             if (!shared) {
                 setPhase({ kind: 'none' });
                 return;
             }
             // Without a preview the photo can still be sent.
-            const previewUrl = await readAsDataUrl(shared.file).catch(() => null);
-            if (!cancelled) setPhase({ kind: 'ready', file: shared.file, previewUrl });
+            const previewUrl = shared.file ? await readAsDataUrl(shared.file).catch(() => null) : null;
+            if (cancelled) return;
+            setShare({ file: shared.file, previewUrl, text: shared.text });
+            setPhase({ kind: 'ready' });
         });
         return () => {
             cancelled = true;
@@ -80,10 +97,23 @@ export function ShareClient({
     const [recorded, setRecorded] = useState(false);
     const onRecorded = useCallback(() => {
         setRecorded(true);
-        void discardSharedPhoto();
+        void discardShared();
     }, []);
 
-    const hintUsable = photoHint !== null && photoHint.available;
+    const { file, previewUrl, text } = share;
+    const hintUsable = file !== null && photoHint !== null && photoHint.available;
+    const diaryUsable = file !== null && diary;
+
+    // The feed's own directory read: a channel is offered only to somebody who
+    // is in it and not banned, and a retired one is left out by the server.
+    const directory = useSWR<{ channels: ShareChannel[] }>(
+        channels ? '/api/social/channels' : null,
+        (url: string) => apiGet<{ channels: ShareChannel[] }>(url),
+    );
+    const [channelOpen, setChannelOpen] = useState(false);
+    const writable = (directory.data?.channels ?? []).filter((c) => c.joined && !c.banned);
+    const channelsFailed = channels && !directory.data && directory.error !== undefined;
+    const channelsLoading = channels && !directory.data && !channelsFailed;
     // The photo goes to the AI provider: ask the one-time consent first.
     const { ensure, dialog } = useAiConsentGate();
 
@@ -91,12 +121,11 @@ export function ShareClient({
         if (phase.kind !== 'ready' && phase.kind !== 'error') return;
         // Busy BEFORE the consent check, which may wait on the network: a
         // second tap meanwhile would send, and pay for, the photo twice.
-        if (underWay.current) return;
+        if (underWay.current || !file) return;
         const mine = {};
         underWay.current = mine;
         const before = phase;
-        const { file, previewUrl } = phase;
-        setPhase({ kind: 'asking', file, previewUrl });
+        setPhase({ kind: 'asking' });
         const agreed = await ensure();
         if (underWay.current !== mine) return; // cancelled while waiting
         if (!agreed) {
@@ -104,26 +133,27 @@ export function ShareClient({
             setPhase(before);
             return;
         }
-        setPhase({ kind: 'sending', file, previewUrl });
+        setPhase({ kind: 'sending' });
         const outcome = await sendPhotoHint(tenantSlug, apiUrl('/photo-hint'), file);
         underWay.current = null;
         if (outcome.kind === 'shown') {
-            await discardSharedPhoto();
-            setPhase({ kind: 'shown', hint: outcome.hint, previewUrl });
+            await discardShared();
+            setPhase({ kind: 'shown', hint: outcome.hint });
         } else {
-            setPhase({ kind: 'error', file, previewUrl, message: outcome.message ?? t('error') });
+            setPhase({ kind: 'error', message: outcome.message ?? t('error') });
         }
     }
 
     async function cancel() {
         underWay.current = null;
-        await discardSharedPhoto();
+        await discardShared();
         router.push(href('/dashboard'));
     }
 
     const busy = phase.kind === 'asking' || phase.kind === 'sending';
 
-    if (phase.kind === 'reading') {
+    // Nothing to offer yet, and the channels are still being read: not an answer.
+    if (phase.kind === 'reading' || (phase.kind === 'ready' && channelsLoading && !hintUsable && !diaryUsable)) {
         return (
             <p role="status" className="text-sm text-content-muted" id="share-reading">
                 {t('reading')}
@@ -139,7 +169,9 @@ export function ShareClient({
                   ? t('failed')
                   : arrival === 'unsupported'
                     ? t('unsupported')
-                    : t('nothing');
+                    : arrival === 'empty'
+                      ? t('empty')
+                      : t('nothing');
         return (
             <div id="share-none">
                 <EmptyState
@@ -151,22 +183,35 @@ export function ShareClient({
         );
     }
 
+    const title = file ? t('title') : t('titleText');
     return (
         <div className="space-y-section animate-fadeIn" id="share-landing">
             {dialog}
             <div className="space-y-tight">
-                <PageBreadcrumbs items={[{ label: t('title') }]} />
-                <Heading level={1}>{t('title')}</Heading>
+                <PageBreadcrumbs items={[{ label: title }]} />
+                <Heading level={1}>{title}</Heading>
             </div>
 
-            {phase.previewUrl && (
+            {previewUrl && !channelOpen && (
                 // eslint-disable-next-line @next/next/no-img-element -- the person's own shared photo, read on the device; there is no remote address to optimise.
                 <img
-                    src={phase.previewUrl}
+                    src={previewUrl}
                     alt={t('previewAlt')}
                     id="share-preview"
                     className="max-h-[40svh] w-auto rounded-lg border border-border-subtle object-contain"
                 />
+            )}
+
+            {text && phase.kind !== 'shown' && !recorded && !channelOpen && (!file || writable.length > 0) && (
+                <div className="space-y-tight">
+                    <blockquote
+                        id="share-text"
+                        className="max-h-[30svh] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border-subtle p-3 text-sm text-content-default"
+                    >
+                        {text}
+                    </blockquote>
+                    {file && <p className="text-xs text-content-subtle">{t('textOnlyInChannel')}</p>}
+                </div>
             )}
 
             {phase.kind === 'shown' ? (
@@ -176,9 +221,9 @@ export function ShareClient({
                         {t('done')}
                     </Button>
                 </div>
-            ) : recorded ? null : hintUsable || diary ? (
+            ) : recorded ? null : hintUsable || diaryUsable || writable.length > 0 || channelOpen || channelsFailed ? (
                 <div className="space-y-section">
-                    {hintUsable && (
+                    {hintUsable && !channelOpen && (
                         <section className="space-y-tight">
                             <p className="text-sm text-content-muted">{t('hintIntro')}</p>
                             <p className="text-xs text-content-subtle">{t('notStored')}</p>
@@ -199,7 +244,7 @@ export function ShareClient({
                             </Button>
                         </section>
                     )}
-                    {diary && (
+                    {diaryUsable && !channelOpen && (
                         <section className="space-y-tight">
                             <p className="text-sm text-content-muted">{t('diaryIntro')}</p>
                             <Button
@@ -213,25 +258,51 @@ export function ShareClient({
                             </Button>
                         </section>
                     )}
-                    <Button variant="ghost" onClick={() => void cancel()} id="share-cancel" disabled={phase.kind === 'sending'}>
-                        {t('cancel')}
-                    </Button>
+                    {/* Kept while open: a channel lost meanwhile must not take the words with it. */}
+                    {(writable.length > 0 || channelOpen) && (
+                        <ChannelDestination
+                            channels={writable}
+                            tenantSlug={tenantSlug}
+                            file={file}
+                            text={text}
+                            disabled={busy}
+                            open={channelOpen}
+                            setOpen={setChannelOpen}
+                            onPosted={() => void discardShared()}
+                        />
+                    )}
+                    {channelsFailed && (
+                        <ErrorState description={t('channelsFailed')} onRetry={() => void directory.mutate()} />
+                    )}
+                    {!channelOpen && (
+                        <Button variant="ghost" onClick={() => void cancel()} id="share-cancel" disabled={phase.kind === 'sending'}>
+                            {t('cancel')}
+                        </Button>
+                    )}
                 </div>
             ) : (
                 <div className="space-y-default">
                     <p className="text-sm text-content-muted" id="share-no-destination">
-                        {photoHint === null ? t('unusableHere') : t('hintUnavailable')}
+                        {channels
+                            ? t(file ? 'joinFirstPhoto' : 'joinFirst')
+                            : !file ? t('textUnusable')
+                            : photoHint === null ? t('unusableHere') : t('hintUnavailable')}
                     </p>
+                    {channels && (
+                        <Button variant="primary" onClick={() => router.push(href('/channels'))} id="share-to-channels">
+                            {t('toChannels')}
+                        </Button>
+                    )}
                     <Button variant="secondary" onClick={() => void cancel()} id="share-cancel">
                         {t('cancel')}
                     </Button>
                 </div>
             )}
 
-            {diary && phase.kind !== 'shown' && (
+            {diary && file && phase.kind !== 'shown' && (
                 <DiaryDestination
-                    file={phase.file}
-                    previewUrl={phase.previewUrl}
+                    file={file}
+                    previewUrl={previewUrl}
                     open={diaryOpen}
                     setOpen={setDiaryOpen}
                     onRecorded={onRecorded}

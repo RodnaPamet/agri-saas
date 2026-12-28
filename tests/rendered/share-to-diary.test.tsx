@@ -8,7 +8,7 @@
  * could not follow its entry is SAID to be missing.
  */
 import * as React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const push = jest.fn();
@@ -31,8 +31,8 @@ jest.mock('@/components/ai/ai-consent', () => ({
 jest.mock('@/components/ui/map/MapCanvas', () => ({ MapCanvas: () => null }));
 jest.mock('next/dynamic', () => () => () => null);
 jest.mock('@/lib/pwa/share-stash', () => ({
-    readSharedPhoto: jest.fn(),
-    discardSharedPhoto: jest.fn().mockResolvedValue(undefined),
+    readShared: jest.fn(),
+    discardShared: jest.fn().mockResolvedValue(undefined),
 }));
 
 const mockReads: Record<string, unknown> = {
@@ -53,11 +53,11 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
 
 import { ShareClient } from '@/app/t/[tenantSlug]/(app)/share/ShareClient';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { discardSharedPhoto, readSharedPhoto } from '@/lib/pwa/share-stash';
+import { discardShared, readShared } from '@/lib/pwa/share-stash';
 
 import { restoreViewport, setViewport } from './viewport';
 
-const discard = discardSharedPhoto as jest.Mock;
+const discard = discardShared as jest.Mock;
 const PHOTO = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'leaf.jpg', { type: 'image/jpeg' });
 
 /** What the server got, in order. */
@@ -65,6 +65,8 @@ let calls: { method: string; url: string; init?: RequestInit }[];
 let uploadStatus: number[];
 /** The day's rows, page by page: the entry asked for need not be on the first. */
 let pages: { rows: unknown[]; nextCursor: string | null }[];
+/** Held by a test that leaves while the entry is being looked up. */
+let lookup: Promise<void>;
 let treatment: () => Response | Promise<Response>;
 const json = (body: unknown, status = 200) =>
     ({ ok: status < 400, status, headers: new Headers(), json: async () => body, text: async () => JSON.stringify(body) }) as unknown as Response;
@@ -72,9 +74,10 @@ const json = (body: unknown, status = 200) =>
 beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
-    (readSharedPhoto as jest.Mock).mockResolvedValue({ file: PHOTO, sharedAt: Date.now() });
+    (readShared as jest.Mock).mockResolvedValue({ file: PHOTO, text: '', sharedAt: Date.now() });
     calls = [];
     uploadStatus = [];
+    lookup = Promise.resolve();
     treatment = () => json({ treatmentGroupId: 'handle-1', parcelCount: 1, taskIds: ['t'], replayed: false }, 201);
     pages = [
         { rows: [{ id: 'someone-elses', treatment: { treatmentGroupId: 'handle-0' } }], nextCursor: 'more' },
@@ -89,6 +92,7 @@ beforeEach(() => {
             return json(status < 400 ? { id: 'link' } : { error: { code: 'X', message: 'no' } }, status);
         }
         if (method === 'GET' && String(url).startsWith('/api/t/acme/journal?')) {
+            await lookup;
             return json(pages[String(url).includes('cursor=more') ? 1 : 0]);
         }
         return json({}, 404);
@@ -105,7 +109,7 @@ const posts = () => calls.filter((c) => c.method === 'POST').map((c) => c.url);
 async function mountPage(diary = true) {
     render(
         <TooltipProvider>
-            <ShareClient tenantSlug="acme" photoHint={null} diary={diary} arrival={null} />
+            <ShareClient tenantSlug="acme" photoHint={null} diary={diary} channels={false} arrival={null} />
         </TooltipProvider>,
     );
     await screen.findByAltText('The shared photo');
@@ -167,11 +171,24 @@ it('says the entry is saved but the photo is not, and tries the photo alone agai
     expect(posts().filter((p) => p.endsWith('/treatments'))).toHaveLength(1);
 });
 
+it('somebody who left while the photo was going is not pulled back to the entry', async () => {
+    let found!: () => void;
+    lookup = new Promise((resolve) => { found = resolve; });
+    await mountPage();
+    await fillAndSave();
+    await screen.findByText(/Attaching the photo/);
+    cleanup();
+    found();
+    await waitFor(() => expect(posts()).toContain('/api/t/acme/journal/entry-1/files'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(push).not.toHaveBeenCalled();
+});
+
 it('says so when the entry waits for a connection, and sends no photo', async () => {
     treatment = () => { throw new TypeError('Load failed'); };
     await mountPage();
     await fillAndSave();
-    expect(await screen.findByText(/waiting for a connection/)).toHaveTextContent('The photo is not attached');
+    expect(await screen.findByText(/not been fully sent yet/)).toHaveTextContent('The photo is not attached');
     expect(posts()).toEqual(['/api/t/acme/journal/treatments']);
 });
 

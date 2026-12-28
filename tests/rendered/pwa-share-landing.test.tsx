@@ -31,16 +31,16 @@ jest.mock('@/components/ai/ai-consent', () => ({
     useAiConsentGate: () => ({ ensure: () => mockEnsure(), dialog: null }),
 }));
 jest.mock('@/lib/pwa/share-stash', () => ({
-    readSharedPhoto: jest.fn(),
-    discardSharedPhoto: jest.fn().mockResolvedValue(undefined),
+    readShared: jest.fn(),
+    discardShared: jest.fn().mockResolvedValue(undefined),
 }));
 
 import { ShareClient } from '@/app/t/[tenantSlug]/(app)/share/ShareClient';
-import { discardSharedPhoto, readSharedPhoto } from '@/lib/pwa/share-stash';
+import { discardShared, readShared } from '@/lib/pwa/share-stash';
 import { restoreViewport, setViewport } from './viewport';
 
-const read = readSharedPhoto as jest.Mock;
-const discard = discardSharedPhoto as jest.Mock;
+const read = readShared as jest.Mock;
+const discard = discardShared as jest.Mock;
 const PHOTO = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'leaf.jpg', { type: 'image/jpeg' });
 const HINT = {
     verdict: 'hint',
@@ -65,11 +65,11 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
     beforeEach(() => setViewport(viewport));
 
     it('shows the photo and sends it only when asked, then forgets it', async () => {
-        read.mockResolvedValue({ file: PHOTO, sharedAt: Date.now() });
+        read.mockResolvedValue({ file: PHOTO, text: '', sharedAt: Date.now() });
         const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => HINT });
         (global as { fetch?: unknown }).fetch = fetchMock;
 
-        render(<ShareClient tenantSlug="acme" photoHint={{ available: true }} diary={false} arrival={null} />);
+        render(<ShareClient tenantSlug="acme" photoHint={{ available: true }} diary={false} channels={false} arrival={null} />);
         expect(await screen.findByAltText('The shared photo')).toBeInTheDocument();
         expect(fetchMock).not.toHaveBeenCalled();
 
@@ -86,13 +86,13 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
     });
 
     it('keeps the photo when the request fails, and says why', async () => {
-        read.mockResolvedValue({ file: PHOTO, sharedAt: Date.now() });
+        read.mockResolvedValue({ file: PHOTO, text: '', sharedAt: Date.now() });
         (global as { fetch?: unknown }).fetch = jest.fn().mockResolvedValue({
             ok: false,
             json: async () => ({ error: { message: 'The farm has used its AI budget.' } }),
         });
 
-        render(<ShareClient tenantSlug="acme" photoHint={{ available: true }} diary={false} arrival={null} />);
+        render(<ShareClient tenantSlug="acme" photoHint={{ available: true }} diary={false} channels={false} arrival={null} />);
         const ask = await screen.findByRole('button', { name: 'AI suggestion' });
         await act(async () => {
             fireEvent.click(ask);
@@ -104,13 +104,13 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
     describe('while the consent check waits on the network (#3838)', () => {
         /** Renders the page with the check held open; `answer` lets it go. */
         async function askAndHold() {
-            read.mockResolvedValue({ file: PHOTO, sharedAt: Date.now() });
+            read.mockResolvedValue({ file: PHOTO, text: '', sharedAt: Date.now() });
             const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => HINT });
             (global as { fetch?: unknown }).fetch = fetchMock;
             const waiting: ((agreed: boolean) => void)[] = [];
             const ensure = jest.fn(() => new Promise<boolean>((resolve) => waiting.push(resolve)));
             mockEnsure = ensure;
-            const view = render(<ShareClient tenantSlug="acme" photoHint={{ available: true }} diary={false} arrival={null} />);
+            const view = render(<ShareClient tenantSlug="acme" photoHint={{ available: true }} diary={false} channels={false} arrival={null} />);
             const ask = await screen.findByRole('button', { name: 'AI suggestion' });
             // Two taps in ONE frame: neither sees the other's state.
             act(() => {
@@ -166,8 +166,8 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
     });
 
     it('offers no destination it cannot use', async () => {
-        read.mockResolvedValue({ file: PHOTO, sharedAt: Date.now() });
-        render(<ShareClient tenantSlug="acme" photoHint={null} diary={false} arrival={null} />);
+        read.mockResolvedValue({ file: PHOTO, text: '', sharedAt: Date.now() });
+        render(<ShareClient tenantSlug="acme" photoHint={null} diary={false} channels={false} arrival={null} />);
         expect(await screen.findByText(/cannot be used here/i)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'AI suggestion' })).not.toBeInTheDocument();
 
@@ -180,20 +180,20 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
 
     it('says a share that reached the network could not be kept', async () => {
         read.mockResolvedValue(null);
-        render(<ShareClient tenantSlug="acme" photoHint={{ available: true }} diary={false} arrival="lost" />);
+        render(<ShareClient tenantSlug="acme" photoHint={{ available: true }} diary={false} channels={false} arrival="lost" />);
         expect(await screen.findByText(/did not reach Agrent/i)).toBeInTheDocument();
     });
 
     it('says a refused file (too large, or not a photo) cannot be used — P11.9', async () => {
         read.mockResolvedValue(null);
-        render(<ShareClient tenantSlug="acme" photoHint={{ available: true }} diary={false} arrival="unsupported" />);
+        render(<ShareClient tenantSlug="acme" photoHint={{ available: true }} diary={false} channels={false} arrival="unsupported" />);
         expect(await screen.findByText(/JPEG, PNG or WebP/i)).toBeInTheDocument();
     });
 
     it('CONTROL: with no stash and no arrival state it reports plain absence', async () => {
         read.mockResolvedValue(null);
-        render(<ShareClient tenantSlug="acme" photoHint={{ available: true }} diary={false} arrival={null} />);
-        expect(await screen.findByText(/found no shared photo/i)).toBeInTheDocument();
+        render(<ShareClient tenantSlug="acme" photoHint={{ available: true }} diary={false} channels={false} arrival={null} />);
+        expect(await screen.findByText(/found nothing shared/i)).toBeInTheDocument();
         expect(screen.queryByText(/did not reach Agrent/i)).not.toBeInTheDocument();
     });
 });
