@@ -45,7 +45,7 @@ function make(rows: Row[], meta: Record<string, string> = {}) {
 }
 const convert = (path = list, fewest = 1) => convertList(path, out, { now: NOW, fewest });
 const lines = () => gunzipSync(readFileSync(out)).toString('utf8').trimEnd().split('\n');
-const companies = () => Object.fromEntries(lines().slice(1, -1).map((l) => JSON.parse(l)).map(([eik, ...rest]) => [eik, rest]));
+const companies = (): Record<string, unknown[]> => Object.fromEntries(lines().slice(1, -1).map((l) => JSON.parse(l)).map(([eik, ...rest]) => [eik, rest]));
 
 it('writes what the server reads: number, name, form, status and date, and no person', async () => {
     make([
