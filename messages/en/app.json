@@ -8600,6 +8600,11 @@
         },
         "title": "Your account is suspended",
         "body": "You cannot open your farm while the suspension is in force. Everything already recorded is kept.",
+        "reasonByEmail": "We send the reason to the email address you registered with.",
+        "objectWrite": "If you think the decision is wrong, write to <mail>{address}</mail> and a person will look at it again.",
+        "objectReply": "If you think the decision is wrong, reply to the email we sent you and a person will look at it again.",
+        "objectNone": "The same email says what you can do if you disagree with the decision.",
+        "contactPage": "More about contacting us",
         "signOut": "Sign out"
     },
     "channels": {
@@ -9716,9 +9721,30 @@
             "undeliveredNone": "No undelivered statements.",
             "unalerted": "Notices nobody has been alerted about yet: {count}."
         },
+        "unexplained": {
+            "title": "Decisions without a statement of reasons",
+            "intro": "Decisions no statement was written for: the affected person has not been told, and will not be until you queue one. Newest first.",
+            "notice": "Decisions without a statement: {count}. The people affected have not been told.",
+            "noticeLink": "See them",
+            "loadFailed": "The decisions without a statement could not be loaded.",
+            "empty": "Every decision has a statement.",
+            "capped": "Showing the newest {count}. There may be older ones.",
+            "prepare": "Prepare a statement",
+            "preparedAccount": "The action id and the recipient account are filled in below. The text is left to you.",
+            "preparedContent": "The action id is filled in below. Name the recipient: the decision does not record whose account it affects.",
+            "kind": {
+                "CONTENT_REMOVED": "Content removed",
+                "CONTENT_AUTO_HIDDEN": "Content hidden automatically",
+                "CONTENT_RESTORED": "Content restored",
+                "CHANNEL_BANNED": "Channel ban",
+                "CHANNEL_BAN_LIFTED": "Channel ban lifted",
+                "ACCOUNT_SUSPENDED": "Account suspended",
+                "ACCOUNT_TERMINATED": "Account closed"
+            }
+        },
         "statements": {
             "title": "Statements not yet sent",
-            "intro": "These are statements that EXIST and have not been sent. This is NOT a list of decisions that produced no statement at all — nothing answers that question.",
+            "intro": "Statements that were written and have not been sent yet. Decisions that produced no statement at all are in the separate list above.",
             "loadFailed": "The list could not be loaded.",
             "empty": "Every statement has been sent.",
             "row": "action {actionId} · locale {locale}",

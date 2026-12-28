@@ -555,7 +555,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // 366 → 367 (#3785): `moderation-channel-ban` — banning and lifting from «Сигнали».
 // 366 → 368 (#3859): `dm-read-receipts` — «Видяно» and what counts as read;
 // `dm-react-and-edit` — both over the real cache, and with no signal.
-const RENDERED_TEST_FLOOR = 372;
+// 366 → 367 (#3863): `moderation-unexplained-decisions` — a decision nobody was
+// told about is listed, and reaches the form that explains it.
+const RENDERED_TEST_FLOOR = 373;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

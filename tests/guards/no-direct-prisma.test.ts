@@ -494,6 +494,11 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // people who are not signed in. The only caller is an operator command
         // run before the application starts; no request reaches it.
         'deletion-reapply.ts',
+        // #3832 — the operator's lookup of a suspended person, in `dist/ops.mjs`.
+        // No session, no farm: `User` is found by its email hash, and
+        // `ModerationAction` and `StatementOfReasons` are tenantless and deny
+        // `app_user` outright. Three reads, no writes.
+        'suspended-account-lookup.ts',
         // The sole-owner handover before account deletion (owner decision
         // 2026-12-22). PERSON-scoped: the routes carry no farm slug in the path,
         // so there is no tenant context to borrow, and the read spans every farm

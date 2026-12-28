@@ -575,8 +575,7 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                     'is the same throw. The account is suspended, so no body fields are ' +
                     'returned: no `user`, no `tenant`, no `featureFlags` and no ' +
                     '`deletion`.\n\n' +
-                    '**`error.params.erasesAt` is the ONE exception, and it is ' +
-                    'conditional** (#1671). It is present only when the caller has a ' +
+                    '**`error.params.erasesAt` is conditional** (#1671). It is present only when the caller has a ' +
                     'pending erasure THEY requested, and it is the ISO instant that erasure ' +
                     'runs. Its presence is the signal that `DELETE /api/account/deletion` ' +
                     'will be honoured for them: that route refuses a suspended account ' +
@@ -588,6 +587,15 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                     'implied cancel to somebody the server will refuse is the defect this ' +
                     'route\'s own check was added to fix (#1652), so do NOT infer a ' +
                     'cancellable deletion from the 403 alone.\n\n' +
+                    '**`error.params.objection` says how to object** (#3863), so the ' +
+                    'suspended screen can tell the person whom to contact. `write`: ' +
+                    '`error.params.objectionAddress` is also here, and it is this ' +
+                    'service\'s published contact address (the one on `/dsa-contact`). ' +
+                    'Show it; never hard-code one. `reply`: no address is published, but ' +
+                    'a reply to the email that carried the reason is read by a person. ' +
+                    'ABSENT: nobody would read an objection sent from here, so invite ' +
+                    'none. The reason itself is never in this answer: it goes to the ' +
+                    'registered email address.\n\n' +
                     'Otherwise treat it as FINAL — re-authenticating succeeds and is ' +
                     'refused again, so a client that retries loops. Show the suspension and ' +
                     'offer sign-out.',

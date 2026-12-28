@@ -3318,6 +3318,15 @@ without being performed.
 listing belongs to a FARM whose members are several. Which account to lock out
 is a judgement, not a lookup.
 
+**The suspended screen says how to object (#3863), from ONE function.**
+`resolveObjectionRoute()` (`statement-body.ts`) answers `write` (the DSA
+contact address), `reply` (no DSA address, but the statement email's reply
+address is read) or `none`, and both `/suspended` and `/api/auth/me`'s
+`ACCOUNT_SUSPENDED` params (`objection`, `objectionAddress`) use it. Never
+invite a reply outside it: with nothing configured, a reply goes to the
+no-reply sender. A decision that produced no statement at all is listed on the
+moderation console («Решения без изложение на мотивите»).
+
 **One route opts OUT, and the rule is the one P5.5a already wrote.**
 `DELETE /api/account/deletion` passes `allowSuspended` (#1667): a way out must
 never be gated on the condition it escapes, and `ACCOUNT_TERMINATED` sets

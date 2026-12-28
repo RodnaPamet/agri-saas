@@ -100,6 +100,10 @@ RUN npm run build:worker
 # see docs/deployment.md.
 RUN npm run build:seed
 
+# The operator's read-only lookups (dist/ops.mjs), for the same reason and also
+# before the prune. See docs/runbooks/suspended-erasure-cancel.md.
+RUN npm run build:ops
+
 # ── The ZarnoBorsa fetch bundle (#3081) ──
 #
 # Same requirement as the two above and the same place in the order: it must

@@ -258,7 +258,7 @@ export const NOT_OPENED: Readonly<Record<string, string>> = {
     '/access-key': 'A step of registration.',
     '/accept-terms': 'A step of signing in.',
     '/confirm-age': 'A step of signing in.',
-    '/suspended': 'Shown only to an account that is being deleted.',
+    '/suspended': 'Shown only to a suspended account.',
     '/invite/[token]': 'Needs the link from the invitation.',
     '/invite/org/[token]': 'Needs the link from the invitation.',
     '/r/[code]': 'For somebody without an account.',

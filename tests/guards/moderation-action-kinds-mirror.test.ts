@@ -272,6 +272,16 @@ describe('MODERATION_ACTION_KINDS mirrors the enum, minus a named difference', (
                     expect(copy[v].trim().length).toBeGreaterThan(10);
                 }
             });
+
+            // «Решения без изложение на мотивите» names each kind by a key built
+            // from the row, so a kind with no name there shows the key itself.
+            // `NONE` changed nothing, so it owes nobody a statement.
+            it(`${locale}: the console can name every kind in its list of unexplained decisions`, () => {
+                const { moderationQueue } = JSON.parse(
+                    readFileSync(join(process.cwd(), `messages/${locale}/app.json`), 'utf8'),
+                ) as { moderationQueue: { unexplained: { kind: Record<string, string> } } };
+                expect(Object.keys(moderationQueue.unexplained.kind).sort()).toEqual(enumValues.filter((v) => v !== 'NONE').sort());
+            });
         }
     });
 

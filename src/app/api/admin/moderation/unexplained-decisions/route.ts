@@ -44,9 +44,9 @@
  *
  * `ModerationAction` and `StatementOfReasons` are TENANTLESS, so
  * `admin.manage` would let an ADMIN of any one farm read every other farm's
- * moderation history. The session-gated console (#2735) is the natural home
- * for a human-facing version and its second half is not built; when it is, it
- * reads the same usecase rather than a second query.
+ * moderation history. The person-facing version is the session door on the
+ * moderation console («Решения без изложение на мотивите», #3863), which reads
+ * the same usecase rather than a second query.
  */
 import type { NextRequest } from 'next/server';
 
