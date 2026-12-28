@@ -60,7 +60,9 @@ const NOW = '2026-12-28T09:00:00.000Z';
 interface Row { source: string; stage: string | null; price: number; date: string; region?: string; unit?: string }
 const series = ({ source, stage, price, date, region = 'BG', unit = 'EUR/t' }: Row) => ({
     source, stage, region, unit, sourceUrl: null, currency: unit.slice(0, 3), label: null,
-    lastObservedAt: date, points: [{ date, price }],
+    lastObservedAt: date,
+    // An older price first, as served: quoting it under the newest date is wrong.
+    points: [{ date: '2026-10-05', price: 99 }, { date, price }],
 });
 const zb = (price: number, date: string) => series({ source: 'zarnoborsa', stage: 'EXW', price, date });
 const port = (price: number, date: string) => series({ source: 'zarnoborsa', stage: 'FOB', price, date });
@@ -170,6 +172,24 @@ describe('what the strip says', () => {
             .toHaveAttribute('href', '/t/acme/trends?commodity=barley');
     });
 
+    it('never shows the last channel\'s price while the next one loads', async () => {
+        stored = [mzh(188, '2026-12-23')];
+        const { rerender, container } = render(app(strip('crop:wheat')));
+        await shown();
+        stored = [mzh(171, '2026-12-23')];
+        rerender(app(strip('crop:barley')));
+        expect(container).toBeEmptyDOMElement();
+        expect(await shown()).toHaveTextContent('171 EUR/t');
+    });
+
+    it('takes the EU\'s average over its delivery points, as the tile does', async () => {
+        const at = (stage: string, price: number) => series({ source: 'ec-agrifood', stage, price, date: '2026-12-21', region: 'EU' });
+        stored = [at('FGATE', 205), at('National Average', 214)];
+        render(app(<>{strip('crop:wheat')}<PricesTab /></>));
+        expect(await shown()).toHaveTextContent('214 EUR/t (EU)');
+        expect(screen.getByText('214 EUR')).toBeInTheDocument();
+    });
+
     it('names the region of a figure that is not Bulgarian', async () => {
         stored = [ec(214, '2026-12-21', 'EU')];
         render(app(strip('crop:wheat')));
@@ -214,8 +234,16 @@ describe('no strip rather than an empty one', () => {
         second.unmount();
 
         stored = new ApiClientError('no', 'PAST_DUE_RESTRICTED', 403);
-        render(app(strip('crop:wheat'), 0));
+        const third = render(app(strip('crop:wheat'), 0));
         await waitFor(() => expect(screen.queryByText('188 EUR/t')).not.toBeInTheDocument());
+        third.unmount();
+
+        // The refusal stands when the next request fails for another reason.
+        stored = new TypeError('Failed to fetch');
+        const { container } = render(app(strip('crop:wheat'), 0));
+        await waitFor(() => expect(priceRequests).toHaveLength(4));
+        await settled();
+        expect(container).toBeEmptyDOMElement();
     });
 
     it('asks for a price in exactly the nine channels that can have one', async () => {
@@ -230,7 +258,9 @@ describe('no strip rather than an empty one', () => {
     });
 });
 
-describe('in the channel itself', () => {
+describe.each(['mobile', 'desktop'] as const)('in the channel itself, on %s', (viewport) => {
+    beforeEach(() => setViewport(viewport));
+
     const open = (key: string) => {
         const prices = apiGet.getMockImplementation()!;
         apiGet.mockImplementation(async (url: string) => {

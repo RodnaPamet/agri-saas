@@ -15,6 +15,7 @@
  */
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
+import { useEffect } from 'react';
 import useSWR from 'swr';
 
 import { TrendCommodity } from '@/app-layer/schemas/trends.schemas';
@@ -66,15 +67,21 @@ export function PricesTodayStrip({
     const tTrends = useTranslations('trends');
     const { formatFixed } = useNumberFormat();
     const commodity = channelPriceCommodity(channelKey);
-    const { data, error } = useSWR<TrendPricesResponse, Partial<ApiClientError>>(
+    const { data, error, mutate } = useSWR<TrendPricesResponse, Partial<ApiClientError>>(
         commodity && `/api/t/${tenantSlug}${CACHE_KEYS.trends.prices(commodity, RANGE)}`,
         (url: string) => apiGet<TrendPricesResponse>(url),
         { shouldRetryOnError: false },
     );
 
     // SWR keeps the last answer beside an error. A dropped connection may leave
-    // a dated price on the screen; a refusal may not.
-    if (error?.status === 403) return null;
+    // a dated price on the screen; a refusal may not, so the answer is dropped:
+    // hidden only, it would return with the next error of another kind.
+    const refused = error?.status === 403;
+    useEffect(() => {
+        if (refused) void mutate(undefined, { revalidate: false });
+    }, [refused, mutate]);
+    if (refused) return null;
+
     const series = headlineSeries(data);
     const latest = series && latestPoint(series);
     if (!data || !series || !latest) return null;
@@ -82,7 +89,7 @@ export function PricesTodayStrip({
     return (
         <section
             aria-labelledby="channel-prices-today"
-            className="rounded-lg border border-border-subtle bg-bg-muted px-3 py-2"
+            className="rounded-lg border border-border-subtle bg-bg-default px-3 py-2"
         >
             <div className="flex items-center justify-between gap-default">
                 <Heading level={3} as="h2" id="channel-prices-today">
