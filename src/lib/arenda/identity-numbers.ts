@@ -34,6 +34,9 @@ function egnsIn({ text, phone }: PersonText): Set<string> {
     return found;
 }
 
+/** Whether an ЕГН was typed into a text that is about to be printed. */
+export const carriesEgn = (text: string) => egnsIn({ text, phone: '' }).size > 0;
+
 function eiksIn({ text }: PersonText): Set<string> {
     // A branch's 13 digits begin with its company's own 9.
     const found = new Set([...text.matchAll(NAMED_EIK)].map((m) => digitsOf(m[1])));

@@ -47,6 +47,7 @@ const EXPORTS: Record<string, Call> = {
     [`${T}/agro/exports/terminal/route.ts`]: { method: 'GET' },
     [`${T}/agro/locations/[locationId]/exports/seu/route.ts`]: { method: 'GET' },
     [`${T}/agro/locations/[locationId]/exports/terminal/route.ts`]: { method: 'GET' },
+    [`${T}/arenda/art70/pdf/route.ts`]: { method: 'POST', body: { farmingYear: 2027, ekatte: '99871', choices: [{ propertyId: 'none', choice: 'WISH' }] } },
     [`${T}/arenda/rent/route.ts`]: { method: 'GET', query: 'year=2026&format=csv' },
     [`${T}/arenda/rent/statement/route.ts`]: { method: 'GET', query: 'year=2026' },
     [`${T}/arenda/rent/payouts/[payoutId]/receipt/route.ts`]: { method: 'GET' },

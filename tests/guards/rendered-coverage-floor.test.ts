@@ -572,7 +572,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // in the diary, stock, a channel offer, and a file that is too big.
 // 383 → 384 (#4079): `dm-waiting-for-signal` — a message with no signal waits in
 // the page, goes once, and is never sent for somebody else.
-const RENDERED_TEST_FLOOR = 384;
+// 384 → 385 (#3636): `art70-page` — what the application leaves empty is said
+// before the download, and no parcel is marked for the farmer.
+const RENDERED_TEST_FLOOR = 385;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

@@ -67,6 +67,10 @@ const EXEMPTIONS: Record<string, string> = {
     // the per-crop comparison strip carries the cross-crop reading, and
     // it sits near the top rather than below five other sections.
 
+    // «Заявление по чл. 70» (#3636).
+    "rent/art70/Art70Client.tsx":
+        "document preparation page, not a list page. What the paper leaves empty is said above the table and has to be read before the download under it, and clamping the table to the viewport would squeeze one or the other out.",
+
     // Grain bin detail (bins roadmap PR2).
     "grain/bins/[binId]/BinDetailClient.tsx":
         "detail-page sub-table — the lots INSIDE one bin, not a list page. The set is one bin's contents (bounded, already sorted soonest-expiry first), so faceted filtering, a column gear and viewport-clamping all add chrome without adding reach.",

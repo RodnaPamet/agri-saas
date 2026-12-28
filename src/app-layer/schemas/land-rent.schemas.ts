@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ART70_CHOICES } from '@/lib/arenda/art70';
 import { requestTimestamp } from '@/lib/schemas/timestamp';
 
 /**
@@ -54,3 +55,19 @@ export const RentPayoutSchema = z
     });
 
 export type RentPayoutInput = z.infer<typeof RentPayoutSchema>;
+
+/**
+ * One «Заявление по чл. 70» for one землище (#3636). `choices` names every
+ * парцел the page showed for it: whether to take part is the farmer's to say,
+ * so one left unsaid is refused, never assumed.
+ */
+export const Art70DocumentSchema = z
+    .object({
+        /** The farming year that begins on 1 October of this year. */
+        farmingYear: RentSeasonYearSchema,
+        ekatte: z.string().regex(/^\d{5}$/),
+        choices: z.array(z.object({ propertyId: z.string().min(1).max(64), choice: z.enum(ART70_CHOICES) })).min(1).max(5_000),
+    })
+    .strict();
+
+export type Art70DocumentInput = z.infer<typeof Art70DocumentSchema>;

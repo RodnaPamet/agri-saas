@@ -21,7 +21,7 @@ import { isValidCadastreIdentifier, normalizeCadastreIdentifier } from '@/lib/ca
 import type { LandPropertyInput, LandPropertyUpdateInput, LeasePropertiesInput } from '../schemas/land-property.schemas';
 
 /** A register this size is a large estate; a bound keeps every read cheap. */
-const MAX_PROPERTIES = 5_000;
+export const MAX_PROPERTIES = 5_000;
 
 type Db = Parameters<Parameters<typeof runInTenantContext>[1]>[0];
 

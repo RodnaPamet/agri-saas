@@ -2984,6 +2984,244 @@ exports[`API contract — per-schema snapshots schema: AppleSignInResponse 1`] =
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: Art70Data 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "farmingYear": {
+      "type": "integer"
+    },
+    "applicant": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "eik": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Only a structurally valid ЕИК."
+        },
+        "street": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "settlement": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "municipality": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "oblast": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "egnWithheld": {
+          "type": "boolean",
+          "description": "The farm's name or address had an ЕГН typed into it, so that field is null."
+        }
+      },
+      "required": [
+        "name",
+        "eik",
+        "street",
+        "settlement",
+        "municipality",
+        "oblast",
+        "egnWithheld"
+      ]
+    },
+    "settlements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ekatte": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "properties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "propertyId": {
+                  "type": "string"
+                },
+                "cadastralId": {
+                  "type": "string"
+                },
+                "areaDca": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "contracts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "leaseId": {
+                        "type": "string"
+                      },
+                      "lessorName": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "ARENDA",
+                          "NAEM"
+                        ]
+                      },
+                      "number": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "startsOn": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "example": "2026-10-01"
+                      },
+                      "endsOn": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "example": "2036-09-30"
+                      }
+                    },
+                    "required": [
+                      "leaseId",
+                      "lessorName",
+                      "kind",
+                      "number",
+                      "startsOn",
+                      "endsOn"
+                    ]
+                  }
+                },
+                "gaps": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "NO_AREA",
+                          "NO_CONTRACT_NUMBER",
+                          "NO_START",
+                          "NO_END",
+                          "PART_OF_YEAR",
+                          "SEVERAL_CONTRACTS"
+                        ]
+                      },
+                      "lessorName": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "reason",
+                      "lessorName"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "propertyId",
+                "cadastralId",
+                "areaDca",
+                "contracts",
+                "gaps"
+              ]
+            }
+          }
+        },
+        "required": [
+          "ekatte",
+          "name",
+          "properties"
+        ]
+      }
+    },
+    "contractsWithoutProperties": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "leaseId": {
+            "type": "string"
+          },
+          "lessorName": {
+            "type": "string"
+          },
+          "parcelName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "leaseId",
+          "lessorName",
+          "parcelName"
+        ]
+      },
+      "description": "In force that year but listing no имот from the register, so they are on no application."
+    },
+    "propertiesWithoutContract": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "КИ numbers on the register with no contract in force that year, so they are on no application."
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "leaseCap": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "farmingYear",
+    "applicant",
+    "settlements",
+    "contractsWithoutProperties",
+    "propertiesWithoutContract",
+    "truncated",
+    "leaseCap"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: Asset 1`] = `
 "{
   "type": "object",

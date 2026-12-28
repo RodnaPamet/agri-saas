@@ -104,9 +104,12 @@ function saidLease(values: FormStartValues): Partial<LeaseFormState> {
 export function RentClient({
     tenantSlug,
     permissions,
+    art70 = false,
 }: {
     tenantSlug: string;
     permissions: { canWrite: boolean };
+    /** «Заявление по чл. 70» (#3636): the server's reading of `arenda.art70`. */
+    art70?: boolean;
 }) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('ag.rent');
@@ -506,6 +509,15 @@ export function RentClient({
                         >
                             {t('yearLink')}
                         </a>
+                        {art70 ? (
+                            <a
+                                href={tenantHref('/rent/art70')}
+                                className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                                id="rent-art70-link"
+                            >
+                                {t('art70Link')}
+                            </a>
+                        ) : null}
                         {/* The owners and heirs register (#3636). */}
                         <a
                             href={tenantHref('/rent/owners')}
