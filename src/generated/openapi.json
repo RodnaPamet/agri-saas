@@ -37631,10 +37631,7 @@
                   "type": "string"
                 },
                 "from": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": "string"
                 },
                 "periodUnknown": {
                   "type": "boolean"
@@ -37695,7 +37692,77 @@
                 "because"
               ]
             },
-            "description": "Harvests in the traced lot, its own or blended into it however far, made before a recorded spray’s waiting period (карантинен срок) had ended: `from` is the earliest it might have been. `periodUnknown: true`: a spray before it has no period recorded, so nobody can say that it was late enough; `from` is null when that is all. `because` names the sprays. A harvest with no field is not judged. Not asked of a seed the lot was grown from. Absent from servers that predate it, which a client must read as UNKNOWN."
+            "description": "Harvests in the traced lot, its own or blended into it however far, made before a recorded spray’s waiting period (карантинен срок) had ended: `from` is the earliest it might have been. `periodUnknown: true`: another spray before it has no period recorded, so `from` is a «not before». `because` names the sprays. A harvest with no field is not judged. Not asked of a seed the lot was grown from. Absent from servers that predate it, which a client must read as UNKNOWN."
+          },
+          "unclearHarvests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lotId": {
+                  "type": "string"
+                },
+                "parcel": {
+                  "type": "string"
+                },
+                "harvestedOn": {
+                  "type": "string"
+                },
+                "because": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "SPRAY"
+                        ]
+                      },
+                      "entryId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "product": {
+                        "type": "string"
+                      },
+                      "day": {
+                        "type": "string"
+                      },
+                      "periodDays": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "parcels": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "entryId",
+                      "product",
+                      "day",
+                      "periodDays",
+                      "parcels"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "lotId",
+                "parcel",
+                "harvestedOn",
+                "because"
+              ]
+            },
+            "description": "Harvests in the traced lot after a spray with no waiting period recorded, and with no known one broken: nobody can say that they were late enough. Say so; never that they are fine. Absent from servers that predate it."
           },
           "earlyHarvestsTruncated": {
             "type": "boolean",

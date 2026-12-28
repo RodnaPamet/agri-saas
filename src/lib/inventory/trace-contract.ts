@@ -9,7 +9,7 @@
  * @module inventory/trace-contract
  */
 
-import type { EarlyGrain } from '@/lib/rules/field-conclusions';
+import type { EarlyGrain, UnclearGrain } from '@/lib/rules/field-conclusions';
 
 /** What is said of one recorded link, on a witness step and on an edge. */
 interface TraceLinkFacts {
@@ -88,6 +88,7 @@ export interface TraceLotResult {
     unharvestedUsesTruncated?: boolean;
     /** Harvests in this lot made inside a spray's waiting period. Absent: an older server, not checked. */
     earlyHarvests?: EarlyGrain[];
+    unclearHarvests?: UnclearGrain[];
     earlyHarvestsTruncated?: boolean;
 }
 

@@ -619,8 +619,8 @@ describe.each<[Viewport]>([['desktop'], ['mobile']])('trace evidence view — ha
             root: node({}), ancestors: [node({ id: 'n-e', lotCode: 'HARV-7', depth: 1 }), node({ id: 'n-f', lotCode: 'HARV-8', depth: 1 })], descendants: [], edges: [],
             earlyHarvests: [
                 { lotId: 'n-e', parcel: 'South 1', harvestedOn: '2026-07-10', from: '2026-07-22', periodUnknown: true, because: [spray('Product A', 21), spray('Product B', null)] },
-                { lotId: 'n-f', parcel: 'South 1', harvestedOn: '2026-07-10', from: null, periodUnknown: true, because: [spray('Product B', null)] },
             ],
+            unclearHarvests: [{ lotId: 'n-f', parcel: 'South 1', harvestedOn: '2026-07-10', because: [spray('Product B', null)] }],
         };
         renderPage();
         const note = document.getElementById('trace-early-harvests')!;

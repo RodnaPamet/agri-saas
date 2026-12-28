@@ -60,7 +60,7 @@ it('a batch names each harvest in it that was too early, and a seed harvested ea
     const harvests = [lot('H1', 'p1', '2026-06-10'), lot('H2', 'p2', '2026-06-12'), lot('H3', 'p1', '2026-07-01')];
     const sprays = [spray(), spray({ id: 's2', parcelId: 'p2', parcel: 'Юг 2', periodDays: 14 }), spray({ id: 's3', parcelId: 'p2', parcel: 'Юг 2', product: 'Препарат Б', periodDays: 20 })];
     const blends = [{ from: 'H1', into: 'B' }, { from: 'H2', into: 'B' }, { from: 'H3', into: 'B' }, { from: 'B', into: 'C' }];
-    expect(earlyGrainIn('C', harvests, blends, sprays)).toEqual({ cut: false, found: [
+    expect(earlyGrainIn('C', harvests, blends, sprays)).toEqual({ cut: false, unclear: [], found: [
         { lotId: 'H1', parcel: 'p1', harvestedOn: '2026-06-10', from: '2026-06-22', periodUnknown: false, because: [expect.objectContaining({ product: 'Препарат А' })] },
         { lotId: 'H2', parcel: 'p2', harvestedOn: '2026-06-12', from: '2026-06-21', periodUnknown: false, because: [expect.objectContaining({ periodDays: 14 }), expect.objectContaining({ periodDays: 20 })] },
     ] });
@@ -89,7 +89,7 @@ describe('one period known and one not recorded (#4060)', () => {
         const harvests = [{ lotId: 'H1', parcelId: 'p1', parcel: 'Юг 1', day: '2026-06-10' }];
         const both = earlyGrainIn('B', harvests, [{ from: 'H1', into: 'B' }], [spray(), unknown()]).found;
         expect(both).toMatchObject([{ lotId: 'H1', from: '2026-06-22', periodUnknown: true }]);
-        const alone = earlyGrainIn('B', harvests, [{ from: 'H1', into: 'B' }], [unknown()]).found;
-        expect(alone).toMatchObject([{ lotId: 'H1', from: null, periodUnknown: true, because: [{ product: 'Препарат Б' }] }]);
+        const alone = earlyGrainIn('B', harvests, [{ from: 'H1', into: 'B' }], [unknown()]);
+        expect(alone).toMatchObject({ found: [], unclear: [{ lotId: 'H1', because: [{ product: 'Препарат Б' }] }] });
     });
 });

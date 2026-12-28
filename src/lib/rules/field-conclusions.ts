@@ -125,18 +125,21 @@ export interface HarvestLot {
     day: string;
 }
 
-/** Grain of a batch that was harvested before a waiting period had ended, or with one nobody recorded. */
+/** Grain of a batch that was harvested before a waiting period had ended. */
 export interface EarlyGrain {
     /** The harvest's own batch: the traced one, or one blended into it. */
     lotId: string;
     parcel: string;
     harvestedOn: string;
-    /** Not before this day, by the periods recorded. Null: none was broken, and one is not known. */
-    from: string | null;
+    /** Not before this day, by the periods recorded. */
+    from: string;
     /** A spray before it has no period recorded, so nobody can say that it was late enough. */
     periodUnknown: boolean;
     because: Extract<Reason, { kind: 'SPRAY' }>[];
 }
+
+/** A harvest nobody can judge: only sprays with no period recorded stood before it. */
+export type UnclearGrain = Omit<EarlyGrain, 'from' | 'periodUnknown'>;
 
 /**
  * Which harvests in a batch were too early, through every blend (#4041). A seed
@@ -147,7 +150,7 @@ export function earlyGrainIn(
     harvests: readonly HarvestLot[],
     blends: readonly { from: string; into: string }[],
     sprays: readonly SprayRecord[],
-): { found: EarlyGrain[]; cut: boolean } {
+): { found: EarlyGrain[]; unclear: UnclearGrain[]; cut: boolean } {
     const byId = new Map(sprays.map((spray) => [spray.id, spray]));
     const known = conclude(
         [
@@ -161,14 +164,18 @@ export function earlyGrainIn(
     for (const { of } of [...known.all('holds'), ...known.all('mayHold')]) {
         if (of[0] === lotId) bySource.set(String(of[2]), [...(bySource.get(String(of[2])) ?? []), String(of[1])]);
     }
-    const found = harvests.filter((h) => bySource.has(h.lotId)).map((h): EarlyGrain => {
-        const own = bySource.get(h.lotId)!.map((id) => byId.get(id)!);
-        return {
+    const found: EarlyGrain[] = [];
+    const unclear: UnclearGrain[] = [];
+    for (const h of harvests) {
+        const own = (bySource.get(h.lotId) ?? []).map((id) => byId.get(id)!);
+        if (own.length === 0) continue;
+        const harvest: UnclearGrain = {
             lotId: h.lotId, parcel: h.parcel, harvestedOn: h.day,
-            from: own.flatMap((s) => (s.periodDays === null ? [] : [addDays(s.day, s.periodDays)])).sort().at(-1) ?? null,
-            periodUnknown: own.some((s) => s.periodDays === null),
             because: own.map((s) => ({ kind: 'SPRAY', entryId: s.entryId, product: s.product, day: s.day, periodDays: s.periodDays, parcels: [s.parcel] })),
         };
-    });
-    return { found, cut: known.cut };
+        const from = own.flatMap((s) => (s.periodDays === null ? [] : [addDays(s.day, s.periodDays)])).sort().at(-1);
+        if (from === undefined) unclear.push(harvest);
+        else found.push({ ...harvest, from, periodUnknown: own.some((s) => s.periodDays === null) });
+    }
+    return { found, unclear, cut: known.cut };
 }

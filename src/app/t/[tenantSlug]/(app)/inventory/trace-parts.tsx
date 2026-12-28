@@ -62,7 +62,7 @@ export function TraceUseGaps({ trace, idPrefix, max }: { trace: TraceLotResult; 
             : u.harvestedSameDay
               ? 'traceUseSameDayHarvest'
               : 'traceUseNoHarvest';
-    const early = trace.earlyHarvests ?? [];
+    const early = [...(trace.earlyHarvests ?? []), ...(trace.unclearHarvests ?? []).map((h) => ({ ...h, from: null, periodUnknown: true }))];
     return (
         <>
             {early.length > 0 && (
