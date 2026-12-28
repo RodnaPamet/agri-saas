@@ -67,6 +67,15 @@
  *     and one that fails to send `STATEMENT_MAX_ATTEMPTS` times becomes
  *     terminal too.
  *
+ * ## One row this image cannot read must not stop the rest (#3785)
+ *
+ * After a rollback the previous image meets actions of a kind its Prisma client
+ * does not know, and the client THROWS on such a row. Read as one query for the
+ * batch, a single one stopped every statement on the platform. So each action
+ * is read inside its own row's try. `action_unreadable` is retried for as long
+ * as it lasts and never becomes terminal: the next image can read it, and the
+ * ordering above already keeps it behind everything else.
+ *
  * Terminal is NOT delivered. `deliveredAt` stays NULL, so the row stays in the
  * undelivered view with its failure reason beside it — the compliance gap
  * stays visible; only the retrying stops.
@@ -78,6 +87,7 @@ import { sendEmailOrFail } from '@/lib/mailer';
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
 import { composeStatementBody, resolveRedressAddress } from '@/app-layer/usecases/statement-body';
+import { channelNamesForActions } from '@/app-layer/usecases/statement-queue';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import type { JobRunResult } from './types';
 
@@ -95,11 +105,12 @@ export const STATEMENT_MAX_ATTEMPTS = 5;
 export const STATEMENT_RETRY_BACKOFF_MS = 60 * 60 * 1000;
 
 /** Why the last attempt failed — a code, never a provider message. */
-type FailureReason = 'no_recipient' | 'no_recipient_mailbox' | 'action_missing' | 'send_failed';
+type FailureReason = 'no_recipient' | 'no_recipient_mailbox' | 'action_missing' | 'action_unreadable' | 'send_failed';
 
 /**
  * Record a failed attempt. `terminal` stops the retries now; otherwise the row
- * becomes terminal once it reaches `STATEMENT_MAX_ATTEMPTS`.
+ * becomes terminal once it reaches `STATEMENT_MAX_ATTEMPTS`, unless it only
+ * waits for an image that can read it.
  *
  * Its own try/catch: a failure to RECORD a failure must not stop the batch,
  * and the row is then simply retried as it would have been before #2574.
@@ -111,6 +122,7 @@ async function recordFailure(
     now: Date,
 ): Promise<void> {
     const attempts = row.deliveryAttempts + 1;
+    const spent = attempts >= STATEMENT_MAX_ATTEMPTS && reason !== 'action_unreadable';
     try {
         await prisma.statementOfReasons.update({
             where: { id: row.id },
@@ -118,7 +130,7 @@ async function recordFailure(
                 deliveryAttempts: attempts,
                 lastAttemptAt: now,
                 lastFailureReason: reason,
-                ...(terminal || attempts >= STATEMENT_MAX_ATTEMPTS ? { deliveryFailedAt: now } : {}),
+                ...(terminal || spent ? { deliveryFailedAt: now } : {}),
             },
         });
     } catch (err) {
@@ -127,6 +139,31 @@ async function recordFailure(
             statementId: row.id,
             error: err instanceof Error ? err.message : String(err),
         });
+    }
+}
+
+/**
+ * The decision one statement explains, and the channel it names if it is about
+ * one. One read per row, at most a batch's worth, because a read that THROWS must
+ * be an answer about this row alone; see the header.
+ */
+async function readAction(actionId: string) {
+    try {
+        const action = await prisma.moderationAction.findUnique({
+            where: { id: actionId },
+            select: { id: true, actionKind: true, subjectId: true, rationale: true },
+        });
+        const channel = action
+            ? (await channelNamesForActions([action])).get(action.id)
+            : undefined;
+        return { action, channel };
+    } catch (err) {
+        logger.error('statement-dispatch.action_unreadable', {
+            component: 'statement-dispatch',
+            actionId,
+            error: err instanceof Error ? err.message : String(err),
+        });
+        return 'unreadable' as const;
     }
 }
 
@@ -175,11 +212,8 @@ export async function runStatementDispatch(
     });
     scanned = pending.length;
 
-    // Both lookups are HOISTED — one query each for the whole batch rather than
-    // two per row. At `take: 50` the loop is bounded, so an exemption would
-    // have been defensible, but 3 queries beats 101 for no loss of clarity and
-    // the per-row failure isolation below is unaffected: a row whose recipient
-    // or action is missing from these maps is skipped exactly as before.
+    // The recipients are read ONCE for the whole batch. A row whose recipient is
+    // missing from the map is skipped below.
     //
     // `email` is decrypted by the extended client's middleware, on `findMany`
     // the same as on `findUnique`.
@@ -188,12 +222,6 @@ export async function runStatementDispatch(
             where: { id: { in: pending.map((r) => r.recipientUserId) } },
             select: { id: true, email: true, uiLanguage: true },
         })).map((u) => [u.id, u]),
-    );
-    const actions = new Map(
-        (await prisma.moderationAction.findMany({
-            where: { id: { in: pending.map((r) => r.actionId) } },
-            select: { id: true, actionKind: true, rationale: true },
-        })).map((a) => [a.id, a]),
     );
 
     for (const row of pending) {
@@ -220,7 +248,13 @@ export async function runStatementDispatch(
             // The rationale lives on the ACTION, which is where a moderator
             // wrote it. Reading it rather than trusting the draft body is what
             // makes the delivered text match the decision.
-            const action = actions.get(row.actionId);
+            const read = await readAction(row.actionId);
+            if (read === 'unreadable') {
+                skipped += 1;
+                await recordFailure(row, 'action_unreadable', false, now);
+                continue;
+            }
+            const { action, channel } = read;
             if (!action) {
                 skipped += 1;
                 await recordFailure(row, 'action_missing', true, now);
@@ -241,6 +275,7 @@ export async function runStatementDispatch(
                 locale,
                 action.actionKind,
                 action.rationale,
+                channel,
             );
 
             // `replyTo` is the SAME address the body names for redress, from

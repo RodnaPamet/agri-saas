@@ -405,6 +405,66 @@ describeFn('P5.4b — Art 17 statement dispatch (#1595)', () => {
         expect(sent).toContain('substantiated');
     });
 
+    // ── #3785 ──────────────────────────────────────────────────────────
+
+    it('one action of a kind this image does not know fails alone', async () => {
+        // The state after a rollback, made for real: a value the database has
+        // and this Prisma client does not. The batch used to be read as one
+        // query, so this single row stopped every statement.
+        await globalPrisma.$executeRawUnsafe(
+            `ALTER TYPE "ModerationActionKind" ADD VALUE IF NOT EXISTS 'TEST_KIND_OF_A_LATER_IMAGE'`);
+        const { id } = await makeUser('bg');
+        const unreadable = await makeQueuedStatement(id, 'TEST_KIND_OF_A_LATER_IMAGE');
+        const ordinary = await makeQueuedStatement(id);
+        // The control: the client really does refuse such a row.
+        await expect(globalPrisma.moderationAction.findMany({
+            where: { id: unreadable.actionId },
+        })).rejects.toThrow();
+        // One attempt short of the limit that ends an ordinary failure.
+        await globalPrisma.$executeRawUnsafe(
+            `UPDATE "StatementOfReasons" SET "deliveryAttempts" = $2::int WHERE "id" = $1`,
+            unreadable.statementId, STATEMENT_MAX_ATTEMPTS - 1);
+
+        await runStatementDispatch({ limit: 200 });
+
+        requireSendFor(ordinary.statementId);
+        expect(sendFor(unreadable.statementId)).toBeUndefined();
+        const row = await globalPrisma.statementOfReasons.findUniqueOrThrow({
+            where: { id: unreadable.statementId },
+        });
+        // Still waiting: the next image can read it.
+        expect(row).toMatchObject({
+            deliveredAt: null,
+            deliveryFailedAt: null,
+            deliveryAttempts: STATEMENT_MAX_ATTEMPTS,
+            lastFailureReason: 'action_unreadable',
+        });
+    });
+
+    it.each([
+        ['CHANNEL_BANNED', 'bg', /Забранихме Ви да публикувате/, 'Канал: Тестов канал'],
+        ['CHANNEL_BAN_LIFTED', 'en', /We lifted the ban/, 'Channel: Test channel'],
+    ])('%s is explained in %s and names the channel', async (kind, locale, line, channelLine) => {
+        const { id } = await makeUser(locale);
+        const channel = await globalPrisma.channel.create({
+            data: { key: `topic:p54b-${randomUUID()}`, kind: 'TOPIC', nameBg: 'Тестов канал', nameEn: 'Test channel' },
+        });
+        const post = await globalPrisma.channelPost.create({
+            data: { channelId: channel.id, authorUserId: id, body: 'post' },
+        });
+        const { actionId, statementId } = await makeQueuedStatement(id, kind);
+        await globalPrisma.$executeRawUnsafe(
+            `UPDATE "ModerationAction" SET "subjectKind" = 'CHANNEL_POST', "subjectId" = $2 WHERE "id" = $1`,
+            actionId, post.id);
+
+        await runStatementDispatch({ limit: 200 });
+
+        const mail = requireSendFor(statementId);
+        expect(mail.text).toMatch(line);
+        expect(mail.text).toContain(channelLine);
+        await globalPrisma.channel.delete({ where: { id: channel.id } });
+    });
+
     it('leaves the row UNDELIVERED when the send fails', async () => {
         const { id: bg } = await makeUser('bg');
         const { statementId } = await makeQueuedStatement(bg);

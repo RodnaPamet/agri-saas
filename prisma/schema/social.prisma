@@ -262,6 +262,17 @@ enum ModerationActionKind {
   /// `tests/guards/moderation-action-kinds-mirror.test.ts` holds the list as a
   /// strict SUBSET with the difference named.
   CONTENT_RESTORED
+
+  /// The AUTHOR of a channel post may no longer post in that channel (#3785).
+  ///
+  /// The subject is the POST (`CHANNEL_POST`), which names both halves of the
+  /// ban: its channel and its author. The effect is
+  /// `ChannelMembership.bannedAt`, set in the same transaction as this row.
+  CHANNEL_BANNED
+
+  /// The reversal of a `CHANNEL_BANNED`: a second row, like
+  /// `CONTENT_RESTORED`, and not acceptable on a notice for the same reason.
+  CHANNEL_BAN_LIFTED
 }
 
 /// A DSA Art 16 notice. Holds BOTH a signed-in user's report and an anonymous
