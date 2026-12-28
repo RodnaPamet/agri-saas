@@ -11,7 +11,11 @@
     "noTestsNeeded": [
         {
             "when": "^(CONTRIBUTING|SECURITY|CHANGELOG)\\.md$",
-            "why": "Top-level prose for humans, and MEASURED rather than assumed: no test reads SECURITY.md or CHANGELOG.md from disk. README.md was in here on the same claim and is READ by b8-landing-no-passwords-grc (`const README = read('README.md')`), which checks the landing copy carries no credentials — so editing it derived NOTHING and read as a pass, which is the failure #2018 exists to prevent, inside these rules. It has its own path rule now. CLAUDE.md was already the acknowledged exception."
+            "why": "Top-level prose for humans, and MEASURED rather than assumed: no test reads SECURITY.md or CHANGELOG.md from disk. README.md was in here on the same claim and is READ by b8-landing-no-passwords-grc (`const README = read('README.md')`), which checks the landing copy carries no credentials — so editing it derived NOTHING and read as a pass, which is the failure #2018 exists to prevent, inside these rules. The file itself is gone since 2026-12-28. CLAUDE.md was already the acknowledged exception."
+        },
+        {
+            "when": "^LICENSE$",
+            "why": "The copyright notice (owner, 2026-12-28): prose for people and for GitHub's page. Measured: no test and no script reads it from disk, and it is not copied into the image's bundle."
         },
         {
             "when": "^\\.(gitignore|gitattributes|editorconfig)$",
@@ -307,13 +311,6 @@
                 "tests/guardrails"
             ],
             "why": "Env templates. The readers are a MIX of literal and derived, which is why a literal-reference screen under-counts them: deploy-env-parity names .env.production.example and .env.staging.example directly, while no-duplicate-declarations collects every tracked `.example` with collectTrackedFiles and names none of them. `.env.test.example` has no literal reader at all and is still in that derived population — and scripts/ensure-env-test.mjs copies it to .env.test, so a key missing there surfaces as a test-DB failure far from its cause. #2566."
-        },
-        {
-            "when": "^README\\.md$",
-            "run": [
-                "tests/guards"
-            ],
-            "why": "Was declared test-free under `No guard reads them` and is READ: b8-landing-no-passwords-grc does `const README = read('README.md')` and asserts the landing copy carries no credentials. So editing it derived NOTHING and read as a pass — the failure #2018 exists to prevent, occurring inside these rules. #2566."
         },
         {
             "when": "^src\\/lib\\/security\\/sanitize\\.ts$",

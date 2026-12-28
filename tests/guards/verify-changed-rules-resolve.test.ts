@@ -104,7 +104,7 @@ describe('verify:changed rules (#2018)', () => {
         // two answers are opposites: run these suites, versus run nothing. The
         // probes are the real paths the categories were added for.
         const probes = [
-            'README.md',
+            'SECURITY.md',
             'docs/implementation-notes/x.md',
             '.gitignore',
             'public/sw.js',
@@ -186,7 +186,7 @@ describe('verify:changed rules (#2018)', () => {
         // were false when this was written, each asserting in its own `why`
         // that nothing reads the file:
         //
-        //   README.md  read by b8-landing-no-passwords-grc
+        //   README.md  read by b8-landing-no-passwords-grc (gone since 2026-12-28)
         //   .nvmrc     read by deterministic-install
         //   .npmrc     read by engine-strict-is-ci-only
         //
@@ -233,7 +233,7 @@ describe('verify:changed rules (#2018)', () => {
         // Positive control: the detector finds a read that IS there. Without
         // it, a regex that stopped matching would report every declaration
         // honest, over a population of 46.
-        expect(readsFromDisk('README.md')).toBe(true);
+        expect(readsFromDisk('.nvmrc')).toBe(true);
         expect(readsFromDisk('this-file-does-not-exist.md')).toBe(false);
     });
 
