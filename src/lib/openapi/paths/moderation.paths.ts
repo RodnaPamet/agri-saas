@@ -328,6 +328,7 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
             'Restores access on the next request. This is the DSA redress path: a suspension with no way back is a permanent ban wearing a temporary name.'
             + '\n\nTakes a BODY rather than a path or query parameter, for the reason P5.2b\u2019s unblock route does: iOS logs the full URL including the query string, unsuppressably, so a third party\u2019s user id in a device log is the disclosure this phase exists to prevent.'
             + '\n\n`sessionVersion` is NOT decremented and revoked sessions are NOT restored. Both are one-way: reinstatement returns the ability to sign in, not the credentials that existed before \u2014 un-revoking one would resurrect a session that may since have been shared or captured.'
+            + '\n\nThe person is emailed, in their language, that they can use their account again. Lifting a suspension that was not there emails nobody.'
             + KEY_GATE,
         tags: ['Moderation'],
         body: z

@@ -138,8 +138,10 @@ it('says when the list may be longer than what is shown', () => {
 
 it.each(['bg', 'en'] as const)('%s: every decision and subject the list can hold has a name', (locale) => {
     const q = readCatalogue(locale).moderationQueue as unknown as typeof Q;
-    // NONE never reaches the list: "looked and did nothing" explains nothing.
-    const kinds = Object.values(ModerationActionKind).filter((k) => k !== 'NONE');
+    // Neither reaches the list: "looked and did nothing" explains nothing, and
+    // a lifted suspension is not a gap.
+    const kinds = Object.values(ModerationActionKind)
+        .filter((k) => k !== 'NONE' && k !== 'ACCOUNT_SUSPENSION_LIFTED');
     expect(Object.keys(q.unexplained.kind).sort()).toEqual([...kinds].sort());
     for (const s of Object.values(ReportSubjectKind)) expect(q.subjectKind[s]).toBeTruthy();
 });

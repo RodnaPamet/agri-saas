@@ -167,6 +167,18 @@ async function readAction(actionId: string) {
     }
 }
 
+/** Is an older statement to the same person still to be sent? One given up on is not. */
+async function olderStatementWaits(row: { recipientUserId: string; createdAt: Date }): Promise<boolean> {
+    return (await prisma.statementOfReasons.count({
+        where: {
+            recipientUserId: row.recipientUserId,
+            deliveredAt: null,
+            deliveryFailedAt: null,
+            createdAt: { lt: row.createdAt },
+        },
+    })) > 0;
+}
+
 export interface StatementDispatchPayload {
     /** Cap for this run. Defaults to 50. */
     limit?: number;
@@ -220,7 +232,7 @@ export async function runStatementDispatch(
     const recipients = new Map(
         (await prisma.user.findMany({
             where: { id: { in: pending.map((r) => r.recipientUserId) } },
-            select: { id: true, email: true, uiLanguage: true },
+            select: { id: true, email: true, uiLanguage: true, suspendedAt: true, pseudonymisedAt: true },
         })).map((u) => [u.id, u]),
     );
 
@@ -264,6 +276,26 @@ export async function runStatementDispatch(
                     actionId: row.actionId,
                 });
                 continue;
+            }
+
+            if (action.actionKind === 'ACCOUNT_SUSPENSION_LIFTED') {
+                // Suspended again, or erased, before «you have your account
+                // back» went out: it is no longer true, so it is withdrawn
+                // rather than left waiting.
+                if (recipient.suspendedAt || recipient.pseudonymisedAt) {
+                    await prisma.statementOfReasons.delete({ where: { id: row.id } });
+                    logger.info('statement-dispatch.withdrawn', {
+                        component: 'statement-dispatch',
+                        statementId: row.id,
+                    });
+                    continue;
+                }
+                // Arriving BEFORE the suspension it ends, it would leave «we
+                // suspended your account» as the last word.
+                if (await olderStatementWaits(row)) {
+                    skipped += 1;
+                    continue;
+                }
             }
 
             // One composition, shared with the auto-queue (#1667). It used to

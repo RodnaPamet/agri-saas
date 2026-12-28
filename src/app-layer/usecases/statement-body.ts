@@ -65,6 +65,13 @@ export async function composeStatementBody(
     rationale: string,
     channel?: ChannelName,
 ): Promise<StatementBody> {
+    // Nothing to justify or contest: only that the account is theirs again.
+    if (actionKind === 'ACCOUNT_SUSPENSION_LIFTED') {
+        return {
+            subject: await translateFor(locale, 'statementOfReasons.subjectAccessBack'),
+            body: await translateFor(locale, `statementOfReasons.action.${actionKind}`),
+        };
+    }
     const address = resolveRedressAddress();
     const [subject, intro, actionLine, channelLine, reasonLabel, redress] = await Promise.all([
         translateFor(locale, 'statementOfReasons.subject'),

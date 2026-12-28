@@ -8678,6 +8678,7 @@
     },
     "statementOfReasons": {
         "subject": "A decision about your content on Agrent",
+        "subjectAccessBack": "You can use your Agrent account again",
         "intro": "We are writing because we took a decision about something you posted on Agrent. This notice sets out what we did and why, as required by Article 17 of the EU Digital Services Act.",
         "channelLine": "Channel: {channel}",
         "reasonLabel": "Why:",
@@ -8691,7 +8692,8 @@
             "CHANNEL_BANNED": "We banned you from posting in the channel named below. You can still read the posts in it, but not open photos and recordings. The ban lasts until a moderator lifts it.",
             "CHANNEL_BAN_LIFTED": "We lifted the ban on posting in the channel named below. If you are a member of the channel, you can post in it again. If you are not, join it first.",
             "ACCOUNT_SUSPENDED": "We suspended your account. While the suspension is in force you cannot open your farm, and other people cannot see your active listings in the exchange. Everything already recorded is kept.",
-            "ACCOUNT_TERMINATED": "We closed your account."
+            "ACCOUNT_TERMINATED": "We closed your account.",
+            "ACCOUNT_SUSPENSION_LIFTED": "We have given you back access to your Agrent account, and you can use it again. Sign in as you did before."
         }
     },
     "suspended": {
@@ -9944,7 +9946,7 @@
             "userIdLabel": "Account id",
             "userIdHint": "Paste the id. There is no search by name or email — it would let one person enumerate every account on the platform.",
             "reasonLabel": "Reason for suspending",
-            "reasonHint": "Required to suspend. Not required to reinstate — reinstatement is not a decision a statement is composed from.",
+            "reasonHint": "Required to suspend. Not required to reinstate: the person only gets an email saying they have access again.",
             "submit": "Suspend access",
             "done": "Access has been suspended.",
             "already": "Access was already suspended. The date was not changed.",

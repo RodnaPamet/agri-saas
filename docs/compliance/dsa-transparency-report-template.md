@@ -79,7 +79,8 @@
 {2.1:CONTENT_REMOVED}; временно скрито автоматично {2.1:CONTENT_AUTO_HIDDEN};
 възстановено съдържание {2.1:CONTENT_RESTORED}; забрана в канал
 {2.1:CHANNEL_BANNED}; отменена забрана {2.1:CHANNEL_BAN_LIFTED}; спрян профил
-{2.1:ACCOUNT_SUSPENDED}; закрит профил {2.1:ACCOUNT_TERMINATED}.
+{2.1:ACCOUNT_SUSPENDED}; закрит профил {2.1:ACCOUNT_TERMINATED};
+върнат достъп до профил {2.1:ACCOUNT_SUSPENSION_LIFTED}.
 
 **Автоматизирани средства.** Единственото автоматизирано средство временно
 скрива публикация в канал, когато трима различни потребители от проверени
@@ -165,7 +166,8 @@ By Member State and type of illegal content: ____
 {2.1:CONTENT_REMOVED}; temporarily hidden automatically
 {2.1:CONTENT_AUTO_HIDDEN}; content restored {2.1:CONTENT_RESTORED};
 channel ban {2.1:CHANNEL_BANNED}; channel ban lifted {2.1:CHANNEL_BAN_LIFTED}; account
-suspended {2.1:ACCOUNT_SUSPENDED}; account closed {2.1:ACCOUNT_TERMINATED}.
+suspended {2.1:ACCOUNT_SUSPENDED}; account closed {2.1:ACCOUNT_TERMINATED};
+access to an account restored {2.1:ACCOUNT_SUSPENSION_LIFTED}.
 
 **Automated means.** The only automated measure temporarily hides a channel
 post once three different users from verified farms have reported it. The hide

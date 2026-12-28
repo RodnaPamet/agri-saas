@@ -273,6 +273,12 @@ enum ModerationActionKind {
   /// The reversal of a `CHANNEL_BANNED`: a second row, like
   /// `CONTENT_RESTORED`, and not acceptable on a notice for the same reason.
   CHANNEL_BAN_LIFTED
+
+  /// The reversal of an `ACCOUNT_SUSPENDED` or `ACCOUNT_TERMINATED`: a second
+  /// row, and not acceptable on a notice, like the two above. The subject is
+  /// the person (`ACCOUNT`), and `rationale` is empty because a lift asks for
+  /// no reason.
+  ACCOUNT_SUSPENSION_LIFTED
 }
 
 /// A DSA Art 16 notice. Holds BOTH a signed-in user's report and an anonymous

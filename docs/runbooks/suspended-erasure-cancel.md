@@ -62,7 +62,8 @@ they still have to press cancel themselves. Done.
 **B. The suspension stands.** Agree a short window with the person (say, an
 hour) and:
 
-1. Lift the suspension as in A.
+1. Lift the suspension as in A. It emails them that they can use their account
+   again, so tell them first that this is only for the agreed window.
 2. Ask them to sign in, set up the code at `/t/{slug}/security/mfa`, then
    cancel at `/account/security`. Their reply is the confirmation.
 3. Suspend again with the original reason ("Suspend access" in the

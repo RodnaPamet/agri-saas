@@ -3421,6 +3421,13 @@ to all three. An open exchange thread answers `counterpartyUnavailable` for a
 suspended person as for a leaving one and for a deleted FARM, and never says
 which.
 
+**A lift emails the person that they can use their account again** (owner ruling
+2026-12-28), as an `ACCOUNT_SUSPENSION_LIFTED` action through the statement
+outbox. It carries no reason and is never listed as an unexplained decision. If
+they are suspended again or erased before it went out, the dispatch withdraws
+it, and it waits for an older statement to the same person that is still to be
+sent, so the suspension's own email never arrives after it.
+
 **The two fail directions are OPPOSITE, and that asymmetry is the design.**
 Redis unreadable falls THROUGH to Postgres, because Redis is an optimisation
 over the authority rather than the authority. Postgres unreadable fails CLOSED —

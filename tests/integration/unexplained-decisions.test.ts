@@ -114,6 +114,14 @@ describeFn('listDecisionsWithoutStatement', () => {
         expect(got).toContain(onProfile);
     });
 
+    it('does NOT report a lifted suspension, which is good news and not a gap', async () => {
+        const lift = await writeAction('ACCOUNT_SUSPENSION_LIFTED', 'ACCOUNT');
+        const suspension = await writeAction('ACCOUNT_SUSPENDED', 'ACCOUNT');
+        const got = await mine();
+        expect(got).not.toContain(lift);
+        expect(got).toContain(suspension);
+    });
+
     it('returns no encrypted column — `rationale` is absent from the row shape', async () => {
         // A raw read cannot decrypt, so selecting it would hand an auditor a
         // `v1:`/`v2:` envelope that looks like a value. The P8.5 inbox trap.

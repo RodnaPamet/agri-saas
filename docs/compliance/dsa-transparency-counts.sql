@@ -140,18 +140,23 @@ GROUP BY 2 ORDER BY 2;
 
 -- ── 3. Statements of reasons (Art 17) ─────────────────────────────────────────
 -- 3.1 Queued in the period, delivered by period end, still undelivered.
+--     The email that a suspension was lifted uses the same table and explains no
+--     restriction, so it is left out here and in 3.2.
 SELECT '3.1' AS section, 'queued' AS item, count(*)::text AS value
 FROM "StatementOfReasons"
 WHERE "createdAt" >= :'period_start'::timestamp AND "createdAt" < :'period_end'::timestamp
+  AND "actionId" NOT IN (SELECT "id" FROM "ModerationAction" WHERE "actionKind" = 'ACCOUNT_SUSPENSION_LIFTED')
 UNION ALL
 SELECT '3.1', 'delivered_by_period_end', count(*)::text
 FROM "StatementOfReasons"
 WHERE "createdAt" >= :'period_start'::timestamp AND "createdAt" < :'period_end'::timestamp
+  AND "actionId" NOT IN (SELECT "id" FROM "ModerationAction" WHERE "actionKind" = 'ACCOUNT_SUSPENSION_LIFTED')
   AND "deliveredAt" IS NOT NULL AND "deliveredAt" < :'period_end'::timestamp
 UNION ALL
 SELECT '3.1', 'undelivered_at_period_end', count(*)::text
 FROM "StatementOfReasons"
 WHERE "createdAt" >= :'period_start'::timestamp AND "createdAt" < :'period_end'::timestamp
+  AND "actionId" NOT IN (SELECT "id" FROM "ModerationAction" WHERE "actionKind" = 'ACCOUNT_SUSPENSION_LIFTED')
   AND ("deliveredAt" IS NULL OR "deliveredAt" >= :'period_end'::timestamp);
 
 -- 3.2 Median hours from queueing to delivery.
@@ -159,6 +164,7 @@ SELECT '3.2' AS section, 'median_hours_to_delivery' AS item,
        coalesce(round((percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM "deliveredAt" - "createdAt")) / 3600)::numeric, 2)::text, 'n/a') AS value
 FROM "StatementOfReasons"
 WHERE "createdAt" >= :'period_start'::timestamp AND "createdAt" < :'period_end'::timestamp
+  AND "actionId" NOT IN (SELECT "id" FROM "ModerationAction" WHERE "actionKind" = 'ACCOUNT_SUSPENSION_LIFTED')
   AND "deliveredAt" IS NOT NULL;
 
 -- 3.3 Decisions in the period with NO statement queued. `NONE` (looked, did
