@@ -36,6 +36,7 @@ jest.mock('@/app-layer/usecases/account-erasure', () => ({
     DELETION_GRACE_DAYS: 30,
     getAccountDeletionState: async () => ({}),
 }));
+jest.mock('@/app-layer/usecases/apple-link', () => ({ appleLinkState: async () => ({ canEndOnWeb: false }) }));
 jest.mock('next-intl/server', () => ({ getTranslations: async () => (k: string) => k }));
 jest.mock('next/navigation', () => ({
     redirect: (to: string) => {
