@@ -616,7 +616,12 @@ export async function leaveChannel(ctx: UserContext, channelId: string): Promise
             );
         }
 
-        await tx.channelMembership.delete({ where: { id: membership.id } });
+        // Conditional on there still being no ban, so one recorded after the read
+        // above is not deleted with the row (#3785).
+        const { count } = await tx.channelMembership.deleteMany({
+            where: { id: membership.id, bannedAt: null },
+        });
+        if (count === 0) return;
         await tx.channel.update({
             where: { id: channelId },
             // `decrement` floors at nothing in SQL, so a counter that has

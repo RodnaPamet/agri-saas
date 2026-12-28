@@ -21,6 +21,7 @@
  * returns the first post instead of writing a second.
  */
 import { useTranslations } from 'next-intl';
+import Link from 'next/link';
 import * as React from 'react';
 
 import type { MessageBubbleProps } from '@/components/chat/message-bubble';
@@ -235,6 +236,11 @@ export function PostingNotice({
     return (
         <div className="shrink-0 space-y-tight pt-default text-sm text-content-muted">
             <p>{t(state === 'join' ? 'joinToPost' : state === 'banned' ? 'bannedHere' : 'closedHere')}</p>
+            {state === 'banned' ? (
+                <Link href="/dsa-contact" className="underline hover:text-content-emphasis">
+                    {t('bannedAppeal')}
+                </Link>
+            ) : null}
             {state === 'join' ? (
                 <Button variant="primary" loading={joining} onClick={() => void join()}>
                     {t('join')}

@@ -14,7 +14,7 @@
  * probe, which is the branch where `group-hover` never fires — the reason the
  * report and block controls carry `pointer-coarse:opacity-100`.
  */
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as React from 'react';
 
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -316,9 +316,22 @@ describe('attachments other people post', () => {
             expect(screen.queryByRole('img')).toBeNull();
             expect(document.querySelector('audio')).toBeNull();
             expect(document.querySelector('[src*="/attachment"]')).toBeNull();
-            expect(screen.getAllByText('chat.attachmentMembersOnly')).toHaveLength(2);
+            // «Join the channel to see it» is advice a banned member cannot take.
+            expect(screen.getAllByText(state.joined ? 'chat.attachmentBanned' : 'chat.attachmentMembersOnly'))
+                .toHaveLength(2);
         });
     }
+
+    it('a banned member is told so and shown where to appeal; nobody else is (#3785)', () => {
+        mountFeed([post({})], { joined: true, banned: true });
+        expect(screen.getByText('channels.bannedHere')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'channels.bannedAppeal' })).toHaveAttribute('href', '/dsa-contact');
+        expect(screen.queryByRole('textbox')).toBeNull();
+        cleanup();
+        mountFeed([post({})], { joined: false });
+        expect(screen.getByText('channels.joinToPost')).toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: 'channels.bannedAppeal' })).toBeNull();
+    });
 
     it('a HIDDEN post renders no attachment even if one reached the client', () => {
         mountFeed([post({ id: 'gone', deleted: true, body: '', author: null, attachment: photo })]);
@@ -406,6 +419,6 @@ describe('the permalink and thread view', () => {
     it('a banned member gets no attachment bytes on the thread either', () => {
         mountPermalink({ joined: true, banned: true });
         expect(screen.queryByRole('img')).toBeNull();
-        expect(screen.getByText('chat.attachmentMembersOnly')).toBeInTheDocument();
+        expect(screen.getByText('chat.attachmentBanned')).toBeInTheDocument();
     });
 });

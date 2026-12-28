@@ -266,6 +266,11 @@
       "documented": true
     },
     {
+      "path": "/api/admin/moderation/channel-bans",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/admin/moderation/metrics",
       "status": "live",
       "documented": true
@@ -1209,6 +1214,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/admin/members/{membershipId}/reactivate",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/moderation/channel-bans",
       "status": "live",
       "documented": true
     },

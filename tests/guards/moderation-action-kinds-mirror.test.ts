@@ -72,12 +72,6 @@ import { MODERATION_ACTION_KINDS } from '@/lib/schemas';
  * say what sending it to the notices route would record.
  */
 const NOT_A_NOTICE_DECISION: Readonly<Record<string, string>> = {
-    CHANNEL_BANNED:
-        'READ-ONLY in this image (#3785). It can show and explain a channel ban '
-        + 'and records none, so that it is a safe image to roll back to once the '
-        + 'next one has banned somebody. Accepting it on a notice would record a '
-        + 'ban that nothing here performs, which is the defect of #1635. '
-        + 'The image that performs it removes this entry.',
     CHANNEL_BAN_LIFTED:
         'The reversal of a `CHANNEL_BANNED` (#3785), recorded by '
         + '`DELETE /api/admin/moderation/channel-bans` and addressed by the ban\'s '

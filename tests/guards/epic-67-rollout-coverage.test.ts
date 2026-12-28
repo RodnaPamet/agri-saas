@@ -295,6 +295,14 @@ describe('Epic 67 — every destructive flow answers for itself (#2193)', () => 
                 'button, so ceremony around it is ceremony around an undoable action.',
         },
         {
+            file: 'src/app/t/[tenantSlug]/(app)/admin/moderation/ChannelBanPanel.tsx',
+            reason:
+                'Its only DELETE LIFTS a channel ban, so it restores a person\'s access: ' +
+                'the reasoning of the entry below, applied to a channel instead of an ' +
+                'account. Both the ban and the lift require a written reason, which is the ' +
+                'text of the statement the person receives (#3785).',
+        },
+        {
             file: 'src/app/t/[tenantSlug]/(app)/admin/moderation/AccountActionsClient.tsx',
             reason:
                 'Its only DELETE is a LIFT — `DELETE .../admin/moderation/suspensions` ' +

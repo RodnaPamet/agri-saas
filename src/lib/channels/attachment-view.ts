@@ -48,6 +48,8 @@ export interface AttachmentLabels {
     photo: string;
     voice: string;
     membersOnly: string;
+    /** For a banned reader, who cannot act on «join the channel» (#3785). */
+    banned: string;
 }
 
 export type ChannelAttachmentView =
@@ -68,7 +70,7 @@ export function channelAttachmentView(
     if (post.deleted || !post.attachment) return undefined;
     if (!membership) return undefined;
     if (!membership.joined || membership.banned) {
-        return { kind: 'withheld', label: labels.membersOnly };
+        return { kind: 'withheld', label: membership.banned ? labels.banned : labels.membersOnly };
     }
     // The SNIFFED type recorded at upload decides, never a guess from the
     // post kind: the route serves with `nosniff`, so a wrong guess is a broken

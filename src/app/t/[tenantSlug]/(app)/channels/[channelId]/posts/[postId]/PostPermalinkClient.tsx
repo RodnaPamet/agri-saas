@@ -140,6 +140,7 @@ export function PostPermalinkClient({
             photo: tChat('photoAttachment'),
             voice: tChat('voiceAttachment'),
             membersOnly: tChat('attachmentMembersOnly'),
+            banned: tChat('attachmentBanned'),
         }),
         [tChat],
     );

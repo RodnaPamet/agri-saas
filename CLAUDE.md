@@ -3017,6 +3017,19 @@ the first read. Without the second, a double submit recorded two actions and
 queued two statements of reasons about one decision. Reversal is the restore
 route, never a second decision.
 
+**A channel ban is the one act that can be ADDED to a decided notice (#3785)**,
+because «remove the post, then ban its author» is two decisions. `CHANNEL_BANNED`
+is either the notice's own outcome (the post stays up) or a second action on an
+ACTIONED notice, through `…/moderation/channel-bans`; `DELETE` there lifts it by
+the ban's action id. The channel and the person are read off the POST, never
+taken from the caller. So a notice can hold several actions: read
+`latestAction` (which skips the ban kinds, or «Възстанови» would lose the
+removal's id), never "the newest row". A ban on somebody who had left creates
+their row with `joinedAt = bannedAt`; it is not counted in `memberCount` and the
+lift deletes it. `ChannelMembership.bannedAt` is written only by
+`usecases/channel-bans.ts`. Note:
+`docs/implementation-notes/2026-12-28-channel-ban.md`.
+
 **`/api/admin/moderation/` needed a `PUBLIC_PATH_PREFIXES` entry**, and
 `public-routes-self-authenticate` caught its absence within minutes. The Edge
 401s an `x-platform-admin-key` request before any handler runs, so both routes

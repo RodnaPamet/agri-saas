@@ -62,6 +62,7 @@ import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 
+import { ChannelBanPanel, type ChannelBanWire } from './ChannelBanPanel';
 import { NoticeEvidencePanel } from './NoticeEvidencePanel';
 import { refusalReason } from './refusal-reason';
 
@@ -78,13 +79,20 @@ interface NoticeWire {
     subjectNoticeCount: number;
     farm: { displayName: string | null; handle: string | null; handleChanged: boolean } | null;
     latestAction: { id: string; actionKind: string } | null;
+    channelBan: ChannelBanWire | null;
 }
 
 const STATUSES = ['RECEIVED', 'TRIAGED', 'ACTIONED', 'REJECTED'] as const;
 type Status = (typeof STATUSES)[number];
 
+/** One page, and the most the route returns. */
+const PAGE = 50;
+const MAX_LISTED = 200;
+
 /** Mirrors `MODERATION_ACTION_KINDS`; the server is the authority. */
-const ACTION_KINDS = ['NONE', 'CONTENT_REMOVED', 'ACCOUNT_SUSPENDED', 'ACCOUNT_TERMINATED'] as const;
+const ACTION_KINDS = [
+    'NONE', 'CONTENT_REMOVED', 'CHANNEL_BANNED', 'ACCOUNT_SUSPENDED', 'ACCOUNT_TERMINATED',
+] as const;
 type ActionKind = (typeof ACTION_KINDS)[number];
 
 /** Which outcomes withhold access, and so require an account to be named. */
@@ -124,8 +132,10 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
     /** The server's own sentence for a refusal this console has no arm for. */
     const [refusal, setRefusal] = React.useState<string | null>(null);
 
+    const [limit, setLimit] = React.useState(PAGE);
+    const showMore = () => setLimit((n) => n + PAGE);
     const { data, error, isLoading, mutate } = useTenantSWR<{ notices: NoticeWire[] }>(
-        `/admin/moderation/notices?status=${status}`,
+        `/admin/moderation/notices?status=${status}&limit=${limit}`,
     );
 
     const notices = data?.notices ?? [];
@@ -224,6 +234,7 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                     selected={status}
                     selectAction={(v: string) => {
                         setStatus(v as Status);
+                        setLimit(PAGE);
                         // Collapsing the open form on a filter change is not
                         // tidiness: the notice it belonged to may not be in the
                         // new page, and a rationale left attached to a
@@ -333,6 +344,19 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                                 />
                             ) : null}
 
+                            {/* The key includes the state, so a reason typed for a ban
+                                is never left in the form that lifts it. */}
+                            {n.channelBan ? (
+                                <ChannelBanPanel
+                                    key={`${n.id}-${n.channelBan.banned}`}
+                                    apiUrl={apiUrl}
+                                    noticeId={n.id}
+                                    noticeStatus={n.status}
+                                    ban={n.channelBan}
+                                    onChanged={mutate}
+                                />
+                            ) : null}
+
                             {openId === n.id ? (
                                 <div className="space-y-default">
                                     {/*
@@ -437,6 +461,11 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                             )}
                         </div>
                     ))}
+                    {notices.length >= limit && limit < MAX_LISTED ? (
+                        <Button variant="secondary" onClick={showMore}>
+                            {t('showMore')}
+                        </Button>
+                    ) : null}
                 </div>
             </ListPageShell.Body>
         </ListPageShell>

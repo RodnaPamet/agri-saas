@@ -8732,7 +8732,8 @@
         "tooManyRequests": "Too many requests. Try again in a little while.",
         "send": "Post",
         "joinToPost": "Join this channel to post in it:",
-        "bannedHere": "You can no longer post in this channel.",
+        "bannedHere": "A moderator banned you from posting in this channel. You can still read the posts, but not open photos and recordings. We send the reason to your email.",
+        "bannedAppeal": "How to ask for a review",
         "group": {
             "crop": "Crops",
             "oblast": "Regions",
@@ -9436,6 +9437,9 @@
         "MFA_REQUIRED": "This farm requires a second factor. Confirm with a code from your authenticator app.",
         "MFA_TICKET_INVALID": "This sign-in attempt is no longer valid. Start again from the beginning.",
         "SSO_SESSION_NOT_ALLOWED": "You are signed in through the farm's single sign-on. Sign in with your own method to do this.",
+        "CHANNEL_BAN_NEEDS_ACTIONED_NOTICE": "Decide the notice first. A ban can only be added to a notice that was already acted on.",
+        "CHANNEL_BAN_NOT_A_BAN": "That decision is not a channel ban.",
+        "CHANNEL_BAN_TARGET_NOT_FOUND": "There is nobody to ban: the post is gone, it is automatic, or its author no longer has an account.",
         "MODERATION_ACTION_NOT_FOUND": "That moderation action was not found.",
         "MODERATION_ACTION_NOT_PERFORMABLE": "This platform cannot carry out that outcome, so it was not recorded.",
         "MODERATION_ACTION_NOT_REVERSIBLE": "Only a content removal can be restored.",
@@ -9605,6 +9609,7 @@
         "voiceTooMany": "You sent many recordings and photos in a short time. Please try again later.",
         "voiceAttachment": "Voice note",
         "attachmentMembersOnly": "Join the channel to see this attachment.",
+        "attachmentBanned": "You cannot open this attachment while you are banned from this channel.",
         "replyToMessage": "Reply",
         "sendFailed": "Could not send. Please try again.",
         "clearQuote": "Stop replying",
@@ -9732,6 +9737,17 @@
             "failed": "Access was not reinstated. Try again.",
             "caveat": "Reinstating restores the ability to sign in. It does NOT return revoked sessions, and it does NOT cancel an erasure the person requested themselves."
         },
+        "showMore": "Show more",
+        "channelBan": {
+            "inForce": "The author is banned from posting in the channel “{channel}”.",
+            "ban": "Ban the author from the channel “{channel}”",
+            "banHint": "The author will receive a statement of reasons by email.",
+            "lift": "Lift the ban",
+            "liftHint": "The author will be told the ban was lifted, with this text.",
+            "submitBan": "Ban",
+            "submitLift": "Lift the ban",
+            "failed": "The change was not recorded. Try again."
+        },
         "decide": "Decide",
         "record": "Record the decision",
         "cancel": "Cancel",
@@ -9739,12 +9755,14 @@
         "kind": {
             "NONE": "No action",
             "CONTENT_REMOVED": "Remove the content",
+            "CHANNEL_BANNED": "Ban from the channel",
             "ACCOUNT_SUSPENDED": "Suspend the account",
             "ACCOUNT_TERMINATED": "Close the account"
         },
         "kindHint": {
             "NONE": "You looked and are taking no action. That is a decision and is recorded as one.",
             "CONTENT_REMOVED": "The content stops being visible. The text is kept so this is reversible.",
+            "CHANNEL_BANNED": "Only for a channel post. The author can no longer post in that channel, and the post stays visible. If it was hidden automatically, it will show again. If the post should go too, remove it first, then add the ban from “Decided”.",
             "ACCOUNT_SUSPENDED": "The person can no longer sign in, and their active listings are hidden until the suspension is lifted. Requires an account to be named.",
             "ACCOUNT_TERMINATED": "Suspends and erases the data after 30 days. Requires an account to be named."
         },

@@ -552,7 +552,8 @@ const ROOT = path.resolve(__dirname, '../..');
 // 366 → 367 (#3865): `usage-client-versions` — an unreadable counter is not zero.
 // 366 → 367 (#2938): `channel-prices-today-strip` — the price above a channel is
 // the one on «Тенденции», and there is no strip without one.
-const RENDERED_TEST_FLOOR = 369;
+// 366 → 367 (#3785): `moderation-channel-ban` — banning and lifting from «Сигнали».
+const RENDERED_TEST_FLOOR = 370;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

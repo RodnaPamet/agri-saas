@@ -115,6 +115,7 @@ const ADMIN_ONLY_ROUTES = [
     // is what supplies the isolation this list does not.
     'admin/moderation/notices/route.ts',
     'admin/moderation/restore/route.ts',
+    'admin/moderation/channel-bans/route.ts',
     'admin/moderation/suspensions/route.ts',
     'admin/moderation/statements/route.ts',
     'admin/moderation/metrics/route.ts',

@@ -2452,6 +2452,7 @@ export const SetChannelQuestionResolvedSchema = z.object({
 export const MODERATION_ACTION_KINDS = [
     'NONE',
     'CONTENT_REMOVED',
+    'CHANNEL_BANNED',
     'ACCOUNT_SUSPENDED',
     'ACCOUNT_TERMINATED',
 ] as const;
@@ -2541,7 +2542,10 @@ export const ActOnNoticeSchema = z.object({
             + '`SUSPEND_TARGET_REQUIRED` otherwise. It is supplied rather than '
             + 'derived for the same reason `recipientUserId` is on a statement: a '
             + 'notice names CONTENT, a reported listing belongs to a farm, and '
-            + 'which member to lock out is a judgement rather than a lookup.',
+            + 'which member to lock out is a judgement rather than a lookup.'
+            + '\n\n`CHANNEL_BANNED` (#3785) is accepted only on a `CHANNEL_POST` notice '
+            + 'and takes no account: it bans the post\u2019s author from the post\u2019s '
+            + 'channel, and leaves the post itself up.',
     });
 
 /**
@@ -2562,6 +2566,28 @@ export const SuspendAccountSchema = z.object({
 export const LiftSuspensionSchema = z.object({
     userId: z.string().min(1).max(200),
 }).strip();
+
+/**
+ * Ban the author of a reported channel post from that channel, on a notice
+ * already acted on (#3785). No user id and no channel id: both come from the
+ * post the notice names.
+ */
+export const BanFromChannelSchema = z.object({
+    reportId: z.string().min(1).max(200),
+    rationale: z.string().trim().min(1).max(MODERATION_RATIONALE_MAX),
+}).strip().openapi('BanFromChannel', {
+    description: 'The notice whose post\u2019s author to ban, and why. Both required.',
+});
+
+/** Lift a channel ban, addressed by the action that recorded it (#3785). */
+export const LiftChannelBanSchema = z.object({
+    actionId: z.string().min(1).max(200),
+    rationale: z.string().trim().min(1).max(MODERATION_RATIONALE_MAX),
+}).strip().openapi('LiftChannelBan', {
+    description:
+        'The `CHANNEL_BANNED` action to reverse, and why. The reason is required: the '
+        + 'person is told the ban was lifted, and this is the text of that statement.',
+});
 
 export const QueueStatementSchema = z.object({
     actionId: z.string().min(1).max(200),
