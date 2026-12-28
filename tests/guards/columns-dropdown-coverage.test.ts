@@ -43,6 +43,8 @@ const EXEMPTIONS: Record<string, string> = {
     "tables/TableImportClient.tsx":
         "(a) the rows of one file being checked before they are saved. Its columns are the ones the person has just matched, and each shows what will be written: a hidden one is a figure nobody looked at.",
     // «Рента за година» (#3636).
+    "rent/art70/Art70Client.tsx":
+        "(a) a form, not a record list: the columns are the fields of the ministry's form, and what is missing in one of them is the reason the page exists. A hidden column would hide a gap in a paper the farmer signs.",
     "rent/year/RentYearClient.tsx":
         "(a) a calculation, not a record list: six FIXED columns — owner, parcels, area, rent, paid, due — each one a part of the answer the page gives, and the CSV carries the same set. Hiding «Остава» or «Платено» would make the row a wrong statement about what is owed, so a gear would offer a choice that only misleads.",
     // #493 — the superuser usage console.

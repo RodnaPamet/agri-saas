@@ -176,6 +176,10 @@ const MIGRATED_PAGES = [
     // platform gate and renders its island.
     'admin/access-keys/page.tsx',
     'admin/access-keys/AccessKeysAdminClient.tsx',
+    // «Заявление по чл. 70» (#3636): new, and promoted at birth rather than
+    // raising the unmigrated cap below.
+    'rent/art70/page.tsx',
+    'rent/art70/Art70Client.tsx',
 ];
 
 const RAW_COLOR_RE = /\b(?:text|bg|border)-(?:slate|gray|neutral|zinc)-\d{2,3}\b/g;

@@ -53,6 +53,9 @@ const EXEMPTIONS: Record<string, string> = {
     // «От таблица» (#3899).
     "src/app/t/[tenantSlug]/(app)/tables/TableImportClient.tsx":
         "step two of bringing in a person's own table: the rows of ONE file, read a moment ago and stored nowhere. They stand in the file's order, which is how the person finds a row in it, and every column is one they have just matched themselves. No records to filter and no column that may be hidden before it is saved.",
+    // «Заявление по чл. 70» (#3636).
+    "src/app/t/[tenantSlug]/(app)/rent/art70/Art70Client.tsx":
+        "one official form for ONE землище and ONE farming year. The two Comboboxes choose which form it is and feed the server; the rows are what that form will contain, so filtering them would show a paper that is not the one downloaded.",
     // «Рента за година» (#3636).
     "src/app/t/[tenantSlug]/(app)/rent/year/RentYearClient.tsx":
         "the rent of one season, one row per PERSON computed from the register, not a list of stored records. Its four narrowing controls (year, contract, местност, land category) are SERVER parameters of the calculation — the totals, the payments share and the «Не е сметнато» list all change with them — so they are Comboboxes feeding the query, which a client-side FilterToolbar over the rendered rows could not reproduce.",
