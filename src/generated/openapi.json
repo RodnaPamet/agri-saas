@@ -16218,7 +16218,10 @@
                     "string",
                     "null"
                   ],
-                  "description": "The newest message text, or null when it was deleted."
+                  "description": "The newest message text. Null when it was deleted or is a photo with no text; `newestDeleted` says which."
+                },
+                "newestDeleted": {
+                  "type": "boolean"
                 },
                 "from": {
                   "$ref": "#/components/schemas/DmPersonIdentity"
@@ -16227,7 +16230,8 @@
               "required": [
                 "conversationId",
                 "lastMessageAt",
-                "preview"
+                "preview",
+                "newestDeleted"
               ]
             }
           },
@@ -106177,7 +106181,11 @@
                               "string",
                               "null"
                             ],
-                            "description": "A row preview: the newest message for a DM, or commodity and region for an exchange thread. NULL when the newest message was deleted, so a client renders an absence rather than an empty string."
+                            "description": "A row preview: the newest message for a DM, or commodity and region for an exchange thread. NULL when the newest message was deleted or is a photo with no text; `newestDeleted` says which."
+                          },
+                          "newestDeleted": {
+                            "type": "boolean",
+                            "description": "The newest message of a DM row was deleted. When `title` is null and this is false, the newest message is a photo with no text. Always false on an exchange row."
                           },
                           "counterparty": {
                             "$ref": "#/components/schemas/DmCounterparty"
@@ -106191,6 +106199,7 @@
                           "unread",
                           "awaitingMyAnswer",
                           "title",
+                          "newestDeleted",
                           "counterparty"
                         ]
                       }

@@ -57,8 +57,10 @@ export type BlockState = 'ok' | 'off' | 'unavailable';
 export interface AwaitingAnswerItem {
     conversationId: string;
     lastMessageAt: string;
-    /** The newest message's text, or null when it was deleted. */
+    /** The newest message's text. Null when it was deleted, or is a photo with no text. */
     preview: string | null;
+    /** Which of the two a null `preview` is. */
+    newestDeleted: boolean;
     /**
      * WHO is waiting: their published display name and the farm they speak as,
      * by #3772's rules (`person-attribution`), read with the inbox page — no
@@ -130,6 +132,7 @@ async function awaitingAnswerBlock(person: UserContext | null): Promise<Awaiting
             conversationId: i.id,
             lastMessageAt: i.lastMessageAt.toISOString(),
             preview: i.title,
+            newestDeleted: i.newestDeleted,
             from: {
                 displayName: i.counterparty?.displayName ?? null,
                 farmName: i.counterparty?.farmName ?? null,

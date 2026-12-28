@@ -295,7 +295,8 @@ const HomeAwaitingAnswer = z
             z.object({
                 conversationId: z.string().openapi({ description: 'A direct conversation id; open it at the DM thread.' }),
                 lastMessageAt: z.string().datetime(),
-                preview: z.string().nullable().openapi({ description: 'The newest message text, or null when it was deleted.' }),
+                preview: z.string().nullable().openapi({ description: 'The newest message text. Null when it was deleted or is a photo with no text; `newestDeleted` says which.' }),
+                newestDeleted: z.boolean(),
                 from: PersonIdentitySchema.optional().openapi({
                     description:
                         'Who is waiting for the answer, by the same rules as a direct message\u2019s sender: a published display name and the farm they speak as, each null when not public. Never an id. A conversation whose other person has blocked the caller is not listed at all \u2014 the inbox\u2019s own silence, which names nobody.',

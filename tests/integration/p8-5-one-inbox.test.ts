@@ -460,6 +460,24 @@ describeFn('P8.5 — one inbox (#2799)', () => {
             const item = page.items.find((i) => i.id === id);
             expect(item?.title).toBe(`тест ${SFX}`);
             expect(item?.title).not.toMatch(/^v[12]:/);
+            expect(item?.newestDeleted).toBe(false);
+        });
+
+        it('a deleted message and a photo with no text are told apart', async () => {
+            const [gone, photo] = [await makeDm(ME, PEER, t(1)), await makeDm(ME, PEER, t(1))];
+            await prisma.directMessage.updateMany({
+                where: { conversationId: gone }, data: { body: '', deletedAt: t(1) },
+            });
+            await prisma.directMessage.updateMany({
+                where: { conversationId: photo }, data: { body: null, attachmentKey: `dm/${SFX}` },
+            });
+            const { items } = await listInbox(ctxFor(ME), { limit: INBOX_LIMIT });
+            const read = (id: string) => {
+                const i = items.find((x) => x.id === id);
+                return [i?.title, i?.newestDeleted];
+            };
+            expect(read(gone)).toEqual([null, true]);
+            expect(read(photo)).toEqual([null, false]);
         });
     });
 });

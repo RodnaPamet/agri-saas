@@ -215,7 +215,10 @@ const InboxItemSchema = z.object({
         description: 'TRUE only when this is a DM request the caller has not answered. FALSE on a request the caller themselves opened — waiting for an answer is not owing one, and must not light the same badge. NULL on an exchange row, because the exchange has no request state and `false` there would read as "already answered".',
     }),
     title: z.string().nullable().openapi({
-        description: 'A row preview: the newest message for a DM, or commodity and region for an exchange thread. NULL when the newest message was deleted, so a client renders an absence rather than an empty string.',
+        description: 'A row preview: the newest message for a DM, or commodity and region for an exchange thread. NULL when the newest message was deleted or is a photo with no text; `newestDeleted` says which.',
+    }),
+    newestDeleted: z.boolean().openapi({
+        description: 'The newest message of a DM row was deleted. When `title` is null and this is false, the newest message is a photo with no text. Always false on an exchange row.',
     }),
     counterparty: CounterpartySchema.nullable().openapi({
         description:

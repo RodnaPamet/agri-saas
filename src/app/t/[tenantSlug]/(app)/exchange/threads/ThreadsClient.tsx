@@ -76,6 +76,8 @@ interface InboxItemWire {
     unread: boolean;
     awaitingMyAnswer: boolean | null;
     title: string | null;
+    /** Tells a deleted newest message from a photo, both without a `title`. */
+    newestDeleted: boolean;
     /** Who a DM row is with (2026-12-22); optional so an older payload still renders. */
     counterparty?: { userId: string | null; displayName: string | null; farmName: string | null } | null;
 }
@@ -280,19 +282,18 @@ export function ThreadsClient({ exchange, directMessages }: ThreadsClientProps) 
                                       * newest message's PREVIEW — this comment
                                       * used to call it the counterparty's farm
                                       * name, which it never was — so it sits
-                                      * under the name, muted, and an absent one
-                                      * (a deleted newest message) renders nothing.
+                                      * under the name, muted, and one without
+                                      * text says whether it is a photo or deleted.
                                       */}
                                     <span className="min-w-0">
                                         <span className="block font-medium text-content-emphasis">
                                             {personLabel(row.item.counterparty ?? null)
                                                 ?? tDm('personUnknown')}
                                         </span>
-                                        {row.item.title ? (
-                                            <span className="block truncate text-sm text-content-muted">
-                                                {row.item.title}
-                                            </span>
-                                        ) : null}
+                                        <span className="block truncate text-sm text-content-muted">
+                                            {row.item.title
+                                                || tDm(row.item.newestDeleted ? 'messageDeleted' : 'photoAttachment')}
+                                        </span>
                                     </span>
                                     {/*
                                       * ONE badge per row, strongest first.

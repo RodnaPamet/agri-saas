@@ -17119,7 +17119,10 @@ exports[`API contract — per-schema snapshots schema: HomeAwaitingAnswerBlock 1
               "string",
               "null"
             ],
-            "description": "The newest message text, or null when it was deleted."
+            "description": "The newest message text. Null when it was deleted or is a photo with no text; \`newestDeleted\` says which."
+          },
+          "newestDeleted": {
+            "type": "boolean"
           },
           "from": {
             "$ref": "#/components/schemas/DmPersonIdentity"
@@ -17128,7 +17131,8 @@ exports[`API contract — per-schema snapshots schema: HomeAwaitingAnswerBlock 1
         "required": [
           "conversationId",
           "lastMessageAt",
-          "preview"
+          "preview",
+          "newestDeleted"
         ]
       }
     },

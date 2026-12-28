@@ -36,6 +36,7 @@ function payload(over: Partial<HomeBlocks> = {}): HomeBlocks {
                     conversationId: 'c1',
                     lastMessageAt: '2026-12-20T10:00:00.000Z',
                     preview: 'Здравейте',
+                    newestDeleted: false,
                     from: { displayName: 'Иван Петров', farmName: 'ЗК Победа' },
                 },
             ],
@@ -81,11 +82,25 @@ describe.each(['mobile', 'desktop'] as const)('HomeBlocksView at %s', (viewport)
         );
     });
 
+    it('says «Снимка» for a photo and «изтрито» for a deleted message', () => {
+        const row = (conversationId: string, newestDeleted: boolean) => ({
+            conversationId, newestDeleted, preview: null,
+            lastMessageAt: '2026-12-20T10:00:00.000Z', from: { displayName: null, farmName: null },
+        });
+        render(<HomeBlocksView data={payload({
+            awaitingAnswer: { state: 'ok', truncated: false, items: [row('photo', false), row('gone', true)] },
+        })} />);
+        const link = (id: string) => screen.getAllByRole('link').find((l) => l.getAttribute('href')?.endsWith(`dm/${id}`));
+        expect(link('photo')).toHaveTextContent('photoAttachment');
+        expect(link('gone')).toHaveTextContent('awaiting.noPreview');
+    });
+
     it('names who is waiting: «name, farm», the one present, else the neutral label', () => {
         const row = (from: { displayName: string | null; farmName: string | null }) => ({
             conversationId: `c-${from.displayName ?? ''}-${from.farmName ?? ''}`,
             lastMessageAt: '2026-12-20T10:00:00.000Z',
             preview: 'Здравейте',
+            newestDeleted: false,
             from,
         });
         render(

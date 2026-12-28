@@ -254,6 +254,20 @@ describe('ThreadsClient — one screen, two kinds', () => {
         expect(screen.queryByText(THEM)).not.toBeInTheDocument();
     });
 
+    it('says «Снимка» for a photo and «изтрито» for a deleted message, never one for the other', () => {
+        plainSwr.mockReturnValue(loaded({
+            items: [
+                { ...DM_ITEM, id: 'photo', title: null, newestDeleted: false },
+                { ...DM_ITEM, id: 'gone', title: null, newestDeleted: true },
+            ],
+        }));
+        render(<ThreadsClient exchange={false} directMessages />);
+        const row = (id: string) => screen.getAllByRole('link').find((l) => l.getAttribute('href')?.endsWith(id));
+        expect(row('dm/photo')).toHaveTextContent('photoAttachment');
+        expect(row('dm/photo')).not.toHaveTextContent('messageDeleted');
+        expect(row('dm/gone')).toHaveTextContent('messageDeleted');
+    });
+
     it('renders the same rows on a DESKTOP, where ListPageShell behaves differently', () => {
         // Not a formality. `<ListPageShell>` is a no-op on a phone and
         // viewport-CLAMPS on a desktop, so asserting only the default leaves

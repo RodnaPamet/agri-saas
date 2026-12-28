@@ -107,7 +107,8 @@ export function HomeBlocksView({ data }: { data: HomeBlocksPayload }) {
                                                 {personLabel(i.from ?? null) ?? tDm('personUnknown')}
                                             </span>
                                             <span className="block truncate text-content-default">
-                                                {i.preview ?? t('awaiting.noPreview')}
+                                                {i.preview
+                                                    || (i.newestDeleted ? t('awaiting.noPreview') : tDm('photoAttachment'))}
                                             </span>
                                         </span>
                                         <span className="whitespace-nowrap text-content-subtle">
