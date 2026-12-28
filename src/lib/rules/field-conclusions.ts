@@ -30,11 +30,15 @@ export type Reason =
     | { kind: 'SPRAY'; entryId: string | null; product: string; day: string; periodDays: number | null; parcels: string[] }
     | { kind: 'TASK'; taskId: string; title: string; day: string };
 
+/**
+ * `periodUnknown`: another spray there has no period recorded, so `from` is a «not
+ * before» and not permission (#4060). It is among the reasons.
+ */
 export type FieldConclusion =
     /** Not to be harvested on the day asked about, and from which day it may be. */
-    | { code: 'HARVEST_WAITS'; from: string; because: Reason[] }
+    | { code: 'HARVEST_WAITS'; from: string; periodUnknown: boolean; because: Reason[] }
     /** A harvest that is planned falls inside a waiting period. */
-    | { code: 'PLAN_TOO_EARLY'; planned: string; from: string; because: Reason[] }
+    | { code: 'PLAN_TOO_EARLY'; planned: string; from: string; periodUnknown: boolean; because: Reason[] }
     /** Sprayed, and nothing says for how long to wait. */
     | { code: 'PERIOD_NOT_RECORDED'; because: Reason[] }
     /** A recorded spraying does not agree with the register. */
@@ -80,7 +84,13 @@ export function fieldConclusions(day: string, sprays: readonly SprayRecord[], pl
 
     const conclusions: FieldConclusion[] = [];
     const waits = known.all('waits').filter(({ of }) => of[1] === day).map(({ of }) => String(of[2]));
-    if (waits.length > 0) conclusions.push({ code: 'HARVEST_WAITS', from: latest(waits), because: said(waits) });
+    /** Sprays with no period that stand on a day, on these parcels or on all. */
+    const unsureOn = (when: string, parcelIds?: ReadonlySet<string>) => known.all('unsure')
+        .filter(({ of }) => of[1] === when && (parcelIds?.has(String(of[0])) ?? true)).map(({ of }) => String(of[2]));
+    if (waits.length > 0) {
+        const open = unsureOn(day);
+        conclusions.push({ code: 'HARVEST_WAITS', from: latest(waits), periodUnknown: open.length > 0, because: said([...waits, ...open]) });
+    }
 
     const early = new Map<string, string[]>();
     for (const found of known.all('planTooEarly')) {
@@ -89,9 +99,10 @@ export function fieldConclusions(day: string, sprays: readonly SprayRecord[], pl
     }
     for (const [taskId, ids] of early) {
         const plan = planOf.get(taskId)!;
+        const open = unsureOn(plan.day, new Set(plans.filter((p) => p.id === taskId).map((p) => p.parcelId)));
         conclusions.push({
-            code: 'PLAN_TOO_EARLY', planned: plan.day, from: latest(ids),
-            because: [{ kind: 'TASK', taskId, title: plan.title, day: plan.day }, ...said(ids)],
+            code: 'PLAN_TOO_EARLY', planned: plan.day, from: latest(ids), periodUnknown: open.length > 0,
+            because: [{ kind: 'TASK', taskId, title: plan.title, day: plan.day }, ...said([...ids, ...open])],
         });
     }
     const unsure = known.all('unsure').map(({ of }) => String(of[2]));
@@ -120,10 +131,15 @@ export interface EarlyGrain {
     lotId: string;
     parcel: string;
     harvestedOn: string;
-    /** From when it might have been harvested. */
+    /** Not before this day, by the periods recorded. */
     from: string;
+    /** A spray before it has no period recorded, so nobody can say that it was late enough. */
+    periodUnknown: boolean;
     because: Extract<Reason, { kind: 'SPRAY' }>[];
 }
+
+/** A harvest nobody can judge: only sprays with no period recorded stood before it. */
+export type UnclearGrain = Omit<EarlyGrain, 'from' | 'periodUnknown'>;
 
 /**
  * Which harvests in a batch were too early, through every blend (#4041). A seed
@@ -134,27 +150,32 @@ export function earlyGrainIn(
     harvests: readonly HarvestLot[],
     blends: readonly { from: string; into: string }[],
     sprays: readonly SprayRecord[],
-): { found: EarlyGrain[]; cut: boolean } {
+): { found: EarlyGrain[]; unclear: UnclearGrain[]; cut: boolean } {
     const byId = new Map(sprays.map((spray) => [spray.id, spray]));
     const known = conclude(
         [
             ...harvests.map((h) => fact('harvested', h.lotId, h.parcelId, h.day)),
             ...blends.map((b) => fact('blended', b.from, b.into)),
-            ...sprays.flatMap((s) => (s.periodDays === null ? [] : [fact('spray', s.id, s.parcelId, s.day), fact('period', s.id, s.periodDays)])),
+            ...sprays.flatMap((s) => [fact('spray', s.id, s.parcelId, s.day), s.periodDays === null ? fact('noPeriod', s.id) : fact('period', s.id, s.periodDays)]),
         ],
         FIELD_RULES,
     );
     const bySource = new Map<string, string[]>();
-    for (const { of } of known.all('holds')) {
+    for (const { of } of [...known.all('holds'), ...known.all('mayHold')]) {
         if (of[0] === lotId) bySource.set(String(of[2]), [...(bySource.get(String(of[2])) ?? []), String(of[1])]);
     }
-    const found = harvests.filter((h) => bySource.has(h.lotId)).map((h): EarlyGrain => {
-        const own = bySource.get(h.lotId)!.map((id) => byId.get(id)!);
-        return {
+    const found: EarlyGrain[] = [];
+    const unclear: UnclearGrain[] = [];
+    for (const h of harvests) {
+        const own = (bySource.get(h.lotId) ?? []).map((id) => byId.get(id)!);
+        if (own.length === 0) continue;
+        const harvest: UnclearGrain = {
             lotId: h.lotId, parcel: h.parcel, harvestedOn: h.day,
-            from: own.map((s) => addDays(s.day, s.periodDays!)).sort().at(-1)!,
             because: own.map((s) => ({ kind: 'SPRAY', entryId: s.entryId, product: s.product, day: s.day, periodDays: s.periodDays, parcels: [s.parcel] })),
         };
-    });
-    return { found, cut: known.cut };
+        const from = own.flatMap((s) => (s.periodDays === null ? [] : [addDays(s.day, s.periodDays)])).sort().at(-1);
+        if (from === undefined) unclear.push(harvest);
+        else found.push({ ...harvest, from, periodUnknown: own.some((s) => s.periodDays === null) });
+    }
+    return { found, unclear, cut: known.cut };
 }

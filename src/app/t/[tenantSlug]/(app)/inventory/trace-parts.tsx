@@ -41,6 +41,8 @@ export function useLinkLabel(): (link: { type: string; origin?: string | null })
  * not say which uses are open is unknown, and said so. `max` keeps the lot
  * window short; what it leaves out is counted, never dropped in silence.
  */
+const productsOf = (sprays: readonly { product: string }[]) => [...new Set(sprays.map((spray) => spray.product))].join(', ');
+
 export function TraceUseGaps({ trace, idPrefix, max }: { trace: TraceLotResult; idPrefix: string; max?: number }) {
     const t = useTranslations('inventory');
     const { formatDate } = useDateFormat();
@@ -60,7 +62,7 @@ export function TraceUseGaps({ trace, idPrefix, max }: { trace: TraceLotResult; 
             : u.harvestedSameDay
               ? 'traceUseSameDayHarvest'
               : 'traceUseNoHarvest';
-    const early = trace.earlyHarvests ?? [];
+    const early = [...(trace.earlyHarvests ?? []), ...(trace.unclearHarvests ?? []).map((h) => ({ ...h, from: null, periodUnknown: true }))];
     return (
         <>
             {early.length > 0 && (
@@ -69,10 +71,11 @@ export function TraceUseGaps({ trace, idPrefix, max }: { trace: TraceLotResult; 
                     <ul className="list-disc space-y-tight pl-5">
                         {early.slice(0, max).map((e) => (
                             <li key={e.lotId}>
-                                {t('traceEarlyHarvest', {
+                                {t(e.from === null ? 'traceEarlyUnknown' : e.periodUnknown ? 'traceEarlyOpen' : 'traceEarlyHarvest', {
                                     code: codes.get(e.lotId) ?? t('traceLotNotFound'), field: e.parcel,
-                                    harvested: formatDate(e.harvestedOn), from: formatDate(e.from),
-                                    products: [...new Set(e.because.map((spray) => spray.product))].join(', '),
+                                    harvested: formatDate(e.harvestedOn), from: e.from === null ? '' : formatDate(e.from),
+                                    products: productsOf(e.because.filter((spray) => spray.periodDays !== null)),
+                                    unknown: productsOf(e.because.filter((spray) => spray.periodDays === null)),
                                 })}
                             </li>
                         ))}

@@ -14,6 +14,8 @@ jest.mock('@/app-layer/usecases/parcel-risk', () => ({
 
 const listPromotionsForAssistant = jest.fn<Promise<unknown[]>, unknown[]>();
 const mayHarvest = jest.fn();
+const whatFollows = jest.fn();
+jest.mock('@/app-layer/ai/assistant/field-conclusions', () => ({ whatFollows: (...a: unknown[]) => whatFollows(...a) }));
 jest.mock('@/app-layer/ai/assistant/waiting', () => ({ mayHarvest: (...a: unknown[]) => mayHarvest(...a) }));
 jest.mock('@/app-layer/usecases/promotions', () => ({
     listPromotionsForAssistant: (...a: unknown[]) => listPromotionsForAssistant(...a),
@@ -106,6 +108,27 @@ describe('what is said of harvesting is what the rule concluded (#4042)', () => 
     it('its own words stay when they agree, with a day from earlier in the talk', async () => {
         const own = 'Още не. За 18 юни, както питахте, е рано: може да прибирате от 22 юни.';
         expect((await ask(own, undefined, [{ role: 'user', content: 'Планирам жътва на 18 юни' }, { role: 'assistant', content: 'Добре.' }])).text).toBe(own);
+    });
+
+    it('a day from «what follows» is held back by a period nobody recorded (#4060)', async () => {
+        whatFollows.mockResolvedValue({
+            answer: 'FOLLOWS', day: '2026-06-10', fields: ['Юг · Юг 1'], registerOf: null,
+            conclusions: [{
+                code: 'HARVEST_WAITS', from: '2026-06-22', periodUnknown: true, because: [
+                    { kind: 'SPRAY', entryId: null, product: 'Препарат А', day: '2026-06-01', periodDays: 21, parcels: ['Юг 1'] },
+                    { kind: 'SPRAY', entryId: null, product: 'Препарат Б', day: '2026-06-03', periodDays: null, parcels: ['Юг 1'] },
+                ],
+            }],
+        });
+        const { text } = await ask('Пречи карантинният срок на Препарат А. Може да жънете от 22 юни.', [call('field_conclusions', '{"parcels":["Юг 1"]}')]);
+        expect(text).toMatch(/не по-рано от 22\.06\.2026.*Не мога да потвърдя ден.*Препарат Б, пръскано на 03\.06\.2026/);
+        expect(text).not.toContain('Може да жънете');
+    });
+
+    it('«what follows» with nothing in the way is a check too', async () => {
+        whatFollows.mockResolvedValue({ answer: 'NOTHING_RECORDED', day: '2026-06-10', fields: ['Юг · Юг 1'], registerOf: null, conclusions: [] });
+        const own = 'Да, няма записано пръскане, което да пречи. Може да жънете.';
+        expect((await ask(own, [call('field_conclusions', '{"parcels":["Юг 1"]}')])).text).toBe(own);
     });
 
     it('a yes from nothing is not shown', async () => {

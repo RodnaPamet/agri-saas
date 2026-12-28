@@ -43,7 +43,7 @@ it('the first allowed day left out is added', () => {
 });
 
 it('no period recorded is never a yes; nothing recorded is not «safe»', () => {
-    expect(said('Да, може да жънете.', [UNKNOWN]).text).toBe('Не мога да потвърдя. Препарат Б, пръскано на 01.06.2026, е без записан карантинен срок. Проверете етикета.');
+    expect(said('Да, може да жънете.', [UNKNOWN]).text).toBe('Не мога да потвърдя. Няма записан карантинен срок за: Препарат Б, пръскано на 01.06.2026. Проверете етикета.');
     expect(said('Да, няма записано пръскане, което да пречи.', [NOTHING]).changed).toBeNull();
     expect(said('Безопасно е.', [NOTHING]).text).toBe('Няма записано пръскане, което да пречи. Проверено е само записаното в дневника.');
 });
@@ -59,4 +59,47 @@ it('a yes with nothing checked is not shown, and other talk is left alone', () =
 it('knows the question, and a day from a dose', () => {
     expect([QUESTION, 'Кога мога да прибера пшеницата?', 'Can I harvest South 1?', 'Колко струва жътвата?', 'Мога ли да пръскам?'].map(asksToHarvest)).toEqual([true, true, true, false, false]);
     expect([...daysIn('2,50 л/дка, 12.50 кг, 22.06, 1 юли 2026, 2026-08-03, July 4')].sort()).toEqual(['06-22', '07-01', '07-04', '08-03']);
+});
+
+describe('one period known and one not recorded (#4060)', () => {
+    const BOTH: HarvestAnswer = {
+        answer: 'WAIT', day: '2026-06-10', fields: ['Юг · Юг 1'], harvestFrom: null, notBefore: '2026-06-22',
+        because: [{ product: 'Препарат А', sprayedOn: '2026-06-01', periodDays: 21, notBefore: '2026-06-22' }],
+        periodNotRecorded: [{ product: 'Препарат Б', sprayedOn: '2026-06-03', periodDays: null, notBefore: null }],
+    };
+    const OWN = 'Още не за Юг · Юг 1, и не по-рано от 22.06.2026: Препарат А, пръскано на 01.06.2026, е с карантинен срок 21 дни. '
+        + 'Не мога да потвърдя ден. Няма записан карантинен срок за: Препарат Б, пръскано на 03.06.2026. Проверете етикета.';
+
+    it.each([
+        'Още не. Може да жънете от 22.06.2026.',
+        'Не, още не. Прибиране от 22 юни.',
+        'Карантинният срок изтича на 22 юни. След 22 юни може да жънете. За Препарат Б няма записан срок.',
+        'Да, може.',
+        'Още не. Най-рано от 1 юли.',
+    ])('no day is said as permission: %s', (text) => {
+        const bound = said(text, [BOTH]);
+        expect(bound.changed).not.toBeNull();
+        expect(bound.text).toBe(OWN);
+    });
+
+    it('in English too', () => {
+        const { text } = said('Not yet. You can harvest from 22 June.', [BOTH]);
+        expect(text).toMatch(/not before 22\.06\.2026/);
+        expect(text).toMatch(/I cannot confirm a day\..*Препарат Б, sprayed on 03\.06\.2026\. Check the label\./);
+        expect(text).not.toMatch(/may be harvested/);
+    });
+
+    it('what the model left out is added, and what it said right is left alone', () => {
+        const short = 'Още не. Не по-рано от 22 юни.';
+        expect(said(short, [BOTH])).toEqual({ text: `${short}\n\n${OWN}`, changed: 'UNKNOWN_LEFT_OUT' });
+        for (const right of [
+            'Още не. Не по-рано от 22 юни, а за Препарат Б няма записан срок: проверете етикета.',
+            'Not yet, and not before 22 June. No period is recorded for Препарат Б. Check the label.',
+        ]) expect(said(right, [BOTH])).toEqual({ text: right, changed: null });
+    });
+
+    it('a period known for all is said as before', () => {
+        const text = 'Още не. Може да жънете от 22 юни.';
+        expect(said(text, [WAIT])).toEqual({ text, changed: null });
+    });
 });

@@ -1,5 +1,5 @@
 /** The карантинен срок as a rule (#4036). Every product here is invented. */
-import { waitingOn, type SprayedParcel } from '@/lib/agriculture/waiting-period';
+import { earliestOf, waitingOn, type SprayedParcel } from '@/lib/agriculture/waiting-period';
 
 const spray = (sprayedOn: string, periodDays: number | null, over: Partial<SprayedParcel> = {}): SprayedParcel =>
     ({ parcelId: 'p1', parcel: 'Юг 1', product: 'Препарат А', sprayedOn, periodDays, ...over });
@@ -36,4 +36,14 @@ it('one spray on many parcels is said once, and the one that lasts longest comes
     ]);
     expect(waiting.map((w) => [w.product, w.parcels.map((p) => p.name)])).toEqual([['Препарат Б', ['Юг 1']], ['Препарат А', ['Юг 1', 'Юг 2']]]);
     expect(harvestFrom).toBe('2026-07-05');
+});
+
+it('a missing period beside a known one leaves no first allowed day, only «not before» (#4060)', () => {
+    const both = waitingOn('2026-06-10', [spray('2026-06-01', 21), spray('2026-06-03', null)]);
+    expect([both.harvestFrom, both.waiting.length, both.unknown.length]).toEqual([null, 1, 1]);
+    expect(earliestOf(both.waiting)).toBe('2026-06-22');
+    // On another parcel too: the day is for every parcel asked about.
+    const apart = waitingOn('2026-06-10', [spray('2026-06-01', 21), { ...spray('2026-06-03', null), parcelId: 'other', parcel: 'Друг' }]);
+    expect(apart.harvestFrom).toBeNull();
+    expect(earliestOf([])).toBeNull();
 });
