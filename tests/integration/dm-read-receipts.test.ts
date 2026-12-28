@@ -9,8 +9,12 @@ jest.mock('@/app-layer/jobs/queue', () => ({ __esModule: true, enqueue: jest.fn(
 
 import { randomUUID } from 'crypto';
 
+import sharp from 'sharp';
+
 import prisma from '@/lib/prisma';
 import { updateOwnReadReceipts } from '@/lib/account/read-receipts';
+import { sendDirectPhoto } from '@/app-layer/usecases/direct-message-photos';
+import { logger } from '@/lib/observability/logger';
 import {
     addReaction,
     deleteDirectMessage,
@@ -153,6 +157,47 @@ describeFn('«Видяно» (OD19)', () => {
         expect(await receiptFor(A)).toBeNull();
         await read(B, first.createdAt);
         expect((await receiptFor(A))?.messageId).toBe(first.messageId);
+    });
+
+    it('a photograph leaves its sender caught up too, and the words after it', async () => {
+        const cursor = async (userId: string) => (await prisma.conversationParticipant.findFirstOrThrow({
+            where: { conversationId, userId }, select: { lastReadAt: true },
+        })).lastReadAt;
+        const bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#0a0' } }).jpeg().toBuffer();
+        const photo = await sendDirectPhoto(ctx(A), { conversationId, bytes });
+        expect(await cursor(A)).toEqual(photo.createdAt);
+        const words = await send(A);
+        expect(await cursor(A)).toEqual(words.createdAt);
+        // B has read none of it, and a photograph of theirs does not say so.
+        await sendDirectPhoto(ctx(B), { conversationId, bytes });
+        expect(await cursor(B)).toBeNull();
+    });
+
+    describe('when the database fails half way', () => {
+        afterEach(() => jest.restoreAllMocks());
+
+        it('a reading is recorded whole or not at all, so asking again records it', async () => {
+            const mine = await send(A);
+            jest.spyOn(prisma.user, 'count').mockRejectedValueOnce(new Error('no database'));
+            await expect(read(B, mine.createdAt)).rejects.toThrow('no database');
+            const row = await prisma.conversationParticipant.findFirstOrThrow({
+                where: { conversationId, userId: B }, select: { lastReadAt: true },
+            });
+            expect(row.lastReadAt).toBeNull();
+            await read(B, mine.createdAt);
+            expect((await receiptFor(A))?.messageId).toBe(mine.messageId);
+        });
+
+        it('an answer to a request stands, and the lost receipt is logged', async () => {
+            await open('REQUEST');
+            const mine = await send(A);
+            await read(B, mine.createdAt);
+            const logged = jest.spyOn(logger, 'error').mockImplementation(() => undefined);
+            jest.spyOn(prisma.user, 'count').mockRejectedValueOnce(new Error('no database'));
+            expect(await respondToConversation(ctx(B), conversationId, 'ACCEPT')).toEqual({ state: 'ACCEPTED' });
+            expect(logged).toHaveBeenCalledWith('dm.receipt_not_recorded', expect.objectContaining({ conversationId }));
+            expect(await receiptFor(A)).toBeNull();
+        });
     });
 
     it('an unanswered request tells nothing, even though it was read', async () => {

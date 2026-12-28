@@ -58,6 +58,7 @@ import {
     assertMayWriteToConversation,
     cleanCaption,
     recordActingFarmOnce,
+    stampSentMessage,
 } from './direct-messages';
 import { storedAttachment, type StoredAttachment } from './channel-media';
 import { resolveActingFarmId } from './person-attribution';
@@ -235,10 +236,7 @@ export async function sendDirectPhoto(
         // Atomic with the insert, for the reason `sendDirectMessage` gives:
         // the request rule reads this column, and a stamp outside the
         // transaction leaves a crash window.
-        await tx.conversation.update({
-            where: { id: input.conversationId },
-            data: { lastMessageAt: created.createdAt },
-        });
+        await stampSentMessage(tx, input.conversationId, ctx.userId, created.createdAt);
         await recordActingFarmOnce(tx, input.conversationId, ctx.userId, actingFarmId);
         return created;
     }));

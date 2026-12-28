@@ -763,6 +763,38 @@ export async function recordActingFarmOnce(
 }
 
 /**
+ * What every sent message, words or photograph, leaves on its conversation.
+ * Inside the transaction that inserted it: the request rule reads
+ * `lastMessageAt`.
+ *
+ * One's own message is not news to oneself, so the sender's cursor moves too.
+ * Only for somebody who had read everything before it, or this would pass over
+ * what they have not seen. It records no «Видяно»: nothing new was read.
+ */
+export async function stampSentMessage(
+    tx: Pick<PrismaTx, '$queryRaw' | 'conversation' | 'conversationParticipant'>,
+    conversationId: string,
+    senderUserId: string,
+    at: Date,
+): Promise<void> {
+    // Locked, so a message landing meanwhile is not taken for one already read.
+    await tx.$queryRaw`SELECT 1 FROM "Conversation" WHERE "id" = ${conversationId} FOR UPDATE`;
+    const before = await tx.conversation.findUnique({
+        where: { id: conversationId },
+        select: { lastMessageAt: true },
+    });
+    await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: at } });
+    await tx.conversationParticipant.updateMany({
+        where: {
+            conversationId,
+            userId: senderUserId,
+            ...(before?.lastMessageAt ? { lastReadAt: { gte: before.lastMessageAt } } : {}),
+        },
+        data: { lastReadAt: at },
+    });
+}
+
+/**
  * Open a conversation with the person behind a farm handle, or return the one
  * that already exists.
  *
@@ -1134,21 +1166,7 @@ export async function sendDirectMessage(
         // Atomic with the insert, which is the whole reason this path is
         // privileged. A stamp that lands outside the transaction leaves a
         // crash window in which a REQUEST admits a second message.
-        await tx.conversation.update({
-            where: { id: conversation.id },
-            data: { lastMessageAt: message.createdAt },
-        });
-        // One's own message is not news to oneself. Only for somebody who had
-        // read everything before it, or this would pass over what they have not
-        // seen; it records no «Видяно», because nothing new was read.
-        await tx.conversationParticipant.updateMany({
-            where: {
-                conversationId: conversation.id,
-                userId: ctx.userId,
-                ...(conversation.lastMessageAt ? { lastReadAt: { gte: conversation.lastMessageAt } } : {}),
-            },
-            data: { lastReadAt: message.createdAt },
-        });
+        await stampSentMessage(tx, conversation.id, ctx.userId, message.createdAt);
 
         return { messageId: message.id, createdAt: message.createdAt, deduplicated: false };
     });
@@ -1372,7 +1390,21 @@ export async function respondToConversation(
     // What they read while it was a request counts as seen from the moment they
     // accept, and not before: nothing was recorded while it waited.
     if (answered.state === 'ACCEPTED' && answered.readUpTo) {
-        await recordReceipt(ctx, conversationId, { after: null, upTo: answered.readUpTo }, new Date());
+        const upTo = answered.readUpTo;
+        try {
+            if (await mayRecordReceipt(ctx, conversationId)) {
+                await runInUserContext(ctx, (db) =>
+                    writeReceipt(db, ctx, conversationId, { after: null, upTo }, new Date()));
+            }
+        } catch (err) {
+            // The answer has been given and stands. What is lost is one
+            // «Видяно», and it is said here because nothing asks for it again.
+            logger.error('dm.receipt_not_recorded', {
+                component: 'direct-messages',
+                conversationId,
+                error: err instanceof Error ? err.message : String(err),
+            });
+        }
     }
     return { state: answered.state };
 }
@@ -1688,7 +1720,11 @@ export async function markConversationRead(
     // instant at which anything can truthfully have been read.
     const now = new Date();
     const at = requestedAt.getTime() > now.getTime() ? now : requestedAt;
-    const { count, before } = await runInUserContext(ctx, async (db) => {
+    // Asked before anything is written, and the receipt is written with the
+    // cursor: once the cursor has passed a message, no later call records it. A
+    // fault on either side leaves both as they were, and the client asks again.
+    const receipts = await mayRecordReceipt(ctx, conversationId);
+    const count = await runInUserContext(ctx, async (db) => {
         const mine = await db.conversationParticipant.findFirst({
             where: { conversationId, userId: ctx.userId },
             select: { lastReadAt: true },
@@ -1701,57 +1737,60 @@ export async function markConversationRead(
             },
             data: { lastReadAt: at },
         });
-        return { count: n, before: mine?.lastReadAt ?? null };
+        if (receipts) {
+            await writeReceipt(db, ctx, conversationId, { after: mine?.lastReadAt ?? null, upTo: at }, now);
+        }
+        return n;
     });
     // Zero is not an error: the cursor was already at or past `at`. A 404 here
     // would make a client that double-tapped look broken.
     if (count === 0) {
         logger.debug('dm.read_cursor_not_moved', { component: 'direct-messages' });
     }
-    await recordReceipt(ctx, conversationId, { after: before, upTo: at }, now);
+}
+
+/** Whether reading is told to the other person at all. Privileged, so outside any transaction (#1191). */
+async function mayRecordReceipt(ctx: UserContext, conversationId: string): Promise<boolean> {
+    const conversation = await prisma.conversation.findUnique({
+        where: { id: conversationId },
+        select: { state: true, participants: { select: { userId: true } } },
+    });
+    if (!conversation) return false;
+    return receiptsShared(conversation.state, ctx.userId, conversation.participants.map((p) => p.userId));
 }
 
 /**
- * The «Видяно» half of {@link markConversationRead}.
+ * The «Видяно» half of {@link markConversationRead}. Under the caller's own
+ * context, so the policies decide whose messages are read and whose row is
+ * written.
  *
  * `after` is where the reader's cursor stood. A message it had already passed
  * was read some other time: before receipts existed, or with the switch off.
  * Stamping it now would be false, and would tell when they came back.
  */
-async function recordReceipt(
+async function writeReceipt(
+    db: PrismaTx,
     ctx: UserContext,
     conversationId: string,
     read: { after: Date | null; upTo: Date },
     now: Date,
 ): Promise<void> {
-    const conversation = await prisma.conversation.findUnique({
-        where: { id: conversationId },
-        select: { state: true, participants: { select: { userId: true } } },
+    const newest = await db.directMessage.findFirst({
+        where: {
+            conversationId, senderUserId: { not: ctx.userId }, deletedAt: null,
+            createdAt: { lte: read.upTo, ...(read.after ? { gt: read.after } : {}) },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { createdAt: true },
     });
-    if (!conversation) return;
-    const members = conversation.participants.map((p) => p.userId);
-    if (!(await receiptsShared(conversation.state, ctx.userId, members))) return;
-
-    // Under the caller's own context, so the policies decide whose messages
-    // are read and whose row is written.
-    await runInUserContext(ctx, async (db) => {
-        const newest = await db.directMessage.findFirst({
-            where: {
-                conversationId, senderUserId: { not: ctx.userId }, deletedAt: null,
-                createdAt: { lte: read.upTo, ...(read.after ? { gt: read.after } : {}) },
-            },
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-            select: { createdAt: true },
-        });
-        if (!newest) return;
-        await db.conversationParticipant.updateMany({
-            where: {
-                conversationId,
-                userId: ctx.userId,
-                OR: [{ receiptThroughAt: null }, { receiptThroughAt: { lt: newest.createdAt } }],
-            },
-            data: { receiptThroughAt: newest.createdAt, receiptAt: now },
-        });
+    if (!newest) return;
+    await db.conversationParticipant.updateMany({
+        where: {
+            conversationId,
+            userId: ctx.userId,
+            OR: [{ receiptThroughAt: null }, { receiptThroughAt: { lt: newest.createdAt } }],
+        },
+        data: { receiptThroughAt: newest.createdAt, receiptAt: now },
     });
 }
 

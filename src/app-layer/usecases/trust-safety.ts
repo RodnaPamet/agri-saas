@@ -343,7 +343,8 @@ async function captureSnapshot(
 
                 const row = await prisma.directMessage.findUnique({
                     where: { id: subjectId },
-                    select: { body: true },
+                    // `editedAt` with the words it describes, in one read.
+                    select: { body: true, editedAt: true },
                 });
                 if (!row) {
                     // Deleted between the two reads. Not impossible, and the
@@ -364,6 +365,9 @@ async function captureSnapshot(
                 body = [
                     `sender: ${meta.senderUserId}`,
                     `sent: ${meta.createdAt.toISOString()}`,
+                    // These are the words as they stood at the report. After an
+                    // edit they need not be the ones first sent.
+                    `edited: ${row.editedAt?.toISOString() ?? 'no'}`,
                     photo,
                     '',
                     row.body ?? '',
