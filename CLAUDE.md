@@ -6368,7 +6368,8 @@ natural person's name**: only legal forms in `NAMEABLE_LEGAL_FORMS`
 unknown form stays out. A number that was left out answers exactly as one nobody
 has; do not add a reason. The name is kept per claim in `FarmClaimRegisterEntry`
 because a claim holds only a hash, and the reviewer still types the number. The
-register's own files list people and never go to the server.
+register's own files, and the ready-made list used instead of them, name people
+and never go to the server.
 
 **A PLATFORM-KEY ROUTE CANNOT BACK A PAGE, and the answer is a second door —
 never a key in the browser.** `route-permissions.ts` says it for the flag

@@ -5,7 +5,8 @@
 ## Design
 
 ```
-daily XML files ── a person's computer ──► companies.ndjson.gz ── the server ──► RegisteredCompany
+ready-made list
+ or daily files ── a person's computer ──► companies.ndjson.gz ── the server ──► RegisteredCompany
  (list people)     company-register-extract  (companies only)     dist/company-register.mjs
                                                                           │
                        /api/public/eik-check ◄── findRegisteredCompany ◄──┤
@@ -45,3 +46,17 @@ one transaction, so a failure anywhere leaves the old names.
   out until a record states both.
 - **The extract copies each name.** A name cut out of a chunk of the file keeps
   the whole chunk in memory: 851 MB against 141 MB on the same kind of input.
+- **The ready-made list first (owner, 2026-12-28).** The public project
+  StephenAbbott/opencheck has already replayed the same daily files into one
+  SQLite file that any address can download. `convert-list.ts` reads it with
+  Node's own SQLite and writes the same file as before, so nothing on the server
+  changed. The price: one person updates it by hand, and its `data` column names
+  people, so it stays on the operator's computer and that column is never
+  selected.
+- **What its columns say.** `cut` is the day of the last entry, `last_entry` is a
+  company's own last day. `status_class` is «terminal» for a closed file (C, L)
+  and also for a company struck off while its Deed still says N or E. Those are
+  written as C, because our format has no other word for closed. The list had two.
+  Bankruptcy and liquidation under way («pending») are not «closed».
+- **The list hides one thing our own extract checks**: whether a new name came
+  with its legal form beside it. We take the pair the list gives.
