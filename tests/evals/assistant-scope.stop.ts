@@ -14,7 +14,7 @@ import { estimateCostMicros, hasModelPrice } from '@/app-layer/ai/cost';
 export const SCOPE_STOP_USD = 2;
 
 const MICROS = 1_000_000;
-/** No text takes more than a token for two bytes: a Cyrillic letter is two. */
+/** On the dear side: the English of the tools and Bulgarian both take well over two bytes to a token. */
 const BYTES_PER_TOKEN = 2;
 
 interface PaidRequest { readonly model: string; readonly max_tokens: number }

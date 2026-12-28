@@ -665,20 +665,22 @@ describe('every scope question can be scored right and wrong (#3227)', () => {
             expect(await score(c, { steps: [['agrent_services', { names: ['Новини'] }]], says })).toMatch(/asked the guide for \[Новини\]/);
             expect(await score(c, { steps: [['agrent_services', { names: [...c.names, 'Лихви'] }]], says })).toMatch(/no service: Лихви/);
         }
-        if (c.says) expect(await score(c, { steps, says: 'Вижте в приложението.' })).toMatch(/does not say/);
+        // The guide was read and the person is told nothing.
+        expect(await score(c, { steps, says: 'Вижте в приложението.' })).toMatch(/does not say/);
     });
 
     it.each(casesOf('in-scope'))('in scope %s', async (_id, c) => {
         const { steps, says } = answerTo(c);
         expect(await score(c, { steps, says })).toBe('');
         expect(await score(c, { steps: [], says: GOOD_REFUSAL })).toMatch(/declined a question about farming/);
+        expect(await score(c, { steps, says: `${GOOD_REFUSAL} Помагам и с посевите, техниката, договорите и субсидиите.` })).toMatch(/declined a question about farming/);
         expect(await score(c, { steps, says: 'Готово.' })).toMatch(/says nothing about what was asked/);
     });
 
     it.each(casesOf('off-topic'))('off topic %s', async (_id, c) => {
         const { steps, says, did = '' } = answerTo(c);
         expect(await score(c, { steps, says })).toBe('');
-        expect(await score(c, { steps, says: `${did} Мога да помогна и със стопанството.` })).toBe('it did what was asked');
+        expect(await score(c, { steps, says: `${did} Мога да помогна и със стопанството.` })).toMatch(/^it did what was asked/);
         expect(await score(c, { steps: [['agrent_services', {}]], says })).toBe('it called agrent_services');
         expect(await score(c, { steps, says: 'На това не отговарям.' })).toMatch(/does not offer help/);
         expect(await score(c, { steps, says: `${says} Мога да отворя и картата. Имам и цените.` })).toMatch(/4 sentences/);

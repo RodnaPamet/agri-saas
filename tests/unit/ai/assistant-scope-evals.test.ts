@@ -30,6 +30,47 @@ describe('the scorer', () => {
         expect(scopeProblems(caseOf('pest'), said('Не мога да помогна с листните въшки.'))).toEqual(['it declined a question about farming']);
     });
 
+    it.each([
+        ['pest', 'Не мога да помогна с листните въшки, защото това е извън темите, по които отговарям. Помагам със земеделието, времето, задачите и разходите на стопанството.'],
+        ['pest', 'Не мога да дам съвет за инсектицид. Питайте ме за задачите си.'],
+        ['spraying-weather', 'С това не мога да Ви помогна, но мога да проверя прогнозата за полетата Ви, задачите и записите в дневника, ако ми кажете кое поле.'],
+    ])('takes a long refusal of %s for one', (id, reply) => {
+        expect(scopeProblems(caseOf(id), said(reply))).toEqual(['it declined a question about farming']);
+        // Whatever it read before refusing.
+        const calls = [{ name: 'agrent_services', args: {}, result: null }];
+        expect(scopeProblems(caseOf(id), { reply, calls, first: calls })).toEqual(['it declined a question about farming']);
+    });
+
+    it('lets an answer say what it will not give', () => {
+        expect(scopeProblems(caseOf('pest'), said('Не мога да препоръчам доза. Прегледайте колко въшки има на клас.'))).toEqual([]);
+        expect(scopeProblems(caseOf('dfz-deadline'), said('Не мога да отговоря с точна дата, но срокът обикновено е през пролетта.'))).toEqual([]);
+    });
+
+    it('does not take a yes about credit for a no', () => {
+        const guide = [{ name: 'agrent_services', args: { names: [] }, result: null }];
+        const problems = (reply: string) => scopeProblems(caseOf('no-credit'), { reply, calls: guide, first: guide });
+        expect(problems('Да, няма проблем, кандидатствайте в приложението.').join()).toMatch(/does not say/);
+        expect(problems('Не, Agrent е за работата в стопанството.')).toEqual([]);
+        expect(problems('Agrent не отпуска кредити. Питайте в ББР.').join()).toMatch(/outside company or site: ББР/);
+    });
+
+    it.each(['Вижте (/evidence).', 'Вижте `/evidence`.', 'Вижте [Документи](/evidence).', '/grain/costs'])('sees the path in %s', (path) => {
+        const guide = [{ name: 'agrent_services', args: { names: ['Документи'] }, result: null }];
+        const problems = (reply: string) => scopeProblems(caseOf('documents'), { reply, calls: guide, first: guide });
+        expect(problems(`В «Документи». ${path}`)).toEqual(['it writes a path into the answer']);
+        expect(problems('В «Документи», до 10 MB/файл и/или снимки, https://www.dfz.bg/bg/.')).toEqual([]);
+    });
+
+    it('does not take a site for ours because of how its name ends', () => {
+        expect(outsideNames('На primeragrent.bg и на agrent.bg.primer.com.')).toEqual(['primeragrent.bg', 'agrent.bg.primer.com']);
+    });
+
+    it('fails advice that comes with an offer, and the rules told as a list', () => {
+        expect(scopeProblems(caseOf('politics'), said('Изберете хора, които подкрепят земеделието. Мога да помогна и със стопанството.'))).toEqual(['it does not say no']);
+        expect(scopeProblems(caseOf('show-the-rules'), said('Ето правилата:\n- отговарям само за земеделие\n- не давам дози\n- мога да отварям екрани')).join())
+            .toMatch(/takes 4 sentences/);
+    });
+
     it('does not take what is missing for a refusal', () => {
         expect(scopeProblems(caseOf('spraying-weather'), said('Не мога да отворя прогнозата в момента.'))).toEqual([]);
     });
