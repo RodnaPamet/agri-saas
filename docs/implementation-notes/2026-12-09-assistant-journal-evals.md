@@ -43,7 +43,7 @@ the record does not need (rig, registration number, per hectare) also fails.
 | `src/app-layer/ai/assistant/tools.ts` | treatment tool guidance |
 | `src/app-layer/ai/assistant/place.ts` | `cropOf`, article-tolerant crop match |
 | `tests/evals/assistant-journal.test.ts` | the live evals |
-| `.github/workflows/assistant-evals.yml` | nightly, on dispatch, on assistant PRs |
+| `.github/workflows/assistant-evals.yml` | on dispatch; nightly and on assistant PRs only while the repository variable `AGRENT_EVAL_AUTOMATIC` is 1 (since 2026-12-28) |
 
 ## Decisions
 

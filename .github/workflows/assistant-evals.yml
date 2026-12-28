@@ -10,8 +10,11 @@ name: Assistant evals
 #     AGRENT_EVAL_ANTHROPIC_KEY secret. With the secret absent the job says so
 #     and passes — a green run then means "did not run", which the first step
 #     writes into the summary so nobody reads it as a pass.
-#   - Runs nightly, on demand, and on any PR that changes what the model sees:
-#     the assistant, the AI routing and redaction, or the history window.
+#   - Runs on demand. Nightly, and on any PR that changes what the model sees
+#     (the assistant, the AI routing and redaction, the history window), ONLY
+#     while the repository variable AGRENT_EVAL_AUTOMATIC is 1. Adding the key
+#     must not by itself start about USD 0.55 every night: the owner allowed two
+#     euro in all (2026-12-28).
 #   - NOT a required check. A model's answer varies run to run, so one red run
 #     is a reason to look, not a verdict; a case red on two nights running is a
 #     regression.
@@ -65,8 +68,13 @@ jobs:
               id: key
               env:
                   KEY: ${{ secrets.AGRENT_EVAL_ANTHROPIC_KEY }}
+                  EVENT: ${{ github.event_name }}
+                  AUTOMATIC: ${{ vars.AGRENT_EVAL_AUTOMATIC }}
               run: |
-                  if [ -z "$KEY" ]; then
+                  if [ "$EVENT" != "workflow_dispatch" ] && [ "$AUTOMATIC" != "1" ]; then
+                      echo "present=false" >> "$GITHUB_OUTPUT"
+                      echo "### Assistant evals: NOT RUN (automatic runs are off: AGRENT_EVAL_AUTOMATIC is not 1)" >> "$GITHUB_STEP_SUMMARY"
+                  elif [ -z "$KEY" ]; then
                       echo "present=false" >> "$GITHUB_OUTPUT"
                       echo "::warning::AGRENT_EVAL_ANTHROPIC_KEY is not set — no eval ran."
                       echo "### Assistant evals: NOT RUN (no AGRENT_EVAL_ANTHROPIC_KEY)" >> "$GITHUB_STEP_SUMMARY"
