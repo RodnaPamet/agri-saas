@@ -102,6 +102,12 @@ jest.mock('@/lib/security/sanitize', () => ({
 }));
 
 const sendInquiryEmail = jest.fn();
+// The phone alert opens the real client, which the partial mocks above cannot
+// build. It has its own suite (`three-phone-alerts`).
+jest.mock('@/app-layer/notifications/exchange-message-push', () => ({
+    queueExchangeMessagePushes: jest.fn(),
+}));
+
 jest.mock('@/lib/email/inquiry-email', () => ({
     sendInquiryEmail: (...a: unknown[]) => sendInquiryEmail(...a),
 }));
