@@ -655,6 +655,14 @@ describe('overrides — the guard turns red on the REAL tree, once per check', (
         expect(analysis.unparseableRanges).toEqual([]);
     });
 
+    it('a replacement (`npm:other@range`) is read, and one without a range is reported', () => {
+        const withValue = (value: string) =>
+            analyseOverrides({ ...pkg, overrides: { ...pkg.overrides, 'fast-uri': value } }, lock).unparseableRanges;
+        expect(withValue('npm:@semantic-release/error@^4.0.0')).toEqual([]);
+        expect(withValue('npm:@semantic-release/error')).toHaveLength(1);
+        expect(withValue('npm:@semantic-release/error@latest-ish')).toHaveLength(1);
+    });
+
     it('a `$name` override pointing at nothing is reported, not resolved to itself', () => {
         // The one-word defensive edit `?? null` → `?? raw` in overrideEdges'
         // `resolve` hides this. It is now caught twice: as an unresolved edge

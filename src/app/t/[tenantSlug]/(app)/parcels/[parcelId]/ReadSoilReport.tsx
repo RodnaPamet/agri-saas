@@ -62,8 +62,13 @@ export function ReadSoilReport({ paper, onSample }: {
     const begun = useRef<File | null>(null);
     useEffect(() => {
         if (paper === null || begun.current === paper) return;
-        begun.current = paper;
-        void read(paper);
+        // Not before this copy of the form is the one that stays: on a phone the
+        // dialog is built twice as it opens, and each copy would send the report.
+        const start = setTimeout(() => {
+            begun.current = paper;
+            void read(paper);
+        }, 0);
+        return () => clearTimeout(start);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- the paper alone starts it
     }, [paper]);
 
