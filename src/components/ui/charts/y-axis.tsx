@@ -1,9 +1,3 @@
-/* eslint-disable react-hooks/exhaustive-deps -- TWO findings, neither a parent
-   callback in the sense this header used to claim: a `useMemo` omitting `minY`
-   (a plain value) and a `useLayoutEffect` omitting `setLeftAxisMargin` and
-   `tickFormat`. The layout effect measures and reports axis width upward, so
-   including the setter risks a measure/report loop — that one is PERMANENT, not
-   deferred. `minY` is a decision (#2927). */
 import { AxisLeft } from "@visx/axis";
 import { Group } from "@visx/group";
 import { Line } from "@visx/shape";
@@ -73,7 +67,7 @@ export function YAxis({
             // affect small ranges.
             value >= minY && integerTicks ? Number.isInteger(value) : true,
         );
-    }, [tickValuesProp, numTicksProp, height, yScale, integerTicks]);
+    }, [tickValuesProp, numTicksProp, height, yScale, minY, integerTicks]);
 
     useLayoutEffect(() => {
         const maxWidth =
@@ -86,7 +80,10 @@ export function YAxis({
                 ),
             ) + tickAxisSpacing;
         if ((leftAxisMargin ?? 0) < maxWidth) setLeftAxisMargin(maxWidth);
-    }, [tickValues, tickAxisSpacing, leftAxisMargin]);
+        // `tickFormat` is usually an inline function: listing it would measure
+        // every label again on each render of the page around the chart.
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- tickFormat is omitted, see above
+    }, [tickValues, tickAxisSpacing, leftAxisMargin, setLeftAxisMargin]);
 
     return (
         <>

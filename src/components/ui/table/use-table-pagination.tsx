@@ -3,11 +3,6 @@
  * carries an inline disable directive; collectively they should
  * migrate to useTenantSWR (Epic 69 shape) so the rule can lift. */
 
-/* eslint-disable react-hooks/exhaustive-deps -- ONE finding: a `useEffect`
-   omitting `onPageChange`, a parent callback it CALLS. Including it would re-run
-   the effect whenever the caller re-renders, and the effect's job is to notify
-   that same caller — the loop shape. Permanent unless the call sites wrap it
-   (#2927). */
 import { PaginationState } from "@tanstack/react-table";
 import { useEffect, useState } from "react";
 
@@ -35,6 +30,9 @@ export function useTablePagination({
 
   useEffect(() => {
     onPageChange?.(pagination.pageIndex);
+    // Listing `onPageChange` would report the unchanged page again each time the
+    // caller re-renders with an inline callback.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reports a page change, not a new callback
   }, [pagination]);
 
   return { pagination, setPagination };

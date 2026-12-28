@@ -215,12 +215,11 @@ test.describe('CISO portfolio journey (Epic O-4)', () => {
 
         // Wait for the tenant chrome to come up.
         //
-        // Through `expectVisibleWithLoadState` (#2313): the assertion is
-        // identical, and a TIMEOUT now carries the page's load state with it.
-        // This spec's ledger entry has accumulated occurrences since 2026-10-06
-        // whose entire output was "locator not visible", which cannot
-        // distinguish a document that never loaded from one that loaded and
-        // never hydrated from one that rendered without the element.
+        // Through `expectVisibleWithLoadState` (#2313), for two reasons. It
+        // takes the FIRST match: this test's recorded failure was the table
+        // being in the document twice while Next streamed the page in, which a
+        // bare locator refuses at once. And a real timeout carries the page's
+        // load state with it.
         await expectVisibleWithLoadState(page, 'aside', {
             timeout: 30_000,
             alsoReport: ['[data-testid="assets-table"]', '#new-asset-btn'],

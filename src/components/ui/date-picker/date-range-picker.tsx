@@ -4,14 +4,6 @@
  * carries an inline disable directive; collectively they should
  * migrate to useTenantSWR (Epic 69 shape) so the rule can lift. */
 
-/* eslint-disable react-hooks/exhaustive-deps -- THREE findings, and the most
-   interesting is a dependency the rule calls UNNECESSARY and which is
-   load-bearing: `useMemo(() => new Date(), [open])` reads nothing from `open`
-   and uses it as a RECOMPUTE TRIGGER, so "now" is re-materialised each time the
-   popover opens. Dropping it on the rule's advice would freeze "Today" for the
-   component's lifetime — the midnight bug the comment at that site describes.
-   The rule cannot express a dep used as a trigger. The other two omit
-   `committed` (a value) and `formatDateRange` (a callback) (#2927). */
 /**
  * Epic 58 — canonical date-range picker.
  *
@@ -190,7 +182,10 @@ export function DateRangePicker({
         } else {
             setDraft(fromDateRangeValue(committed));
         }
-
+        // Seeds on open and discards on close, nothing else. With `committed`
+        // listed, a caller passing a new `value` object would throw away the
+        // first date a person has just picked.
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- committed would discard a half-picked range
     }, [open]);
 
     // Materialise resolvable presets once per open cycle. Using a
@@ -202,7 +197,8 @@ export function DateRangePicker({
     // dropping it on the rule's advice would compute "now" once for the
     // component's lifetime and freeze the preset boundaries, which is the
     // midnight bug the comment above describes. The rule has no way to express
-    // a dependency used as a trigger (#2927).
+    // a dependency used as a trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- open is a recompute trigger, see above
     const openNow = useMemo(() => new Date(), [open]);
     const materialisedPresets = useMemo<DateRangePreset[]>(() => {
         if (!presets) return [];
@@ -307,7 +303,7 @@ export function DateRangePicker({
         }
         if (!committed.from && !committed.to) return null;
         return formatDateRange(committed.from, committed.to, '');
-    }, [activePresetId, presets, committed]);
+    }, [activePresetId, presets, committed, formatDateRange]);
 
     return (
         <DatePickerContext.Provider

@@ -112,7 +112,10 @@ api() {  # api METHOD PATH [JSON]
    prints both names, and
    `curl -sS https://app.agrent.bg/api/auth/ui-config` shows a non-null
    `turnstileSitekey`. A success logs nothing, so the log cannot settle this.
-6. **Open it:** `api POST /api/admin/launch '{"mode":"launch"}'` → `201`,
+6. **Open it.** First take the baseline: run `weekly-connected-farms.sql` once,
+   as in [`weekly-connected-farms.md`](weekly-connected-farms.md), and keep the
+   figures. The 90-day target is read against them. Then:
+   `api POST /api/admin/launch '{"mode":"launch"}'` → `201`,
    `launch.state: "open"`, `launch.snapshot` holding the two rows above.
 7. **Verify the flags:** `api GET /api/admin/feature-flags` shows both launch
    keys `enabled: true, cohorts: []`. The flag cache is invalidated by the
@@ -123,3 +126,10 @@ api() {  # api METHOD PATH [JSON]
    `guard.streak` above 0 means a breach is being counted.
 
 Opening twice is refused (`409 LAUNCH_ALREADY_OPEN`).
+
+## Afterwards
+
+- Weekly: [`weekly-connected-farms.md`](weekly-connected-farms.md). Target:
+  300 farms a week within 90 days.
+- Once, between day 30 and day 60: [`farm-work-budget.md`](farm-work-budget.md)
+  (OD58).

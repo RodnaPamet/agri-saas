@@ -1,8 +1,3 @@
-/* eslint-disable react-hooks/exhaustive-deps -- ONE finding: a `useMemo` whose
-   array omits `padding`, a plain VALUE and not a callback. Adding it is a
-   behaviour change to when the chart's geometry recomputes, so it is a decision
-   rather than a tidy-up, and it is NOT the "wrap the parent callback" remedy
-   this header used to claim — there is no callback involved (#2927). */
 "use client";
 
 import { useTranslations } from "next-intl";
@@ -150,6 +145,8 @@ function TimeSeriesChartInner<T extends Datum>({
     };
 
     const padding = resolveChartPadding(type, paddingProp);
+    // A fresh object every render, so the scales below depend on its two numbers.
+    const { top: paddingTop, bottom: paddingBottom } = padding;
 
     const width = outerWidth - margin.left - margin.right;
     const height = outerHeight - margin.top - margin.bottom;
@@ -163,7 +160,12 @@ function TimeSeriesChartInner<T extends Datum>({
 
     const { yScale, xScale } = useMemo(
         () => ({
-            yScale: buildYScale({ minY, maxY, padding, height }),
+            yScale: buildYScale({
+                minY,
+                maxY,
+                padding: { top: paddingTop, bottom: paddingBottom },
+                height,
+            }),
             xScale: buildTimeSeriesXScale({
                 data,
                 startDate,
@@ -181,8 +183,8 @@ function TimeSeriesChartInner<T extends Datum>({
             width,
             data,
             type,
-            padding.top,
-            padding.bottom,
+            paddingTop,
+            paddingBottom,
         ],
     );
 
