@@ -1262,6 +1262,14 @@ executorRegistry.register('farm-erasure-sweep', async (payload) => {
     return result;
 });
 
+// ── deletion-ledger ──────────────────────────────────────────────────
+
+executorRegistry.register('deletion-ledger', async (payload) => {
+    const { runDeletionLedger } = await import('./deletion-ledger');
+    const { result } = await runDeletionLedger(payload);
+    return result;
+});
+
 // ── farm-media-retention ─────────────────────────────────────────────
 
 executorRegistry.register('farm-media-retention', async (payload) => {

@@ -149,6 +149,10 @@
  *                        // P11.2 — `insufficient` is a signal with too few
  *                        // samples to judge, never `ok`. Thresholds live in
  *                        // `src/lib/slo/social-slo.ts` and nowhere else.
+ *       "deletionLedger": { "state": "off" | "misconfigured" | "ok"
+ *                                      | "behind" | "unknown" }
+ *                        // #3762 — `behind`: a deletion over 15 minutes old
+ *                        // has not reached the bucket.
  *     },
  *
  * THIS BLOCK LISTED EIGHT CAPABILITIES WHILE THE ROUTE EMITTED TEN, until
@@ -190,6 +194,7 @@ import { documentStorageCapability } from '@/lib/documents/storage-capability';
 import { aiDeploymentBudgetCapability } from '@/app-layer/ai/deployment-usage';
 import { embeddingsCapability } from '@/app-layer/ai/rag/embeddings-capability';
 import { socialSloCapability } from '@/lib/slo/social-slo-capability';
+import { deletionLedgerCapability } from '@/lib/privacy/deletion-ledger-capability';
 import { jsonResponse } from '@/lib/api-response';
 import { SERVICE_ID } from '@/lib/service-identity';
 import { logger } from '@/lib/observability/logger';
@@ -546,6 +551,10 @@ async function readCapabilities() {
     // `status` are not encrypted.
     const socialSlo = await socialSloCapability(getRedis ? getRedis() : null, prisma);
 
+    // #3762 — are deletions reaching the record kept outside the database?
+    // WATCHED, not gated: nothing a person does depends on it.
+    const deletionLedger = await deletionLedgerCapability(prisma);
+
     return {
         capabilities: {
             satellite,
@@ -562,6 +571,7 @@ async function readCapabilities() {
             cardHealth,
             marketFeeds,
             socialSlo,
+            deletionLedger,
         },
     };
 }

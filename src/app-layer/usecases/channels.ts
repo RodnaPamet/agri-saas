@@ -89,6 +89,7 @@ import { translateFor } from '@/lib/i18n/server-messages';
 import { blockedAmong, blockedByMe } from '@/app-layer/usecases/person-blocks';
 import { logger } from '@/lib/observability/logger';
 import { sanitizePlainText } from '@/lib/security/sanitize';
+import { retractedPostData } from '@/lib/privacy/retracted-content';
 import { getStorageProvider } from '@/lib/storage';
 import {
     composeListingCardBody,
@@ -2367,15 +2368,7 @@ export async function deleteOwnChannelPost(ctx: UserContext, postId: string): Pr
 
         await tx.channelPost.updateMany({
             where: { id: postId, authorUserId: ctx.userId, deletedAt: null },
-            data: {
-                deletedAt: new Date(),
-                body: '',
-                attachmentKey: null,
-                attachmentMime: null,
-                attachmentBytes: null,
-                attachmentSha256: null,
-                attachmentDurationMs: null,
-            },
+            data: retractedPostData(new Date()),
         });
         return post.attachmentKey;
     });

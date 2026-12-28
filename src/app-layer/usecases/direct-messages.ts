@@ -84,6 +84,7 @@ import { runInUserContext, type PrismaTx } from '@/lib/db-context';
 import { encodeCursor, decodeCursor, keysetBefore } from '@/lib/exchange/cursor';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import prisma from '@/lib/prisma';
+import { retractedMessageData } from '@/lib/privacy/retracted-content';
 import { getStorageProvider } from '@/lib/storage';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
 import { publishPersonEvent } from '@/lib/notifications/notification-bus';
@@ -1485,22 +1486,7 @@ export async function deleteDirectMessage(ctx: UserContext, messageId: string): 
             // message has nothing left, and without that arm the database
             // would refuse the update and the DELETION would fail rather than
             // the photograph stopping.
-            data: {
-                deletedAt: new Date(),
-                body: '',
-                attachmentKey: null,
-                attachmentMime: null,
-                attachmentBytes: null,
-                attachmentSha256: null,
-                // The link card goes with it. A retracted message keeping its
-                // card would still show what was shared, which is the
-                // disclosure the retraction is for — and the CHECK's
-                // `deletedAt` arm is what permits a row with nothing left.
-                linkUrl: null,
-                linkTitle: null,
-                linkDescription: null,
-                linkFetchedAt: null,
-            },
+            data: retractedMessageData(new Date()),
         });
         return n;
     });

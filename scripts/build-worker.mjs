@@ -87,6 +87,13 @@ await build({
     outfile: 'dist/farm-diary.mjs',
 });
 
+// Applies the deletion ledger to a restored database (docs/backup-restore.md).
+await build({
+    ...common,
+    entryPoints: ['scripts/reapply-deletions.ts'],
+    outfile: 'dist/reapply-deletions.mjs',
+});
+
 console.log(
-    '✓ built dist/worker.mjs + dist/scheduler.mjs + dist/worker-healthcheck.mjs + dist/machine-listener.mjs + dist/redact-audit-log.mjs + dist/farm-diary.mjs',
+    '✓ built dist/worker.mjs + dist/scheduler.mjs + dist/worker-healthcheck.mjs + dist/machine-listener.mjs + dist/redact-audit-log.mjs + dist/farm-diary.mjs + dist/reapply-deletions.mjs',
 );

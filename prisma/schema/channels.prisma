@@ -415,6 +415,8 @@ model ChannelPost {
   /// syntax for that, so this declaration is the index's EXISTENCE and the
   /// migration is its shape. `migrate-diff-is-never-clean-here` is why that
   /// divergence is acceptable rather than a drift to chase.
+  /// The deletion ledger's job reads recent retractions every minute (#3762).
+  @@index([deletedAt])
   @@index([attachmentKey])
 }
 

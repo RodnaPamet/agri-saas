@@ -740,8 +740,17 @@ email, a deletion REQUEST made afterwards has vanished (and so has its 30-day
 clock), and a message or post the author retracted afterwards is readable
 again. Nothing reopens until the list below has been worked.
 
-**Where the list comes from: the OLD cluster, and only the old cluster.** There
-is no record of a deletion anywhere outside the database (measured 2026-12-22):
+**Where the list comes from.** Two places, and use both when both exist:
+
+1. **The deletion ledger** (#3762), a record of deletions in its own bucket. It
+   exists whether or not the old cluster does. It is off until the steps in
+   [the deletion ledger](#the-deletion-ledger) are done; `/api/readyz` says
+   which, in `capabilities.deletionLedger`.
+2. **The OLD cluster**, while it exists. Both procedures above leave it in place
+   (`agrent-pgdata`, never overwritten). Do not delete that volume until this
+   step is done.
+
+Nothing else records a deletion (measured 2026-12-22):
 
 | candidate | why it is not a record |
 |---|---|
@@ -750,10 +759,74 @@ is no record of a deletion anywhere outside the database (measured 2026-12-22):
 | the audit stream (Epic C.4) | per-TENANT SIEM delivery, configured by a farm; an erasure is tenantless and is not streamed |
 | Sentry | errors only |
 
-So the list exists only while the cluster being replaced still exists. Both
-procedures above leave it in place (`agrent-pgdata`, never overwritten) — keep
-it that way, and do not delete that volume until this step is done. Against the
-OLD cluster, with `T` the recovery point (for a dump, the dump's timestamp):
+#### From the ledger
+
+`T` is the recovery point, in UTC with its `Z` (for a dump, the dump's
+timestamp). With the db, pgbouncer and redis containers up and **`app` and
+`worker` stopped**. The order matters: a worker that starts first may erase a
+person who withdrew their request after `T`.
+
+```bash
+# 1. YOUR OWN gcloud, not the server's key, which cannot read the bucket.
+mkdir ledger
+gcloud storage cp -r gs://agrent-deletion-ledger-hazel/deletions ledger/
+chmod -R a+rX ledger
+# Then copy the folder to the server, to /opt/agrent/ledger.
+
+# 2. On the server. The copy may be older than the newest migration.
+cd /opt/agrent
+sudo docker compose -f docker-compose.vm.yml up -d db pgbouncer redis
+sudo docker compose -f docker-compose.vm.yml run --rm --no-deps \
+  --entrypoint ./node_modules/.bin/prisma app migrate deploy --schema=./prisma/schema
+
+# 3. What it would do. Changes nothing.
+sudo docker compose -f docker-compose.vm.yml run --rm --no-deps \
+  -v /opt/agrent/ledger:/ledger:ro --entrypoint node app \
+  dist/reapply-deletions.mjs --dir /ledger --since 2026-12-21T09:30:00Z
+
+# 4. The same command with --write. Repeating it is safe.
+sudo docker compose -f docker-compose.vm.yml run --rm --no-deps \
+  -v /opt/agrent/ledger:/ledger:ro --entrypoint node app \
+  dist/reapply-deletions.mjs --dir /ledger --since 2026-12-21T09:30:00Z --write
+
+# 5. Then remove the folder, here and on your own machine.
+sudo rm -r /opt/agrent/ledger
+```
+
+Read four things in the output:
+
+- **The first line names the newest record.** Compare it with the moment the
+  server was lost. Records are sent once a minute, so a deletion made in the last
+  minute or so may be missing, and more if `readyz` was saying `behind`.
+- **The last line must say `failed: 0`, `unreadable: 0` and `to check by hand: 0`**
+  (exit code 0). Each failure is named above it by id. Run it again; if it still
+  fails, do not reopen.
+- **A `CHECK` line is an account whose deletion is pending in the copy but was
+  never recorded.** Probably the person withdrew it while the ledger was off or
+  behind, and the nightly sweep would erase them. Look in the old cluster if it
+  exists. If that settles nothing, start their 30 days again, which leaves them
+  time to say so: `UPDATE "User" SET "deletionRequestedAt" = (now() AT TIME ZONE
+  'UTC') WHERE id = '<id>';`. Then run step 4 once more.
+- **`not in this database`** counts accounts and messages created after `T`. They
+  need nothing.
+
+What it applies: erased accounts, deletion requests (with their ORIGINAL date,
+so the 30 days are not restarted), withdrawn requests, and direct messages and
+channel posts deleted by their author. What it does not:
+
+- a message deleted in a «Борса» conversation, and a farm deleted after `T`.
+  Neither is recorded. Find both in the old cluster if it exists;
+- who closed an account. A closure by a moderator comes back as an ordinary
+  request; the decision itself was lost with the database and is taken again
+  from the notice. A closure that a moderator REVERSED after `T` comes back
+  suspended, with no deletion pending: lift the suspension again.
+
+`tests/integration/deletion-ledger-restore.test.ts` runs steps 3 and 4 on two
+databases and compares them.
+
+#### From the old cluster
+
+Against the OLD cluster:
 
 ```sql
 -- Accounts erased after T: re-run the erasure for each (eraseAccount(userId)).
@@ -769,20 +842,104 @@ SELECT id, "deletionRequestedAt" FROM "User"
 -- to '' / attachment columns to NULL, as the delete usecases do).
 SELECT id FROM "DirectMessage" WHERE "deletedAt" > :T;
 SELECT id FROM "ChannelPost"   WHERE "deletedAt" > :T;
+-- Not in the ledger either. For the message set "deletedAt" and nothing else:
+-- its own deletion keeps the text. For the farm set its original "deletedAt",
+-- and withdraw its page and listings.
+SELECT id FROM "ExchangeMessage" WHERE "deletedAt" > :T;
+SELECT id, "deletedAt" FROM "Tenant" WHERE "deletedAt" > :T;
 ```
 
 Rows the retention sweeps deleted after `T` need nothing by hand: each sweep
 selects by age, so its next run deletes them again. Run each once before
 reopening (`account-erasure-sweep` and the other retention sweeps in `schedules.ts`).
 
-**When the old cluster is gone, so is the list.** That is the disk-loss case.
-With WAL archiving healthy the restore replays to within about 5 minutes of the
-loss, so the gap is the deletions of those minutes. With the archive broken and
-only the dump left it is up to 24 hours, and there is no way to find them. Say
-so in the incident record rather than reopening as if the promise held. The
-owner accepted this gap for launch (2026-12-22, OD69), and the notice states
-it as an exception. Closing it needs a record of deletions kept outside the
-database (opaque user ids and timestamps only); that is #3762, post-launch.
+**When the old cluster is gone, so is the list**, unless the ledger is on. That
+is the disk-loss case. Without the ledger the gap is the deletions of about the
+last 5 minutes with WAL archiving healthy, and up to 24 hours with only the dump
+left, and there is no way to find them. Say so in the incident record rather than
+reopening as if the promise held. The owner accepted this gap for launch
+(2026-12-22, OD69), and the notice states it as an exception. With the ledger on,
+what remains is the last minute or so, plus whatever `readyz` was reporting as
+`behind`.
+
+### The deletion ledger
+
+A small object per deletion, in a bucket of its own, holding an opaque id, the
+kind and the time: `{"v":1,"kind":"ERASED","id":"…","at":"…"}`. Never a name, an
+address or content. The `deletion-ledger` job writes them once a minute; design
+in `src/lib/privacy/deletion-ledger.ts`.
+
+| Property | value |
+|---|---|
+| Bucket | `gs://agrent-deletion-ledger-hazel`, `eu` multi-region |
+| Identity | `agrent-deletion-ledger@…`, **`roles/storage.objectCreator` on this ONE bucket**: it can create objects, and cannot read, list, overwrite or delete them |
+| Key | `DELETION_LEDGER_SERVICE_ACCOUNT_KEY` in `/opt/agrent/.env`, beside `DELETION_LEDGER_BUCKET` |
+| Retention | 45 days (`DELETION_LEDGER_DAYS`), one more than the longest a backup copy lasts (`BACKUP_COPY_MAX_DAYS`), by lifecycle rule. A 44-day retention policy refuses an earlier deletion; it is not locked, so a bucket administrator can still remove it |
+| When it fails | the deletion is not affected. The entry waits in `DeletionLedgerEntry` and is sent again every minute. `deletion-ledger.write_failed` in the worker log, and `readyz` says `behind` after 15 minutes |
+| When it is not configured | off. The worker logs `deletion-ledger.off` once when it starts, and `readyz` says `off` |
+
+**Turning it on.** Not done yet as of 2026-12-28. From an operator's machine:
+
+```bash
+PROJ=hazel-design-419410
+BUCKET=agrent-deletion-ledger-hazel
+SA=agrent-deletion-ledger@$PROJ.iam.gserviceaccount.com
+
+# 1. The bucket. Soft-delete off, or an entry would outlive its 45 days.
+gcloud storage buckets create gs://$BUCKET --project "$PROJ" --location=eu \
+  --uniform-bucket-level-access --public-access-prevention \
+  --soft-delete-duration=0 --retention-period=44d
+printf '{"rule":[{"action":{"type":"Delete"},"condition":{"age":45}}]}' > lifecycle.json
+gcloud storage buckets update gs://$BUCKET --lifecycle-file=lifecycle.json
+
+# 2. An account that can only create objects, here and nowhere else.
+gcloud iam service-accounts create agrent-deletion-ledger --project "$PROJ" \
+  --display-name="Deletion ledger: create only"
+gcloud storage buckets add-iam-policy-binding gs://$BUCKET \
+  --member="serviceAccount:$SA" --role=roles/storage.objectCreator
+
+# 3. Its key, as ONE line. Never print it.
+umask 077
+gcloud iam service-accounts keys create key.json --iam-account="$SA" --project "$PROJ"
+{ echo "DELETION_LEDGER_BUCKET=$BUCKET"
+  printf "DELETION_LEDGER_SERVICE_ACCOUNT_KEY='%s'\n" "$(python3 -c 'import json;print(json.dumps(json.load(open("key.json"))))')"
+} > ledger.env
+
+# 4. Prove what the key can and cannot do BEFORE using it.
+echo '{}' > probe.json
+export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=$PWD/key.json
+curl -sS -o /dev/null -w 'create %{http_code} (want 200)\n' -X POST --data-binary @probe.json \
+  -H "Authorization: Bearer $(gcloud auth print-access-token)" -H 'Content-Type: application/json' \
+  "https://storage.googleapis.com/upload/storage/v1/b/$BUCKET/o?uploadType=media&name=probe/setup.json"
+gcloud storage cat gs://$BUCKET/probe/setup.json   # want 403, naming storage.objects.get
+# Not `gcloud storage rm`: it reads the object first and never gets to the delete.
+curl -sS -X DELETE -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  "https://storage.googleapis.com/storage/v1/b/$BUCKET/o/probe%2Fsetup.json"
+                                                    # want 403, naming storage.objects.delete
+unset CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE
+```
+
+The probe object is outside `deletions/`, so the restore step never reads it; it
+goes after 45 days with everything else.
+
+Then, on the server: back up `/opt/agrent/.env`, append the two lines of
+`ledger.env`, and delete `ledger.env` and `key.json` everywhere. A new variable
+needs the containers RECREATED, which no image update does, and both need it:
+`worker` sends, `app` reports.
+
+```bash
+cd /opt/agrent && sudo docker compose -f docker-compose.vm.yml up -d app worker
+curl -s https://app.agrent.bg/api/readyz | python3 -c 'import json,sys;print(json.load(sys.stdin)["capabilities"]["deletionLedger"])'
+```
+
+It may say `behind` for a minute and then `ok`. The first run also records the
+deletions of the last 45 days that the database still shows. It cannot record a
+request already WITHDRAWN by then: after a restore to a time before the ledger was
+on, those are the `CHECK` lines. No compose change
+is needed: both services already read `.env`.
+
+**Turning it off:** remove the two lines and recreate the two containers. Nothing
+else depends on it.
 
 ### The key is stored, and what that does and does not protect
 

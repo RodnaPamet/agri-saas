@@ -32700,6 +32700,25 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
           ],
           "description": "Vector search in the knowledge base. \`unreachable\`: the embedding server did not answer within a second, so each question waits up to 3 s and is answered by keyword search; a long indexing run can cause it too. \`keyword_only\`: the rollback flag or the global kill switch is on. \`unknown\`: a backend this endpoint does not call. \`missingVectors\` is a band of chunks that have had no vector for over an hour. Never part of readiness."
         },
+        "deletionLedger": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "off",
+                "misconfigured",
+                "ok",
+                "behind",
+                "unknown"
+              ]
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "description": "The record of deletions kept outside the database, so that a restore can apply them again. \`off\`: not configured. \`behind\`: a deletion more than 15 minutes old has not reached it; it is retried every minute. Never part of readiness."
+        },
         "cardHealth": {
           "type": "object",
           "properties": {
@@ -33020,6 +33039,7 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
         "documentStorage",
         "aiDeploymentBudget",
         "embeddings",
+        "deletionLedger",
         "cardHealth",
         "marketFeeds",
         "socialSlo"

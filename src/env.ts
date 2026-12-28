@@ -701,6 +701,12 @@ export const env = createEnv({
         // Separate from the GEE key so each can be revoked on its own.
         SPEECH_GOOGLE_SERVICE_ACCOUNT_KEY: z.string().optional(),
 
+        // The deletion ledger (#3762): the bucket, and the whole JSON key of an
+        // account that can only CREATE objects in it. Both unset = off, and
+        // /api/readyz says so. docs/backup-restore.md.
+        DELETION_LEDGER_BUCKET: z.string().optional(),
+        DELETION_LEDGER_SERVICE_ACCOUNT_KEY: z.string().optional(),
+
         // Audit stream delivery retry (Epic E.2)
         // '0' disables retry (single POST); anything else (or unset) keeps retry on.
         // Kill-switch for debugging a misbehaving SIEM without redeploy.
@@ -1080,6 +1086,8 @@ export const env = createEnv({
         GEE_PROJECT_ID: process.env.GEE_PROJECT_ID,
         GEE_SERVICE_ACCOUNT_KEY: process.env.GEE_SERVICE_ACCOUNT_KEY,
         SPEECH_GOOGLE_SERVICE_ACCOUNT_KEY: process.env.SPEECH_GOOGLE_SERVICE_ACCOUNT_KEY,
+        DELETION_LEDGER_BUCKET: process.env.DELETION_LEDGER_BUCKET,
+        DELETION_LEDGER_SERVICE_ACCOUNT_KEY: process.env.DELETION_LEDGER_SERVICE_ACCOUNT_KEY,
 
         AUDIT_STREAM_RETRY_ENABLED: process.env.AUDIT_STREAM_RETRY_ENABLED,
         AUDIT_STREAM_LEGACY_HEADERS: process.env.AUDIT_STREAM_LEGACY_HEADERS,

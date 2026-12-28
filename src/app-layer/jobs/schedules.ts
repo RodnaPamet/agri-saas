@@ -369,6 +369,18 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
     },
     {
         /**
+         * #3762 — deletions recorded outside the database, for a restore. Every
+         * minute, because what has not been sent when the server is lost is what
+         * a restore cannot delete again. Off until its bucket is configured; an
+         * idle run is two short queries and no call to Google.
+         */
+        name: 'deletion-ledger',
+        pattern: '* * * * *',
+        description: 'Record deletions outside the database, so a restore can apply them again (#3762)',
+        defaultPayload: {},
+    },
+    {
+        /**
          * #3806 (owner ruling 2026-12-26): an image no farm page uses is
          * deleted 30 days on. A DRY RUN until `farms.unused-media-deletion` is
          * on. 04:45 UTC, before `farm-erasure-sweep` (04:50), which can be long.

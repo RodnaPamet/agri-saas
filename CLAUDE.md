@@ -323,6 +323,18 @@ with its `Bearer ` scheme).
 The 24 hours is not history. It is what remains if the archive breaks, for
 example when `archive-push-queue-max` drops WAL or the key is lost. The monthly
 drill is what notices that.
+**Deletions are recorded outside the database, once its bucket exists (#3762,
+OD69).** A restore brings deleted people back, so `deletion-ledger` (every
+minute) sends an opaque id, a kind and a time for each deletion to its own
+bucket, with a key that can only create objects, and
+`dist/reapply-deletions.mjs` applies them to a restored database BEFORE `app` and
+`worker` start. **No deletion path calls it**: the job derives what is missing
+from the database (`MISSING_ENTRIES_SQL`), so it can neither block a deletion nor
+miss a new way to make one. A new KIND of deletion a person is promised needs a
+branch there, a kind, and a step in `deletion-reapply.ts`. Unset is off;
+`capabilities.deletionLedger` on readyz says which. Commands:
+`docs/backup-restore.md`.
+
 **What this posture does NOT back up**, by the same ruling: anything on the
 disk that is not the database. `.env` (and with it `DATA_ENCRYPTION_KEY`, the
 #2357 question), uploads, Redis, and the compose files are not covered, except

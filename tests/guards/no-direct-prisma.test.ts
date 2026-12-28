@@ -483,6 +483,11 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // request reaches it. The diary itself is read in tenant context, by
         // `gatherFarmRecord`.
         'farm-diary-archive.ts',
+        // Applies the deletion ledger to a restored database (#3762). It spans
+        // accounts, messages and posts, none of which has a tenant, and acts for
+        // people who are not signed in. The only caller is an operator command
+        // run before the application starts; no request reaches it.
+        'deletion-reapply.ts',
         // The sole-owner handover before account deletion (owner decision
         // 2026-12-22). PERSON-scoped: the routes carry no farm slug in the path,
         // so there is no tenant context to borrow, and the read spans every farm
