@@ -7230,6 +7230,37 @@ exports[`API contract — per-schema snapshots schema: ChannelSettings 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: ClosedChannel 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "key": {
+      "type": "string"
+    },
+    "nameBg": {
+      "type": "string"
+    },
+    "nameEn": {
+      "type": "string"
+    },
+    "banned": {
+      "type": "boolean",
+      "description": "As on \`ChannelListItem\`: a banned member cannot open attachments."
+    }
+  },
+  "required": [
+    "id",
+    "key",
+    "nameBg",
+    "nameEn",
+    "banned"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: CompanyUpdated 1`] = `
 "{
   "type": "object",
