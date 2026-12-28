@@ -608,6 +608,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             where: { initiatedByUserId: userId },
             select: {
                 id: true, state: true, createdAt: true, lastMessageAt: true,
+                openedDirectly: true,
             },
             orderBy: { createdAt: 'desc' },
             take,

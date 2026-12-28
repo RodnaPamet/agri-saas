@@ -122,9 +122,37 @@ describeFn('«Видяно» (OD19)', () => {
         await read(B, mine.createdAt);
         await updateOwnReadReceipts(who, true);
         expect(await receiptFor(A)).toBeNull();
-        // The control: reading again with it on is what shows it.
-        await read(B, mine.createdAt);
-        expect((await receiptFor(A))?.messageId).toBe(mine.messageId);
+        // Nor by coming back to it: that would be today's time on an old
+        // reading, and would say when they were here.
+        await read(B, new Date());
+        expect(await receiptFor(A)).toBeNull();
+        // The control: a new message, read with it on.
+        const next = await send(A);
+        await read(B, next.createdAt);
+        expect((await receiptFor(A))?.messageId).toBe(next.messageId);
+    });
+
+    it('a message read before receipts existed gets none when it is opened again', async () => {
+        const old = await send(A);
+        await prisma.conversationParticipant.updateMany({
+            where: { conversationId, userId: B }, data: { lastReadAt: old.createdAt },
+        });
+        await read(B, new Date());
+        expect(await receiptFor(A)).toBeNull();
+    });
+
+    it('writing leaves one\'s own message read, but never passes over what was not', async () => {
+        const cursor = async (userId: string) => (await prisma.conversationParticipant.findFirstOrThrow({
+            where: { conversationId, userId }, select: { lastReadAt: true },
+        })).lastReadAt;
+        const first = await send(A);
+        expect(await cursor(A)).toEqual(first.createdAt);
+        await send(B);
+        // B had not read the first one, and answering does not say they had.
+        expect(await cursor(B)).toBeNull();
+        expect(await receiptFor(A)).toBeNull();
+        await read(B, first.createdAt);
+        expect((await receiptFor(A))?.messageId).toBe(first.messageId);
     });
 
     it('an unanswered request tells nothing, even though it was read', async () => {
@@ -137,9 +165,10 @@ describeFn('«Видяно» (OD19)', () => {
         });
         expect(stored).toEqual({ receiptAt: null, lastReadAt: first.createdAt });
 
+        // Accepting is what tells it, with the time of accepting.
+        const before = Date.now();
         await respondToConversation(ctx(B), conversationId, 'ACCEPT');
-        expect(await receiptFor(A)).toBeNull();
-        await read(B, first.createdAt);
+        expect((await receiptFor(A))!.readAt.getTime()).toBeGreaterThanOrEqual(before);
         expect((await receiptFor(A))?.messageId).toBe(first.messageId);
     });
 
@@ -164,12 +193,16 @@ describeFn('«Видяно» (OD19)', () => {
     });
 
     it('is hidden for somebody who asked to be deleted, and never names a deleted message', async () => {
-        const first = await send(A);
+        await send(A);
         const second = await send(A);
         await read(B, second.createdAt);
         await deleteDirectMessage(ctx(A), second.messageId);
-        expect((await receiptFor(A))?.messageId).toBe(first.messageId);
+        // Not on the one before it either: that was seen at another time.
+        expect(await receiptFor(A)).toBeNull();
 
+        const third = await send(A);
+        await read(B, third.createdAt);
+        expect((await receiptFor(A))?.messageId).toBe(third.messageId);
         await prisma.user.update({ where: { id: B }, data: { deletionRequestedAt: new Date() } });
         expect(await receiptFor(A)).toBeNull();
     });

@@ -105691,7 +105691,7 @@
                         "messageId",
                         "readAt"
                       ],
-                      "description": "Show «Видяно 14:32» under that ONE message; everything the caller sent before it has been seen too. NULL never says why: nothing seen yet, either person has receipts off, a block either way, a request not accepted, or a conversation a member of a verified farm opened directly that the other person has not written in yet. Do not guess a reason. It is recorded when a message is seen for the first time, so it never tells when somebody was last online."
+                      "description": "Show «Видяно 14:32» under that ONE message; everything the caller sent before it has been seen too. NULL never says why: nothing seen yet, the message last seen was deleted, it was read before receipts existed or while they were off, either person has receipts off, a block either way, a request not accepted, or a conversation a member of a verified farm opened directly that the other person has not written in yet. Do not guess a reason. It is recorded when a message is seen for the first time, so it never tells when somebody was last online."
                     },
                     "messages": {
                       "type": "array",
@@ -106247,7 +106247,7 @@
             }
           },
           "400": {
-            "description": "INVALID_JSON, INVALID_BODY, or DM_REQUEST_ALREADY_ANSWERED.",
+            "description": "INVALID_JSON, INVALID_BODY, or DM_REQUEST_ALREADY_ANSWERED. DECLINE is still accepted when the request became a direct conversation meanwhile and the caller has not written in it.",
             "content": {
               "application/json": {
                 "schema": {

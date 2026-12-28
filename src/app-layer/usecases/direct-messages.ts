@@ -549,12 +549,14 @@ async function readReceiptFor(me: string, conversationId: string): Promise<ReadR
         if (!answered) return null;
     }
 
+    // THE message the time belongs to. Once it is deleted there is nothing to
+    // show: the one before it was seen earlier, and this time would be false.
     const seen = await prisma.directMessage.findFirst({
         where: {
             conversationId, senderUserId: me, deletedAt: null,
-            createdAt: { lte: theirs.receiptThroughAt },
+            createdAt: theirs.receiptThroughAt,
         },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: { id: 'desc' },
         select: { id: true },
     });
     return seen ? { messageId: seen.id, readAt: theirs.receiptAt } : null;
@@ -1136,6 +1138,17 @@ export async function sendDirectMessage(
             where: { id: conversation.id },
             data: { lastMessageAt: message.createdAt },
         });
+        // One's own message is not news to oneself. Only for somebody who had
+        // read everything before it, or this would pass over what they have not
+        // seen; it records no «Видяно», because nothing new was read.
+        await tx.conversationParticipant.updateMany({
+            where: {
+                conversationId: conversation.id,
+                userId: ctx.userId,
+                ...(conversation.lastMessageAt ? { lastReadAt: { gte: conversation.lastMessageAt } } : {}),
+            },
+            data: { lastReadAt: message.createdAt },
+        });
 
         return { messageId: message.id, createdAt: message.createdAt, deduplicated: false };
     });
@@ -1317,14 +1330,15 @@ export async function respondToConversation(
     // a requester who blocked the recipient has hidden the request from them,
     // so answering it must be the not-found reading it is.
     await assertMaySeeConversation(ctx, conversationId, notThere);
-    return prisma.$transaction(async (tx) => {
+    const answered = await prisma.$transaction(async (tx) => {
         const conversation = await tx.conversation.findUnique({
             where: { id: conversationId },
             select: {
                 id: true,
                 state: true,
                 initiatedByUserId: true,
-                participants: { select: { userId: true } },
+                openedDirectly: true,
+                participants: { select: { userId: true, lastReadAt: true } },
             },
         });
         if (!conversation) notThere();
@@ -1332,7 +1346,16 @@ export async function respondToConversation(
         if (!members.includes(ctx.userId)) notThere();
         // The opener cannot answer their own request.
         if (conversation.initiatedByUserId === ctx.userId) notThere();
-        if (conversation.state !== 'REQUEST') {
+        // The request may have become direct (OD13) while it was on their
+        // screen. A no given before they ever wrote is still a no.
+        const stillTheirs = decision === 'DECLINE'
+            && conversation.state === 'ACCEPTED'
+            && conversation.openedDirectly
+            && !(await tx.directMessage.findFirst({
+                where: { conversationId, senderUserId: ctx.userId },
+                select: { id: true },
+            }));
+        if (conversation.state !== 'REQUEST' && !stillTheirs) {
             throw codedBadRequest(
                 'DM_REQUEST_ALREADY_ANSWERED',
                 'This request has already been answered.',
@@ -1341,8 +1364,17 @@ export async function respondToConversation(
 
         const state = decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED';
         await tx.conversation.update({ where: { id: conversation.id }, data: { state } });
-        return { state };
+        return {
+            state,
+            readUpTo: conversation.participants.find((p) => p.userId === ctx.userId)?.lastReadAt ?? null,
+        } as const;
     });
+    // What they read while it was a request counts as seen from the moment they
+    // accept, and not before: nothing was recorded while it waited.
+    if (answered.state === 'ACCEPTED' && answered.readUpTo) {
+        await recordReceipt(ctx, conversationId, { after: null, upTo: answered.readUpTo }, new Date());
+    }
+    return { state: answered.state };
 }
 
 /**
@@ -1656,7 +1688,11 @@ export async function markConversationRead(
     // instant at which anything can truthfully have been read.
     const now = new Date();
     const at = requestedAt.getTime() > now.getTime() ? now : requestedAt;
-    const count = await runInUserContext(ctx, async (db) => {
+    const { count, before } = await runInUserContext(ctx, async (db) => {
+        const mine = await db.conversationParticipant.findFirst({
+            where: { conversationId, userId: ctx.userId },
+            select: { lastReadAt: true },
+        });
         const { count: n } = await db.conversationParticipant.updateMany({
             where: {
                 conversationId,
@@ -1665,21 +1701,27 @@ export async function markConversationRead(
             },
             data: { lastReadAt: at },
         });
-        return n;
+        return { count: n, before: mine?.lastReadAt ?? null };
     });
     // Zero is not an error: the cursor was already at or past `at`. A 404 here
     // would make a client that double-tapped look broken.
     if (count === 0) {
         logger.debug('dm.read_cursor_not_moved', { component: 'direct-messages' });
     }
-    await recordReceipt(ctx, conversationId, at, now);
+    await recordReceipt(ctx, conversationId, { after: before, upTo: at }, now);
 }
 
-/** The «Видяно» half of {@link markConversationRead}. */
+/**
+ * The «Видяно» half of {@link markConversationRead}.
+ *
+ * `after` is where the reader's cursor stood. A message it had already passed
+ * was read some other time: before receipts existed, or with the switch off.
+ * Stamping it now would be false, and would tell when they came back.
+ */
 async function recordReceipt(
     ctx: UserContext,
     conversationId: string,
-    seenUpTo: Date,
+    read: { after: Date | null; upTo: Date },
     now: Date,
 ): Promise<void> {
     const conversation = await prisma.conversation.findUnique({
@@ -1696,7 +1738,7 @@ async function recordReceipt(
         const newest = await db.directMessage.findFirst({
             where: {
                 conversationId, senderUserId: { not: ctx.userId }, deletedAt: null,
-                createdAt: { lte: seenUpTo },
+                createdAt: { lte: read.upTo, ...(read.after ? { gt: read.after } : {}) },
             },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             select: { createdAt: true },

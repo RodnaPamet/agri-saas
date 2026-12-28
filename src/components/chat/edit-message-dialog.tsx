@@ -52,7 +52,9 @@ export function EditMessageDialog({ initialBody, onSave, onClose }: EditMessageD
             setShowModal={(next) => {
                 if (!(typeof next === 'function' ? next(true) : next)) onClose();
             }}
-            isDirty={changed && !saving}
+            isDirty={changed}
+            // Until the answer is known, closing would hide a failure.
+            preventDefaultClose={saving}
         >
             <Modal.Header title={t('editTitle')} />
             <Modal.Body>

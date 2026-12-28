@@ -9478,6 +9478,7 @@
         "INSURANCE_COVER_NOT_OFFERED": "This risk cannot be insured for this crop."
     },
     "chat": {
+        "respondFailed": "Your answer was not saved. Try again.",
         "editMessage": "Edit",
         "editTitle": "Edit message",
         "editLabel": "Message text",

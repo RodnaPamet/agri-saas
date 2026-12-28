@@ -96,7 +96,9 @@ beforeEach(() => {
 });
 afterEach(restoreViewport);
 
-describe('«Видяно» under a message', () => {
+describe.each(['desktop', 'mobile'] as const)('«Видяно» under a message (%s)', (viewport) => {
+    beforeEach(() => setViewport(viewport));
+
     it('is on the one message the server names, with the hour in Sofia', () => {
         mount(TWO_OF_MINE, { readReceipt: { messageId: 'b', readAt: '2026-12-20T12:32:10.000Z' } });
         expect(within(row('b')).getByText('Видяно 14:32')).toBeInTheDocument();
@@ -148,21 +150,30 @@ describe('telling the server what was read', () => {
         expect(reads()).toEqual([first.createdAt]);
     });
 
-    it('asks again once a request is accepted, because nothing was recorded before', () => {
-        const { poll } = mount([first], { state: 'REQUEST' });
-        poll([first], { state: 'ACCEPTED' });
-        expect(reads()).toEqual([first.createdAt, first.createdAt]);
+    it('does not ask for each message the reader sends', () => {
+        const mine = msg('m3', ME, '2026-12-20T09:20:00.000Z');
+        const { poll } = mount([first]);
+        poll([first, mine]);
+        expect(reads()).toEqual([first.createdAt]);
+        const third = msg('m4', THEM, '2026-12-20T09:30:00.000Z');
+        poll([first, mine, third]);
+        expect(reads()).toEqual([first.createdAt, third.createdAt]);
     });
 
-    it('tries again on the next poll after a failure', async () => {
-        apiPost.mockRejectedValueOnce(new Error('offline'));
-        const { poll } = mount([first]);
-        await act(async () => undefined);
-        poll([first]);
-        expect(reads()).toHaveLength(2);
-        await act(async () => undefined);
-        poll([first]);
-        expect(reads()).toHaveLength(2);
+    it('tries again by itself after a failure, with nothing else happening', async () => {
+        jest.useFakeTimers();
+        try {
+            apiPost.mockRejectedValueOnce(new Error('offline'));
+            mount([first]);
+            await act(async () => undefined);
+            expect(reads()).toHaveLength(1);
+            await act(async () => { jest.advanceTimersByTime(15_000); });
+            expect(reads()).toHaveLength(2);
+            await act(async () => { jest.advanceTimersByTime(60_000); });
+            expect(reads()).toHaveLength(2);
+        } finally {
+            jest.useRealTimers();
+        }
     });
 });
 

@@ -54,6 +54,7 @@ jest.mock('@/lib/tenant-context-provider', () => ({
 const apiGet = jest.fn();
 const apiPost = jest.fn();
 jest.mock('@/lib/api-client', () => ({
+    ...jest.requireActual('@/lib/api-client'),
     apiGet: (...a: unknown[]) => apiGet(...a),
     apiPost: (...a: unknown[]) => apiPost(...a),
     apiDelete: jest.fn(),

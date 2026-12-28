@@ -4046,8 +4046,9 @@ message, the newest of the caller's own that was seen.
   written by the server's clock the first time a message is passed.
 - **Consent is asked when it is RECORDED and again when it is SHOWN**, in one
   function, `receiptsShared`: ACCEPTED, both switches on, no block either way,
-  neither person awaiting deletion. So what was read with the switch off stays
-  untold after it is turned on. A `null` never says why.
+  neither person awaiting deletion. Only a message the reader's cursor had NOT
+  passed is recorded, so what was read with the switch off, or before receipts
+  existed, stays untold. Accepting a request records what was read in it. A `null` never says why.
 - **A client marks read only what was on the screen**: it sends the newest shown
   message's own `createdAt`, in a visible tab. The web marked on arrival until
   this, while opening at the OLDEST message.

@@ -194,7 +194,7 @@ const ConversationSchema = z.object({
         }),
         readAt: z.string().datetime({ offset: true }).openapi({ description: 'When they saw it, by the server\'s clock.' }),
     }).nullable().openapi({
-        description: 'Show «Видяно 14:32» under that ONE message; everything the caller sent before it has been seen too. NULL never says why: nothing seen yet, either person has receipts off, a block either way, a request not accepted, or a conversation a member of a verified farm opened directly that the other person has not written in yet. Do not guess a reason. It is recorded when a message is seen for the first time, so it never tells when somebody was last online.',
+        description: 'Show «Видяно 14:32» under that ONE message; everything the caller sent before it has been seen too. NULL never says why: nothing seen yet, the message last seen was deleted, it was read before receipts existed or while they were off, either person has receipts off, a block either way, a request not accepted, or a conversation a member of a verified farm opened directly that the other person has not written in yet. Do not guess a reason. It is recorded when a message is seen for the first time, so it never tells when somebody was last online.',
     }),
     messages: z.array(MessageSchema).openapi({
         description: 'ONE PAGE, oldest-first within the page even though the page returned first is the NEWEST — a client renders upward from the bottom. Capped at 100 (#2820); the first version of this endpoint returned every message and decrypted every one of them.',
@@ -339,7 +339,7 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         params: ConversationIdParam,
         body: RespondToConversationSchema,
         extraResponses: codedErrorResponses({
-            400: 'INVALID_JSON, INVALID_BODY, or DM_REQUEST_ALREADY_ANSWERED.',
+            400: 'INVALID_JSON, INVALID_BODY, or DM_REQUEST_ALREADY_ANSWERED. DECLINE is still accepted when the request became a direct conversation meanwhile and the caller has not written in it.',
             404: 'CONVERSATION_NOT_FOUND — no such conversation, not a participant, the caller is the one who opened it, or the caller is blocked by the person who did.',
         }),
         success: {

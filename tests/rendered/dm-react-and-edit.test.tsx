@@ -213,6 +213,36 @@ describe('editing', () => {
     });
 });
 
+describe('with no signal', () => {
+    it('keeps the conversation and the words being typed on the screen', async () => {
+        await mount([msg('a', THEM)]);
+        const composer = screen.getByRole<HTMLTextAreaElement>('textbox');
+        fireEvent.change(composer, { target: { value: 'недописано' } });
+        api.get.mockRejectedValue(new Error('offline'));
+        api.post.mockRejectedValue(new Error('offline'));
+        await react('a', 'Сърце');
+        await waitFor(() => expect(toastError).toHaveBeenCalled());
+        await act(async () => undefined);
+        expect(row('a')).toBeInTheDocument();
+        expect(composer.value).toBe('недописано');
+        expect(composer).toBeInTheDocument();
+    });
+
+    it('but takes it away when the server says it is not theirs to read', async () => {
+        await mount([msg('a', THEM)]);
+        api.get.mockRejectedValue(new ApiClientError('няма', 'CONVERSATION_NOT_FOUND', 404));
+        await react('a', 'Сърце');
+        await waitFor(() => expect(row('a')).toBeNull());
+    });
+});
+
+it('says so when an answer to a request was not saved', async () => {
+    await mount([msg('a', THEM)], { state: 'REQUEST' });
+    api.post.mockRejectedValue(new Error('offline'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Отказвам' })); });
+    expect(toastError).toHaveBeenCalledWith('Отговорът не беше записан. Опитайте отново.');
+});
+
 it('offers neither in a request nobody has accepted', async () => {
     await mount([msg('a', ME)], { state: 'REQUEST', initiatedByUserId: ME });
     expect(control('a', 'Реакция')).toBeNull();

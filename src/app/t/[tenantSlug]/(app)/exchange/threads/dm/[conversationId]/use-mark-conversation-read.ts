@@ -4,6 +4,8 @@ import * as React from 'react';
 
 import { apiPost } from '@/lib/api-client';
 
+const RETRY_MS = 15_000;
+
 /**
  * Marks a direct conversation read while its newest message is really in front
  * of the person: on the screen, in a tab they are looking at.
@@ -13,36 +15,39 @@ import { apiPost } from '@/lib/api-client';
  * never the device's clock: a message that arrives a moment later is not
  * covered by it, and a phone with a wrong clock says nothing false.
  *
- * Asked once per newest message, and once more when the state changes, because
- * nothing is recorded while a request waits for an answer. A failed ask is
- * forgotten, so the next poll tries again.
+ * Asked once when the conversation is opened and once per message from the
+ * OTHER person, never for each message sent. A failed ask is repeated on its
+ * own clock: a poll that brings nothing new does not render the screen.
  */
 export function useMarkConversationRead({
     path,
-    state,
     newestAt,
+    theirNewestAt,
     inView,
 }: {
     /** The conversation's own route, or null while there is nothing to mark. */
     path: string | null;
-    state: string | undefined;
     newestAt: string | null;
+    theirNewestAt: string | null;
     inView: boolean;
 }): void {
     const visible = React.useSyncExternalStore(onVisibility, isVisible, () => false);
+    const retry = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const marked = React.useRef<string | null>(null);
-    // No dependency list on purpose: a failed ask is retried by the next
-    // render, which a poll brings, and `marked` makes every other run a no-op.
+    const [attempt, setAttempt] = React.useState(0);
     React.useEffect(() => {
         if (!path || !newestAt || !inView || !visible) return;
-        const mine = `${path}|${state}|${newestAt}`;
+        const mine = `${path}|${theirNewestAt}`;
         if (marked.current === mine) return;
         marked.current = mine;
         void apiPost(`${path}/read`, { readAt: newestAt }).catch(() => {
             // Said to nobody: the screen itself loaded.
-            if (marked.current === mine) marked.current = null;
+            if (marked.current !== mine) return;
+            marked.current = null;
+            retry.current = setTimeout(() => setAttempt((n) => n + 1), RETRY_MS);
         });
-    });
+    }, [path, newestAt, theirNewestAt, inView, visible, attempt]);
+    React.useEffect(() => () => clearTimeout(retry.current), []);
 }
 
 function onVisibility(changed: () => void): () => void {

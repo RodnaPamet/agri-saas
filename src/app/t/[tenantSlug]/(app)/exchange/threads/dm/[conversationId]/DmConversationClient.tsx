@@ -456,14 +456,16 @@ export function DmConversationClient({
 
     const ownBlocks = useOwnBlocks(personBlocksEnabled);
 
+    const gone = error instanceof ApiClientError && [401, 403, 404].includes(error.status);
+
     // Opens at the newest message and says when it is on the screen, which is
     // the only time this conversation counts as read.
     const [newestEnd, setNewestEnd] = React.useState<HTMLElement | null>(null);
     const newestInView = useNewestInView(newestEnd);
     useMarkConversationRead({
-        path: data ? path : null,
-        state: data?.state,
+        path: data && !gone ? path : null,
         newestAt: data?.messages.at(-1)?.createdAt ?? null,
+        theirNewestAt: data?.messages.findLast((m) => m.senderUserId !== myUserId)?.createdAt ?? null,
         inView: newestInView,
     });
 
@@ -624,14 +626,20 @@ export function DmConversationClient({
                     return;
                 }
                 await mutate();
+            } catch {
+                toast.error(t('respondFailed'));
+                void mutate();
             } finally {
                 setResponding(false);
             }
         },
-        [path, mutate, router, tenantHref],
+        [path, mutate, router, tenantHref, t, toast],
     );
 
-    if (error) {
+    // Only with nothing to show: a poll that fails on a weak signal must not
+    // take the conversation, and the words being typed, off the screen.
+    // One that says it is no longer theirs to read does.
+    if (error && (!data || gone)) {
         return (
             <div className="space-y-section p-default">
                 <ErrorState description={t('loadError')} onRetry={() => void mutate()} />

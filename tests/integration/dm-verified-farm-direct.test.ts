@@ -139,6 +139,23 @@ describeFn('a member of a verified farm writes directly (OD13)', () => {
             await say(WRITER, id, 'пак аз');
         });
 
+        it('and a no pressed while it was still on their screen is still a no', async () => {
+            const id = await request();
+            await verify(MINE);
+            await open(MINE);
+            expect(await respondToConversation(ctx(READER), id, 'DECLINE')).toEqual({ state: 'DECLINED' });
+            await expect(say(WRITER, id, 'пак аз')).rejects.toMatchObject({ code: 'CONVERSATION_NOT_FOUND' });
+        });
+
+        it('which somebody who has already written back can no longer say', async () => {
+            const id = await request();
+            await verify(MINE);
+            await open(MINE);
+            await say(READER, id, 'здравейте');
+            await expect(respondToConversation(ctx(READER), id, 'DECLINE'))
+                .rejects.toMatchObject({ code: 'DM_REQUEST_ALREADY_ANSWERED' });
+        });
+
         it('but not through a farm other than the one it was sent as', async () => {
             const id = await request();
             await verify(OTHER);
