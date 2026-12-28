@@ -70,6 +70,7 @@ import { z } from '@/lib/openapi/zod';
 import {
     CreateCostEntryBatchSchema,
     CreateBinSchema,
+    SetExpectedYieldSchema,
     UpdateBinSchema,
     BlendLotsSchema,
     UpdateContractSchema,
@@ -93,6 +94,7 @@ import {
     GrainBinDTOSchema,
 } from '@/lib/dto/grain.dto';
 import { CalculatorDataSchema } from '@/lib/dto/grain-calculator.dto';
+import { CANONICAL_COMMODITIES } from '@/lib/market/commodity-vocabulary';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import {
     UPLOAD_BODY_LIMIT_413,
@@ -392,6 +394,26 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             status: 200,
             description: 'The calculator payload (see description for the top-level shape).',
             schema: CalculatorDataSchema,
+        },
+    });
+
+    op(registry, {
+        method: 'put',
+        path: '/api/t/{tenantSlug}/grain/expected-yields',
+        operationId: 'setExpectedYield',
+        summary: 'What the farm expects a crop to yield',
+        description:
+            'One number for all the farm’s land with that crop, for the current harvest year (from October on, next year’s). '
+            + 'The calculator uses it where no planting carries a yield of its own. `commodity` is a slug of the calculator’s rows or a '
+            + 'crop’s name; `kgPerDca` null clears it.',
+        tags: ['Grain'],
+        params: TenantParams,
+        body: SetExpectedYieldSchema,
+        extraResponses: codedErrorResponses({ 400: 'INVALID_JSON, INVALID_BODY, EXPECTED_YIELD_UNKNOWN_CROP.' }),
+        success: {
+            status: 200,
+            description: 'Recorded.',
+            schema: z.object({ commodity: z.enum(CANONICAL_COMMODITIES), harvestYear: z.number().int(), kgPerDca: z.number().nullable() }),
         },
     });
 

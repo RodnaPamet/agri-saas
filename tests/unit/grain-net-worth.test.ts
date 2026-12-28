@@ -21,6 +21,7 @@ const mockDb = {
     parcel: { findMany: jest.fn() },
     costEntry: { findMany: jest.fn() },
     costEntryAllocationParcel: { findMany: jest.fn() },
+    cropYieldForecast: { findMany: jest.fn() },
     // #1530 — the season WINDOWS a typed per-crop cost resolves against.
     season: { findMany: jest.fn() },
 } as any;
@@ -89,6 +90,7 @@ function resetMocks() {
     mockDb.parcel.findMany.mockResolvedValue([]);
     mockDb.costEntry.findMany.mockResolvedValue([]);
     mockDb.costEntryAllocationParcel.findMany.mockResolvedValue([]);
+    mockDb.cropYieldForecast.findMany.mockResolvedValue([]);
     // Empty by default: a farm with no seasons puts every typed cost on its
     // calendar-year key, which is the owner's documented fallback and the
     // right default for a test that is not about seasons.

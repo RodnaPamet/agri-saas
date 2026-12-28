@@ -53,7 +53,6 @@
         "farmWizard.eikValidNamed": "Валиден ЕИК — {name}. Вашето ли е?",
         "farmWizard.eikValidUnnamed": "Валиден ЕИК. Не можем да потвърдим името от регистъра.",
         "farmWizard.eikYesMine": "Да, това е моето стопанство",
-        "farmWizard.farmNameHelp": "Така ще се нарича стопанството Ви в Agrent.",
         "farmWizard.farmNameLabel": "Име",
         "farmWizard.farmNameTitle": "Име на стопанството",
         "farmWizard.finish": "Готово",

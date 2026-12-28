@@ -110,6 +110,7 @@ export function toCalculatorRow(row: CommodityNetWorthRow): CalculatorRow {
 
         occupiedAreaHa: row.occupiedAreaHa,
         standingCropExpectedKg: row.standingCropExpectedKg,
+        farmYieldKgPerDca: row.farmYieldKgPerDca,
         standingCropValue: row.standingCropValue,
         perArea: row.perArea,
         breakEven: row.breakEven,
@@ -183,6 +184,7 @@ export function buildCalculatorPayload(result: GrainNetWorthResult): CalculatorD
     return {
         generatedAt: result.generatedAt,
         seasonId: result.seasonId,
+        harvestYear: result.harvestYear,
         rows: result.rows.map(toCalculatorRow),
         farm: result.farm,
         exclusions: result.exclusions,

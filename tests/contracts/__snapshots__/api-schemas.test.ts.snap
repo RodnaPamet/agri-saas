@@ -5918,6 +5918,10 @@ exports[`API contract — per-schema snapshots schema: CalculatorData 1`] = `
         "null"
       ]
     },
+    "harvestYear": {
+      "type": "integer",
+      "description": "The harvest the expected yields are for: from October on, next year's."
+    },
     "rows": {
       "type": "array",
       "items": {
@@ -6018,6 +6022,7 @@ exports[`API contract — per-schema snapshots schema: CalculatorData 1`] = `
   "required": [
     "generatedAt",
     "seasonId",
+    "harvestYear",
     "rows",
     "farm",
     "exclusions",
@@ -6508,6 +6513,13 @@ exports[`API contract — per-schema snapshots schema: CalculatorRow 1`] = `
     "standingCropExpectedKg": {
       "type": "number"
     },
+    "farmYieldKgPerDca": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "What the farm expects this crop to yield in \`harvestYear\`, кг/дка, one number for all its land with the crop. Set with \`PUT /grain/expected-yields\`. A planting with a yield of its own keeps it, so the harvest need not be this times the area. Null: not entered."
+    },
     "standingCropValue": {
       "type": [
         "number",
@@ -6638,6 +6650,7 @@ exports[`API contract — per-schema snapshots schema: CalculatorRow 1`] = `
     "standingCropAreaHa",
     "occupiedAreaHa",
     "standingCropExpectedKg",
+    "farmYieldKgPerDca",
     "standingCropValue",
     "perArea",
     "breakEven",

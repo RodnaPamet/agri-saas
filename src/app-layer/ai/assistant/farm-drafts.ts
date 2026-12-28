@@ -547,7 +547,8 @@ const WORDS: Readonly<Record<PageFormName, string>> = {
     contract: 'contract = a grain contract: counterparty, contractType, crop, tonnes, pricePerTonne, deliveryStart, deliveryEnd, contractNumber, terms',
     delivery: 'delivery = grain handed over under a contract: contract, day, tonnes, reference (weighbridge ticket)',
     bin: 'bin = a silo or a store for grain: name, storeKind, tonnes (its capacity)',
-    yield: 'yield = a recorded yield: blockName, crop, day, tonnes, moisturePct, areaDca',
+    expected_yield: 'expected_yield = what the farm EXPECTS a crop to yield, before the harvest, for the calculator («очаквам 550 кила пшеница от декар»): crop, kgPerDca',
+    yield: 'yield = a recorded yield, already harvested: blockName, crop, day, tonnes, moisturePct, areaDca',
     season: 'season = a planning season: name, startDate, endDate',
     crop_plan: 'crop_plan = what is to be sown: name, crop, season, blockName, parcelNumber, method, firstSowDate, successions, intervalDays, notes',
     variety: 'variety = a new variety of a crop: crop, name, daysToMaturity',
@@ -606,6 +607,7 @@ const PROPERTIES: Readonly<Record<string, object>> = {
     reference: text('The number of the weighbridge ticket or the note.'),
     storeKind: { type: 'string', enum: [...BIN_KINDS], description: 'BIN is a silo, STORAGE a shed.' },
     moisturePct: number('Moisture in percent.'),
+    kgPerDca: number('The yield expected, kg from one decare. «5 тона от хектар» is 500.'),
     areaDca: number('Decares. Hectares times 10.'),
     crop: text('The crop as the person named it.'),
     season: text('The season as the person named it.'),
@@ -704,7 +706,7 @@ export type PageFormTool =
 
 const TOOLS: Readonly<Record<PageFormTool, { readonly forms: readonly PageFormName[]; readonly about: string }>> = {
     propose_machine_form: { forms: MACHINE_FORMS, about: 'about the farm\'s machines' },
-    propose_grain_form: { forms: GRAIN_FORMS, about: 'about grain: contracts, deliveries, silos, yields' },
+    propose_grain_form: { forms: GRAIN_FORMS, about: 'about grain: contracts, deliveries, silos, yields, the yield expected of a crop' },
     propose_planning_form: { forms: PLANNING_FORMS, about: 'about planning the crops' },
     propose_rent_form: { forms: RENT_FORMS, about: 'about rented land: leases, payments of rent, land owners, their properties' },
     propose_farm_form: { forms: FARM_FORMS, about: 'about the farm itself' },

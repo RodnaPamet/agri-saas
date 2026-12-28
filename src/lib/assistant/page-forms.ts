@@ -1,6 +1,7 @@
 /**
  * The web forms the assistant can open filled in (#3891): a machine, its
- * service, a grain contract, a delivery, a bin, a yield, a season, a crop plan,
+ * service, a grain contract, a delivery, a bin, a yield, what a crop
+ * is expected to yield, a season, a crop plan,
  * a variety, a lease, a land owner and their property, a block, the farm's own
  * details, a product of the store, an invitation, a member's certificates, a
  * document, an article and a notice to the beekeepers, a payment of rent, a
@@ -28,6 +29,7 @@ export const PAGE_FORMS = [
     'delivery',
     'bin',
     'yield',
+    'expected_yield',
     'season',
     'crop_plan',
     'variety',
@@ -194,6 +196,11 @@ export const PAGE_FORM: Readonly<Record<PageFormName, PageForm>> = {
             // Decares, as people count land here. The form keeps hectares.
             areaDca: 'number',
         },
+    },
+    expected_yield: {
+        add: 'grain.expected-yield',
+        page: '/grain/calculator',
+        fields: { commodity: TEXT, kgPerDca: 'number' },
     },
     season: {
         add: 'planning.season-add',

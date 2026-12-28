@@ -14,6 +14,7 @@ import { UpdateFarmBrandSchema } from '@/app-layer/schemas/farm-brand.schemas';
 import { UpdateFarmProfileSchema } from '@/app-layer/schemas/farm-profile.schemas';
 import {
     CreateBinSchema,
+    SetExpectedYieldSchema,
     CreateContractSchema,
     CreateGrainDeliverySchema,
     CreateYieldRecordSchema,
@@ -85,6 +86,7 @@ const BODY: Record<PageFormName, unknown> = {
     delivery: CreateGrainDeliverySchema,
     bin: CreateBinSchema,
     yield: CreateYieldRecordSchema,
+    expected_yield: SetExpectedYieldSchema,
     season: CreateSeasonSchema,
     crop_plan: CreateCropPlanSchema,
     variety: CreateCropVarietySchema,

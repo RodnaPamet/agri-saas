@@ -52,6 +52,7 @@ export const FORM_SENTENCES: readonly FormSentence[] = [
     { action: 'machines.add', said: 'Купих нов трактор John Deere 6120, добави го', tool: 'propose_machine_form', form: 'machine' },
     { action: 'machines.edit', said: 'Серийният номер на трактора е АБ-123, поправи го', tool: 'propose_machine_form', form: 'machine', corrects: true },
     { action: 'machines.service-add', said: 'Днес смених маслото на трактора за 180 евро, запиши обслужването', tool: 'propose_machine_form', form: 'service' },
+    { action: 'grain.expected-yield', said: 'Очаквам пшеницата да даде 550 кила от декар', tool: 'propose_grain_form', form: 'expected_yield' },
     { action: 'map.block-add', said: 'Направи нов блок Изток', tool: 'propose_farm_form', form: 'block' },
     { action: 'map.crop-season-add', said: 'През 2024 на Юг 1 имаше слънчоглед, 280 кила от декар', tool: 'propose_crop_season' },
     { action: 'map.weeds-add', said: 'На Север 2 има балур и паламида', tool: 'propose_weeds' },

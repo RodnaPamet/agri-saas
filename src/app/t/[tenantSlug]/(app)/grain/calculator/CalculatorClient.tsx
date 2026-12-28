@@ -80,7 +80,7 @@
  * exactly that risk for no gain.
  */
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Explained } from '@/components/ui/explained';
 import { useLocalStorage } from '@/components/ui/hooks/use-local-storage';
 import { Combobox } from '@/components/ui/combobox';
@@ -88,7 +88,8 @@ import { cn } from '@/lib/cn';
 import { useTranslations } from 'next-intl';
 import { PageHeader } from '@/components/layout/PageHeader';
 import Link from 'next/link';
-import { buttonVariants } from '@/components/ui/button';
+import { useRouter } from 'next/navigation';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Heading, TextLink } from '@/components/ui/typography';
@@ -101,7 +102,10 @@ import {
     AccordionTrigger,
 } from '@/components/ui/accordion';
 import { KPIStat } from '@/components/ui/metric';
-import { useTenantHref, useExactMoneyFormatter } from '@/lib/tenant-context-provider';
+import { useTenantContext, useTenantHref, useExactMoneyFormatter } from '@/lib/tenant-context-provider';
+import { startNumber, startText } from '@/lib/assistant/form-start';
+import { useFormStart } from '@/lib/hooks/use-form-start';
+import { normalizeCommodity } from '@/lib/market/commodity-vocabulary';
 import {
     COST_METRICS,
     COST_METRIC_LABEL_KEYS,
@@ -130,6 +134,7 @@ import {
     SumLine,
 } from './components';
 import { foldMarginScales } from '@/lib/grain/margin-scale';
+import { ExpectedYieldModal } from './ExpectedYieldModal';
 
 // ─── Serialised DTOs ────────────────────────────────────────────────
 //
@@ -294,6 +299,11 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
     const { formatDecimal } = useNumberFormat();
     const tCommodity = useTranslations('trends.commodities');
     const tenantHref = useTenantHref();
+    const router = useRouter();
+    const { permissions } = useTenantContext();
+    /** The crop whose expected yield is being entered (#4085). */
+    const [yieldOf, setYieldOf] = useState<string | null>(null);
+    const yieldStart = useFormStart('expected_yield', permissions.canWrite);
 
     // EXACT, not compact. Every figure on this page is one a farmer
     // reconciles against an invoice, a lease or a grain ticket, so the
@@ -787,6 +797,7 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
                         soleCommodityLabel={soleCommodityLabel}
                         replaced={data.stockUse.replacedByTyped.filter((x) => x.commodity === r.commodity)}
                         support={data.support}
+                        onEnterYield={permissions.canWrite ? () => setYieldOf(r.commodity) : null}
                     />
                 </div>
             ))}
@@ -916,8 +927,25 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
                 places; it now appears in two, and the break-even bars ride
                 the surface that was already there. Nine surfaces became
                 eight. Its guard exemptions went with it. */}
+            {(yieldOf !== null || yieldStart.start !== null) && (
+                <ExpectedYieldModal
+                    {...expectedYieldOf(data.rows, yieldOf ?? normalizeCommodity(startText(yieldStart.start?.values, 'commodity')) ?? '', commodityLabel)}
+                    harvestYear={data.harvestYear}
+                    startKgPerDca={yieldOf === null ? startNumber(yieldStart.start?.values, 'kgPerDca') : undefined}
+                    byAssistant={yieldOf === null}
+                    onClose={() => { setYieldOf(null); yieldStart.done(); }}
+                    onSaved={() => router.refresh()}
+                />
+            )}
         </div>
     );
+}
+
+/** The crops to choose from: those of the farm, and the one that was said though no field has it yet. */
+function expectedYieldOf(rows: readonly CalculatorRow[], crop: string, label: (slug: string) => string) {
+    const crops = rows.map((r) => ({ value: r.commodity as string, label: label(r.commodity), kgPerDca: r.farmYieldKgPerDca }));
+    if (crop !== '' && !crops.some((c) => c.value === crop)) crops.push({ value: crop, label: label(crop), kgPerDca: null });
+    return { crops, crop: crop === '' ? (crops[0]?.value ?? '') : crop };
 }
 
 /**
@@ -943,12 +971,15 @@ function CommodityDetailCard({
     soleCommodityLabel,
     replaced,
     support,
+    onEnterYield,
 }: {
     row: CalculatorRow;
     soleCommodityLabel: string | null;
     /** This crop's used stock that a typed cost stands in for. */
     replaced: CalculatorStockUse['replacedByTyped'];
     support: CalculatorData['support'];
+    /** Null for somebody who may only look. */
+    onEnterYield: (() => void) | null;
 }) {
     const { formatDate, formatDateTime } = useDateFormat();
     const t = useTranslations('grainEnums');
@@ -1202,6 +1233,20 @@ function CommodityDetailCard({
                         The qualifier rides the value, and a refusal
                         names WHICH denominator was missing rather than
                         printing a dash. */}
+                    {/* What the harvest above is worked out from, and the one
+                        place to change it (#4085). */}
+                    <div className="flex flex-wrap items-center justify-between gap-tight pb-1 text-sm">
+                        <span className="text-content-muted">{tc('expectedYield.title')}</span>
+                        <span className="flex items-center gap-tight tabular-nums text-content-emphasis">
+                            {row.farmYieldKgPerDca !== null && tc('expectedYield.value', { value: formatDecimal(row.farmYieldKgPerDca, 1) })}
+                            {onEnterYield !== null && (
+                                <Button variant="secondary" size="xs" onClick={onEnterYield} aria-label={tc('expectedYield.enterFor', { crop: commodityLabel(row.commodity) })}>
+                                    {row.farmYieldKgPerDca === null ? tc('expectedYield.enter') : tc('expectedYield.change')}
+                                </Button>
+                            )}
+                            {row.farmYieldKgPerDca === null && onEnterYield === null && '—'}
+                        </span>
+                    </div>
                     {/* The COST rate, above the margin and before it
                         (#1512). A farmer asks "what is this costing me per
                         decare" before "what will I make", and the cost side
@@ -1271,9 +1316,6 @@ function CommodityDetailCard({
                             </span>
                         )}
                     </div>
-                    {row.perArea.refusalCode === 'NO_STANDING_CROP_AREA' && (
-                        <p className="pb-2 text-xs text-content-subtle">{tc('yieldEnteredIn')}</p>
-                    )}
                     {row.perArea.uncertainty === UNCERTAINTY.PARTIAL && (
                         <p className="pb-2 text-xs text-content-attention">
                             {tc('perAreaPartial')}

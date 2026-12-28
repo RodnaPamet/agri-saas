@@ -303,3 +303,20 @@ model LogPlanting {
   @@index([tenantId, plantingId])
   @@index([tenantId, logEntryId])
 }
+
+/// What a farm expects a crop to yield in one harvest year, one number for all
+/// its land with that crop (#4085; owner, 2026-12-28). A planting with a yield of
+/// its own keeps it. Per hectare as stored everywhere, кг/дка as typed.
+model CropYieldForecast {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  commodityCanonical String
+  harvestYear        Int
+  yieldKgPerHa       Decimal  @db.Decimal(10, 2)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, harvestYear, commodityCanonical])
+}

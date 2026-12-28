@@ -9,6 +9,7 @@ import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { assertCanRead } from '../policies/common';
 import { getCostRollupByPlanting } from './cost-rollup';
 import { getStockUseCost } from './stock-use-cost';
+import { loadExpectedYields } from './expected-yield';
 import { getMarketReferences } from './trends';
 import type {
     ImputedLandChargeRefusalCode,
@@ -43,6 +44,8 @@ import { farmSupport, type FarmSupport } from '@/lib/agro/benchmarks/farm-suppor
 import { UNKNOWN_RENT_CURRENCY } from '@/lib/grain/cost-metrics';
 import { canonicalCostCurrency, normaliseCostToEur } from '@/lib/grain/currencies';
 import { canConvert, convert } from '@/lib/units/unit-conversion';
+import { dcaToHa } from '@/lib/agro/rate-calc';
+import { currentHarvestYear, seasonHarvestYear } from '@/lib/grain/harvest-year';
 import type { CostAllocationBasis, CostCategory, Prisma } from '@prisma/client';
 import {
     costSeasonKeys,
@@ -354,6 +357,8 @@ export interface CommodityNetWorthRow {
     occupiedAreaHa: number;
     standingCropExpectedKg: number;
     standingCropPlantingIds: string[];
+    /** What the farm expects this crop to yield this harvest year, one number for all its land (#4085). Null: not entered. */
+    farmYieldKgPerDca: number | null;
     /** `standingCropExpectedKg / 1000 × pricePerTonne`; null with no price. */
     standingCropValue: number | null;
     /** Per-decare figures over the terms that share this area — see
@@ -662,6 +667,8 @@ export interface GrainImputedLandCharge {
 }
 
 export interface GrainNetWorthResult {
+    /** The harvest the farm's expected yields are for. */
+    harvestYear: number;
     generatedAt: string;
     seasonId: string | null;
     rows: CommodityNetWorthRow[];
@@ -718,6 +725,7 @@ interface PlantingInfo {
 interface CommodityAcc {
     standingCropExpectedKg: number;
     standingCropAreaHa: number;
+    farmYieldKgPerHa: number | null;
     standingCropPlantingIds: string[];
     /**
      * Plantings of THIS commodity dropped for a missing yield estimate.
@@ -835,6 +843,7 @@ function newAcc(): CommodityAcc {
     return {
         standingCropExpectedKg: 0,
         standingCropAreaHa: 0,
+        farmYieldKgPerHa: null,
         occupiedAreaHa: 0,
         standingCropPlantingIds: [],
         standingCropExcludedCount: 0,
@@ -982,6 +991,8 @@ function computeStandingCrop(
     plantings: readonly PlantingInfo[],
     acc: Map<CanonicalCommodity, CommodityAcc>,
     exclusions: RawExclusions,
+    /** The farm's own number for the crop, for a planting that carries none. */
+    farmYieldOf: (planting: PlantingInfo) => number | null,
 ): void {
     const byCommodity = new Map<CanonicalCommodity, PlantingInfo[]>();
     for (const p of plantings) {
@@ -1001,7 +1012,7 @@ function computeStandingCrop(
         const inputRows: PlannedYieldInputRow[] = group.map((p) => ({
             id: p.id,
             areaM2: p.areaM2,
-            plannedYieldKgPerHa: p.plannedYieldKgPerHa,
+            plannedYieldKgPerHa: p.plannedYieldKgPerHa ?? farmYieldOf(p),
         }));
         const summary = summarizePlannedYield(inputRows);
         exclusions.plantingsMissingYieldEstimate.push(...summary.excludedPlantingIds);
@@ -1917,6 +1928,7 @@ function finalizeRow(
         occupiedAreaHa: round3(a.occupiedAreaHa),
         standingCropExpectedKg: a.standingCropExpectedKg,
         standingCropPlantingIds: a.standingCropPlantingIds,
+        farmYieldKgPerDca: a.farmYieldKgPerHa == null ? null : round2(dcaToHa(a.farmYieldKgPerHa)),
         standingCropValue,
 
         grainOnHandTonnes: round3(a.grainOnHandTonnes),
@@ -2236,6 +2248,8 @@ async function loadTenantRows(db: PrismaTx, ctx: RequestContext, seasonId: strin
     });
     const seasonsTruncated = seasonRows.length > SEASON_TAKE;
     const seasons = seasonsTruncated ? seasonRows.slice(0, SEASON_TAKE) : seasonRows;
+    const harvestYear = currentHarvestYear();
+    const expectedYields = await loadExpectedYields(db, ctx.tenantId, harvestYear);
 
     return {
         plantings,
@@ -2247,6 +2261,8 @@ async function loadTenantRows(db: PrismaTx, ctx: RequestContext, seasonId: strin
         costEntries,
         allocationParcels,
         seasons,
+        harvestYear,
+        expectedYields,
         // A truncated parcel page silently shrinks an allocation's
         // denominator, so it has to reach the same disclosure every other
         // capped read does rather than being dropped on the floor.
@@ -2291,7 +2307,17 @@ export async function getGrainNetWorth(
     const allPlantings = [...plantingInfo.values()];
 
     // ── 1. Standing crop ──
-    computeStandingCrop(allPlantings, acc, exclusions);
+    //
+    // The farm's number for a crop is for ONE harvest: it fills a planting of
+    // that year's season, or of none, and the fields that have no planting (below).
+    const yearOfSeason = new Map(fetched.seasons.map((s) => [s.id, seasonHarvestYear(s)]));
+    const farmYields = seasonId === undefined || yearOfSeason.get(seasonId) === fetched.harvestYear
+        ? fetched.expectedYields
+        : new Map<CanonicalCommodity, number>();
+    computeStandingCrop(allPlantings, acc, exclusions, (p) =>
+        p.commodity == null || (p.seasonId != null && yearOfSeason.get(p.seasonId) !== fetched.harvestYear)
+            ? null
+            : (farmYields.get(p.commodity) ?? null));
 
     // ── 2. Grain on hand ──
     const unitById = new Map(fetched.units.map((u) => [u.id, u]));
@@ -2399,7 +2425,13 @@ export async function getGrainNetWorth(
         // inflate that crop's denominator and depress its rate.
         if (commodity == null) continue;
         occupy(commodity, areaHa);
+        const yieldKgPerHa = farmYields.get(commodity);
+        if (yieldKgPerHa === undefined) continue;
+        const a = ensureAcc(acc, commodity);
+        a.standingCropExpectedKg = round2(a.standingCropExpectedKg + areaHa * yieldKgPerHa);
+        a.standingCropAreaHa = round3(a.standingCropAreaHa + areaHa);
     }
+    for (const [commodity, a] of acc) a.farmYieldKgPerHa = farmYields.get(commodity) ?? null;
 
     computePayroll(
         payrollEntries,
@@ -2537,6 +2569,7 @@ export async function getGrainNetWorth(
     return {
         generatedAt: new Date().toISOString(),
         seasonId: seasonId ?? null,
+        harvestYear: fetched.harvestYear,
         rows,
         // A FOLD over rows already computed — no additional read, so the
         // D1/D2 query guardrails are untouched. Computed here rather than

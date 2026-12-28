@@ -203,6 +203,16 @@ export const UpdateBinSchema = z
 
 export type UpdateBinInput = z.infer<typeof UpdateBinSchema>;
 
+/** A crop's expected yield for the current harvest year, кг/дка; null clears it. */
+export const SetExpectedYieldSchema = z
+    .object({
+        commodity: ShortText(120),
+        kgPerDca: z.number().positive().max(20_000).nullable(),
+    })
+    .strip();
+
+export type SetExpectedYieldInput = z.infer<typeof SetExpectedYieldSchema>;
+
 // ═════════════════════════════════════════════════════════════════════
 //  Blending (consume source lots → one blended output lot)
 // ═════════════════════════════════════════════════════════════════════

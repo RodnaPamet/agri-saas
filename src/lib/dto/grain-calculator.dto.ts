@@ -390,6 +390,9 @@ export const CalculatorRowSchema = z
 
         }),
         standingCropExpectedKg: z.number(),
+        farmYieldKgPerDca: z.number().nullable().openapi({
+            description: 'What the farm expects this crop to yield in `harvestYear`, кг/дка, one number for all its land with the crop. Set with `PUT /grain/expected-yields`. A planting with a yield of its own keeps it, so the harvest need not be this times the area. Null: not entered.',
+        }),
         standingCropValue: z.number().nullable(),
         perArea: PerAreaFiguresSchema,
         breakEven: BreakEvenFiguresSchema,
@@ -518,6 +521,7 @@ export const CalculatorDataSchema = z
         /** A full instant — `new Date().toISOString()` at the usecase. */
         generatedAt: z.string().datetime(),
         seasonId: z.string().nullable(),
+        harvestYear: z.number().int().openapi({ description: 'The harvest the expected yields are for: from October on, next year\'s.' }),
         rows: z.array(CalculatorRowSchema),
         /** The farm-level answer — one total per currency, folded server-side. */
         farm: z.object({

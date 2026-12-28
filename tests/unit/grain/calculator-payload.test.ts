@@ -55,6 +55,7 @@ function row(over: Partial<CommodityNetWorthRow> = {}): CommodityNetWorthRow {
         // #1512: land the crop OCCUPIES — the cost rate's denominator.
         occupiedAreaHa: 12,
         standingCropExpectedKg: 60_000,
+        farmYieldKgPerDca: 500,
         standingCropPlantingIds: ['p1'],
         standingCropValue: 25_200,
         perArea: {
@@ -127,6 +128,7 @@ function result(rows: CommodityNetWorthRow[]): GrainNetWorthResult {
     return {
         generatedAt: '2026-09-21T10:00:00.000Z',
         seasonId: 's1',
+        harvestYear: 2027,
         rows,
         farm: { totals: [], perArea: { areaDca: 0, byCurrency: [] }, refusedWithoutCurrency: [] },
         exclusions: {
@@ -247,6 +249,7 @@ describe('buildCalculatorPayload', () => {
                 'exclusions',
                 'farm',
                 'generatedAt',
+                'harvestYear',
                 'imputedLandCharge',
             'support',
                 'rows',

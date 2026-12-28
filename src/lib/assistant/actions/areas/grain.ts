@@ -59,6 +59,15 @@ export const GRAIN_ACTIONS: readonly AssistantAction[] = [
         covers: [],
     },
     {
+        key: 'grain.expected-yield',
+        title: 'Очакван добив на култура',
+        words: ['очаквам 550 кила пшеница от декар', 'какъв добив очаквам', 'въведи очаквания добив'],
+        way: 'FORM',
+        web: '/t/[tenantSlug]/grain/calculator',
+        covers: ['PUT /api/t/[tenantSlug]/grain/expected-yields'],
+        naturalKey: 'one number per crop and harvest year, and the call sets it',
+    },
+    {
         key: 'grain.contracts',
         title: 'Договори',
         words: ['покажи договорите за зърно', 'на кого съм продал'],

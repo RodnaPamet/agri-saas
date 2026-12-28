@@ -29,7 +29,7 @@ export const FARM_DELETE_GROUPS: readonly { readonly what: string; readonly mode
             'ParcelWeedObservation', 'ParcelSoilAnalysis', 'ParcelNdviMonth', 'OperationParcel', 'LandscapeFeature',
             'LandscapeFeatureScan', 'FarmMarker', 'EpordNotice', 'WeatherObservation', 'DataStream',
             'DataStreamReading', 'AgroSignal', 'CropType', 'CropVariety', 'Season', 'CropPlan',
-            'Planting', 'LogEntry', 'LogQuantity', 'LogLocation', 'LogEquipment', 'LogEntryFile',
+            'Planting', 'CropYieldForecast', 'LogEntry', 'LogQuantity', 'LogLocation', 'LogEquipment', 'LogEntryFile',
             'LogPlanting', 'TreatmentGroup', 'TreatmentCorrection', 'YieldRecord',
         ],
     },
