@@ -1199,6 +1199,13 @@ export function checkTenantAccess(
  *     marking (`field-operations`), task status changes (`tasks`), the
  *     locations data + map tiles (`locations`), and vegetation-index tile
  *     overlays (`agro`). All read-only beyond the assignee-completion path.
+ *   - The assistant's question and its voice (`assistant/stream`, `transcribe`,
+ *     `speak`; agrent-ios#915). THE PATH PROTECTS NOTHING THERE: the assistant
+ *     reads through its tools, so each of the three asks
+ *     `assertAssistantOpenToRole`, off until the owner turns it on, and the
+ *     tools this role has are the closed list in
+ *     `app-layer/ai/assistant/operator-scope.ts`. Exact, so a new route under
+ *     `/assistant/` stays closed; reading an attached file is one.
  *
  * `slug` is the tenant slug already parsed from the path.
  */
@@ -1225,6 +1232,8 @@ export function isOperatorAllowedPath(pathname: string, slug: string): boolean {
         // already use are untouched.
         if (/^\/api\/t\/[^/]+\/locations\/[^/]+\/(cadastre-import|spatial-import|farm-record|farm-records)(\/|$|\?)/.test(pathname)) return false;
         if (/^\/api\/t\/[^/]+\/locations\/bulk(\/|$|\?)/.test(pathname)) return false;
+        // The assistant's three; each asks its own flag. See above.
+        if (/^\/api\/t\/[^/]+\/assistant\/(stream|transcribe|speak)\/?(\?|$)/.test(pathname)) return true;
         // map-markers — the farm's own pins on that map (agrent-ios #833,
         //   owner 2026-12-21: READ-ONLY for this persona). The path is
         //   allowed; every marker write is `assertCanWrite`, which a

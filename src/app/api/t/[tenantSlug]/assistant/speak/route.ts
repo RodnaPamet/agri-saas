@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { assertAiBudget } from '@/app-layer/ai/budget';
+import { assertAssistantOpenToRole } from '@/app-layer/ai/assistant/operator-scope';
 import { getTenantCtx } from '@/app-layer/context';
 import { assertCanRead } from '@/app-layer/policies/common';
 import { SpeakAnswerSchema } from '@/app-layer/schemas/tenant-config.schemas';
@@ -31,6 +32,7 @@ export const POST = withApiErrorHandling(
     async (req: NextRequest, { params }: { params: Promise<{ tenantSlug: string }> }) => {
         const { tenantSlug } = await params;
         const ctx = await getTenantCtx({ tenantSlug }, req);
+        await assertAssistantOpenToRole(ctx);
         await assertFeatureEnabled('assistant.enabled', ctx.userId);
         await assertFeatureEnabled('assistant.voice', ctx.userId);
         if (ctx.apiKeyId) {

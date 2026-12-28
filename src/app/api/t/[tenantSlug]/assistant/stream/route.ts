@@ -4,6 +4,9 @@
  * ## The order, and why each step is where it is
  *
  *   1. `getTenantCtx`  — tenant access (membership + slug match).
+ *      Then `assertAssistantOpenToRole`: a machine operator is refused until
+ *      `assistant.mechanisators` is on, and has a closed list of tools after
+ *      that (`operator-scope.ts`).
  *   2. `assertFeatureEnabled('assistant.enabled')` — a 404 when off, so an
  *      unlaunched surface does not announce itself.
  *   3. Body validation, `.strict()`.
@@ -96,6 +99,7 @@ import {
     renderWindow,
     resolveConversation,
 } from '@/app-layer/usecases/assistant-conversation';
+import { assertAssistantOpenToRole, isConfinedOperator } from '@/app-layer/ai/assistant/operator-scope';
 import { PageContextSchema } from '@/app-layer/schemas/assistant';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest, isAppError } from '@/lib/errors/types';
@@ -134,6 +138,7 @@ export const POST = withApiErrorHandling(
     async (req: NextRequest, routeArgs: { params: Promise<{ tenantSlug: string }> }) => {
         const { tenantSlug } = await routeArgs.params;
         const ctx = await getTenantCtx({ tenantSlug }, req);
+        await assertAssistantOpenToRole(ctx);
 
         // 404 rather than 403: an unlaunched surface should not announce that
         // it exists and is merely switched off.
@@ -405,6 +410,7 @@ export const POST = withApiErrorHandling(
                                 question: userTurn.content,
                                 farmData,
                                 mayOnlyLook: !ctx.permissions.canWrite,
+                                operator: isConfinedOperator(ctx),
                             }),
                         );
 

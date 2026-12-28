@@ -11,7 +11,7 @@
  *
  * The same gates as `assistant/stream`, and for the same reason no
  * `requirePermission` (`api-permission-coverage` carries the exemption). A
- * mechanisator is turned away at the edge, with the rest of `/assistant/`.
+ * mechanisator is turned away unless `assistant.mechanisators` is on.
  * Then this route's own: the `assistant.voice` flag, the farm's switch, and the
  * person's separate agreement to send their VOICE and the farm's names to a
  * second company. That one is read per request, so withdrawing works at once.
@@ -22,6 +22,7 @@
 import { NextRequest } from 'next/server';
 
 import { assertAiBudget } from '@/app-layer/ai/budget';
+import { assertAssistantOpenToRole } from '@/app-layer/ai/assistant/operator-scope';
 import { getTenantCtx } from '@/app-layer/context';
 import { assertCanRead } from '@/app-layer/policies/common';
 import type { RequestContext } from '@/app-layer/types';
@@ -56,6 +57,7 @@ const NO_STORE = { headers: { 'Cache-Control': 'no-store' } };
 async function speaker(req: NextRequest, routeArgs: RouteArgs): Promise<RequestContext> {
     const { tenantSlug } = await routeArgs.params;
     const ctx = await getTenantCtx({ tenantSlug }, req);
+    await assertAssistantOpenToRole(ctx);
     await assertFeatureEnabled('assistant.enabled', ctx.userId);
     await assertFeatureEnabled('assistant.voice', ctx.userId);
     // The agreement and the daily allowance are a person's; a key is nobody.

@@ -66,6 +66,8 @@ import { translateFor } from '@/lib/i18n/server-messages';
 import { LOG_ENTRY_TYPE_VALUES } from '@/lib/schemas';
 
 import { cropOf, fold, landName } from './place';
+import { isConfinedOperator, isOperatorScreen } from './operator-scope';
+import { ownTasks } from './own-tasks';
 import { COST_CATEGORY_VALUES } from './propose';
 
 /** The titles are Bulgarian, so the words beside them are too. */
@@ -172,6 +174,7 @@ export interface OpenScreenResult {
  * the person's role cannot open stays, so the answer can say why.
  */
 export function screensToName(ctx: RequestContext): readonly AssistantScreen[] {
+    if (isConfinedOperator(ctx)) return ASSISTANT_SCREENS.filter((screen) => isOperatorScreen(screen.key));
     if (isPlatformTenant(ctx.tenantSlug)) return ASSISTANT_SCREENS;
     return ASSISTANT_SCREENS.filter((screen) => screen.need !== 'operator');
 }
@@ -185,6 +188,9 @@ const WEBSITE_ONLY =
 
 /** Null when the person may open it, otherwise the reason. */
 async function whyNot(ctx: RequestContext, screen: AssistantScreen): Promise<string | null> {
+    // Asked here as well as in their own tool's arguments: every page an answer
+    // opens passes this, a list opened in place of its record included.
+    if (isConfinedOperator(ctx) && !isOperatorScreen(screen.key)) return NOT_AVAILABLE;
     // The layout above every «Администрация» page asks for the second one.
     const admin = ctx.permissions.canAdmin && !isWithheld(ctx, 'admin.view');
     switch (screen.need) {
@@ -402,6 +408,9 @@ async function find(ctx: RequestContext, kind: ScreenRecord, args: OpenScreenArg
             return matching(plans.map((p) => ({ id: p.id, name: p.name })), said);
         }
         case 'task':
+            if (isConfinedOperator(ctx)) {
+                return matching((await ownTasks(ctx)).map((task) => ({ id: task.id, name: task.title })), said);
+            }
             return searched(ctx, 'task', said);
         case 'machine':
             return searched(ctx, 'asset', said);

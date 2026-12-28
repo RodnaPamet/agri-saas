@@ -136,6 +136,8 @@ import {
     type ScreenTarget,
 } from './open-screen';
 import { KINDS_BEFORE_THE_HEADER } from './openable-proposals';
+import { isConfinedOperator } from './operator-scope';
+import { operatorTools } from './operator-tools';
 import { MAY_ONLY_LOOK } from './prepare-result';
 import type { ScreenClient } from './openable-screens';
 import {
@@ -367,7 +369,7 @@ interface CostRow {
     product: string | null;
 }
 
-interface AssistantTool {
+export interface AssistantTool {
     readonly def: AiToolDef;
     /**
      * What the model is told instead of `def` while the second AI switch is
@@ -3125,6 +3127,20 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
 };
 
+/** A machine operator's whole list (agrent-ios#915). Never mixed with the one above. */
+export const OPERATOR_TOOLS: Readonly<Record<string, AssistantTool>> = operatorTools({
+    analyze_block_risk: ASSISTANT_TOOLS.analyze_block_risk!,
+    parcel_risk_trend: ASSISTANT_TOOLS.parcel_risk_trend!,
+});
+
+/**
+ * The tools that exist for this request. Read off the role in the request, so
+ * a machine operator gets theirs whatever the caller passed.
+ */
+function toolsOf(ctx: RequestContext): Readonly<Record<string, AssistantTool>> {
+    return isConfinedOperator(ctx) ? OPERATOR_TOOLS : ASSISTANT_TOOLS;
+}
+
 /** Refuses an API key a tool its scopes do not cover. See `keyScopes`. */
 function assertKeyMayUseTool(ctx: RequestContext, keyScopes: AssistantTool['keyScopes']): void {
     if (!ctx.apiKeyId) return;
@@ -3209,6 +3225,14 @@ export function toolDefs(access: ToolAccess): AiToolDef[] {
         });
 }
 
+/** The definitions for the person who asks: `toolDefs`, or a machine operator's own list. */
+export function toolDefsFor(ctx: RequestContext, access: ToolAccess): AiToolDef[] {
+    if (!isConfinedOperator(ctx)) return toolDefs(access);
+    return Object.values(OPERATOR_TOOLS)
+        .filter((tool) => isOffered(tool, access))
+        .map((tool) => tool.def);
+}
+
 /**
  * Execute one tool call.
  *
@@ -3227,7 +3251,9 @@ export async function runTool(
     rawArgs: string,
     access: ToolAccess,
 ): Promise<ToolOutcome> {
-    const tool = ASSISTANT_TOOLS[name];
+    const tools = toolsOf(ctx);
+    // `hasOwn`: «constructor» is a name every object answers to.
+    const tool = Object.hasOwn(tools, name) ? tools[name] : undefined;
     // A tool the model asked for without being offered it (a hallucinated
     // name, or a replayed call) answers exactly like a tool that does not
     // exist: nothing runs, nothing of the farm's is read.
@@ -3283,7 +3309,11 @@ export async function runTool(
         // Before it looks for what is missing: somebody who may only look
         // would be asked for a dose, and refused when they save (#3945). A
         // message is a person's own; the ones that need the right ask for it.
-        const mayNotSave = tool.proposes !== undefined && tool.proposes !== 'message' && !ctx.permissions.canWrite;
+        // A machine operator changes no record and may write on their own task,
+        // which is the only thing their list prepares. Not where a custom role
+        // makes them a reader: the comment itself is refused to those.
+        const mayNotSave = tool.proposes !== undefined && tool.proposes !== 'message' && !ctx.permissions.canWrite
+            && !(isConfinedOperator(ctx) && ctx.role !== 'READER');
         const noForm = tool.proposes === 'task' && isWithheld(ctx, 'tasks.create');
         const refused = mayNotSave ? MAY_ONLY_LOOK : noForm ? NO_FORM_FOR_THEM : null;
         const result = refused !== null ? { prepared: false, note: refused } : await tool.run(ctx, check.data, access);

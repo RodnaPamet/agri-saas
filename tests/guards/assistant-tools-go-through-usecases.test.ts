@@ -36,8 +36,8 @@ const TOOLS = 'src/app-layer/ai/assistant/tools.ts';
  * one nothing can mutation-audit. This file was the 201st such against a
  * ceiling of 200 until the selection was extracted here.
  */
-function toolsCode(): string {
-    return blankNonCode(readFileSync(path.join(REPO_ROOT, TOOLS), 'utf8'));
+function toolsCode(file: string = TOOLS): string {
+    return blankNonCode(readFileSync(path.join(REPO_ROOT, file), 'utf8'));
 }
 
 /** Module specifiers the subject imports. */
@@ -93,6 +93,12 @@ describe('assistant tools go through usecases (#2578)', () => {
         // the `accessPaths` assertion above passes for free. Printed so the
         // reading shows which world we are in.
         console.log(`[assistant-tools] @prisma/client names: ${clientNames.join(', ') || 'none'}`);
+    });
+
+    it.each(['operator-tools.ts', 'own-tasks.ts'])('a machine operator\'s tools do the same: %s', (file) => {
+        const theirs = importsIn(toolsCode(`src/app-layer/ai/assistant/${file}`));
+        expect(theirs.some((i) => i.includes('app-layer/usecases/'))).toBe(true);
+        expect(theirs.filter((i) => /app-layer\/repositories\/|(^|\/)lib\/(prisma|db-context)$/.test(i))).toEqual([]);
     });
 
     it('every tool def closes its JSON-Schema to the model', () => {

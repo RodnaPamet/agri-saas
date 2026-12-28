@@ -1302,6 +1302,13 @@ person, tenant access needs an explicit grant.
   by `getTenantCtx` / `getTenantServerContext` from the membership row
   (`src/lib/auth/session-holds.ts`), which also re-ask the access-key, terms
   and age holds. It is never an SSO-mappable target.
+  **That confinement is by ADDRESS, and the assistant's tools run behind one
+  address**, so there it protects nothing (agrent-ios#915). What does is
+  `ai/assistant/operator-scope.ts`: a closed list of named tools and screens,
+  read from the request's own role wherever a tool is offered or run, behind the
+  flag `assistant.mechanisators`. `ASSISTANT_TOOLS` is never consulted for this
+  role, so a new tool is refused to it until somebody adds it to that list.
+  Anything else that runs many usecases behind one route owes the same.
 - **Membership creation is EXPLICIT and allowlisted.** Only the modules listed
   in `tests/guardrails/no-auto-join.test.ts` may write a `TenantMembership`
   row, each with a written reason; any site not on that list fails CI. There is
