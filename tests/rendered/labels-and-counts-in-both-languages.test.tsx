@@ -312,7 +312,7 @@ const PRESET = [
 ].map((w, i) => ({ ...w, id: `w${i}`, organizationId: 'o1', createdAt: '', updatedAt: '' })) as unknown as OrgDashboardWidgetDto[];
 
 it.each(both(
-    ['Просрочени доказателства', 'Наематели', 'Разпределение по състояние', 'Състояние на наемателите',
+    ['Просрочени доказателства', 'Стопанства', 'Разпределение по състояние', 'Състояние на стопанствата',
         'Към подробностите', `2${NB}300 със срок до 7 дни`, `1${NB}500 с данни`, 'В норма', 'С риск', 'Критично', `1${NB}200`],
     ['Overdue Evidence', 'Tenants', 'Tenant Health Distribution', 'Drill-down', '2,300 due within 7 days',
         '1,500 snapshotted', 'Healthy', 'At risk', 'Critical', '1,200'],

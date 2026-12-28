@@ -293,7 +293,7 @@ describe('no strip rather than an empty one', () => {
         const keys = channelCatalogue().map((c) => c.key);
         render(app(<>{[undefined, ...keys].map((k) => <PricesTodayStrip key={k ?? '-'} tenantSlug="acme" channelKey={k} />)}</>));
         await settled();
-        expect(keys).toHaveLength(43);
+        expect(keys).toHaveLength(49);
         expect(priceRequests.map((u) => new URL(u, 'http://x').searchParams.get('commodity')).sort())
             .toEqual([...TREND_CHARTABLE].sort());
         expect(priceRequests).toHaveLength(9);
