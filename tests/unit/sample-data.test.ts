@@ -239,7 +239,7 @@ describe('loadSampleData', () => {
         db.cropType.create.mockResolvedValue({ id: 'crop-1' });
         db.season.create.mockResolvedValue({ id: 'season-1' });
         db.cropPlan.create.mockResolvedValue({ id: 'plan-1' });
-        db.parcel.findFirst.mockResolvedValue(null);
+        db.parcel.findFirst.mockResolvedValue({ id: 'parcel-1', areaHa: 4.047 });
         db.planting.create.mockResolvedValue({ id: 'planting-1' });
 
         await loadSampleData(ctx);
@@ -258,7 +258,7 @@ describe('loadSampleData', () => {
         const planting = db.planting.create.mock.calls[0][0] as {
             data: { areaM2: number; plannedYieldKgPerHa: number };
         };
-        expect(planting.data.areaM2).toBeGreaterThan(0);
+        expect(planting.data.areaM2).toBeCloseTo(40_470);
         expect(planting.data.plannedYieldKgPerHa).toBeGreaterThan(0);
     });
 

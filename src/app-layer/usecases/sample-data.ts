@@ -68,12 +68,9 @@ const SAMPLE_PARCEL_NAMES = ['Северен парцел', 'Южен парце
  * and deliberately nowhere near any tenant's real holdings. Real parcel
  * geometry must never be committed to this repository — it is public.
  *
- * **They total ~12 ha on purpose.** `SAMPLE_AREA_M2` declares a 12 ha
- * planting and the calculator's 60 t standing crop is 12 ha x 5 t/ha, so
- * parcels of any other size would make the sample data contradict its own
- * arithmetic on the one screen a reader is most likely to check it against.
  * Roughly 4 ha each: two blocks and a narrower strip, sharing edges the way
- * real blocks do.
+ * real blocks do. The wheat planting takes its area from its own parcel, so
+ * the map and the calculator name one size (#4082).
  *
  * Rings are closed and wound counter-clockwise; `repairedGeometrySql` runs
  * `ST_MakeValid` over them regardless, and PostGIS computes the stored
@@ -110,13 +107,11 @@ const SAMPLE_CROP_NAME = 'Пшеница';
  *  calculator prices nothing and reports a refusal instead of a figure.
  *  'wheat' has by far the deepest price history of the available slugs. */
 const SAMPLE_COMMODITY = 'wheat';
-/** 12 ha, in m² — `Planting.areaM2` is the stored unit. */
-const SAMPLE_AREA_M2 = 120_000;
 /** 5 t/ha, a plausible Bulgarian wheat yield. */
 const SAMPLE_YIELD_KG_PER_HA = 5_000;
 /**
- * Carry-over grain in store, TONNES — plausible beside the 60 t standing
- * crop the planting above implies (12 ha x 5 t/ha).
+ * Carry-over grain in store, TONNES — plausible beside the ~20 t standing
+ * crop of the wheat parcel (about 4 ha x 5 t/ha).
  */
 export const SAMPLE_LOT_TONNES = 18;
 const SAMPLE_LOT_PREFIX = 'ПРИМЕР-';
@@ -410,7 +405,7 @@ export async function loadSampleData(ctx: RequestContext): Promise<{ created: bo
                 isSampleData: true,
                 deletedAt: null,
             },
-            select: { id: true },
+            select: { id: true, areaHa: true },
         });
 
         await db.planting.create({
@@ -424,10 +419,9 @@ export async function loadSampleData(ctx: RequestContext): Promise<{ created: bo
                 // belong to PlantingStatus, which is a different enum.
                 method: 'DIRECT_SOW',
                 status: 'SOWN',
-                // 12 ha at 5 t/ha — a plausible Bulgarian wheat block, and
-                // enough for the calculator to report a real standing value
-                // rather than refusing for want of a yield estimate.
-                areaM2: SAMPLE_AREA_M2,
+                // The whole of its parcel, at 5 t/ha: enough for the calculator
+                // to report a standing value rather than refusing one.
+                areaM2: parcel?.areaHa == null ? null : Number(parcel.areaHa) * 10_000,
                 plannedYieldKgPerHa: SAMPLE_YIELD_KG_PER_HA,
                 isSampleData: true,
             },

@@ -2018,6 +2018,7 @@ async function loadTenantRows(db: PrismaTx, ctx: RequestContext, seasonId: strin
             areaM2: true,
             plannedYieldKgPerHa: true,
             parcelId: true,
+            isSampleData: true,
             // `parcel.name` and `cropType.name` are for the EXCLUSION LABEL,
             // not the arithmetic. Widening a select that already runs costs
             // two columns; a second query per excluded planting would trip
@@ -2034,22 +2035,22 @@ async function loadTenantRows(db: PrismaTx, ctx: RequestContext, seasonId: strin
         take: PLANTING_TAKE + 1,
     });
     const plantingsTruncated = plantingRows.length > PLANTING_TAKE;
-    const plantings = plantingsTruncated ? plantingRows.slice(0, PLANTING_TAKE) : plantingRows;
+    const allPlantings = plantingsTruncated ? plantingRows.slice(0, PLANTING_TAKE) : plantingRows;
 
     // Grain on hand is a POINT-IN-TIME stock read, not season-scoped —
     // there is no season concept on InventoryLot.
     const lotRows = await db.inventoryLot.findMany({
         where: { tenantId: ctx.tenantId, deletedAt: null, item: { is: { category: 'HARVESTED_PRODUCE' } } },
-        select: { id: true, quantityOnHand: true, unitId: true, item: { select: { name: true } } },
+        select: { id: true, quantityOnHand: true, unitId: true, isSampleData: true, item: { select: { name: true } } },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: LOT_TAKE + 1,
     });
     const lotsTruncated = lotRows.length > LOT_TAKE;
-    const lots = lotsTruncated ? lotRows.slice(0, LOT_TAKE) : lotRows;
+    const allLots = lotsTruncated ? lotRows.slice(0, LOT_TAKE) : lotRows;
 
     // ONE batched Unit lookup for every distinct unit the lots use — never
     // a read per lot.
-    const unitIds = [...new Set(lots.map((l) => l.unitId))];
+    const unitIds = [...new Set(allLots.map((l) => l.unitId))];
     const units = unitIds.length
         ? await db.unit.findMany({ where: { id: { in: unitIds } }, select: { id: true, key: true }, take: UNIT_TAKE })
         : [];
@@ -2090,12 +2091,20 @@ async function loadTenantRows(db: PrismaTx, ctx: RequestContext, seasonId: strin
         // `cropType` is what a parcel with no planting is attributed through —
         // see `ParcelInfo.commodity`. A string column on a row already being
         // read, so it costs nothing beyond the bytes.
-        select: { id: true, areaHa: true, cropType: true },
+        select: { id: true, areaHa: true, cropType: true, isSampleData: true },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: PARCEL_TAKE + 1,
     });
     const parcelsTruncated = parcelRows.length > PARCEL_TAKE;
-    const parcels = parcelsTruncated ? parcelRows.slice(0, PARCEL_TAKE) : parcelRows;
+    const allParcels = parcelsTruncated ? parcelRows.slice(0, PARCEL_TAKE) : parcelRows;
+
+    // The sample farm is for a farm with nothing of its own (#4082). Once there
+    // is own land, a sample field beside it was one sum with it: the owner read
+    // a sample harvest as the net worth of their wheat.
+    const hasOwnLand = [...allParcels, ...allPlantings].some((row) => !row.isSampleData);
+    const own = <T extends { isSampleData: boolean }>(rows: T[]): T[] =>
+        hasOwnLand ? rows.filter((row) => !row.isSampleData) : rows;
+    const [plantings, lots, parcels] = [own(allPlantings), own(allLots), own(allParcels)];
 
     // Cost entries — the /grain/costs register, and the SOLE source of
     // payroll since it replaced the separate PayrollExpense surface.
@@ -2234,6 +2243,7 @@ async function loadTenantRows(db: PrismaTx, ctx: RequestContext, seasonId: strin
         units,
         leases,
         parcels,
+        hasOwnLand,
         costEntries,
         allocationParcels,
         seasons,
@@ -2271,7 +2281,7 @@ export async function getGrainNetWorth(
     // Sibling usecase calls — their own transactions/global reads, not
     // nested inside ours (see module docblock).
     const costRollup = await getCostRollupByPlanting(ctx, { seasonId, take: PLANTING_TAKE });
-    const stockUse = await getStockUseCost(ctx, { seasonId });
+    const stockUse = await getStockUseCost(ctx, { seasonId, withoutSampleLand: fetched.hasOwnLand });
 
     const exclusions = emptyExclusions();
     const acc = new Map<CanonicalCommodity, CommodityAcc>();
