@@ -62,6 +62,8 @@ const WRITERS: Readonly<Record<string, string>> = {
         'Registers the job executor, importing `runNoticeScore`. It never touches the table — the dynamic import is the whole of its involvement.',
     'src/app-layer/jobs/dsa-record-retention.ts':
         'The six-year DSA retention sweep (#3676). It DELETES score rows together with their notice, in raw SQL keyed on `reportId`, and never selects a score value — deleting a score is the opposite of acting on one.',
+    'src/app-layer/jobs/personal-data-retention.ts':
+        'The retention sweep (#3676, OD67). It DELETES score rows 90 days after they were written, by their date alone, and §5 holds that it never names a score value.',
     'src/app-layer/jobs/types.ts':
         'Declares `NoticeScorePayload` and its `JobPayloadMap` entry. A type declaration carrying a `limit`, with no database access of any kind.',
 };
@@ -343,3 +345,36 @@ describe('§4 the per-subject count never orders or filters the queue', () => {
     });
 });
 
+
+/**
+ * §5 — a job that deletes scores may not read one.
+ *
+ * The two retention jobs are on the allowlist because they name the table. That
+ * entry would also cover a later change that read a score there, so this holds
+ * what the entry promises: neither the columns that carry a judgement nor the
+ * Prisma accessor appear in them.
+ */
+const DELETERS = [
+    'src/app-layer/jobs/dsa-record-retention.ts',
+    'src/app-layer/jobs/personal-data-retention.ts',
+];
+const READS_A_SCORE = /"score"|\.score\b|\brationale\b|\bnoticeScore\s*\.|SELECT\s+\*/i;
+
+describe('§5 the jobs that delete scores never read one', () => {
+    it.each(DELETERS)('%s names no score value', (path) => {
+        const code = codeOnly(readFileSync(join(ROOT, path), 'utf8'));
+        // Control: it is still the deleter this section is about.
+        expect(code).toMatch(/NoticeScore/);
+        expect(code.match(READS_A_SCORE)).toBeNull();
+    });
+
+    it.each([
+        'SELECT ns."score" FROM "NoticeScore" ns',
+        'const [s] = await db.noticeScore.findMany({ take: 1 });',
+        'if (row.score > 80) keep(row);',
+        'SELECT * FROM "NoticeScore"',
+        'select: { rationale: true }',
+    ])('would catch: %s', (src) => {
+        expect(READS_A_SCORE.test(codeOnly(src))).toBe(true);
+    });
+});

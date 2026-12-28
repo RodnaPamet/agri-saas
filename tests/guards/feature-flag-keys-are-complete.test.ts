@@ -322,10 +322,12 @@ describe('deliberately-rowless flag keys (#2841)', () => {
         // `farms.erasure-sweep` left when the owner turned them on
         // (2026-12-23 and 2026-12-24). Six since #3806:
         // `farms.unused-media-deletion` counts until the owner has read the
-        // count (owner ruling 2026-12-26). A growing list means
+        // count (owner ruling 2026-12-26). Eight since #3676: the
+        // direct-message and notice-score sweeps, the same way (OD65 and OD67,
+        // owner rulings 2026-12-22). A growing list means
         // absences are being excused rather than decided, which is how
         // this stops meaning anything — so raising it names the ruling.
-        expect(DELIBERATELY_ROWLESS_FLAG_KEYS.length).toBeLessThanOrEqual(6);
+        expect(DELIBERATELY_ROWLESS_FLAG_KEYS.length).toBeLessThanOrEqual(8);
         // CONTROL: and it is not empty, so the assertion above is not
         // passing over nothing.
         expect(DELIBERATELY_ROWLESS_FLAG_KEYS.length).toBeGreaterThan(0);

@@ -3,7 +3,7 @@
  * (screening of #3811, 2026-12-22).
  */
 import { monthsBefore, retentionCutoffs } from '@/app-layer/jobs/personal-data-retention';
-import { AI_USAGE_PERSON_LINK_MONTHS, SESSION_RETENTION_DAYS } from '@/lib/privacy/retention-periods';
+import { AI_USAGE_PERSON_LINK_MONTHS, DIRECT_CONVERSATION_RETENTION_MONTHS, SESSION_RETENTION_DAYS } from '@/lib/privacy/retention-periods';
 import { ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS } from '@/lib/auth/native/refresh-tokens';
 import { SESSION_IDLE_MAX_AGE_MINUTES, SESSION_MAX_AGE_SECONDS } from '@/lib/auth/session-lifetime';
 
@@ -40,5 +40,11 @@ describe('monthsBefore clamps to the last day of the target month', () => {
     it('is what the AI-usage cutoff uses', () => {
         expect(retentionCutoffs(new Date('2028-02-29T10:00:00Z')).aiUsage.toISOString())
             .toBe(monthsBefore(new Date('2028-02-29T10:00:00Z'), AI_USAGE_PERSON_LINK_MONTHS).toISOString());
+    });
+
+    it('is what the direct-conversation cutoff uses: 24 calendar months, not 730 days', () => {
+        expect(DIRECT_CONVERSATION_RETENTION_MONTHS).toBe(24);
+        expect(retentionCutoffs(new Date('2028-02-29T10:00:00Z')).directConversations.toISOString())
+            .toBe('2026-02-28T10:00:00.000Z');
     });
 });

@@ -279,7 +279,9 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
             + 'because the counterparty is a person who retains their side of it — '
             + 'the ExchangeThread reasoning with a person in place of the farm. '
             + 'Exported because which conversations they started is information '
-            + 'about them.',
+            + 'about them. The whole conversation is deleted 24 months after its last '
+            + 'message by personal-data-retention (OD65), once '
+            + 'privacy.retention-direct-messages is on.',
     },
     {
         model: 'ConversationParticipant',
@@ -307,7 +309,9 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
             + 'is retained while the authorship column is overwritten — the '
             + 'ExchangeMessage shape verbatim. Exported because the words are theirs. '
             + 'A PHOTO this person sent is not kept: `eraseAccount` clears the '
-            + 'attachment columns and deletes the bytes (P11.9).',
+            + 'attachment columns and deletes the bytes (P11.9). The body itself '
+            + 'lasts until its conversation is deleted, 24 months after the last '
+            + 'message (OD65).',
     },
     {
         model: 'MessageReaction',

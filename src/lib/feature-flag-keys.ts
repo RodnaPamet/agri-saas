@@ -265,7 +265,9 @@ export const REFERENCED_FLAG_KEYS = [
      */
     'privacy.retention-ai-usage',
     'privacy.retention-assistant-tombstones',
+    'privacy.retention-direct-messages',
     'privacy.retention-email-copies',
+    'privacy.retention-notice-scores',
     'privacy.retention-sessions',
     /**
      * P11.5 (#1202) — the installed-PWA touches: the Android share target's
@@ -403,6 +405,11 @@ export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
     // legitimate-interest assessment exists. Delete this entry in the change
     // that inserts the row.
     'moderation.notice-score',
+    // OD65 and OD67 (owner rulings 2026-12-22): both sweeps only count until
+    // the owner has read a count. Delete each entry in the change that inserts
+    // its row.
+    'privacy.retention-direct-messages',
+    'privacy.retention-notice-scores',
 ] as const;
 
 /**

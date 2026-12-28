@@ -261,13 +261,16 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
    (OD38; see R5 and §6). Notice text would go too, but notice scoring is off
    until a legitimate-interest assessment exists (OD32). What remains open is
    the transfer mechanism (SCCs or DPF), for the lawyer (G-03, #3743).
-8. **Retention periods are decided but most sweeps are not built yet**
-   (owner rulings 2026-12-22, OD65–OD68, #3676): DMs 24 months after a
-   conversation's last message; channel content for the life of the channel;
-   DSA records six years, held cases until resolved (sweep in PR #3755);
-   sessions per OD67, outbox and AI usage per OD70 (one job,
-   `personal-data-retention`, a switch per kind, dry run first); notice
-   scores per OD67, no job yet. Until each sweep deletes, those rows are kept. Referral
+8. **Retention periods are decided and every sweep is built; two only count
+   so far** (owner rulings 2026-12-22, OD65–OD70, #3676). Deleting: DSA
+   records after six years, held cases until resolved (`dsa-record-retention`);
+   sessions per OD67, outbox and AI usage per OD70 (`personal-data-retention`,
+   a switch per kind, on since 2026-12-23). Built 2026-12-28 in the same job
+   and counting only until the owner turns each on: direct conversations 24
+   months after the last message, photos included
+   (`privacy.retention-direct-messages`), and notice scores after 90 days
+   (`privacy.retention-notice-scores`). Until then those rows are kept. Channel
+   content is kept for the life of the channel (OD66). Referral
    leads are deleted after 180 days (#3696). Referral attributions remain
    undecided.
 

@@ -3245,7 +3245,8 @@ abuse likelihood, and writes `NoticeScore` (#1596). Nothing reads a score.
 
 **"Shadow mode" is a property somebody has to keep, so it is held by two
 controls at different depths.** `tests/guards/notice-score-is-shadow-only.test.ts`
-is the source half — no file outside the writing path may name the model — and
+is the source half — no file outside the writing path and the two retention
+sweeps that DELETE scores may name the model — and
 the migration is the database half: `NoticeScore` has `superuser_bypass` as its
 ONLY policy, so a request-path read sees zero rows even if the source changed.
 Neither subsumes the other, because a platform-key route runs privileged and
@@ -3267,8 +3268,11 @@ row-level rather than column-level, so every column on it is reporter-readable.
 A score there would be readable by the person it was computed about.
 
 **Idempotence is the UNIQUE index on `reportId`, not a flag.** The queue is
-"notices with no score row", so a re-run cannot double-charge the platform AI
-budget and there is no `scored` boolean for anything to forget to set.
+"notices with no score row, younger than `NOTICE_SCORE_RETENTION_DAYS`", so a
+re-run cannot double-charge the platform AI budget and there is no `scored`
+boolean for anything to forget to set. The age bound is what stops a score
+being written again after `personal-data-retention` deletes it at 90 days
+(OD67); do not remove it.
 
 **Two queries, and the split is load-bearing.** The anti-join is RAW SQL so the
 database does it under a `LIMIT` — collecting every scored `reportId` into a

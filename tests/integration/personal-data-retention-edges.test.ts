@@ -112,6 +112,8 @@ describeFn('personal-data retention: the edges', () => {
                 await db.$executeRawUnsafe(`DELETE FROM "${t}" WHERE "tenantId" = $1`, tenantId);
             }
             await db.$executeRawUnsafe(`DELETE FROM "AssistantMemoryFact" WHERE "userId" = $1`, userId);
+            await db.$executeRawUnsafe(`DELETE FROM "Conversation" WHERE "initiatedByUserId" = $1`, userId);
+            await db.$executeRawUnsafe(`DELETE FROM "NoticeScore" WHERE "reportId" LIKE $1`, `cr-${SFX}-%`);
             await db.$executeRawUnsafe(`DELETE FROM "User" WHERE id = $1`, userId);
             await db.$executeRawUnsafe(`DELETE FROM "Tenant" WHERE id = $1`, tenantId);
         }
@@ -204,12 +206,18 @@ describeFn('personal-data retention: the edges', () => {
 
     it('each flag changes its own kind and no other', async () => {
         const flags = [...new Set(Object.values(RETENTION_FLAGS))];
-        expect(flags).toHaveLength(4);
+        expect(flags).toHaveLength(6);
         for (const flag of flags) {
             const s = await session({ revokedAt: daysAgo(120), expiresAt: daysAgo(110) });
             const o = await outbox('SENT', { createdAt: daysAgo(120), sendAfter: daysAgo(120), sentAt: daysAgo(120) });
             const a = await aiUsage(monthsAgo(14));
             const c = (await db.assistantConversation.create({ data: { tenantId, userId, deletedAt: daysAgo(1) } })).id;
+            const d = (await db.conversation.create({
+                data: { initiatedByUserId: userId, createdAt: monthsAgo(26) },
+            })).id;
+            const n = (await db.noticeScore.create({
+                data: { reportId: key('cr'), score: 1, rationale: 'r', model: 'm', createdAt: daysAgo(120) },
+            })).id;
             only(flag);
             const r = await runPersonalDataRetention({ db, now: NOW });
             const changed = {
@@ -217,12 +225,16 @@ describeFn('personal-data retention: the edges', () => {
                 emailCopies: (await count('NotificationOutbox', o)) === 0,
                 aiUsage: (await db.aiUsageEvent.findUnique({ where: { id: a }, select: { userId: true } }))?.userId === null,
                 tombstones: (await count('AssistantConversation', c)) === 0,
+                directConversations: (await count('Conversation', d)) === 0,
+                noticeScores: (await count('NoticeScore', n)) === 0,
             };
             const expected = {
                 sessions: flag === RETENTION_FLAGS.sessions,
                 emailCopies: flag === RETENTION_FLAGS.emailCopies,
                 aiUsage: flag === RETENTION_FLAGS.aiUsage,
                 tombstones: flag === RETENTION_FLAGS.hiddenConversations,
+                directConversations: flag === RETENTION_FLAGS.directConversations,
+                noticeScores: flag === RETENTION_FLAGS.noticeScores,
             };
             expect([flag, changed]).toEqual([flag, expected]);
             expect([flag, r.failed]).toEqual([flag, []]);
