@@ -125,6 +125,19 @@ describeFn('Epic 41 — POST /api/org seeds default widgets (DB-backed)', () => 
         }
     });
 
+    it('an account that is already erased gets no organisation (#3924)', async () => {
+        const user = await prisma.user.create({
+            data: { email: `${uniq}-erased@example.com`, pseudonymisedAt: new Date() },
+        });
+        userIds.push(user.id);
+        getSessionMock.mockResolvedValue({ userId: user.id });
+
+        const slug = `${uniq}-erased`;
+        const res = await POST(makeReq({ name: 'Erased', slug }), {} as never);
+        expect(res.status).toBe(403);
+        expect(await prisma.organization.count({ where: { slug } })).toBe(0);
+    });
+
     it('atomic guarantee — duplicate-slug 409 leaves NO partial widgets', async () => {
         // Pre-seed an org so the second create fails on the unique
         // slug. Asserts that the rollback path doesn't leave orphan

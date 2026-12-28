@@ -247,6 +247,19 @@
       ]
     },
     {
+      "key": "account.hand-over-organisation",
+      "title": "Направи друг човек администратор на организацията",
+      "words": [
+        "предай организацията",
+        "друг администратор преди да изтрия профила си"
+      ],
+      "way": "SCREEN",
+      "web": "/account/security",
+      "covers": [
+        "POST /api/account/deletion/org-handover"
+      ]
+    },
+    {
       "key": "account.language",
       "title": "Смени езика",
       "words": [
@@ -4299,6 +4312,19 @@
       "web": "/t/[tenantSlug]/rent/owners",
       "covers": [
         "PATCH /api/t/[tenantSlug]/arenda/owners/[ownerId]"
+      ]
+    },
+    {
+      "key": "rent.owner-merge",
+      "title": "Обедини двама в един",
+      "words": [
+        "собственикът е въведен два пъти",
+        "обедини двата записа на собственика"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/rent/owners",
+      "covers": [
+        "POST /api/t/[tenantSlug]/arenda/owners/[ownerId]/merge"
       ]
     },
     {

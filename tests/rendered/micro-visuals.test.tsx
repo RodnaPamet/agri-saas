@@ -13,7 +13,7 @@
  */
 
 import React from 'react';
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 
 // Mock ParentSize so MiniAreaChart can measure a size under jsdom
 // (jsdom reports 0×0 by default, which the normal ParentSize code
@@ -100,6 +100,16 @@ describe('MiniAreaChart', () => {
         expect(() =>
             render(<MiniAreaChart data={one} aria-label="Single point" />),
         ).not.toThrow();
+        // One point makes no line, so it is a dot, inside the drawing (#3777).
+        const dot = screen.getByLabelText('Single point').querySelector('circle');
+        for (const at of ['cx', 'cy']) {
+            expect(Number(dot?.getAttribute(at))).toBeGreaterThan(0);
+        }
+    });
+
+    it('two points are a line, with no dot on it', () => {
+        render(<MiniAreaChart data={sample.slice(0, 2)} aria-label="Two points" />);
+        expect(screen.getByLabelText('Two points').querySelector('circle')).toBeNull();
     });
 });
 

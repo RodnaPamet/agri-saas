@@ -61,6 +61,7 @@ import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { PLATFORM_AUDIENCE_TYPES } from '@/app-layer/notifications/audience';
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
+import { appendOrgAuditEntry } from '@/lib/audit/org-audit-writer';
 import { withdrawFarmPublicationOnTx } from './public-farm-profile';
 import { hashForLookupCandidates, isEncryptedValue } from '@/lib/security/encryption';
 import { normaliseEmail } from '@/lib/auth/email-verification-code';
@@ -74,7 +75,7 @@ import { lockUserRow } from '@/lib/db/user-row-lock';
 import { invalidateDeletionPendingCache } from '@/lib/auth/deletion-pending';
 import { logger } from '@/lib/observability/logger';
 import { PERSONAL_DATA_REGISTRY, TENANT_SCOPED_PERSONAL_DATA } from '@/lib/privacy/personal-data-registry';
-import type { DeletionInitiator } from '@prisma/client';
+import type { DeletionInitiator, OrgRole } from '@prisma/client';
 import { codedForbidden, internal } from '@/lib/errors/types';
 import { getStorageProvider } from '@/lib/storage';
 import { avatarStorageKey } from '@/lib/account/avatar';
@@ -174,6 +175,8 @@ export interface ErasureOutcome {
     readonly farmsAudited: number;
     /** Organisations this person was the only ORG_ADMIN of — left with none. */
     readonly orgsLeftWithoutAdmin: number;
+    /** Organisations whose own log received an entry about this erasure. */
+    readonly orgsAudited: number;
     /** Google / SharePoint connections this person authorised, switched off. */
     readonly connectionsDisabled: number;
     /** Access keys this person redeemed whose staff note was cleared. */
@@ -221,6 +224,7 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
     let apiKeysRevoked = 0;
     let farmsAudited = 0;
     let orgsLeftWithoutAdmin = 0;
+    let orgsAudited = 0;
     let connectionsDisabled = 0;
     let accessKeyNotesCleared = 0;
 
@@ -296,10 +300,13 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         diary = { entriesFilled: copied.entriesFilled, linesFilled: copied.linesFilled };
         for (const [t, n] of copied.filledByTenant) farm(t).diaryEntriesFilled = n;
         for (const [t, n] of copied.linesByTenant) farm(t).diaryLinesFilled = n;
-        // Organisations this person is the only ORG_ADMIN of. Nothing stops
-        // the deletion below from leaving them without one (no trigger exists
-        // for organisations); the count goes in the log so it is seen.
-        orgsLeftWithoutAdmin = await countOrgsLeftWithoutAdmin(tx, userId);
+        // The person's organisations, read before the loop below deletes the
+        // memberships, each with whether it is left with no ORG_ADMIN. Nothing
+        // refuses that (#3797): the same answer as for a farm's only owner,
+        // whose erasure goes ahead too. The person was warned and offered the
+        // handover; the count goes in the log so it is seen.
+        const orgsLeft = await orgMembershipsToEnd(tx, userId);
+        orgsLeftWithoutAdmin = orgsLeft.filter((o) => o.leftWithoutAdmin).length;
         memberships = await clearAndEndMemberships(tx, userId);
 
         // Which memberships THIS run ended: rows that were not REMOVED before
@@ -491,6 +498,7 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         // so the locks are held as briefly as possible and always taken in
         // the same order.
         farmsAudited = await auditErasurePerFarm(tx, userId, perFarm);
+        orgsAudited = await auditErasurePerOrg(tx, userId, orgsLeft);
 
         // The two JSON preferences. Raw because a JSON NULL needs
         // `Prisma.DbNull`, a value import this module avoids.
@@ -596,13 +604,14 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         apiKeysRevoked,
         farmsAudited,
         orgsLeftWithoutAdmin,
+        orgsAudited,
         connectionsDisabled,
         accessKeyNotesCleared,
     });
 
     return {
         userId, applied, deleted, pseudonymised, blocked, diary, memberships, apiKeysRevoked,
-        farmsAudited, orgsLeftWithoutAdmin, connectionsDisabled, accessKeyNotesCleared,
+        farmsAudited, orgsLeftWithoutAdmin, orgsAudited, connectionsDisabled, accessKeyNotesCleared,
     };
 }
 
@@ -655,16 +664,51 @@ async function revokeCreatedApiKeys(
     return { count: r.count, byTenant };
 }
 
-/** Organisations where this person is the ONLY ORG_ADMIN. */
-async function countOrgsLeftWithoutAdmin(tx: TxClient, userId: string): Promise<number> {
-    const rows = await tx.$queryRaw<{ n: bigint }[]>`
-        SELECT count(*)::bigint AS n FROM "OrgMembership" m
-        WHERE m."userId" = ${userId} AND m."role" = 'ORG_ADMIN'
-          AND NOT EXISTS (
-              SELECT 1 FROM "OrgMembership" o
-              WHERE o."organizationId" = m."organizationId" AND o."role" = 'ORG_ADMIN' AND o."userId" <> ${userId}
-          )`;
-    return Number(rows[0]?.n ?? 0);
+/** One organisation this person is about to leave. */
+interface OrgLeft {
+    readonly organizationId: string;
+    readonly role: OrgRole;
+    /** They were its ONLY ORG_ADMIN. */
+    readonly leftWithoutAdmin: boolean;
+}
+
+/** This person's organisations, in id order — the order their logs are written in. */
+async function orgMembershipsToEnd(tx: TxClient, userId: string): Promise<OrgLeft[]> {
+    return tx.$queryRaw<OrgLeft[]>`
+        SELECT m."organizationId", m."role"::text AS "role",
+               (m."role" = 'ORG_ADMIN' AND NOT EXISTS (
+                   SELECT 1 FROM "OrgMembership" o
+                   WHERE o."organizationId" = m."organizationId" AND o."role" = 'ORG_ADMIN' AND o."userId" <> ${userId}
+               )) AS "leftWithoutAdmin"
+        FROM "OrgMembership" m WHERE m."userId" = ${userId} ORDER BY m."organizationId"`;
+}
+
+/**
+ * One entry per organisation in its OWN log (#3924), on the erasure's
+ * transaction like the farms' above, so a membership never ends without it.
+ * Role, reason and id only: the chain is never rewritten, so a name or an
+ * address put here would outlive the person for good.
+ */
+async function auditErasurePerOrg(tx: TxClient, userId: string, orgs: readonly OrgLeft[]): Promise<number> {
+    for (const org of orgs) { // guardrail-allow: n+1 — one chained write per organisation, on the caller's transaction.
+        await appendOrgAuditEntry(
+            {
+                organizationId: org.organizationId,
+                actorUserId: null,
+                actorType: 'SYSTEM',
+                action: 'ORG_MEMBER_REMOVED',
+                targetUserId: userId,
+                detailsJson: {
+                    previousRole: org.role,
+                    reason: 'account_erased',
+                    leftWithoutAdmin: org.leftWithoutAdmin,
+                },
+            },
+            tx,
+            { onCallerTransaction: true },
+        );
+    }
+    return orgs.length;
 }
 
 /**

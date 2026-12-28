@@ -18,6 +18,10 @@ const PAGE = `data:text/html,<html><body><h1>Probe fixture</h1>`
     + `<div id="present-but-hidden" style="display:none">x</div>`
     + `<div id="shown">y</div></body></html>`;
 
+/** The same element twice, the second copy outside `main` and hidden. */
+const STREAMED_PAGE = `data:text/html,<html><body><main><div id="streamed">y</div></main>`
+    + `<div hidden><div id="streamed">y</div></div></body></html>`;
+
 test.describe('#2313 load-state probe', () => {
     test('a timeout carries the page state, and tells ABSENT from PRESENT-but-hidden', async ({
         page,
@@ -59,6 +63,26 @@ test.describe('#2313 load-state probe', () => {
         await page.goto(PAGE);
         await expect(
             expectVisibleWithLoadState(page, '#shown', { timeout: 5_000 }),
+        ).resolves.toBeUndefined();
+    });
+
+    test('a streaming copy of the element does not fail the wait — #2313 itself', async ({
+        page,
+    }) => {
+        // The one occurrence on record (run 37457494391) was not a slow load.
+        // While Next was still swapping a streamed boundary in, the document
+        // held the element twice, once under `main` and once outside it, and a
+        // bare locator refuses two matches AT ONCE rather than waiting.
+        await page.goto(STREAMED_PAGE);
+
+        // Control: this page does produce that failure on a bare locator.
+        await expect(
+            expect(page.locator('#streamed')).toBeVisible({ timeout: 1_000 }),
+        ).rejects.toThrow(/strict mode violation[\s\S]*resolved to 2 elements/);
+
+        // The helper takes the first match, so the copy cannot fail it.
+        await expect(
+            expectVisibleWithLoadState(page, '#streamed', { timeout: 5_000 }),
         ).resolves.toBeUndefined();
     });
 });

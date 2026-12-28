@@ -491,6 +491,7 @@ describe('a mistake is caught', () => {
         ['PUT /api/t/[tenantSlug]/admin/promotions/[id]', 'a publication'],
         ['POST /api/account/deletion', 'the end of an account'],
         ['POST /api/account/deletion/handover', 'the end of an account'],
+        ['POST /api/account/deletion/org-handover', 'the end of an account'],
         ['POST /api/t/[tenantSlug]/tasks/[taskId]/status', 'a change of the state of a job'],
     ])('%s as a card or a command, whatever else is true of it', (key, kind) => {
         const allowed = { CARD: { [key]: 'an example' }, COMMAND: { [key]: 'an example' } };

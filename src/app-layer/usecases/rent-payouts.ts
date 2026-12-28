@@ -23,7 +23,7 @@ import { logEvent } from '../events/audit';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
 import { RENT_UNIT_EUR, RENT_UNIT_KG } from '@/lib/agro/rent-units';
 import type { RentPayoutInput } from '../schemas/land-rent.schemas';
-import { requireOwner } from './land-owners';
+import { lockLandRegister, requireOwner } from './land-owners';
 import { inEur, loadRentSeason } from './land-rent';
 
 const PAYOUT_SELECT = {
@@ -102,6 +102,9 @@ export async function recordRentPayout(
 ): Promise<RentPayout> {
     assertCanWrite(ctx);
     return runInTenantContext(ctx, async (db) => {
+        // A merge moves a person's payouts and removes the entry (#3765). One
+        // recorded meanwhile would stay behind on it and count for nobody.
+        await lockLandRegister(db, ctx.tenantId);
         const recorded = async () => {
             if (!clientMutationId) return null;
             return db.ownerRentPayout.findFirst({
@@ -227,7 +230,10 @@ export async function getRentPayer(ctx: RequestContext): Promise<RentPayer> {
     });
 }
 
-/** One payout with its owner's name, for «Разписка». */
+/**
+ * One payout with its owner's name, for «Разписка». After a merge that is the
+ * name on the entry it was issued to, as on the paper already signed.
+ */
 export async function getRentPayoutReceipt(
     ctx: RequestContext,
     payoutId: string,
@@ -236,10 +242,14 @@ export async function getRentPayoutReceipt(
     return runInTenantContext(ctx, async (db) => {
         const row = await db.ownerRentPayout.findFirst({
             where: { id: payoutId, tenantId: ctx.tenantId, deletedAt: null },
-            select: { ...PAYOUT_SELECT, owner: { select: { fullName: true } } },
+            select: {
+                ...PAYOUT_SELECT,
+                owner: { select: { fullName: true } },
+                receiptOwner: { select: { fullName: true } },
+            },
         });
         if (!row) throw codedNotFound('RENT_PAYOUT_NOT_FOUND', 'This payout was not found.');
-        const { owner, ...payout } = row;
-        return { payout: toPayout(payout), ownerName: owner.fullName };
+        const { owner, receiptOwner, ...payout } = row;
+        return { payout: toPayout(payout), ownerName: (receiptOwner ?? owner).fullName };
     });
 }

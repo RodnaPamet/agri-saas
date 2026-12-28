@@ -259,6 +259,11 @@ Subcommands:
     replaced wholesale. It writes an **UNPUBLISHED** book and never touches
     `publishedAt` on a re-run, so re-seeding a corrected text neither
     publishes a withheld book nor withdraws a live one.
+  - In the file, `originalLocale` names the language the `originalTitle`s are
+    in, as a tag such as `zh-Hant` or `en` (#3036). Put it on the book, or on a
+    chapter that differs. Without it a screen reader reads those headings as
+    Bulgarian. For a book already seeded, add it to the file, raise `version`
+    and run `--file` again.
   - `--publish` is the separate decision that makes it readable. **Review the
     FILE before running it** — an unpublished book is refused to every
     session by `book_select`, so there is no way to read one back through the

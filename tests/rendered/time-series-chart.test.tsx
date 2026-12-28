@@ -104,6 +104,24 @@ describe('TimeSeriesChart — area mode', () => {
         expect(svg?.getAttribute('data-chart-type')).toBe('area');
     });
 
+    it('draws one point as a dot in the middle, with its date and a tooltip', async () => {
+        // How a price typed before the range arrives (#3777).
+        const { container, findByText } = render(
+            <TimeSeriesChart data={sevenDayData.slice(0, 1)} series={singleSeries} tooltipContent={() => 'the price'}>
+                <YAxis showGridLines />
+                <Areas />
+                <XAxis />
+            </TimeSeriesChart>,
+        );
+        const svg = container.querySelector('svg[data-chart="time-series"]')!;
+        const dot = svg.querySelector('circle');
+        for (const at of ['cx', 'cy']) expect(Number(dot?.getAttribute(at))).toBeGreaterThan(0);
+        expect(svg.textContent).toMatch(/Apr/);
+        expect(svg.innerHTML).not.toContain('NaN');
+        fireEvent.mouseMove(svg.querySelector('rect[fill="transparent"]')!, { clientX: 100, clientY: 50 });
+        await findByText('the price');
+    });
+
     it('mounts the children axis + area primitives into the shared context', () => {
         const { container } = render(
             <TimeSeriesChart data={sevenDayData} series={singleSeries}>

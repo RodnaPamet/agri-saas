@@ -15122,10 +15122,17 @@ exports[`API contract — per-schema snapshots schema: FarmsLeftWithoutOwner 1`]
       "items": {
         "$ref": "#/components/schemas/FarmLeftWithoutOwner"
       }
+    },
+    "organizations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/OrgLeftWithoutAdmin"
+      }
     }
   },
   "required": [
-    "farms"
+    "farms",
+    "organizations"
   ]
 }"
 `;
@@ -16925,6 +16932,28 @@ exports[`API contract — per-schema snapshots schema: HandOverFarmRequest 1`] =
   "required": [
     "tenantSlug",
     "newOwnerUserId"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: HandOverOrganizationRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "orgSlug": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "newAdminUserId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    }
+  },
+  "required": [
+    "orgSlug",
+    "newAdminUserId"
   ]
 }"
 `;
@@ -19948,6 +19977,230 @@ exports[`API contract — per-schema snapshots schema: LandOwner 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: LandOwnerMergePreview 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "shares": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "propertyId": {
+            "type": "string"
+          },
+          "cadastralId": {
+            "type": "string"
+          },
+          "moving": {
+            "type": "object",
+            "properties": {
+              "numerator": {
+                "type": "integer"
+              },
+              "denominator": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "numerator",
+              "denominator"
+            ]
+          },
+          "existing": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "numerator": {
+                "type": "integer"
+              },
+              "denominator": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "numerator",
+              "denominator"
+            ],
+            "description": "The kept entry's own share of the same имот."
+          },
+          "total": {
+            "type": "object",
+            "properties": {
+              "numerator": {
+                "type": "integer"
+              },
+              "denominator": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "numerator",
+              "denominator"
+            ],
+            "description": "What the kept entry will have: the sum of the two."
+          }
+        },
+        "required": [
+          "propertyId",
+          "cadastralId",
+          "moving",
+          "existing",
+          "total"
+        ]
+      }
+    },
+    "heirs": {
+      "type": "integer",
+      "description": "Heirs recorded for the entry that goes."
+    },
+    "inherits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "deceasedId": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "moving": {
+            "type": "object",
+            "properties": {
+              "numerator": {
+                "type": "integer"
+              },
+              "denominator": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "numerator",
+              "denominator"
+            ]
+          },
+          "existing": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "numerator": {
+                "type": "integer"
+              },
+              "denominator": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "numerator",
+              "denominator"
+            ],
+            "description": "The kept entry's own part of the same estate."
+          },
+          "total": {
+            "type": "object",
+            "properties": {
+              "numerator": {
+                "type": "integer"
+              },
+              "denominator": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "numerator",
+              "denominator"
+            ]
+          }
+        },
+        "required": [
+          "deceasedId",
+          "fullName",
+          "moving",
+          "existing",
+          "total"
+        ]
+      },
+      "description": "Estates the entry that goes is an heir to."
+    },
+    "payouts": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "eur": {
+          "type": "number"
+        },
+        "kg": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "count",
+        "eur",
+        "kg"
+      ]
+    },
+    "namesDiffer": {
+      "type": "boolean"
+    },
+    "idsUnlike": {
+      "type": "boolean",
+      "description": "One carries an ЕГН in its text and the other an ЕИК."
+    },
+    "becomesDeceased": {
+      "type": "boolean",
+      "description": "Only one of the two has a date of death; the kept entry will have it."
+    },
+    "filledDetails": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "address",
+          "phone",
+          "notes"
+        ]
+      },
+      "description": "Details the kept entry does not have and takes from the one that goes."
+    },
+    "droppedDetails": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "address",
+          "phone",
+          "notes"
+        ]
+      },
+      "description": "Details the two say differently: the kept entry's stay."
+    },
+    "planId": {
+      "type": "string",
+      "description": "Send it back with the merge, which is refused when the plan has changed."
+    }
+  },
+  "required": [
+    "shares",
+    "heirs",
+    "inherits",
+    "payouts",
+    "namesDiffer",
+    "idsUnlike",
+    "becomesDeceased",
+    "filledDetails",
+    "droppedDetails",
+    "planId"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: LandProperty 1`] = `
 "{
   "type": "object",
@@ -20787,6 +21040,14 @@ exports[`API contract — per-schema snapshots schema: LibraryBookChapter 1`] = 
       ],
       "description": "The chapter’s title in the ORIGINAL language where there is one — e.g. 始計 beside «Планиране». Null for a book written in its own language. For display, never for matching."
     },
+    "originalLocale": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The language \`originalTitle\` is in, as a BCP 47 tag (\`zh-Hant\`, \`en\`), so a screen reader pronounces it. NOT the book’s \`locale\`, which is the language of the translation. Null when nobody has said: set no language then rather than guessing one.",
+      "example": "zh-Hant"
+    },
     "paragraphs": {
       "type": "array",
       "items": {
@@ -20799,6 +21060,7 @@ exports[`API contract — per-schema snapshots schema: LibraryBookChapter 1`] = 
     "number",
     "title",
     "originalTitle",
+    "originalLocale",
     "paragraphs"
   ]
 }"
@@ -25363,6 +25625,31 @@ exports[`API contract — per-schema snapshots schema: OrgDeprovisionResult 1`] 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: OrgHandoverCandidate 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "userId": {
+      "type": "string"
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "email": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "userId",
+    "name",
+    "email"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: OrgInvite 1`] = `
 "{
   "type": "object",
@@ -25391,6 +25678,39 @@ exports[`API contract — per-schema snapshots schema: OrgInvite 1`] = `
     "role",
     "expiresAt",
     "createdAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OrgLeftWithoutAdmin 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "orgSlug": {
+      "type": "string"
+    },
+    "orgName": {
+      "type": "string"
+    },
+    "otherMembers": {
+      "type": "integer"
+    },
+    "needsSecondFactor": {
+      "type": "boolean"
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/OrgHandoverCandidate"
+      }
+    }
+  },
+  "required": [
+    "orgSlug",
+    "orgName",
+    "otherMembers",
+    "needsSecondFactor",
+    "candidates"
   ]
 }"
 `;
@@ -25521,6 +25841,24 @@ exports[`API contract — per-schema snapshots schema: OrgSummary 1`] = `
     "slug",
     "name",
     "createdAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OrganizationHandedOver 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "orgSlug": {
+      "type": "string"
+    },
+    "newAdminUserId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "orgSlug",
+    "newAdminUserId"
   ]
 }"
 `;
@@ -40804,7 +41142,7 @@ exports[`API contract — per-schema snapshots schema: TrendSeries 1`] = `
     "lastObservedAt",
     "points"
   ],
-  "description": "One price line, grouped by (source, region, **stage**) so a chart can split lines that differ in unit, currency or delivery point — BG wheat has nine delivery points whose prices differ by tens of euros per tonne, so two series sharing a source and region are routinely different lines — series are NOT comparable across those without conversion. lastObservedAt is the newest observation anywhere, which is what distinguishes a series reporting this week from one that stopped months ago; both otherwise present a points array whose last entry looks equally current."
+  "description": "One price line, grouped by (source, region, **stage**) so a chart can split lines that differ in unit, currency or delivery point — BG wheat has nine delivery points whose prices differ by tens of euros per tonne, so two series sharing a source and region are routinely different lines — series are NOT comparable across those without conversion. lastObservedAt is the newest observation anywhere, which is what distinguishes a series reporting this week from one that stopped months ago; both otherwise present a points array whose last entry looks equally current. \`points\` holds the requested range, with one exception: a typed \`platform\` price entered before the range still stands, so it arrives with its one newest point."
 }"
 `;
 

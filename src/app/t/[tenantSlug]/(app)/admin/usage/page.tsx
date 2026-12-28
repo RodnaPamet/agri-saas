@@ -3,13 +3,14 @@ import { notFound } from 'next/navigation';
 
 import { getTenantCtx } from '@/app-layer/context';
 import { isPlatformTenant } from '@/lib/auth/platform-support';
+import { getClientUsage } from '@/app-layer/usecases/client-usage';
 import { getUsageInsights } from '@/app-layer/usecases/usage-insights';
 import { USAGE_EVENT_RETENTION_DAYS } from '@/app-layer/telemetry/usage-events';
 import { getDsaRecipientSummary } from '@/app-layer/usecases/dsa-recipients';
 import { Heading } from '@/components/ui/typography';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { Explained } from '@/components/ui/explained';
-import { UsageConsoleClient } from './UsageConsoleClient';
+import { ClientUsageTables, UsageConsoleClient } from './UsageConsoleClient';
 
 /**
  * Platform-support console — «Използване», the #493 usage view.
@@ -24,7 +25,7 @@ import { UsageConsoleClient } from './UsageConsoleClient';
  *
  * ## It counts; it does not reconstruct
  *
- * Three aggregates and nothing else. No per-user timeline, no event list, no
+ * Aggregates and nothing else. No per-user timeline, no event list, no
  * way to ask what a named person did on Tuesday. `distinctUsers` is a COUNT,
  * never a list of ids. The same table could answer that question and this page
  * deliberately cannot — a per-farm usage report is an operational tool, and a
@@ -50,9 +51,10 @@ export default async function UsageAdminPage({
 
     const { days: rawDays } = await searchParams;
     const t = await getTranslations('admin.usage');
-    const [insights, dsa] = await Promise.all([
+    const [insights, dsa, clientUsage] = await Promise.all([
         getUsageInsights({ days: Number(rawDays ?? 30) }),
         getDsaRecipientSummary(),
+        getClientUsage(),
     ]);
 
     return (
@@ -71,6 +73,7 @@ export default async function UsageAdminPage({
                 <p className="text-sm text-content-muted">{t('subtitle', { days: insights.days })}</p>
             </header>
             <UsageConsoleClient insights={insights} />
+            <ClientUsageTables usage={clientUsage} />
             {/* DSA Art 24(3) (#3703): the recorded monthly figures and, once six
                 exist, their average — the number to give a Digital Services
                 Coordinator who asks. Counts only, like the rest of the page. */}

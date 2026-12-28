@@ -78,7 +78,7 @@ beforeEach(() => {
         ...SUMMARY,
         sourceNote: 'Публично достояние.',
         licenseNote: 'Собствен превод.',
-        chapters: [{ number: 1, title: 'Планиране', originalTitle: null, paragraphs: ['Едно'] }],
+        chapters: [{ number: 1, title: 'Планиране', originalTitle: null, originalLocale: null, paragraphs: ['Едно'] }],
     });
 });
 

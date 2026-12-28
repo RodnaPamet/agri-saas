@@ -245,6 +245,15 @@ model BookChapter {
   /// its own language has none. Displayed, never matched on.
   originalTitle String?
 
+  /// The language of `originalTitle`, as a BCP 47 tag (`zh-Hant`, `en`), for
+  /// the page's `lang` attribute (#3036). NOT `Book.locale`, which is the
+  /// language of the translation.
+  ///
+  /// NULL means nobody has said: every chapter seeded before the column. The
+  /// page then sets no `lang`, because a wrong one makes a screen reader
+  /// pronounce English with Chinese phonetics.
+  originalLocale String?
+
   /// The body, one string per paragraph.
   ///
   /// A scalar list rather than one blob with separators, because the client

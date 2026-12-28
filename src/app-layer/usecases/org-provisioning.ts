@@ -64,6 +64,7 @@
 import { Prisma, Role } from '@prisma/client';
 
 import prisma from '@/lib/prisma';
+import { shareLockOrgRow } from '@/lib/db/org-row-lock';
 
 /**
  * Helpers accept either the global Prisma client or an in-flight
@@ -73,9 +74,8 @@ import prisma from '@/lib/prisma';
  * SQL inside the usecase, and invite redemption hold the person's
  * `User` row while it fans out.
  *
- * The default — the global client — preserves every existing call
- * site (removeOrgMember, createTenantUnderOrg) which is happy with
- * helper-internal atomicity.
+ * The default — the global client — is for a caller happy with
+ * helper-internal atomicity (createTenantUnderOrg, POST /api/org).
  */
 type DbClient = Prisma.TransactionClient | typeof prisma;
 
@@ -195,12 +195,27 @@ export async function provisionOrgAdminToTenants(
  * `ORG_READER` members are deliberately excluded — readers don't
  * drill down into per-tenant detail and so don't need the
  * AUDITOR `TenantMembership`.
+ *
+ * On its own transaction unless the caller has one, holding the
+ * organisation's row while it reads the admins and writes their memberships:
+ * a role change in progress is waited for, so somebody being demoted is not
+ * placed in the farm after their other memberships were taken back (#3924).
  */
 export async function provisionAllOrgAdminsToTenant(
     orgId: string,
     tenantId: string,
-    db: DbClient = prisma,
+    db?: Prisma.TransactionClient,
 ): Promise<ProvisionResult> {
+    if (db) return doProvisionAll(db, orgId, tenantId);
+    return prisma.$transaction((tx) => doProvisionAll(tx, orgId, tenantId));
+}
+
+async function doProvisionAll(
+    db: Prisma.TransactionClient,
+    orgId: string,
+    tenantId: string,
+): Promise<ProvisionResult> {
+    await shareLockOrgRow(db, orgId);
     const admins = await db.orgMembership.findMany({
         where: { organizationId: orgId, role: 'ORG_ADMIN' },
         select: { userId: true },

@@ -626,14 +626,20 @@
         },
         "leaseExpiring": {
             "title": "Lease expiring",
-            "body": "The lease for “{parcel}” expires on {date} (days remaining: {days})."
+            "body": "The lease for “{parcel}” expires on {date} (days remaining: {days}).",
+            "pushBody": "You have a lease that expires soon. See it in Notifications.",
+            "pushTitleMany": "Leases expiring",
+            "pushBodyMany": "You have leases that expire soon. See them in Notifications."
         },
         "contractDeliveryWindow": {
             "overdueTitle": "Overdue delivery window",
             "closingTitle": "Delivery window approaching",
             "overdueBody": "The delivery window for the {what} contract ended on {date} (days overdue: {days}).{outstanding}",
             "closingBody": "The delivery window for the {what} contract ends on {date} (days remaining: {days}).{outstanding}",
-            "outstanding": " Outstanding for delivery (t): {tonnes}."
+            "outstanding": " Outstanding for delivery (t): {tonnes}.",
+            "pushBody": "The delivery window of one of your grain contracts ends soon. See it in Notifications.",
+            "pushTitleMany": "Delivery windows approaching",
+            "pushBodyMany": "The delivery windows of some of your grain contracts end soon. See them in Notifications."
         },
         "fieldOperationReview": {
             "approvedTitle": "Field operation approved: {task}",
@@ -768,6 +774,22 @@
             "colEvents": "Events",
             "colPeople": "People",
             "colLastSeen": "Last seen",
+            "clientsTitle": "App versions",
+            "clientsIntro": "Requests to the server by app version and kind of device. These are requests, not people: the counter does not store who made them. The website sends no version.",
+            "clientsTotal": "Last {days} days. Requests in total: {count}",
+            "clientsUnavailable": "The request counter cannot be read right now. Try again in a moment.",
+            "clientsNone": "No requests have been counted yet.",
+            "clientUnknown": "Website or no version",
+            "clientOther": "Unrecognised program",
+            "deviceMobile": "Phone",
+            "deviceDesktop": "Computer",
+            "deviceUnknown": "Not stated",
+            "routesTitle": "Busiest parts",
+            "routesIntro": "The twenty with the most requests in the same period. The name is the first part of the server address: \"GET journal\" reads the journal, \"POST journal\" writes to it.",
+            "colClient": "Version",
+            "colDevice": "Device",
+            "colRequests": "Requests",
+            "colRoute": "Part",
             "windowNote": "Events are kept for {retention} days, so a longer window shows the same data.",
             "dsaTitle": "DSA monthly active recipients",
             "dsaIntro": "Distinct signed-in accounts with any recorded use in each calendar month (Sofia time), recorded when the month closes. Art 24(3) of the Digital Services Act requires the six-month average on request.",
@@ -2686,6 +2708,26 @@
             "edit": "Edit",
             "shares": "Shares",
             "heirs": "Heirs",
+            "merge": "Merge with…",
+            "mergeTitle": "Merge {name}",
+            "mergeHint": "For a person who was entered twice. Choose the record that stays.",
+            "mergeInto": "The record that stays",
+            "mergeCheckFailed": "Could not check what will move. Please try again.",
+            "mergeMoves": "These will move to the chosen record:",
+            "mergeNothing": "There are no shares, heirs or payments to move.",
+            "mergeHeirs": "Heirs recorded: {count}",
+            "mergeInherits": "Inheritance from: {list}",
+            "mergePayouts": "Rent payments: {count} ({sums} in total). Receipts already issued keep their number and name.",
+            "mergeKg": "{kg} kg",
+            "mergeNamesDiffer": "The names on the two records are different. Make sure they are the same person.",
+            "mergeIdsUnlike": "One record carries an ЕГН and the other an ЕИК. Make sure they are the same owner.",
+            "mergeOverlap": "Both records have a share of property {id}: {existing} and {moving}. Together they become {total}. If one share was entered twice, correct it first.",
+            "mergeInheritOverlap": "Both records inherit from “{name}”: {existing} and {moving}. Together they become {total}. If one part was entered twice, correct it first.",
+            "mergeFilled": "The chosen record will also get what it does not have: {list}.",
+            "mergeDeceased": "Only one record has a date of death. It will apply to the merged record, and the rent is counted to the heirs once they are recorded.",
+            "mergeDropped": "The chosen record already has its own, so these will not move: {list}.",
+            "mergeFinal": "The record “{name}” will be removed. This cannot be undone.",
+            "mergeConfirm": "Merge",
             "remove": "Remove",
             "sharesTitle": "Shares of {name}",
             "heirsTitle": "Heirs of {name}",
@@ -6409,7 +6451,7 @@
         },
         "pushAlerts": {
             "title": "Notifications in this browser",
-            "description": "Agrent tells you even when it is closed: when you get a direct message, a mention or a reply in a channel, a task, or an alert about the field. This switch is for this browser only.",
+            "description": "Agrent tells you even when it is closed: when you get a direct message, a message in Exchange, a mention or a reply in a channel, a task, or an alert about the field, and when a lease or a grain delivery window ends soon. This switch is for this browser only.",
             "onAll": "On for all your farms",
             "onSome": "On, but not for: {farms}",
             "addMissing": "Add the missing farms",
@@ -6422,9 +6464,9 @@
             "description": "Choose for each farm. It covers notifications in the browser and on the phone.",
             "choiceFor": "When to notify you about {farm}",
             "immediate": "Immediately",
-            "immediateHelp": "As soon as you get a task, an alert about the field, a direct message, a mention or a reply in a channel. We do not disturb you from 22:00 to 06:00. What came in overnight is gathered and arrives at 06:00: one notification for each farm, and one for messages and channels.",
+            "immediateHelp": "As soon as you get a task, an alert about the field, a direct message, a message in Exchange, a mention or a reply in a channel, and when a lease or a grain delivery window ends soon. We do not disturb you from 22:00 to 06:00. What came in overnight is gathered and arrives at 06:00: one notification for each farm, and one for messages and channels.",
             "daily": "Once a day",
-            "dailyHelp": "No separate notifications. At 07:15 you get one with the mentions and replies in your channels. Tasks, alerts and direct messages are not in it, so look for them in Agrent.",
+            "dailyHelp": "No separate notifications. At 07:15 you get one with the mentions and replies in your channels. Tasks, alerts, leases and delivery windows ending soon, direct messages and messages in Exchange are not in it, so look for them in Agrent.",
             "off": "Off",
             "offHelp": "No notifications at all. Everything still waits for you in Agrent.",
             "severalFarms": "Direct messages and channels do not belong to one farm. The quietest choice you have made applies to them.",
@@ -6529,6 +6571,26 @@
                         "load": "We could not check your farms. Please try again.",
                         "cancel": "The deletion was not cancelled. Please try again.",
                         "signedOut": "Your session has ended."
+                    },
+                    "organizations": {
+                        "title": "Organisations that will be left without an administrator",
+                        "explanation": "After the deletion the organisation will have no administrator, and nobody will be able to add farms or people to it. The farms, their owners and their records stay.",
+                        "row": "“{org}” — other people in the organisation: {count}",
+                        "picker": "New administrator",
+                        "handOver": "Make administrator",
+                        "skip": "Continue without a new administrator",
+                        "skipWarning": "If you continue, “{org}” will have no administrator and nobody will be able to appoint one.",
+                        "alone": "Only you are in “{org}”. It will be left without an administrator, but there is nobody else in it.",
+                        "nobodyEligible": "There are other people in “{org}”, but none of them can become an administrator right now.",
+                        "needsSecondFactor": "Before you choose a new administrator of “{org}”, enter the code one of your farms requires. Then open this page again.",
+                        "confirmTitle": "Make {name} an administrator of “{org}”?",
+                        "confirmBody": "The change takes effect at once. The new administrator will be able to view every farm in the organisation and gets an email about it. If you later cancel the deletion of your account, the change stays.",
+                        "done": "{name} is now an administrator of “{org}”. You remain one too until your account is deleted.",
+                        "ownerUnknown": "The organisation already has another administrator or needs no action.",
+                        "handoverUnknown": "We do not know whether “{org}” has a new administrator — checking.",
+                        "handoverUnknownStill": "We could not check whether “{org}” has a new administrator. Check again before you try again.",
+                        "handoverSignedOut": "We could not check whether “{org}” has a new administrator, because your session has ended.",
+                        "handoverFailed": "The new administrator was not added. Try again or choose someone else."
                     },
                     "farms": {
                         "loading": "Checking your farms…",
@@ -7378,6 +7440,22 @@
             "ownListingsHint": "The median price sellers are ASKING on our own noticeboard — not a market quote, and not a price anyone has paid.",
             "stageLabel": "Stage: {stage}"
         },
+        "words": {
+            "stage": {
+                "withTax": "including duties and taxes",
+                "withoutTax": "excluding duties and taxes",
+                "purchase": "purchase price",
+                "farmGate": "farm-gate price",
+                "portLoaded": "port price, loaded on ship",
+                "average": "average price"
+            },
+            "region": {
+                "world": "world price"
+            },
+            "unit": {
+                "usdPerTonne": "USD per tonne"
+            }
+        },
         "error": {
             "title": "Could not load prices",
             "description": "Something went wrong fetching market prices. This is a problem on our side or with your connection — not a sign that the market is quiet. Try again shortly."
@@ -7581,6 +7659,7 @@
         "collectPositions": "Machine positions: if the farm fits a tracker to a vehicle, its location, speed and whether the engine is running are recorded. The record belongs to the MACHINE rather than to you — but if you were on it, it shows where you were. The farm is required to tell you which of its machines are tracked.",
         "collectWeatherPlace": "Location for the weather: if you allow location, the app rounds the phone’s position to about 5 km and sends it to Apple Weather and Open-Meteo to show the weather and rainfall on «Дом», the app’s start screen, and on the weather page. It is not linked to your account and we do not keep it. Without permission, the centre of the farm’s blocks is used. If you choose a village’s land or a block, both services get that place’s location. From a block’s map they get the middle of the map, also rounded to about 5 km. The screens with a parcel’s rainfall and weather history send that parcel’s coordinates to Open-Meteo, which also sees the device’s internet address. We do not send your name or the farm’s.",
         "collectDiagnostics": "Diagnostics from the phone: when the app crashes, freezes or a screen is slow, it sends a technical report to Sentry — the device model, the iOS version and where in the app it happened. The report holds no name, email or farm records and no screenshot, and it is not linked to your account.",
+        "collectDiagnosticsWeb": "Diagnostics from the website: when something fails, the browser sends a technical report to Sentry, on a server in the European Union — the kind of browser, the address of the page (which contains the farm's short name) and where in the program it happened. For a small share of visits it also sends how quickly the page opened. When the failure is on our server, the report also carries your account's internal number. The reports hold no name, email or farm records.",
         "useTitle": "What we use it for",
         "useOperate": "Running the application for your farm — showing your records back to you, and producing the reports and exports you ask for.",
         "useSuppliers": "When you tick the consent box on an offer request, your name and your message are shared with that supplier so they can contact you about it. Nothing is shared with a supplier unless you tick that box, and no offer request is stored without it.",
@@ -7650,7 +7729,8 @@
     "notificationInApp": {
         "exchangeMessage": {
             "title": "New message",
-            "body": "You have a new message about {commodity}."
+            "body": "You have a new message about {commodity}.",
+            "pushBody": "You have a new message in Exchange. Open to read it."
         }
     },
     "evidenceExpiryTask": {
@@ -8479,6 +8559,7 @@
     "statementOfReasons": {
         "subject": "A decision about your content on Agrent",
         "intro": "We are writing because we took a decision about something you posted on Agrent. This notice sets out what we did and why, as required by Article 17 of the EU Digital Services Act.",
+        "channelLine": "Channel: {channel}",
         "reasonLabel": "Why:",
         "redress": "If you believe this decision is wrong, you can ask for a person to review it again by writing to {address}. You may also take the matter to an out-of-court dispute settlement body, or to a court.",
         "redressNoContact": "If you believe this decision is wrong, you may take the matter to an out-of-court dispute settlement body, or to a court.",
@@ -8487,6 +8568,8 @@
             "CONTENT_REMOVED": "We removed the content.",
             "CONTENT_AUTO_HIDDEN": "We have temporarily hidden the content after several reports from verified farms. A person will review it. This is not a final decision, and nothing you wrote has been deleted.",
             "CONTENT_RESTORED": "We have restored the content. The decision to remove it has been reversed.",
+            "CHANNEL_BANNED": "We banned you from posting in the channel named below. You can still read the posts in it, but not open photos and recordings. The ban lasts until a moderator lifts it.",
+            "CHANNEL_BAN_LIFTED": "We lifted the ban on posting in the channel named below. If you are a member of the channel, you can post in it again. If you are not, join it first.",
             "ACCOUNT_SUSPENDED": "We suspended your account. While the suspension is in force you cannot open your farm, and other people cannot see your active listings in the exchange. Everything already recorded is kept.",
             "ACCOUNT_TERMINATED": "We closed your account."
         }
@@ -8665,6 +8748,7 @@
         "displayNameSaved": "Your name has been saved.",
         "displayNameError": "Your name could not be saved.",
         "displayNameSkipped": "Your posts will be signed with your farm's name only.",
+        "pricesToday": "Prices today",
         "authorNameAndFarm": "{name}, {farm}"
     },
     "referralLeadsConsole": {
@@ -8818,6 +8902,9 @@
         "DELIVERY_UNIT_NOT_CONVERTIBLE": "That unit cannot be converted to the one this product is kept in.",
         "FARM_NOT_OWNED": "You are not an owner of this farm, so you cannot hand its ownership over.",
         "HANDOVER_CANDIDATE_INELIGIBLE": "This person cannot become the owner: they must be an active member who is not a machine operator, is not refused by the farm's group check, and whose account is not suspended or awaiting deletion.",
+        "ORG_NOT_ADMINISTERED": "You are not an administrator of this organisation, so you cannot choose a new one.",
+        "ORG_HANDOVER_CANDIDATE_INELIGIBLE": "This person cannot become an administrator: they must be a member of the organisation whose account is not suspended or awaiting deletion.",
+        "ORG_HANDOVER_INPUT_REQUIRED": "Choose an organisation and a new administrator.",
         "HANDOVER_INPUT_REQUIRED": "Choose a farm and a new owner.",
         "EPORD_PRODUCT_REQUIRED": "Every product needs a name.",
         "EPORD_TIME_INVALID": "ЕПОРД takes whole hours, an end after the start and at most 24 hours.",
@@ -9281,7 +9368,14 @@
         "LAND_OWNER_NAME_REQUIRED": "Enter the person’s name.",
         "INHERITANCE_TOO_COMPLEX": "The recorded inheritance is too complex to divide. Check the heirs entered for these owners.",
         "LAND_OWNER_NOT_FOUND": "This person is not on the register.",
-        "LAND_OWNER_HAS_PAYOUTS": "Rent paid to this person is on record. If they were entered twice, remove the other record.",
+        "LAND_OWNER_HAS_PAYOUTS": "Rent paid to this person is on record. If they were entered twice, merge the two records.",
+        "LAND_OWNER_MERGE_CHANGED": "The records have changed since. Check again what will move.",
+        "LAND_OWNER_MERGE_SELF": "Choose another person to merge this one with.",
+        "LAND_OWNER_MERGE_ID_DIFFERS": "The two records carry a different ЕГН or ЕИК, so they are two different owners. If one number is wrong, correct it first.",
+        "LAND_OWNER_MERGE_DEATH_DIFFERS": "The two records have different dates of death. Correct the wrong one first.",
+        "LAND_OWNER_MERGE_INHERITS": "One of the two is recorded as an heir of the other, so they are not the same person.",
+        "LAND_OWNER_MERGE_HEIRS_DIFFER": "The two records have different heirs. Correct the heirs of one of them first.",
+        "LAND_OWNER_MERGE_SHARE_TOO_FINE": "Two shares of this person cannot be added into one fraction. Leave the share on one of the records and try again.",
         "LAND_SHARE_PROPERTY_TWICE": "A property is listed twice for the same owner.",
         "LAND_SHARE_OVER_WHOLE": "A share cannot be more than the whole property.",
         "LAND_PROPERTY_NOT_FOUND": "This property is not on the register.",
@@ -9497,6 +9591,18 @@
         "photoTooLarge": "The photo is too large. Choose a photo up to {mb} MB.",
         "photoTooMany": "You sent many photos in a short time. Please try again later.",
         "photoAttachment": "Photo",
+        "recordVoice": "Record a voice note",
+        "voiceWaiting": "One moment…",
+        "voiceRecording": "Recording…",
+        "voiceCancel": "Cancel recording",
+        "voiceDone": "Done",
+        "voiceListen": "Listen before you send it",
+        "voiceFull": "The recording stopped: {minutes} minutes at most.",
+        "removeVoice": "Remove recording",
+        "voiceDenied": "The browser cannot use the microphone. Allow it in the settings for this site.",
+        "voiceNoMicrophone": "No microphone was found.",
+        "voiceFailed": "The recording did not work. Please try again.",
+        "voiceTooMany": "You sent many recordings and photos in a short time. Please try again later.",
         "voiceAttachment": "Voice note",
         "attachmentMembersOnly": "Join the channel to see this attachment.",
         "replyToMessage": "Reply",
@@ -10034,6 +10140,11 @@
         }
     },
     "accountDeletion": {
+        "orgHandover": {
+            "emailSubject": "You are now an administrator of “{org}”",
+            "emailBody": "{previousAdmin} has made you an administrator of the organisation “{org}” on Agrent. As an administrator you can add people and farms and view the farms in the organisation.",
+            "emailPreviousAdminFallback": "An administrator of the organisation"
+        },
         "handover": {
             "emailSubject": "You are now the owner of “{farm}”",
             "emailBody": "{previousOwner} has handed the farm “{farm}” on Agrent over to you. As the owner you can invite people, change roles and manage the farm.",

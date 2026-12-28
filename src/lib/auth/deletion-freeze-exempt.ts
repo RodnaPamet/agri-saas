@@ -51,6 +51,8 @@ export const DELETION_FREEZE_EXEMPT_ACCOUNT_ROUTES: ReadonlyArray<
     // farm being left ownerless, so a person who skipped it can still do it
     // during the 30 days.
     ['/api/account/deletion/handover', ['POST']],
+    // The same for an organisation's only administrator (#3797).
+    ['/api/account/deletion/org-handover', ['POST']],
     // «Моите устройства» — signing a lost device out is lifecycle.
     ['/api/account/sessions', ['DELETE']],
     // This browser's own alerts: linking them to the current session, and

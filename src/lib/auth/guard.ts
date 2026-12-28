@@ -947,6 +947,7 @@ export function isTermsAllowedPath(pathname: string): boolean {
     // a button that refuses everybody who owns a farm alone.
     if (pathname === '/api/account/deletion/farms') return true;
     if (pathname === '/api/account/deletion/handover') return true;
+    if (pathname === '/api/account/deletion/org-handover') return true;
     if (pathname === '/api/account/export') return true;
     if (LEGAL_POLICY_PATHS.includes(pathname)) return true;
     if (pathname === '/dsa-contact') return true;
@@ -974,6 +975,7 @@ export function isAccessKeyAllowedPath(pathname: string): boolean {
     // a button that refuses everybody who owns a farm alone.
     if (pathname === '/api/account/deletion/farms') return true;
     if (pathname === '/api/account/deletion/handover') return true;
+    if (pathname === '/api/account/deletion/org-handover') return true;
     if (pathname === '/api/account/export') return true;
     if (LEGAL_POLICY_PATHS.includes(pathname)) return true;
     if (pathname === '/dsa-contact') return true;

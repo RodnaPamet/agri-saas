@@ -1349,7 +1349,7 @@ person, tenant access needs an explicit grant.
   cancel/export, the policy pages and `/api/auth/*` stay reachable. All three
   hold pages mount `HeldAccountExits` — the account page's own export and
   deletion sections — and the allowlists carry `/api/account/deletion/farms`
-  and `/deletion/handover` with them, so a held person can leave from the web. The Terms
+  and `/deletion/{handover,org-handover}` with them, so a held person can leave from the web. The Terms
   clause carries its own «awaiting legal review» notice (OD10), and
   `TERMS_VERSION` moved to `2026-12-21-draft`.
 
@@ -3505,8 +3505,11 @@ its public page withdrawn (`FarmBrand` unpublished, `PublicFarmProfile`
 deleted). Google and SharePoint connections the person authorised (their
 `INTEGRATION_CONNECTION_CREATED` row names them) are switched off and their
 credential cleared, and the note on the access key they redeemed is cleared. An
-organisation left without an `ORG_ADMIN` is counted, not prevented — no
-trigger exists for organisations (#3797). Notifications and mail written TO
+organisation left without an `ORG_ADMIN` is counted, not prevented: the person
+was warned and offered the handover (#3797, below), as for a farm. Each
+organisation's own log gets an `ORG_MEMBER_REMOVED` row (`reason:
+'account_erased'`, ids and the role only) on the same transaction, after the
+farms' and in organisation-id order (#3924). Notifications and mail written TO
 OTHER PEOPLE that quote the erased person are not reached; the buyer's
 accept notification no longer copies the seller's contact for that reason.
 
@@ -3702,6 +3705,16 @@ is a typed word, because SSO and OAuth accounts have no password. A failed farms
 check never blocks the deletion, and a 2xx request is never reported as "not
 recorded". See
 `docs/implementation-notes/2026-12-22-sole-owner-handover.md`.
+
+**A sole ORG_ADMIN is offered the same (#3797).** `GET /deletion/farms` also
+returns `organizations`, and `POST /api/account/deletion/org-handover` makes a
+member an ORG_ADMIN beside the caller, who is NOT demoted. It goes through
+`changeOrgMemberRole`, which locks the people, then the `Organization` row FOR
+UPDATE (`src/lib/db/org-row-lock.ts`, #3924): creating a farm takes KEY SHARE on
+that row through its foreign key, so a role change and a new farm each see the
+other. Lock `User` before `Organization`, never after, and before an
+organisation's log too: `appendOrgAuditEntry` takes the people it names, then
+the chain, because the erasure writes there while holding the person.
 
 ### Erasing a deleted FARM — 30 days, and every farm column has a decided end
 
@@ -4972,11 +4985,18 @@ typed on Админ → Цени until it is cleared, then the best feed** (a cu
 before an old one, then ZarnoBorsa, МЗХ, EC). The rule is
 `src/lib/market/price-choice.ts` and nowhere else on the web: the calculator,
 contracts and net worth reach it through `getMarketReferences`, and
-«Тенденции», the dashboard card and the assistant's `price_trends` through
-`choosePriceSeries`. Three of those had a rule of their own and quoted the EC
+«Тенденции», the dashboard card, «Цени днес» above a price channel's feed and
+the assistant's `price_trends` through `choosePriceSeries`. Three of those had a rule of their own and quoted the EC
 average beside a calculator using МЗХ. `tests/unit/market/price-choice.test.ts`
 runs both entry points over the same data and requires one answer. The phone
 mirrors it in `Array.lead(asOf:)`; change both in step.
+
+**How long a price stays current is one table too: `CURRENT_FOR_DAYS` in that
+file, by source (#3777).** The choice, the contract comparison and the «Цени»
+warning all read it, through `isPriceCurrent` / `currentForDays`; each had
+numbers of its own before. And **a typed price is served whatever the chosen
+range**: entered before it, the price arrives with its one newest point, or the
+feed it replaces would be drawn in its place.
 
 ### WHO DECIDED is never a value the caller chose
 
@@ -6029,6 +6049,27 @@ snapshot flags the first had already widened, so a rollback restored the
 widened state. A `LAUNCH_OPENED` whose snapshot cannot be parsed now closes
 every launch key on rollback (`snapshotUnreadable: true` in the chain) instead
 of restoring nothing while reporting `rolledBack`.
+
+### Which «Известия» rows also reach the phone (#2929)
+
+Owner decision 2026-12-28: exactly three more, a new message in «Борса», a
+rent contract about to expire and a grain delivery period about to END (not one
+already over). They join the task, field-alert, machine-area and ЕПОРД pushes.
+Every other `Notification` row stays in the list only; sending another one is an
+owner decision. All go through `push-send`, which asks `resolveDelivery`.
+
+- **«Борса»** (`exchange-message-push.ts`): one banner per thread through
+  `collapseKey`, as a direct message has. Fewer people than the row reaches:
+  never the writer, never across a person block with the writer or the other
+  farm's principal, never a MECHANISATOR or a farm with EXCHANGE off. The sender
+  waits at most 2 s for it (`within`): with Redis down `queue.add` never settles.
+- **The two sweeps** (`sweep-push.ts`): ONE push per person per farm per run,
+  because leases of one farm end on the same day. Only the rows THIS run wrote
+  count (`rowsWrittenBy`), so overlapping runs do not both push.
+- **They open `/notifications`, not `/rent` or `/grain/contracts`**: the iPhone
+  app has no screen for either and its `PushLink` answers nil. When it has one,
+  that is the link to change. `person-push-link-resolves` grades the WEB routes
+  only, so it cannot see this.
 
 ### P9.10 — a post's COST does not move with the channel's size
 

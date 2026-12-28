@@ -134,9 +134,14 @@ describeFn('ex-members are not told (integration)', () => {
             expect(send).not.toHaveBeenCalled();
             await runPushSend({ ...base, recipientUserId: ids.active });
             expect(send).toHaveBeenCalledTimes(1);
+            // Suspended while still a member: they cannot open the farm.
+            await prisma.user.update({ where: { id: ids.active }, data: { suspendedAt: new Date() } });
+            await runPushSend({ ...base, recipientUserId: ids.active });
+            expect(send).toHaveBeenCalledTimes(1);
         } finally {
             jest.useRealTimers();
             send.mockRestore();
+            await prisma.user.update({ where: { id: ids.active }, data: { suspendedAt: null } });
             await prisma.pushSubscription.deleteMany({ where: { tenantId } });
         }
     });

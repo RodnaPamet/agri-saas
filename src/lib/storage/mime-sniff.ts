@@ -112,8 +112,8 @@ const SIGNATURES: readonly Signature[] = [
     // shared with video/webm and the two cannot be told apart without parsing
     // the track list — so accepting it would let a video through a cap written
     // for two minutes of speech. iOS records m4a natively, which is the client
-    // this unblocks; a web recorder that can only produce webm is a later,
-    // additive signature with its own test.
+    // this unblocks. The website turns its WebM into `voice-note-wav`'s file
+    // before sending, which the channel route recognises itself (#3857).
     { mime: 'audio/mp4', magic: FTYP_MAGIC, offset: 4, refine: refineFtyp },
     { mime: 'audio/ogg', magic: OGG_MAGIC, refine: refineOgg },
 ];

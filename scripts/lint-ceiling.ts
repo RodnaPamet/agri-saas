@@ -281,7 +281,10 @@ export const LIMITS: Limits = {
     // promotion image already do. Justified, so `unjustifiedCeiling` stays.
     // 1444 -> 1443: the SAML options are typed as the library's own config, so
     // the `any` that hid a misnamed certificate key is gone with its disable.
-    suppressionCeiling: 1405,
+    // 1405 -> 1398 (#2927): the eight remaining file-level `exhaustive-deps`
+    // disables under `components/ui` are gone. Of the 21 findings they hid, 7
+    // were fixed; the other 14 are muted on their own line with the reason.
+    suppressionCeiling: 1398,
     /**
      * `eslint-disable` directives that suppress nothing. ZERO, and it stays.
      *

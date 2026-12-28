@@ -35,14 +35,11 @@
  * and "render the error only when there is nothing to show" look identical
  * until there is something to show.
  *
- * ## The absence of `lang` is pinned on purpose
+ * ## The `lang` of an original title comes from the payload or is absent
  *
- * `originalTitle` carries no `lang` attribute. The first draft had
- * `lang="zh-Hant"`, which is right for Sun Tzu and wrong for Franklin, and the
- * payload has no field to derive it from (#3036). Pinning the ABSENCE is what
- * stops somebody re-adding a hardcoded one: a wrong `lang` makes a screen
- * reader pronounce English with Chinese phonetics, which is worse than the
- * fallback.
+ * The first draft had `lang="zh-Hant"` for every book, which is right for Sun
+ * Tzu and wrong for Franklin. Both halves are asserted (#3036): the language
+ * the chapter names, and none at all where it names none.
  */
 import { render, screen } from '@testing-library/react';
 import * as React from 'react';
@@ -114,6 +111,7 @@ const BOOK = {
             number: 1,
             title: 'Предварителни разчети',
             originalTitle: '始計',
+            originalLocale: 'zh-Hant',
             paragraphs: ['Войната е от жизнено значение за държавата.', 'Затова я изучавай.'],
         },
         {
@@ -226,20 +224,6 @@ describe('the book reader', () => {
         expect(screen.getByText(/CC0/)).toBeInTheDocument();
     });
 
-    it('shows an original title where there is one, and no `lang` attribute', () => {
-        swr({ data: BOOK, isLoading: false, error: undefined });
-        const { container } = render(
-            <BookReaderClient slug="sun-tzu-izkustvoto-na-voynata" />,
-        );
-
-        const original = screen.getByText('始計');
-        expect(original).toBeInTheDocument();
-        // #3036. A hardcoded `lang` is right for one published book and wrong
-        // for the other, and the payload cannot tell them apart.
-        expect(original).not.toHaveAttribute('lang');
-        expect(container.querySelector('[lang]')).toBeNull();
-    });
-
     it('renders a BAILEY-SIZED book whole — 31 chapters, 360 paragraphs', () => {
         /*
          * The fixture above is a 2-chapter book. Production is not.
@@ -302,6 +286,31 @@ describe('the book reader', () => {
         // assertion allows for those rather than pinning an exact total that
         // a layout change would break for no reason.
         expect(container.querySelectorAll('p').length).toBeGreaterThanOrEqual(total);
+    });
+
+    it('names the language of an original title, and none where nobody has said', () => {
+        const withLocale = (originalTitle: string, originalLocale?: string | null) => ({
+            ...BOOK,
+            chapters: [{ ...BOOK.chapters[0], originalTitle, originalLocale }],
+        });
+        const langOf = (title: string) => screen.getByText(title).getAttribute('lang');
+
+        swr({ data: BOOK, isLoading: false, error: undefined });
+        const { rerender } = render(<BookReaderClient slug="a" />);
+        expect(langOf('始計')).toBe('zh-Hant');
+        // Only the original: the translated heading around it keeps the page's.
+        expect(document.querySelectorAll('article [lang]')).toHaveLength(1);
+
+        swr({ data: withLocale('Preface', 'en'), isLoading: false, error: undefined });
+        rerender(<BookReaderClient slug="b" />);
+        expect(langOf('Preface')).toBe('en');
+
+        // A chapter seeded before the column, and a copy stored before the field.
+        for (const [i, unsaid] of [null, undefined].entries()) {
+            swr({ data: withLocale('Preface', unsaid), isLoading: false, error: undefined });
+            rerender(<BookReaderClient slug={`c${i}`} />);
+            expect(screen.getByText('Preface').hasAttribute('lang')).toBe(false);
+        }
     });
 
     it('renders nothing extra for a chapter with no original title', () => {

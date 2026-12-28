@@ -21,6 +21,8 @@ export interface ActiveRecipient {
     email: string;
     name: string | null;
     uiLanguage: string | null;
+    /** Set while the account is suspended. A push is not sent then; a bell row is still written. */
+    suspendedAt: Date | null;
 }
 
 type MembershipReader = Pick<PrismaClient, 'tenantMembership'>;
@@ -66,7 +68,7 @@ export async function loadActiveRecipients(
             select: {
                 tenantId: true,
                 userId: true,
-                user: { select: { id: true, email: true, name: true, uiLanguage: true } },
+                user: { select: { id: true, email: true, name: true, uiLanguage: true, suspendedAt: true } },
             },
         });
         for (const r of rows) {
@@ -85,7 +87,7 @@ export async function findActiveRecipient(
 ): Promise<ActiveRecipient | null> {
     const row = await db.tenantMembership.findFirst({
         where: { tenantId, userId, status: 'ACTIVE', user: { pseudonymisedAt: null } },
-        select: { user: { select: { id: true, email: true, name: true, uiLanguage: true } } },
+        select: { user: { select: { id: true, email: true, name: true, uiLanguage: true, suspendedAt: true } } },
     });
     return row?.user ?? null;
 }

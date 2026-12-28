@@ -24,6 +24,10 @@
  * phone's sentence. A 401 means this session is over, so the row offers
  * signing in again rather than checking again.
  *
+ * An organisation the person is the only administrator of is the same row with
+ * its own words and its own route (#3797). There the person keeps their role:
+ * a colleague is made an administrator beside them.
+ *
  * State holds discriminants and codes, never rendered copy (see `DeviceList`).
  */
 import { useEffect, useRef, useState } from 'react';
@@ -40,7 +44,8 @@ interface Candidate {
     userId: string;
     name: string | null;
     email: string;
-    role: string;
+    /** Absent for an organisation: its other members all have the same one. */
+    role?: string;
 }
 
 export interface FarmLeftWithoutOwner {
@@ -53,10 +58,39 @@ export interface FarmLeftWithoutOwner {
     candidates: Candidate[];
 }
 
+export interface OrgLeftWithoutAdmin {
+    orgSlug: string;
+    orgName: string;
+    otherMembers: number;
+    needsSecondFactor: boolean;
+    candidates: Candidate[];
+}
+
+/** One farm or organisation, as its row reads it. */
+interface Item {
+    kind: 'farm' | 'org';
+    slug: string;
+    name: string;
+    others: number;
+    excludedMechanisators: number;
+    needsSecondFactor: boolean;
+    candidates: Candidate[];
+}
+
+const farmItem = (f: FarmLeftWithoutOwner): Item => ({
+    kind: 'farm', slug: f.tenantSlug, name: f.farmName, others: f.otherActiveMembers,
+    excludedMechanisators: f.excludedMechanisators, needsSecondFactor: f.needsSecondFactor, candidates: f.candidates,
+});
+const orgItem = (o: OrgLeftWithoutAdmin): Item => ({
+    kind: 'org', slug: o.orgSlug, name: o.orgName, others: o.otherMembers,
+    excludedMechanisators: 0, needsSecondFactor: o.needsSecondFactor, candidates: o.candidates,
+});
+const itemKey = (i: Item): string => `${i.kind}:${i.slug}`;
+
 export type FarmsState =
     | { status: 'idle' }
     | { status: 'loading' }
-    | { status: 'ready'; farms: FarmLeftWithoutOwner[] }
+    | { status: 'ready'; farms: FarmLeftWithoutOwner[]; organizations: OrgLeftWithoutAdmin[] }
     | { status: 'failed' }
     /** The check answered 401: this session is over. */
     | { status: 'signedOut' }
@@ -84,8 +118,8 @@ export async function fetchSoleOwnerFarms(): Promise<FarmsState> {
             if (owedBy !== undefined) return { status: 'secondFactor', farm: owedBy };
         }
         if (!res.ok) return { status: 'failed' };
-        const data = (await res.json()) as { farms: FarmLeftWithoutOwner[] };
-        return { status: 'ready', farms: data.farms };
+        const data = (await res.json()) as { farms: FarmLeftWithoutOwner[]; organizations?: OrgLeftWithoutAdmin[] };
+        return { status: 'ready', farms: data.farms, organizations: data.organizations ?? [] };
     } catch {
         return { status: 'failed' };
     }
@@ -114,56 +148,67 @@ function candidateNames(candidates: Candidate[], unnamed: string): Map<string, s
 }
 
 /**
- * The rows. `onAllResolvedChange` reports whether every farm that needs a
- * decision has one; a farm with nobody else on it needs none. Mount it with a
+ * The rows. `onAllResolvedChange` reports whether every farm and organisation
+ * that needs a decision has one; one with nobody else needs none. Mount it with a
  * new `key` to start over.
  */
 export function SoleOwnerFarmList({
     farms,
+    organizations,
     allowSkip,
     deletionPending = false,
     locked,
     onAllResolvedChange,
 }: {
     farms: FarmLeftWithoutOwner[];
+    organizations: OrgLeftWithoutAdmin[];
     allowSkip: boolean;
     /** While the deletion is pending, a role change is frozen: say to cancel first. */
     deletionPending?: boolean;
     locked: boolean;
     onAllResolvedChange?: (allResolved: boolean) => void;
 }) {
-    const t = useTranslations('account.security.deletion.farms');
+    const farmCopy = useTranslations('account.security.deletion.farms');
+    const orgCopy = useTranslations('account.security.deletion.organizations');
     const [resolved, setResolved] = useState<Record<string, Resolution>>({});
 
-    const allResolved = farms.filter((f) => f.otherActiveMembers > 0).every((f) => resolved[f.tenantSlug]);
+    const groups = [
+        { t: farmCopy, items: farms.map(farmItem) },
+        { t: orgCopy, items: organizations.map(orgItem) },
+    ].filter((g) => g.items.length > 0);
+    const allResolved = groups.flatMap((g) => g.items).filter((i) => i.others > 0).every((i) => resolved[itemKey(i)]);
     useEffect(() => {
         onAllResolvedChange?.(allResolved);
     }, [allResolved, onAllResolvedChange]);
 
-    if (farms.length === 0) return null;
+    if (groups.length === 0) return null;
     return (
-        <div className="space-y-default">
-            <p className="text-xs font-[560] text-content-emphasis">{t('title')}</p>
-            <p className="text-xs text-content-muted">{t('explanation')}</p>
-            <ul className="space-y-default">
-                {farms.map((farm) => (
-                    <FarmRow
-                        key={farm.tenantSlug}
-                        farm={farm}
-                        resolution={resolved[farm.tenantSlug]}
-                        locked={locked}
-                        allowSkip={allowSkip}
-                        deletionPending={deletionPending}
-                        onHandedOver={(name) =>
-                            setResolved((r) => ({
-                                ...r,
-                                [farm.tenantSlug]: name === null ? { kind: 'ownerUnknown' } : { kind: 'handedOver', name },
-                            }))
-                        }
-                        onSkip={() => setResolved((r) => ({ ...r, [farm.tenantSlug]: { kind: 'skipped' } }))}
-                    />
-                ))}
-            </ul>
+        <div className="space-y-section">
+            {groups.map(({ t, items }) => (
+                <div key={items[0].kind} className="space-y-default">
+                    <p className="text-xs font-[560] text-content-emphasis">{t('title')}</p>
+                    <p className="text-xs text-content-muted">{t('explanation')}</p>
+                    <ul className="space-y-default">
+                        {items.map((item) => (
+                            <HandoverRow
+                                key={itemKey(item)}
+                                item={item}
+                                resolution={resolved[itemKey(item)]}
+                                locked={locked}
+                                allowSkip={allowSkip}
+                                deletionPending={deletionPending}
+                                onHandedOver={(name) =>
+                                    setResolved((r) => ({
+                                        ...r,
+                                        [itemKey(item)]: name === null ? { kind: 'ownerUnknown' } : { kind: 'handedOver', name },
+                                    }))
+                                }
+                                onSkip={() => setResolved((r) => ({ ...r, [itemKey(item)]: { kind: 'skipped' } }))}
+                            />
+                        ))}
+                    </ul>
+                </div>
+            ))}
         </div>
     );
 }
@@ -180,8 +225,8 @@ type Failure = null | 'generic' | 'notHandedOver' | 'unknown' | 'unknownStill' |
  */
 type Unsettled = { name: string | null } | null;
 
-function FarmRow({
-    farm,
+function HandoverRow({
+    item,
     resolution,
     locked,
     allowSkip,
@@ -189,16 +234,20 @@ function FarmRow({
     onHandedOver,
     onSkip,
 }: {
-    farm: FarmLeftWithoutOwner;
+    item: Item;
     resolution: Resolution | undefined;
     locked: boolean;
     allowSkip: boolean;
     deletionPending: boolean;
-    /** Null: the farm is gone, to an owner this tab cannot name. */
+    /** Null: it needs nothing any more, and this tab cannot name who has it. */
     onHandedOver: (name: string | null) => void;
     onSkip: () => void;
 }) {
-    const t = useTranslations('account.security.deletion.farms');
+    const isOrg = item.kind === 'org';
+    const t = useTranslations(isOrg ? 'account.security.deletion.organizations' : 'account.security.deletion.farms');
+    // The few words that are the same in both.
+    const common = useTranslations('account.security.deletion.farms');
+    const named: Record<string, string> = isOrg ? { org: item.name } : { farm: item.name };
     const section = useTranslations('account.security.deletion');
     const roles = useTranslations('authEnums.role');
     const errors = useTranslations('errors');
@@ -217,12 +266,12 @@ function FarmRow({
         if (resolution) outcomeRef.current?.focus();
     }, [resolution]);
 
-    const names = candidateNames(farm.candidates, t('unnamedMember'));
-    const options: ComboboxOption[] = farm.candidates.map((c) => ({
+    const names = candidateNames(item.candidates, common('unnamedMember'));
+    const options: ComboboxOption[] = item.candidates.map((c) => ({
         value: c.userId,
-        label: `${names.get(c.userId)} — ${roles(c.role)}`,
+        label: c.role ? `${names.get(c.userId)} — ${roles(c.role)}` : (names.get(c.userId) ?? c.email),
     }));
-    const picked = farm.candidates.find((c) => c.userId === pickedId) ?? null;
+    const picked = item.candidates.find((c) => c.userId === pickedId) ?? null;
     const pickedName = picked ? (names.get(picked.userId) ?? picked.email) : '';
 
     /**
@@ -243,7 +292,8 @@ function FarmRow({
         }
         // Still listed: still this person's, so no attempt took effect.
         setUnsettled(null);
-        if (next.farms.some((f) => f.tenantSlug === farm.tenantSlug)) {
+        const listed = isOrg ? next.organizations.map(orgItem) : next.farms.map(farmItem);
+        if (listed.some((i) => i.slug === item.slug)) {
             setFailure('notHandedOver');
             return;
         }
@@ -262,10 +312,14 @@ function FarmRow({
         try {
             let res: Response;
             try {
-                res = await fetch('/api/account/deletion/handover', {
+                res = await fetch(isOrg ? '/api/account/deletion/org-handover' : '/api/account/deletion/handover', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ tenantSlug: farm.tenantSlug, newOwnerUserId: picked.userId }),
+                    body: JSON.stringify(
+                        isOrg
+                            ? { orgSlug: item.slug, newAdminUserId: picked.userId }
+                            : { tenantSlug: item.slug, newOwnerUserId: picked.userId },
+                    ),
                 });
             } catch {
                 await settleUnknown(who);
@@ -279,7 +333,7 @@ function FarmRow({
                 return;
             }
             const code = await errorCodeOf(res);
-            if (code === 'FARM_NOT_OWNED') {
+            if (code === 'FARM_NOT_OWNED' || code === 'ORG_NOT_ADMINISTERED') {
                 // Not this person's any more — but to whom, this tab cannot say.
                 await settleUnknown(null);
                 return;
@@ -301,11 +355,11 @@ function FarmRow({
             case null:
                 return null;
             case 'unknown':
-                return t('handoverUnknown', { farm: farm.farmName });
+                return t('handoverUnknown', named);
             case 'unknownStill':
-                return t('handoverUnknownStill', { farm: farm.farmName });
+                return t('handoverUnknownStill', named);
             case 'signedOut':
-                return t('handoverSignedOut', { farm: farm.farmName });
+                return t('handoverSignedOut', named);
             case 'notHandedOver':
             case 'generic':
                 return t('handoverFailed');
@@ -317,14 +371,14 @@ function FarmRow({
     return (
         <li className="space-y-compact rounded-lg border border-border-subtle p-3">
             <p className="text-xs font-[560] text-content-emphasis">
-                {t('row', { farm: farm.farmName, count: farm.otherActiveMembers })}
+                {t('row', { ...named, count: item.others })}
             </p>
 
-            {farm.otherActiveMembers === 0 ? (
-                <p className="text-xs text-content-muted">{t('alone', { farm: farm.farmName })}</p>
+            {item.others === 0 ? (
+                <p className="text-xs text-content-muted">{t('alone', named)}</p>
             ) : resolution?.kind === 'handedOver' ? (
                 <p ref={outcomeRef} tabIndex={-1} role="status" className="text-xs text-content-success outline-none">
-                    {t('done', { name: resolution.name, farm: farm.farmName })}
+                    {t('done', { name: resolution.name, ...named })}
                 </p>
             ) : resolution?.kind === 'ownerUnknown' ? (
                 <p ref={outcomeRef} tabIndex={-1} role="status" className="text-xs text-content-muted outline-none">
@@ -332,23 +386,30 @@ function FarmRow({
                 </p>
             ) : resolution?.kind === 'skipped' ? (
                 <p ref={outcomeRef} tabIndex={-1} role="status" className="text-xs text-content-warning outline-none">
-                    {t('skipWarning', { farm: farm.farmName })}
+                    {t('skipWarning', named)}
                 </p>
             ) : (
                 <div className="space-y-compact">
-                    {farm.needsSecondFactor ? (
+                    {item.needsSecondFactor ? (
                         // A list with no candidates here does NOT mean nobody can
                         // take over: the server withholds them until the farm's
                         // code is presented, and a handover would answer
                         // MFA_REQUIRED. Skipping stays possible below.
                         <p className="text-xs text-content-muted">
-                            {t('needsSecondFactor', { farm: farm.farmName })}{' '}
-                            <Link href={codePageHref(farm.tenantSlug, currentPagePath('#delete-account'))} className="text-content-link underline">
-                                {t('enterCode')}
-                            </Link>
+                            {t('needsSecondFactor', named)}
+                            {/* An organisation wants the code of whichever farm is
+                                owed, which this answer does not name. */}
+                            {isOrg ? null : (
+                                <>
+                                    {' '}
+                                    <Link href={codePageHref(item.slug, currentPagePath('#delete-account'))} className="text-content-link underline">
+                                        {t('enterCode')}
+                                    </Link>
+                                </>
+                            )}
                         </p>
                     ) : options.length === 0 ? (
-                        <p className="text-xs text-content-muted">{t('nobodyEligible', { farm: farm.farmName })}</p>
+                        <p className="text-xs text-content-muted">{t('nobodyEligible', named)}</p>
                     ) : null}
                     {options.length > 0 ? (
                         <div className="flex flex-wrap items-end gap-compact">
@@ -357,7 +418,7 @@ function FarmRow({
                                 fills it so its own truncation applies. */}
                             <FormField label={t('picker')} className="w-full min-w-0">
                                 <Combobox
-                                    id={`handover-${farm.tenantSlug}`}
+                                    id={isOrg ? `handover-org-${item.slug}` : `handover-${item.slug}`}
                                     options={options}
                                     selected={options.find((o) => o.value === pickedId) ?? null}
                                     setSelected={(opt) => setPickedId(opt?.value ?? null)}
@@ -397,12 +458,12 @@ function FarmRow({
                     ) : null}
                     {failure === 'unknownStill' && unsettled ? (
                         <Button variant="ghost" onClick={() => void settleUnknown(unsettled.name)}>
-                            {t('checkAgain')}
+                            {common('checkAgain')}
                         </Button>
                     ) : null}
-                    {farm.excludedMechanisators > 0 ? (
+                    {item.excludedMechanisators > 0 ? (
                         <p className="text-xs text-content-muted">
-                            {t(deletionPending ? 'mechanisatorNotePending' : 'mechanisatorNote')}
+                            {common(deletionPending ? 'mechanisatorNotePending' : 'mechanisatorNote')}
                         </p>
                     ) : null}
                     {allowSkip ? (
@@ -422,7 +483,7 @@ function FarmRow({
                     showModal
                     setShowModal={() => setConfirming(false)}
                     tone="warning"
-                    title={t('confirmTitle', { name: pickedName, farm: farm.farmName })}
+                    title={t('confirmTitle', { name: pickedName, ...named })}
                     description={t('confirmBody')}
                     confirmLabel={t('handOver')}
                     onConfirm={async () => {

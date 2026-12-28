@@ -9,7 +9,8 @@
  *
  *   idle      → what goes and what stays, in the privacy notice's OWN words
  *               (`privacy.delete*`), so the screen and the notice cannot drift.
- *   review    → every farm the person is the only owner of. Each must be
+ *   review    → every farm the person is the only owner of, and every
+ *               organisation they alone administer (#3797). Each must be
  *               RESOLVED — handed over, or explicitly left — before the
  *               confirm step opens; a farm with nobody else on it is only
  *               mentioned. If the check itself fails, the person may retry or
@@ -234,7 +235,6 @@ export function DeleteAccountSection({
         if (cancelState === 'done') startRef.current?.focus();
     }, [cancelState]);
 
-    const listed = farms.status === 'ready' ? farms.farms : [];
     const allResolved = farms.status === 'skipped' || (farms.status === 'ready' && rowsResolved);
     const wordMatches = word.trim().toLocaleUpperCase() === t('confirmWord').toLocaleUpperCase();
 
@@ -244,7 +244,8 @@ export function DeleteAccountSection({
         farms.status !== 'ready' ? null : (
         <SoleOwnerFarmList
             key={runId}
-            farms={listed}
+            farms={farms.farms}
+            organizations={farms.organizations}
             allowSkip={allowSkip}
             deletionPending={pending}
             locked={busy || stage === 'confirm'}

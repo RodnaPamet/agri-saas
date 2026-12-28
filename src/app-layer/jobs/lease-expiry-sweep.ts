@@ -4,7 +4,8 @@
  * Daily cross-tenant sweep: for every active parcel lease (аренда/наем) whose
  * `endDate` falls within the reminder window (default 30 days), fire a
  * LEASE_EXPIRING notification to the tenant's active OWNER/ADMIN members so the
- * contract is renewed or ended before it lapses.
+ * contract is renewed or ended before it lapses. The rows a run writes also
+ * reach the phone, as ONE push per person per farm (`sweep-push`, #2929).
  *
  * Dedupe is one notification per (lease, recipient, endDate) — the endDate
  * bucket means a lease alerts once per contract, not daily. Reads/writes use the
@@ -22,6 +23,8 @@ import prisma from '@/lib/prisma';
 import { runJob } from '@/lib/observability/job-runner';
 import { logger } from '@/lib/observability/logger';
 import { publishFreshNotifications } from '@/app-layer/notifications/publish-fresh';
+import { queueSweepPushes, type SweptRow } from '@/app-layer/notifications/sweep-push';
+import { newRowId, rowsWrittenBy } from '@/app-layer/notifications/rows-written';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
 import type { Locale } from '@/lib/i18n/locales';
@@ -109,8 +112,9 @@ export async function runLeaseExpirySweep(
                 // 2 — recipients: active OWNER/ADMIN per tenant (one batched query).
                 const tenantIds = [...new Set(leases.map((l) => l.tenantId))];
                 const memberships = await prisma.tenantMembership.findMany({
-                    // Never an erased account (its sole-owner row stays ACTIVE).
-                    where: { tenantId: { in: tenantIds }, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] }, user: { pseudonymisedAt: null } },
+                    // Never an erased account (its sole-owner row stays ACTIVE),
+                    // nor a deleted farm, whose pages answer 404.
+                    where: { tenantId: { in: tenantIds }, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] }, user: { pseudonymisedAt: null }, tenant: { deletedAt: null } },
                     select: {
                         tenantId: true,
                         userId: true,
@@ -149,7 +153,9 @@ export async function runLeaseExpirySweep(
                 // A `for` loop rather than `flatMap`, because `translateFor` is
                 // async and a `.map` of promises would put unresolved promises
                 // in `data` — the trap the low-stock half of #2542 records.
+                const recipientOf = new Map<string, SweptRow>();
                 const candidates: {
+                    id: string;
                     tenantId: string;
                     userId: string;
                     type: 'LEASE_EXPIRING';
@@ -165,7 +171,10 @@ export async function runLeaseExpirySweep(
                         Math.ceil((lease.endDate!.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)),
                     );
                     for (const r of recipientsByTenant.get(lease.tenantId) ?? []) {
+                        const dedupeKey = leaseExpiryDedupeKey(lease.tenantId, lease.id, r.userId, endYmd);
+                        recipientOf.set(dedupeKey, { tenantId: lease.tenantId, ...r });
                         candidates.push({
+                            id: newRowId(),
                             tenantId: lease.tenantId,
                             userId: r.userId,
                             type: 'LEASE_EXPIRING' as const,
@@ -184,7 +193,7 @@ export async function runLeaseExpirySweep(
                             // location when it has one (the location page deep-links
                             // the same way).
                             linkUrl: `/t/${r.slug}/rent${lease.parcel.locationId ? `?locationId=${lease.parcel.locationId}` : ''}`,
-                            dedupeKey: leaseExpiryDedupeKey(lease.tenantId, lease.id, r.userId, endYmd),
+                            dedupeKey,
                         });
                     }
                 }
@@ -212,6 +221,8 @@ export async function runLeaseExpirySweep(
                             userId: row.userId,
                             dedupeKey: row.dedupeKey,
                         })));
+                        const written = await rowsWrittenBy(prisma, fresh, res.count);
+                        await queueSweepPushes('lease-expiry', written.map((row) => recipientOf.get(row.dedupeKey)!));
                     }
                 }
             }

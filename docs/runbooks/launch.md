@@ -112,7 +112,10 @@ api() {  # api METHOD PATH [JSON]
    prints both names, and
    `curl -sS https://app.agrent.bg/api/auth/ui-config` shows a non-null
    `turnstileSitekey`. A success logs nothing, so the log cannot settle this.
-6. **Open it:** `api POST /api/admin/launch '{"mode":"launch"}'` → `201`,
+6. **Open it.** First take the baseline: run `weekly-connected-farms.sql` once,
+   as in [`weekly-connected-farms.md`](weekly-connected-farms.md), and keep the
+   figures. The 90-day target is read against them. Then:
+   `api POST /api/admin/launch '{"mode":"launch"}'` → `201`,
    `launch.state: "open"`, `launch.snapshot` holding the two rows above.
 7. **Verify the flags:** `api GET /api/admin/feature-flags` shows both launch
    keys `enabled: true, cohorts: []`. The flag cache is invalidated by the
@@ -121,5 +124,54 @@ api() {  # api METHOD PATH [JSON]
    `/access-key`.
 9. **Watch:** `api GET /api/admin/launch` every few minutes in the first hour;
    `guard.streak` above 0 means a breach is being counted.
+10. **Say what is new.** The build carries a «Какво ново» entry for what people
+    will notice (see below).
 
 Opening twice is refused (`409 LAUNCH_ALREADY_OPEN`).
+
+## Afterwards
+
+- Weekly: [`weekly-connected-farms.md`](weekly-connected-farms.md). Target:
+  300 farms a week within 90 days.
+- Once, between day 30 and day 60: [`farm-work-budget.md`](farm-work-budget.md)
+  (OD58).
+
+## With each release people will notice: «Какво ново»
+
+Add one entry at the TOP of `src/lib/pwa/whats-new.json`, in the same pull
+request or in one just after it: today's date as `id`, the same lines in `bg`
+and `en`, short, in the words the screens use. Without a new entry nobody is
+shown anything. It is shown only while `pwa.app-integration` is on for the
+person. Somebody who has already opened Agrent on that device sees, once, every
+entry added since; on a first visit from a device nothing is shown. A
+«Механизатор» is never shown it: they cannot open the screens it is about.
+
+Write only what is on for everybody. A feature behind a flag waits until
+`api GET /api/admin/feature-flags` shows its row `enabled: true, cohorts: []`.
+
+## The AI photo hint: the owner opens it
+
+«Предположение на ИИ» (`ai.photo-hint`) is not one of the two launch flags: the
+launch does not open it and a rollback does not close it. By the
+owner's ruling of 2026-12-21 (#1202) it is on for the owner's cohort only.
+Android offers Agrent in the share sheet for photos to everybody who installed
+it, so until this step the others are told that the feature is
+not switched on for them.
+
+Only the owner decides this. Nothing switches it by itself. When they do:
+
+1. `api GET /api/admin/feature-flags`, and write down the row's `enabled`
+   and `cohorts`.
+2. `api PUT /api/admin/feature-flags '{"key":"ai.photo-hint","enabled":true,"cohorts":[]}'`.
+   An empty `cohorts` means everybody, except the role «Механизатор», who has
+   no access to the knowledge screens it belongs to.
+3. With an account outside the cohort that is not a «Механизатор», open
+   «Дневник», press «Подсказка по снимка», agree to AI if asked, and send a
+   photo of a crop: an answer comes back, or it says that it cannot tell.
+4. Add a «Какво ново» entry. Not before this step.
+
+What limits its cost: 10 photos an hour a person, the farm's monthly AI
+allowance and the ceiling for all farms together. Each person is asked for
+their agreement to AI first.
+
+To take it back, send the call of step 2 with the `enabled` and `cohorts` from step 1.

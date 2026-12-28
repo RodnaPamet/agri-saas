@@ -66,6 +66,8 @@ export interface BookChapterView {
     title: string;
     /** Present only where the text is a translation — e.g. 始計. */
     originalTitle: string | null;
+    /** The language `originalTitle` is in (BCP 47), or null where nobody has said. */
+    originalLocale: string | null;
     paragraphs: string[];
 }
 
@@ -190,6 +192,7 @@ export async function readBook(ctx: UserContext, slug: string): Promise<BookDeta
                         number: true,
                         title: true,
                         originalTitle: true,
+                        originalLocale: true,
                         paragraphs: true,
                     },
                 },

@@ -20,8 +20,8 @@ import {
     SOURCE_BARCHART,
     SOURCE_EC,
     SOURCE_LISTINGS,
-    staleAfterDaysForSource,
 } from '@/components/trends/trends-helpers';
+import { currentForDays } from '@/lib/market/price-choice';
 
 const GENERATED_AT = '2026-03-20T09:00:00.000Z';
 
@@ -99,7 +99,23 @@ describe('SeriesProvenance — disclosure', () => {
 
     it('names the market stage, because ex-farm and delivered-to-port differ', () => {
         renderProvenance({ source: SOURCE_EC, stage: 'FGATE' });
-        expect(screen.getByText('Stage: FGATE')).toBeInTheDocument();
+        expect(screen.getByText('farm-gate price')).toBeInTheDocument();
+    });
+
+    it.each([
+        ['PURCHASE', 'purchase price'],
+        ['EXW', 'farm-gate price'],
+        ['FOB', 'port price, loaded on ship'],
+        ['National Average', 'average price'],
+    ])('says the stage %s in words', (stage, words) => {
+        renderProvenance({ source: SOURCE_EC, stage });
+        expect(screen.getByText(words)).toBeInTheDocument();
+        expect(screen.queryByText(new RegExp(stage))).not.toBeInTheDocument();
+    });
+
+    it.each(['DEPPORT', 'Burgas - DEPPROD', 'constructor'])('leaves a stage nobody has named as it came: %s', (stage) => {
+        renderProvenance({ source: SOURCE_EC, stage });
+        expect(screen.getByText(`Stage: ${stage}`)).toBeInTheDocument();
     });
 });
 
@@ -111,13 +127,11 @@ describe('SeriesProvenance — freshness', () => {
     });
 
     it('warns instead of reassuring once a series stops reporting', () => {
-        // Past the source's OWN bound, not the generic one. EC's is 25 since
-        // the chart moved to the national average, which trails its per-market
-        // rows by a cycle; asking for the bound keeps this about the warning
-        // rather than about a number that lives elsewhere.
+        // Past the source's OWN bound, asked for rather than restated, so this
+        // stays about the warning and not about a number that lives elsewhere.
         renderProvenance({
             source: SOURCE_EC,
-            lastObservedAt: daysBefore(staleAfterDaysForSource(SOURCE_EC) + 5),
+            lastObservedAt: daysBefore(currentForDays(SOURCE_EC) + 5),
         });
         expect(screen.getByText(/not updated since/i)).toBeInTheDocument();
         expect(screen.queryByText(/^as of /i)).not.toBeInTheDocument();

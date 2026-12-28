@@ -95,6 +95,11 @@
       "documented": true
     },
     {
+      "path": "/api/account/deletion/org-handover",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/epord-reminder",
       "status": "live",
       "documented": true
@@ -1566,6 +1571,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/arenda/owners/{ownerId}/heirs",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/arenda/owners/{ownerId}/merge",
       "status": "live",
       "documented": true
     },

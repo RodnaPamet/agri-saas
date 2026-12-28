@@ -300,7 +300,7 @@ export async function listChannels(ctx: UserContext): Promise<ChannelListItem[]>
  * by that runner; a tenant context would set `app.actor_user_id` instead and
  * this would silently count zero (#1664).
  *
- * ## The four rules the count obeys
+ * ## The five rules the count obeys
  *
  * **Top-level only.** `parentPostId IS NULL`, because the badge means "N new
  * posts in the feed you are about to open" and the feed filters exactly that.
@@ -325,6 +325,10 @@ export async function listChannels(ctx: UserContext): Promise<ChannelListItem[]>
  * **A hidden post is not unread, it is gone.** The same three removal columns
  * `toPostView` collapses. Counting one produces a badge that reading can never
  * clear, because the post it counts will never appear in the feed.
+ *
+ * **Nor is a post by somebody the reader has blocked (#3857).** The feed leaves
+ * it out through `blockedByMe`; this is the same rule in SQL, for the same
+ * reason. `user_block_select` admits the reader's own blocks here.
  *
  * ## The count is deliberately blind to `body`
  *
@@ -361,6 +365,10 @@ async function unreadByChannel(
          AND p."autoHiddenAt" IS NULL
          AND p."authorUserId" <> m."userId"
          AND p."createdAt" > COALESCE(m."lastReadAt", m."joinedAt")
+         AND NOT EXISTS (
+             SELECT 1 FROM "UserBlock" b
+             WHERE b."blockerUserId" = m."userId" AND b."blockedUserId" = p."authorUserId"
+         )
         GROUP BY m."channelId"
     `;
     // `COUNT` comes back as a bigint and JSON cannot carry one — an unconverted

@@ -85,7 +85,7 @@ export interface RecipientInfo {
 // ─── Recipient Resolution ───────────────────────────────────────────
 
 /** An active member in the shape a digest addresses. */
-function toRecipientInfo(user: ActiveRecipient): RecipientInfo {
+function toRecipientInfo(user: Omit<ActiveRecipient, 'suspendedAt'>): RecipientInfo {
     return {
         userId: user.id,
         email: user.email,

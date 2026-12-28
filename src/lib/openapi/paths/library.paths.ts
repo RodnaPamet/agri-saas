@@ -74,6 +74,11 @@ const BookChapterSchema = z
             description:
                 'The chapter’s title in the ORIGINAL language where there is one — e.g. 始計 beside «Планиране». Null for a book written in its own language. For display, never for matching.',
         }),
+        originalLocale: z.string().nullable().openapi({
+            description:
+                'The language `originalTitle` is in, as a BCP 47 tag (`zh-Hant`, `en`), so a screen reader pronounces it. NOT the book’s `locale`, which is the language of the translation. Null when nobody has said: set no language then rather than guessing one.',
+            example: 'zh-Hant',
+        }),
         paragraphs: z.array(z.string()).openapi({
             description:
                 'The body, one entry per paragraph. Render paragraph by paragraph: splitting display text on a delimiter is a decision that silently changes with the text. Never empty — the database refuses a chapter with no paragraphs.',

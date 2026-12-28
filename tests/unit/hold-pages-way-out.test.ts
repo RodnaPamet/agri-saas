@@ -32,6 +32,7 @@ const WAY_OUT = [
     '/api/account/deletion',
     '/api/account/deletion/farms',
     '/api/account/deletion/handover',
+    '/api/account/deletion/org-handover',
 ];
 
 const CODE_PAGE = [

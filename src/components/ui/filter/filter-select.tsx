@@ -5,12 +5,6 @@
  * carries an inline disable directive; collectively they should
  * migrate to useTenantSWR (Epic 69 shape) so the rule can lift. */
 
-/* eslint-disable react-hooks/exhaustive-deps -- THREE findings, all parent
-   callbacks: `reset`, `onSearchChange`, `onSelectedFilterChange`. This is the
-   file the old header described accurately. Each is recreated per render by its
-   caller, so including it would re-run the effect on every parent render — and
-   two of these effects notify the parent, which is the loop shape. The remedy
-   is at the CALL SITES, not here (#2927). */
 import { cn } from "@/lib/cn";
 import { truncate } from "@/lib/text-utils";
 import { useTranslations } from "next-intl";
@@ -155,7 +149,7 @@ export function FilterSelect({
   // while closed (a link to a searched list), so the box opens on that text.
   useEffect(() => {
     if (!isOpen) reset();
-  }, [isOpen, searchValue]);
+  }, [isOpen, searchValue, reset]);
 
   // The currently selected filter to display options for
   const selectedFilter = selectedFilterKey
@@ -259,10 +253,14 @@ export function FilterSelect({
   // the table query — so guard on `selectedFilterKey`.
   useEffect(() => {
     if (!selectedFilterKey) onSearchChange?.(search);
+    // Reports what was TYPED. With an inline `onSearchChange` listed, the caller's
+    // own re-render would report the text again, over a value it had just changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reports typing, not a new callback
   }, [search, selectedFilterKey]);
 
   useEffect(() => {
     onSelectedFilterChange?.(selectedFilterKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reports a changed filter, not a new callback
   }, [selectedFilterKey]);
 
   // If filter is selected and has options, maintain dimensions (for async fetches)

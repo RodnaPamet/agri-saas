@@ -43,6 +43,7 @@ import {
     formatDelta,
 } from './trends-helpers';
 import { SeriesProvenance } from './SeriesProvenance';
+import { useSeriesWords } from './use-series-words';
 
 /** Crops the slideshow cycles through (matches the MarketPriceSeries slugs). */
 const WIDGET_COMMODITIES = ['wheat', 'maize', 'barley', 'sunflower'] as const;
@@ -54,6 +55,7 @@ const SWIPE_THRESHOLD_PX = 40;
 export function MarketTrendsWidget() {
     const t = useTranslations('trends');
     const tenantHref = useTenantHref();
+    const words = useSeriesWords();
 
     const [index, setIndex] = useState(0);
     const [paused, setPaused] = useState(false);
@@ -208,7 +210,7 @@ export function MarketTrendsWidget() {
                             <p className="metric-gradient font-display text-2xl font-semibold tabular-nums">
                                 {formatPriceWithCurrency(headline.price, headline.currency)}
                             </p>
-                            <p className="text-xs text-content-muted tabular-nums">{headline.unit}</p>
+                            <p className="text-xs text-content-muted tabular-nums">{words.unit(headline.unit)}</p>
                             {headline.delta != null && (
                                 <p className={`text-xs tabular-nums ${deltaTone}`}>
                                     {formatDelta(headline.delta)}

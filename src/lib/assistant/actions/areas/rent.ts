@@ -100,6 +100,14 @@ export const RENT_ACTIONS: readonly AssistantAction[] = [
         covers: ['DELETE /api/t/[tenantSlug]/arenda/owners/[ownerId]'],
     },
     {
+        key: 'rent.owner-merge',
+        title: 'Обедини двама в един',
+        words: ['собственикът е въведен два пъти', 'обедини двата записа на собственика'],
+        way: 'SCREEN',
+        web: '/t/[tenantSlug]/rent/owners',
+        covers: ['POST /api/t/[tenantSlug]/arenda/owners/[ownerId]/merge'],
+    },
+    {
         key: 'rent.owner-shares',
         title: 'Дялове',
         words: ['кой каква част има', 'раздели нивата между наследниците'],

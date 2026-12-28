@@ -92,6 +92,13 @@ async function describeLoadState(page: Page, selectors: string[]): Promise<strin
  * The assertion is unchanged — same locator, same timeout, same pass/fail. Only
  * the failure MESSAGE grows, which is the whole point: this spec's occurrences
  * have been unreadable, not wrong.
+ *
+ * `.first()` is load-bearing. The recorded occurrence (on #1316, CI run
+ * 37457494391, 2026-10-06) failed after 3.3s, not after the 30s budget:
+ * "strict mode violation: resolved to 2 elements", the table under `main` and
+ * Next's streaming copy of it outside. A bare locator refuses two matches at
+ * once. Taking the first one is what ended that failure;
+ * `load-state-probe.spec.ts` reproduces it.
  */
 export async function expectVisibleWithLoadState(
     page: Page,

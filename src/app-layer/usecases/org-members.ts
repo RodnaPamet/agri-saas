@@ -55,6 +55,8 @@
  */
 
 import prisma from '@/lib/prisma';
+import { lockOrgRow } from '@/lib/db/org-row-lock';
+import { shareLockUserRows } from '@/lib/db/user-row-lock';
 import {
     provisionOrgAdminToTenants,
     deprovisionOrgAdmin,
@@ -63,7 +65,7 @@ import {
 } from './org-provisioning';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/errors/types';
 import type { OrgContext } from '@/app-layer/types';
-import { OrgAuditAction, type OrgRole } from '@prisma/client';
+import { OrgAuditAction, type OrgRole, type Prisma } from '@prisma/client';
 import { logger } from '@/lib/observability/logger';
 import { appendAuditEntry } from '@/lib/audit';
 import { appendOrgAuditEntry } from '@/lib/audit/org-audit-writer';
@@ -272,7 +274,7 @@ export async function removeOrgMember(
         throw new ValidationError('userId is required');
     }
 
-    const membership = await prisma.orgMembership.findUnique({
+    const found = await prisma.orgMembership.findUnique({
         where: {
             organizationId_userId: {
                 organizationId: ctx.organizationId,
@@ -281,15 +283,16 @@ export async function removeOrgMember(
         },
         select: { id: true, role: true },
     });
-    if (!membership) {
+    if (!found) {
         throw new NotFoundError('Org membership not found');
     }
 
     // Last-ORG_ADMIN guard. If the target is the only remaining
     // ORG_ADMIN, refuse the removal — orphaning the org breaks
-    // tenant/member management.
-    if (membership.role === 'ORG_ADMIN') {
-        const adminCount = await prisma.orgMembership.count({
+    // tenant/member management. Read once here so the ordinary refusal
+    // opens no transaction; the check that decides is the one inside it.
+    const refuseLastAdmin = async (db: Prisma.TransactionClient | typeof prisma) => {
+        const adminCount = await db.orgMembership.count({
             where: {
                 organizationId: ctx.organizationId,
                 role: 'ORG_ADMIN',
@@ -302,20 +305,28 @@ export async function removeOrgMember(
                     'organization.',
             );
         }
-    }
+    };
+    if (found.role === 'ORG_ADMIN') await refuseLastAdmin(prisma);
 
-    let deprovision: DeprovisionResult | undefined;
-    if (membership.role === 'ORG_ADMIN') {
-        // Fan-in BEFORE deleting the OrgMembership so the user's
-        // tenant-side AUDITOR rows are gone before they lose
-        // org-admin status. The order doesn't change correctness —
-        // both operations are idempotent — but it preserves the
-        // logical sequence for any concurrent observer.
-        deprovision = await deprovisionOrgAdmin(ctx.organizationId, userId);
-    }
-
-    await prisma.orgMembership.delete({
-        where: { id: membership.id },
+    // Together, under the same locks as a role change (#3924): a farm being
+    // created meanwhile is waited for, and its membership taken back too. The
+    // membership is read again under them: somebody made an administrator
+    // while we waited was placed in every farm, and must leave those as well.
+    const { membership, deprovision } = await prisma.$transaction(async (tx) => {
+        await shareLockUserRows(tx, [userId]);
+        await lockOrgRow(tx, ctx.organizationId);
+        const current = await tx.orgMembership.findUnique({
+            where: { id: found.id },
+            select: { id: true, role: true },
+        });
+        if (!current) throw new NotFoundError('Org membership not found');
+        let taken: DeprovisionResult | undefined;
+        if (current.role === 'ORG_ADMIN') {
+            await refuseLastAdmin(tx);
+            taken = await deprovisionOrgAdmin(ctx.organizationId, userId, tx);
+        }
+        await tx.orgMembership.delete({ where: { id: current.id } });
+        return { membership: current, deprovision: taken };
     });
 
     if (deprovision && deprovision.tenantIds.length > 0) {
@@ -413,10 +424,18 @@ export interface ChangeOrgMemberRoleResult {
  *
  * Last-admin guard: ADMIN→READER refuses if the target is the only
  * remaining ORG_ADMIN. Promote someone else first.
+ *
+ * The person's row and then the organisation's are locked first, and the
+ * membership read again under them (#3924): a farm being created under this
+ * organisation is waited for and included, and an erasure that finished while
+ * we waited leaves nobody to change. `underLocks` is for a caller with
+ * conditions of its own: more people to lock with the target, before the
+ * organisation, and a check that runs once everything is held.
  */
 export async function changeOrgMemberRole(
     ctx: OrgContext,
     input: ChangeOrgMemberRoleInput,
+    underLocks?: { alsoLock: string[]; check: (tx: Prisma.TransactionClient) => Promise<void> },
 ): Promise<ChangeOrgMemberRoleResult> {
     const userId = input.userId?.trim();
     if (!userId) {
@@ -445,7 +464,7 @@ export async function changeOrgMemberRole(
     // No-op fast path. Returns success without opening a transaction
     // or touching the provisioning chain — repeated PUT with the same
     // role is cheap and safe.
-    if (existing.role === newRole) {
+    const noop = (): ChangeOrgMemberRoleResult => {
         logger.info('org-members.role_change_noop', {
             component: 'org-members',
             organizationId: ctx.organizationId,
@@ -458,18 +477,16 @@ export async function changeOrgMemberRole(
                 id: existing.id,
                 organizationId: ctx.organizationId,
                 userId,
-                role: existing.role,
+                role: newRole,
             },
             transition: 'noop',
         };
-    }
+    };
+    if (existing.role === newRole) return noop();
 
-    // Last-admin guard for ADMIN→READER. Read the count outside the
-    // transaction — the transaction below will refuse to commit if
-    // racing demotions reduce the count further (the row's role is
-    // updated under the count's read snapshot in the same tx, and the
-    // re-check inside the tx tightens the window to a single read-
-    // verify-write under the same read view).
+    // Last-admin guard for ADMIN→READER, read once here so the ordinary
+    // refusal opens no transaction. The check that decides is the one
+    // inside it.
     if (existing.role === 'ORG_ADMIN' && newRole === 'ORG_READER') {
         const adminCount = await prisma.orgMembership.count({
             where: {
@@ -490,10 +507,21 @@ export async function changeOrgMemberRole(
         existing.role === 'ORG_READER' ? 'reader_to_admin' : 'admin_to_reader';
 
     const result = await prisma.$transaction(async (tx) => {
-        // Re-check the last-admin guard INSIDE the transaction so a
-        // racing demotion can't slip past the outer count read.
-        // Postgres's READ COMMITTED default makes this a tight check
-        // for the demote case.
+        await shareLockUserRows(tx, [userId, ...(underLocks?.alsoLock ?? [])]);
+        await lockOrgRow(tx, ctx.organizationId);
+        await underLocks?.check(tx);
+
+        const current = await tx.orgMembership.findUnique({
+            where: { id: existing.id },
+            select: { role: true },
+        });
+        if (!current) throw new NotFoundError('Org membership not found');
+        // Somebody else made the same change while we waited.
+        if (current.role === newRole) return null;
+
+        // Re-check the last-admin guard INSIDE the transaction, under the
+        // organisation's lock, so a racing demotion can't slip past the
+        // outer count read.
         if (transition === 'admin_to_reader') {
             const adminCount = await tx.orgMembership.count({
                 where: {
@@ -547,6 +575,7 @@ export async function changeOrgMemberRole(
 
         return { updated, provision, deprovision };
     });
+    if (!result) return noop();
 
     // Audit fan-out — runs AFTER the transaction commits, mirroring
     // the post-commit semantics of `events/audit.ts:logEvent`. If the

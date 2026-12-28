@@ -1,13 +1,5 @@
 'use client';
 
-/* eslint-disable react-hooks/exhaustive-deps -- FIVE findings, the most in any
-   of these files, and only one is a callback. Two `useEffect`s omit `props` —
-   which the rule itself notes "will change when ANY prop changes" — and `table`;
-   two omit `rowSelection` and `columnVisibility`, the very state those effects
-   report upward, so including them is the classic notify/re-render loop; one
-   `useMemo` omits `getRowId` and `t`. The `props` and report-upward ones are
-   PERMANENT. See #2927 — this file is why "wrap the parent callback" was never
-   the whole remedy. */
 /* eslint-disable @typescript-eslint/no-explicit-any --
  * Tanstack-react-table primitive wrapper. Remaining `any` usages are
  * structural — `getValue<T>()`, generic `T extends any` bounds, and the
@@ -204,10 +196,17 @@ export function useTable<T extends any>(
     if (props.selectedRows && !deepEqual(props.selectedRows, rowSelection)) {
       setRowSelection(props.selectedRows ?? {});
     }
+    // Copies the caller's selection IN, so only the caller's value may trigger it.
+    // With `rowSelection` listed, a click would be compared against the caller's
+    // old value and undone before the caller heard about it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- rowSelection would undo the click
   }, [props.selectedRows]);
 
   useEffect(() => {
     props.onRowSelectionChange?.(table.getSelectedRowModel().rows);
+    // Reports the selection OUT. `props` is new every render, so listing it would
+    // call the caller on every render, whether or not the selection changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reports a selection change only
   }, [rowSelection]);
 
   // Update internal columnVisibility when prop value changes
@@ -217,11 +216,15 @@ export function useTable<T extends any>(
       !deepEqual(props.columnVisibility, columnVisibility)
     )
       setColumnVisibility(props.columnVisibility ?? {});
+    // Same as the selection above: `columnVisibility` here would undo the toggle.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- columnVisibility would undo the toggle
   }, [props.columnVisibility]);
 
   // Call onColumnVisibilityChange when internal columnVisibility changes
   useEffect(() => {
     props.onColumnVisibilityChange?.(columnVisibility);
+    // Same as `onRowSelectionChange` above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reports a visibility change only
   }, [columnVisibility]);
 
   const normalizedColumns = useMemo(
@@ -403,6 +406,11 @@ export function useTable<T extends any>(
           ]
         : []),
     ],
+    // `getRowId` is an inline function on most pages. TanStack renders `cell` as a
+    // component, so a new column array gives every checkbox and chevron a new type
+    // and remounts it: listing `getRowId` would do that on every page render. The
+    // copy captured here answers the same, because an id is a pure read of the row.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- an inline getRowId would remount every cell
     [selectionEnabled, normalizedColumns, props.onRowClick],
   );
 

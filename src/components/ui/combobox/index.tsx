@@ -4,12 +4,6 @@
  * carries an inline disable directive; collectively they should
  * migrate to useTenantSWR (Epic 69 shape) so the rule can lift. */
 
-/* eslint-disable react-hooks/exhaustive-deps -- THREE findings, and two are
-   STRUCTURAL rather than a missing name: `selected` is a conditional whose
-   identity changes every render and which the rule wants wrapped in its own
-   `useMemo`, and one `useEffect` holds a complex expression in its array that
-   cannot be statically verified. The third omits `onSearchChange`, a parent
-   callback. Only the third is the remedy this header used to describe (#2927). */
 /**
  * Epic 55 — shared <Combobox> platform.
  *
@@ -260,6 +254,12 @@ export function Combobox<
 
     // Coerce selectedProp into an array so our internal bookkeeping
     // doesn't branch on single-vs-multi.
+    //
+    // A new array on most renders, and NOT memoised on purpose: it renews
+    // `sortOptions`, which re-runs the sort effect while `shouldSortOptions` is
+    // still set. Memoised, options that change in the same commit as a sort would
+    // leave that flag set, and the list would jump on the next pick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the sort effect relies on the new identity, see above
     const selected = Array.isArray(selectedProp)
         ? (selectedProp as ComboboxOption<TMeta>[])
         : selectedProp
@@ -345,10 +345,11 @@ export function Combobox<
         }
     }, [shouldSortOptions, options, sortOptions, search]);
 
+    const optionValuesKey = JSON.stringify(options?.map((o) => o.value));
     useEffect(() => {
         // eslint-disable-next-line react-hooks/set-state-in-effect
         setShouldSortOptions(true);
-    }, [JSON.stringify(options?.map((o) => o.value))]);
+    }, [optionValuesKey]);
 
     // Reset search + re-sort on close.
     useEffect(() => {
@@ -358,6 +359,9 @@ export function Combobox<
         setShouldSortOptions(true);
     }, [isOpen]);
 
+    // Reports what was typed; an inline `onSearchChange` in the list would report
+    // the same text again on every render of the caller.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reports typing, not a new callback
     useEffect(() => onSearchChange?.(search), [search]);
 
     const effectiveInvalid = invalid || ariaInvalid === true || ariaInvalid === "true";

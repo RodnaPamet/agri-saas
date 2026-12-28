@@ -32,26 +32,23 @@ import { apiGet } from '@/lib/api-client';
  * rather than assumed — a wrong guess here renders a book with no title and no
  * error, which is the failure mode this whole PR has been about.
  *
- * ## `originalTitle` is rendered only where it exists, and carries NO `lang`
+ * ## `originalTitle` is rendered only where it exists, in its own `lang`
  *
- * Present where the text is a translation — 始計 for Sun Tzu's first chapter.
- * It is the ORIGINAL, so it is neither translated nor transliterated.
+ * Present where the text is a translation: 始計 for Sun Tzu's first chapter. It
+ * is the ORIGINAL, so it is neither translated nor transliterated.
  *
- * It deliberately has no `lang` attribute, and the first draft had
- * `lang="zh-Hant"`. That is right for Sun Tzu and WRONG for Franklin, whose
- * original is English — and the payload carries no original-language field to
- * derive it from. `locale` is the language of the TEXT, i.e. the translation,
- * so it answers a different question. A wrong `lang` is worse than none: a
- * screen reader would pronounce English with Chinese phonetics, whereas an
- * absent one falls back to the page language, which is wrong for at most the
- * handful of words in a chapter heading. Adding `originalLocale` to
- * `BookChapter` would fix it properly and is a schema change, so it is not
- * smuggled into a page PR — #3036.
+ * Its `lang` is the chapter's `originalLocale` (#3036), never `locale`, which is
+ * the language of the translation, and never a constant: Sun Tzu's original is
+ * Chinese and Franklin's is English. Where nobody has said, there is no `lang`
+ * at all. A wrong one makes a screen reader pronounce English with Chinese
+ * phonetics; an absent one falls back to the page's language.
  */
 interface ChapterView {
     number: number;
     title: string;
     originalTitle: string | null;
+    /** Absent from a copy the phone stored before the field existed. */
+    originalLocale?: string | null;
     paragraphs: string[];
 }
 
@@ -120,7 +117,10 @@ export function BookReaderClient({ slug }: { slug: string }) {
                     <Heading level={2}>
                         {chapter.number}. {chapter.title}
                         {chapter.originalTitle ? (
-                            <span className="ml-tight text-xs font-normal text-content-muted">
+                            <span
+                                lang={chapter.originalLocale ?? undefined}
+                                className="ml-tight text-xs font-normal text-content-muted"
+                            >
                                 {chapter.originalTitle}
                             </span>
                         ) : null}

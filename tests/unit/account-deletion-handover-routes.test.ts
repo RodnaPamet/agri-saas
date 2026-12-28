@@ -31,6 +31,13 @@ jest.mock('@/app-layer/usecases/sole-owner-handover', () => ({
     listFarmsLeftWithoutOwner: (...a: unknown[]) => listFarmsLeftWithoutOwner(...a),
 }));
 
+const handOverOrg = jest.fn();
+const listOrgsLeftWithoutAdmin = jest.fn();
+jest.mock('@/app-layer/usecases/sole-admin-handover', () => ({
+    handOverOrg: (...a: unknown[]) => handOverOrg(...a),
+    listOrgsLeftWithoutAdmin: (...a: unknown[]) => listOrgsLeftWithoutAdmin(...a),
+}));
+
 const cancelAccountDeletion = jest.fn();
 jest.mock('@/app-layer/usecases/account-erasure', () => ({
     ...jest.requireActual('@/app-layer/usecases/account-erasure'),
@@ -42,6 +49,7 @@ import { NextRequest } from 'next/server';
 import { isDeletionFreezeExempt } from '@/lib/auth/deletion-freeze-exempt';
 import { codedForbidden } from '@/lib/errors/types';
 import { POST as HANDOVER } from '@/app/api/account/deletion/handover/route';
+import { POST as ORG_HANDOVER } from '@/app/api/account/deletion/org-handover/route';
 import { GET as FARMS } from '@/app/api/account/deletion/farms/route';
 import { DELETE as CANCEL } from '@/app/api/account/deletion/route';
 
@@ -53,6 +61,7 @@ const handoverReq = (body: unknown) =>
         body: JSON.stringify(body),
         headers: { 'content-type': 'application/json' },
     });
+const ORG_BODY = { orgSlug: 'grupa', newAdminUserId: 'u-2' };
 const BODY = { tenantSlug: 'izgrev', newOwnerUserId: 'u-2' };
 
 beforeEach(() => {
@@ -61,6 +70,8 @@ beforeEach(() => {
     isAccountSuspended.mockResolvedValue(false);
     handOverFarm.mockResolvedValue({ tenantSlug: 'izgrev', newOwnerUserId: 'u-2', previousOwnerRole: 'ADMIN' });
     listFarmsLeftWithoutOwner.mockResolvedValue([]);
+    listOrgsLeftWithoutAdmin.mockResolvedValue([]);
+    handOverOrg.mockResolvedValue(ORG_BODY);
     cancelAccountDeletion.mockResolvedValue({ applied: true, wasRequested: true });
 });
 
@@ -134,15 +145,44 @@ describe('POST /api/account/deletion/handover', () => {
     });
 });
 
+describe('POST /api/account/deletion/org-handover (#3797)', () => {
+    const post = (body: unknown) =>
+        ORG_HANDOVER(
+            new NextRequest('https://app.agrent.bg/api/account/deletion/org-handover', {
+                method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' },
+            }),
+            ctx(),
+        );
+
+    it('hands over for an ordinary account, and is open during the deletion freeze', async () => {
+        const res = await post(ORG_BODY);
+        expect(res.status).toBe(200);
+        expect(handOverOrg).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-1' }), ORG_BODY);
+        expect(isDeletionFreezeExempt('/api/account/deletion/org-handover', 'POST')).toBe(true);
+    });
+
+    it('refuses a suspended caller, an anonymous one and a body without both ids', async () => {
+        const bad = await post({ orgSlug: 'grupa' });
+        expect([bad.status, (await bad.json()).error.code]).toEqual([400, 'ORG_HANDOVER_INPUT_REQUIRED']);
+        isAccountSuspended.mockResolvedValue(true);
+        const suspended = await post(ORG_BODY);
+        expect([suspended.status, (await suspended.json()).error.code]).toEqual([403, 'ACCOUNT_SUSPENDED']);
+        auth.mockResolvedValue(null);
+        expect((await post(ORG_BODY)).status).toBe(401);
+        expect(handOverOrg).not.toHaveBeenCalled();
+    });
+});
+
 describe('GET /api/account/deletion/farms', () => {
     it('returns the caller’s farms, uncached', async () => {
         listFarmsLeftWithoutOwner.mockResolvedValue([
             { tenantSlug: 'izgrev', farmName: 'Изгрев', otherActiveMembers: 2, candidates: [] },
         ]);
+        listOrgsLeftWithoutAdmin.mockResolvedValue([{ orgSlug: 'grupa' }]);
         const res = await FARMS(new NextRequest('https://app.agrent.bg/api/account/deletion/farms'), ctx());
         expect(res.status).toBe(200);
         expect(res.headers.get('cache-control')).toBe('no-store');
-        expect((await res.json()).farms).toHaveLength(1);
+        expect(await res.json()).toMatchObject({ farms: [{ tenantSlug: 'izgrev' }], organizations: [{ orgSlug: 'grupa' }] });
         expect(listFarmsLeftWithoutOwner).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-1' }));
     });
 });

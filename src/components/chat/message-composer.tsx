@@ -111,8 +111,8 @@ export interface MessageComposerProps {
     /** Rendered above the quote's body, naming what the quote is. */
     replyingToLabel?: string;
     /**
-     * A photograph to send (#3857), from `usePhotoAttach`: its button beside
-     * the text, its preview above. While `ready`, the words are its caption and
+     * A photograph (`usePhotoAttach`) or a voice note (`useVoiceNote`) to send
+     * (#3857): its button beside the text, its preview above. While `ready`, the words are its caption and
      * may be empty, so `onSend` can be called with ''. Omitted ⇒ text only.
      */
     photo?: { button: React.ReactNode; preview: React.ReactNode; ready: boolean };

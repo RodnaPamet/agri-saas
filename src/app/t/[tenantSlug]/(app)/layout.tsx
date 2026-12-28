@@ -121,7 +121,7 @@ export default async function AppLayout({
                     "where you came from". Side-effect only (renders null). */}
                 <NavigationTracker />
                 {pwaIntegrationOn && session.user.id && (
-                    <PwaIntegration userId={session.user.id} />
+                    <PwaIntegration userId={session.user.id} operator={operator} />
                 )}
                 {userRow?.deletionRequestedAt ? (
                     <DeletionPendingBanner

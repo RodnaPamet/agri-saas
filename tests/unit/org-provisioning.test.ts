@@ -22,9 +22,15 @@ const tenantMembershipCreateManyMock = jest.fn();
 const tenantMembershipFindManyMock = jest.fn();
 const tenantMembershipDeleteManyMock = jest.fn();
 
+const queryRawMock = jest.fn(async (..._args: unknown[]) => []);
 jest.mock('@/lib/prisma', () => {
     const txClient = {
+        $queryRaw: (...args: unknown[]) => queryRawMock(...args),
+        orgMembership: {
+            findMany: (...args: unknown[]) => orgMembershipFindManyMock(...args),
+        },
         tenantMembership: {
+            createMany: (...args: unknown[]) => tenantMembershipCreateManyMock(...args),
             findMany: (...args: unknown[]) => tenantMembershipFindManyMock(...args),
             deleteMany: (...args: unknown[]) => tenantMembershipDeleteManyMock(...args),
         },

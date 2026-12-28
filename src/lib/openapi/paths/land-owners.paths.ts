@@ -6,6 +6,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { codedErrorResponses, op, EXPORT_SWITCH_NOTE } from './helpers';
 import {
     LandOwnerHeirsSchema,
+    LandOwnerMergeSchema,
     LandOwnerSchema,
     LandOwnerSharesSchema,
 } from '@/app-layer/schemas/land-owner.schemas';
@@ -81,6 +82,41 @@ const PropertyShape = z
         leaseIds: z.array(z.string()).openapi({ description: 'The lease contracts that list it.' }),
     });
 const Property = PropertyShape.openapi('LandProperty');
+
+const Part = z.object({ numerator: z.number().int(), denominator: z.number().int() });
+const OwnerMergePreview = z
+    .object({
+        shares: z.array(z.object({
+            propertyId: z.string(),
+            cadastralId: z.string(),
+            moving: Part,
+            existing: Part.nullable().openapi({ description: 'The kept entry\'s own share of the same имот.' }),
+            total: Part.openapi({ description: 'What the kept entry will have: the sum of the two.' }),
+        })),
+        heirs: z.number().int().openapi({ description: 'Heirs recorded for the entry that goes.' }),
+        inherits: z.array(z.object({
+            deceasedId: z.string(),
+            fullName: z.string(),
+            moving: Part,
+            existing: Part.nullable().openapi({ description: 'The kept entry\'s own part of the same estate.' }),
+            total: Part,
+        })).openapi({ description: 'Estates the entry that goes is an heir to.' }),
+        payouts: z.object({ count: z.number().int(), eur: z.number(), kg: z.number() }),
+        namesDiffer: z.boolean(),
+        idsUnlike: z.boolean().openapi({ description: 'One carries an ЕГН in its text and the other an ЕИК.' }),
+        becomesDeceased: z.boolean().openapi({ description: 'Only one of the two has a date of death; the kept entry will have it.' }),
+        filledDetails: z.array(z.enum(['address', 'phone', 'notes'])).openapi({
+            description: 'Details the kept entry does not have and takes from the one that goes.',
+        }),
+        droppedDetails: z.array(z.enum(['address', 'phone', 'notes'])).openapi({
+            description: 'Details the two say differently: the kept entry\'s stay.',
+        }),
+        planId: z.string().openapi({ description: 'Send it back with the merge, which is refused when the plan has changed.' }),
+    })
+    .openapi('LandOwnerMergePreview');
+
+const MERGE_REFUSALS =
+    'LAND_OWNER_MERGE_SELF, LAND_OWNER_MERGE_ID_DIFFERS, LAND_OWNER_MERGE_DEATH_DIFFERS, LAND_OWNER_MERGE_INHERITS, LAND_OWNER_MERGE_HEIRS_DIFFER, LAND_OWNER_MERGE_SHARE_TOO_FINE, LAND_SHARES_EXCEED_PROPERTY (`params.property`, `params.total`), LAND_HEIRS_EXCEED_ESTATE (`params.total`)';
 
 const Ack = z.object({ id: z.string() });
 
@@ -247,6 +283,44 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         params: OwnerParams,
         extraResponses: codedErrorResponses({ 400: 'LAND_OWNER_HAS_PAYOUTS.', 404: 'LAND_OWNER_NOT_FOUND.' }),
         success: { status: 200, description: 'Removed.', schema: Ack },
+    });
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/arenda/owners/{ownerId}/merge',
+        operationId: 'previewLandOwnerMerge',
+        summary: 'What merging a person entered twice would move',
+        description: 'For the page to show before the merge is confirmed. Writes nothing, and is refused for the same reasons the merge is.',
+        tags: ['Leases'],
+        params: OwnerParams,
+        query: z.object({ into: z.string().openapi({ param: { name: 'into', in: 'query' }, description: 'The entry that is kept.' }) }),
+        extraResponses: codedErrorResponses({ 400: `${MERGE_REFUSALS}.`, 404: 'LAND_OWNER_NOT_FOUND.' }),
+        success: { status: 200, description: 'The plan.', schema: OwnerMergePreview },
+    });
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/arenda/owners/{ownerId}/merge',
+        operationId: 'mergeLandOwners',
+        summary: 'Merge a person entered twice into their other entry',
+        description: 'Shares, heirs, inheritances and rent payouts move to `intoId` in one transaction and this entry leaves the register. A share both have in one имот becomes the sum. Receipts already issued keep their number, sums and name. It cannot be undone.',
+        tags: ['Leases'],
+        params: OwnerParams,
+        body: LandOwnerMergeSchema,
+        extraResponses: codedErrorResponses({
+            400: `INVALID_JSON, INVALID_BODY, ${MERGE_REFUSALS}.`,
+            404: 'LAND_OWNER_NOT_FOUND.',
+            409: '`LAND_OWNER_MERGE_CHANGED`: read the preview again.',
+        }),
+        success: {
+            status: 200,
+            description: 'Merged; how much moved.',
+            schema: z.object({
+                id: z.string().openapi({ description: 'The kept entry.' }),
+                shares: z.number().int(),
+                heirs: z.number().int(),
+                inherits: z.number().int(),
+                payouts: z.number().int(),
+            }),
+        },
     });
     op(registry, {
         method: 'put',

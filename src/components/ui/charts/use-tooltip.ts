@@ -1,10 +1,3 @@
-/* eslint-disable react-hooks/exhaustive-deps -- THREE findings, and this is the
-   one file where the parent-callback story is mostly true: the omitted names are
-   `onHoverDateChange`, `scheduleTooltipUpdate`, `snapToX`, `snapToY`,
-   `tooltipSyncContext` and `visxTooltip`, which are identity-unstable per
-   render. Adding them would re-subscribe the pointer handlers on every parent
-   render. `data`, `series` and `seriesId` are plain values in the same array and
-   would not. Deliberate; see #2927 for the per-site decisions. */
 import { localPoint } from "@visx/event";
 import {
   TooltipWithBounds,
@@ -78,6 +71,10 @@ export function useTooltip<T extends Datum>({
   );
 
   const visxTooltip = useVisxTooltip<TimeSeriesDatum<T>>();
+  // The result object is new every render; these two functions are not.
+  const { showTooltip, hideTooltip } = visxTooltip;
+  const { setTooltipDate } = tooltipSyncContext;
+  const marginLeft = margin.left;
 
   // Throttle tooltip updates to animation frames to avoid excessive React
   // state updates on every mousemove event.
@@ -102,14 +99,14 @@ export function useTooltip<T extends Datum>({
         tooltipFrameRef.current = null;
         const current = pendingTooltipRef.current;
         if (!current) return;
-        visxTooltip.showTooltip({
+        showTooltip({
           tooltipData: current.tooltipData,
           tooltipLeft: current.tooltipLeft ?? 0,
           tooltipTop: current.tooltipTop,
         });
       });
     },
-    [visxTooltip.showTooltip],
+    [showTooltip],
   );
 
   useEffect(
@@ -155,9 +152,14 @@ export function useTooltip<T extends Datum>({
       tooltipSyncContext.tooltipDate === null &&
       visxTooltip.tooltipData?.date
     ) {
-      visxTooltip.hideTooltip();
+      hideTooltip();
       onHoverDateChange?.(null);
     }
+    // This effect ANSWERS a date another chart published, so it must not run
+    // because the caller re-rendered with a new `onHoverDateChange`: until the
+    // scheduled frame lands it would report the same date again. New `data`
+    // renews both scales, and they are listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on a published date, not on a new callback
   }, [
     tooltipSyncContext.tooltipDate,
     visxTooltip.tooltipData,
@@ -174,7 +176,7 @@ export function useTooltip<T extends Datum>({
         | React.MouseEvent<SVGRectElement>,
     ) => {
       const lp = localPoint(event) || { x: 0 };
-      const x = lp.x - margin.left;
+      const x = lp.x - marginLeft;
       const x0 =
         "invert" in xScale
           ? xScale.invert(x)
@@ -186,12 +188,12 @@ export function useTooltip<T extends Datum>({
         // Pointer outside the chart's x-domain — fall back to the
         // default (if one was declared) or hide. No console logging
         // in the hot path.
-        if (defaultTooltipData) visxTooltip.showTooltip(defaultTooltipData);
-        else visxTooltip.hideTooltip();
+        if (defaultTooltipData) showTooltip(defaultTooltipData);
+        else hideTooltip();
         return;
       }
       if (data.length === 0) {
-        visxTooltip.hideTooltip();
+        hideTooltip();
         return;
       }
       const index = bisectDate(data, x0, 1);
@@ -212,7 +214,7 @@ export function useTooltip<T extends Datum>({
           : 0,
       });
 
-      tooltipSyncContext.setTooltipDate?.(d.date);
+      setTooltipDate?.(d.date);
       onHoverDateChange?.(d.date);
     },
     [
@@ -223,7 +225,13 @@ export function useTooltip<T extends Datum>({
       series,
       defaultTooltipData,
       scheduleTooltipUpdate,
-      tooltipSyncContext.setTooltipDate,
+      setTooltipDate,
+      showTooltip,
+      hideTooltip,
+      marginLeft,
+      snapToX,
+      snapToY,
+      onHoverDateChange,
     ],
   );
 

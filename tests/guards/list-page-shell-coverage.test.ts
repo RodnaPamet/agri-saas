@@ -54,7 +54,7 @@ const APP_ROOT = path.resolve(
 const EXEMPTIONS: Record<string, string> = {
     // #493 — the superuser usage console.
     "admin/usage/UsageConsoleClient.tsx":
-        "multi-table platform console, the same shape as admin/api-keys and admin/members. THREE tables answer one question together — by farm, by screen, by action — and an operator reads them by scrolling between them to compare. ListPageShell clamps ONE table to the viewport and scrolls its body, which is right for a single list page and wrong here: it would make the second and third tables reachable only after the first stopped scrolling. There is also nothing to filter — the page takes a ?days window and the rows are already ordered by count — so the toolbar the shell is built around would be empty chrome.",
+        "multi-table platform console, the same shape as admin/api-keys and admin/members. FIVE tables answer one question together (by farm, screen and action, then by app version and by route) and an operator reads them by scrolling between them to compare. ListPageShell clamps ONE table to the viewport and scrolls its body, which is right for a single list page and wrong here: it would make every table after the first reachable only after the first stopped scrolling. There is also nothing to filter — the page takes a ?days window and the rows are already ordered by count — so the toolbar the shell is built around would be empty chrome.",
 
     // Asset maintenance tab (assets roadmap PR2).
     "assets/[id]/MaintenanceTab.tsx":

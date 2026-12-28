@@ -492,6 +492,10 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // never the body), and the handover re-reads it inside the same
         // transaction as the promotion.
         'sole-owner-handover.ts',
+        // #3797 — its sibling for an organisation's only administrator. Reads
+        // `OrgMembership` alone, which has no tenant; anchored on the caller's
+        // own ORG_ADMIN row, checked again under the lock.
+        'sole-admin-handover.ts',
         // #3792 — which farms a suspended person owes a code to before the
         // erasure cancel, for `/suspended`. Person-scoped for the same reason
         // (no slug, and a suspended person has no tenant context), and every

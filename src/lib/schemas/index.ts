@@ -2381,6 +2381,12 @@ export const HandOverFarmSchema = z.object({
     newOwnerUserId: z.string().min(1).max(200),
 });
 
+/** The same for an organisation (#3797): make a colleague an ORG_ADMIN first. */
+export const HandOverOrgSchema = z.object({
+    orgSlug: z.string().min(1).max(200),
+    newAdminUserId: z.string().min(1).max(200),
+});
+
 /**
  * A WebAuthn response as the browser's `@simplewebauthn/browser` or iOS's
  * AuthenticationServices produced it (#3478). Only the envelope is checked

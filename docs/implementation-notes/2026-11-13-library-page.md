@@ -81,7 +81,8 @@ library and is correctly out of range.
 - **`lang="zh-Hant"` on `originalTitle`.** Right for Sun Tzu, wrong for
   Franklin, and the payload has no original-language field — `locale` is the
   language of the TRANSLATION. A wrong `lang` makes a screen reader pronounce
-  English with Chinese phonetics, so it ships with none. **#3036.**
+  English with Chinese phonetics, so it shipped with none. **#3036**
+  has since added `BookChapter.originalLocale`, and the page reads that.
 - **A docblock describing a chapter count the directory cannot render**, because
   `BookSummary` has none. Writing it would need a second SELECT shape, which is
   the split `usecases/library.ts` spells once to avoid.
