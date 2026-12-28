@@ -19,7 +19,8 @@ import { AgStatusBadge } from '@/components/ag/ag-status';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { apiPatch, isOfflineError, API_TIMEOUT_CODE } from '@/lib/api-client';
-import { totalLabel, haToDca, trimNumber } from '@/lib/agro/rate-calc';
+import { totalLabel, haToDca } from '@/lib/agro/rate-calc';
+import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
 import { haptic } from '@/lib/haptics';
 import { playSound } from '@/lib/sound';
 import { SprayJobCompletionCard } from '@/components/ui/map/SprayJobCompletionCard';
@@ -78,6 +79,8 @@ export interface FieldOperationPanelProps {
 
 export function FieldOperationPanel({ taskId }: FieldOperationPanelProps) {
     const t = useTranslations('ag.map');
+    const locale = useAppLocale();
+    const { formatDecimal } = useNumberFormat();
     const te = useTranslations('taskEnums');
     const buildUrl = useTenantApiUrl();
     const { data, mutate, isLoading } = useTenantSWR<FieldOpView>(`/field-operations/${taskId}`);
@@ -234,15 +237,15 @@ export function FieldOperationPanel({ taskId }: FieldOperationPanelProps) {
                         <div>
                             <div className="text-sm font-medium">{l.parcel?.name ?? t('parcel')}</div>
                             <div className="text-xs text-content-muted">
-                                {l.product?.name} · {String(l.doseValue)} {l.doseUnit?.symbol} · {l.parcel?.areaHa != null ? t('fieldOp.areaDca', { dca: trimNumber(haToDca(l.parcel.areaHa)) }) : '–'}
+                                {l.product?.name} · {formatDecimal(l.doseValue, 4)} {l.doseUnit?.symbol} · {l.parcel?.areaHa != null ? t('fieldOp.areaDca', { dca: formatDecimal(haToDca(l.parcel.areaHa)) }) : '–'}
                             </div>
                             {/* Amounts needed for THIS parcel — rate × its area
                                 (per the unit's /ha or /dca basis). */}
                             {l.parcel?.areaHa != null && l.doseUnit?.symbol && (
                                 <div className="text-xs font-medium text-content-emphasis tabular-nums">
-                                    {t('fieldOp.needs', { amount: totalLabel(Number(l.doseValue), l.doseUnit.symbol, l.parcel.areaHa) })}
+                                    {t('fieldOp.needs', { amount: totalLabel(Number(l.doseValue), l.doseUnit.symbol, l.parcel.areaHa, locale) })}
                                     {l.waterRateValue != null && l.waterRateUnit?.symbol && (
-                                        <> · {t('fieldOp.water', { amount: totalLabel(Number(l.waterRateValue), l.waterRateUnit.symbol, l.parcel.areaHa) })}</>
+                                        <> · {t('fieldOp.water', { amount: totalLabel(Number(l.waterRateValue), l.waterRateUnit.symbol, l.parcel.areaHa, locale) })}</>
                                     )}
                                 </div>
                             )}

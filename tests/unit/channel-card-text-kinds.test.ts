@@ -26,6 +26,7 @@ const copy: CardCopy = {
     eventWhen: (v) => `WHEN:${v.date}`,
     commodityName: (slug) => `NAME(${slug})`,
     dayLabel: (iso) => `DAY(${iso})`,
+    amount: (decimal) => `N(${decimal})`,
 };
 
 describe('#3063 — the LISTING card', () => {
@@ -38,7 +39,7 @@ describe('#3063 — the LISTING card', () => {
         // The whole reason `commodityName` is a resolver the caller supplies:
         // a payload carries `wheat`, and «Пшеница» needs a translator that
         // `card-text.ts` deliberately does not have.
-        expect(out?.body).toBe('L:NAME(wheat)/25.000');
+        expect(out?.body).toBe('L:NAME(wheat)/N(25.000)');
     });
 
     it('uses the WITH-PRICE sentence when there is a price, not an empty slot', () => {
@@ -52,7 +53,7 @@ describe('#3063 — the LISTING card', () => {
         // Two sentences rather than one with a hole: the interpolator is
         // plain, so an absent price would render a dangling separator or the
         // literal placeholder.
-        expect(out?.body).toBe('LP:NAME(maize)/10.500/215.12 EUR');
+        expect(out?.body).toBe('LP:NAME(maize)/N(10.500)/N(215.12) EUR');
     });
 
     it('falls back to the no-price sentence when the currency is missing', () => {
@@ -63,7 +64,7 @@ describe('#3063 — the LISTING card', () => {
             },
         }, copy);
         // A price with no currency is not a price anybody can act on.
-        expect(out?.body).toBe('L:NAME(barley)/4.000');
+        expect(out?.body).toBe('L:NAME(barley)/N(4.000)');
     });
 
     it('says «no longer available» for an UNAVAILABLE card, whatever the payload holds', () => {
@@ -82,7 +83,7 @@ describe('#3063 — the LISTING card', () => {
             kind: 'LISTING',
             payload: { commodity: 'wheat', quantityTonnes: '25.000' },
             unavailable: false,
-        }, copy)?.body).toBe('L:NAME(wheat)/25.000');
+        }, copy)?.body).toBe('L:NAME(wheat)/N(25.000)');
     });
 
     it('returns null without a commodity or a quantity', () => {

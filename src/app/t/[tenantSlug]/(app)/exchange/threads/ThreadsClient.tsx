@@ -48,6 +48,7 @@ import { Heading } from '@/components/ui/typography';
 import { apiGet } from '@/lib/api-client';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { useTenantHref } from '@/lib/tenant-context-provider';
 import { makeAuthorLabel } from '@/lib/channels/author-label';
 
@@ -134,7 +135,9 @@ export interface ThreadsClientProps {
 
 export function ThreadsClient({ exchange, directMessages }: ThreadsClientProps) {
     const { formatDateTime } = useDateFormat();
+    const { formatTonnes } = useNumberFormat();
     const t = useTranslations('exchange.messaging');
+    const tonne = useTranslations('exchange')('unitTonne');
     const tDm = useTranslations('chat');
     // «name, farm» is the channel author's spelling, shared on purpose.
     const tChannels = useTranslations('channels');
@@ -248,7 +251,7 @@ export function ThreadsClient({ exchange, directMessages }: ThreadsClientProps) 
                                       */}
                                     <span className="text-xs text-content-muted">
                                         {row.thread.listingRegionName} ·{' '}
-                                        {row.thread.listingQuantityTonnes} t
+                                        {formatTonnes(row.thread.listingQuantityTonnes, tonne)}
                                         {row.thread.sellerDisplayName
                                             ? ` · ${row.thread.sellerDisplayName}`
                                             : ''}

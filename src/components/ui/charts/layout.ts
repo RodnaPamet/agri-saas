@@ -304,10 +304,3 @@ export function pickXAxisTickValues<T extends Datum>(
         )
         .map(({ date }) => date);
 }
-
-// ─── Default formatters ──────────────────────────────────────────────
-
-/** Default y-axis tick formatter — `value.toString()`. */
-export function formatNumericTick(value: number): string {
-    return value.toString();
-}

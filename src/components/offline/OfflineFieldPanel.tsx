@@ -26,6 +26,7 @@ import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { useMediaQuery } from '@/components/ui/hooks';
 import { cn } from '@/lib/cn';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { useOfflineSync, type ConflictResolution } from '@/lib/offline/use-offline-sync';
 import { OfflineConflictBanner } from '@/components/offline/OfflineConflictBanner';
 import { saveFieldSnapshot, readFieldSnapshot } from '@/lib/offline/field-snapshot';
@@ -101,6 +102,7 @@ export function OfflineFieldPanel({
     vapidPublicKey: string | null;
 }) {
     const t = useTranslations('offline');
+    const { formatDecimal } = useNumberFormat();
     const buildUrl = useTenantApiUrl();
     const { isMobile } = useMediaQuery();
     const { data, mutate, isLoading } = useTenantSWR<FieldOpView>(`/field-operations/${taskId}`);
@@ -338,7 +340,7 @@ export function OfflineFieldPanel({
                         <div className="mb-3">
                             <div className="text-base font-semibold">{l.parcel?.name ?? t('parcelDefault')}</div>
                             <div className="text-sm text-content-muted">
-                                {l.product?.name} · {String(l.doseValue)} {l.doseUnit?.symbol} · {l.parcel?.areaHa ?? '–'} ha
+                                {l.product?.name} · {formatDecimal(l.doseValue, 4)} {l.doseUnit?.symbol} · {formatDecimal(l.parcel?.areaHa, 2, '–')} ha
                             </div>
                         </div>
                         {l.status === 'PENDING' ? (

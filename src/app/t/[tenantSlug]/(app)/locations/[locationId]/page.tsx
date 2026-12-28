@@ -30,6 +30,7 @@ import type { ParcelOverview } from '@/app-layer/usecases/parcel-overview';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { DatePicker, type DateValue } from '@/components/ui/date-picker';
 import { toYMD } from '@/components/ui/date-picker/date-utils';
 import { usePermissions, useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
@@ -53,7 +54,7 @@ import { GridIcon } from '@/components/ui/icons/nucleo/grid';
 import { NucleoPhoto as Photo } from '@/components/ui/icons/nucleo/photo';
 import type { FbBlock } from '@/components/ui/map/OrthoLayers';
 import { FbSelectPanel, FB_SELECTION_MAX } from '@/components/agro/FbSelectPanel';
-import { haToDca, trimNumber } from '@/lib/agro/rate-calc';
+import { haToDca } from '@/lib/agro/rate-calc';
 import { useMediaQuery, useToast, useUnsavedChanges } from '@/components/ui/hooks';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useOfflineSync } from '@/lib/offline/use-offline-sync';
@@ -212,6 +213,7 @@ function LocationDetailBody() {
     const tLegend = useTranslations('agroEnums.indexLegend');
     const { tenantSlug, locationId } = useParams<{ tenantSlug: string; locationId: string }>();
     const { formatDateCompact } = useDateFormat();
+    const { formatDecimal } = useNumberFormat();
     const buildUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
     // The farm's map markers (#3664): pins, and where a writer adds one.
@@ -729,7 +731,7 @@ function LocationDetailBody() {
                     // Area in DECARES (дка = ha × 10, the Bulgarian standard) —
                     // matches the journal + farm-record PDF, which are already dca.
                     cell: ({ row }) =>
-                        row.original.areaHa != null ? trimNumber(haToDca(row.original.areaHa)) : '—',
+                        row.original.areaHa != null ? formatDecimal(haToDca(row.original.areaHa)) : '—',
                     // Mobile card key/value row — parcel area.
                     meta: { mobileCard: { slot: 'meta', label: t('colAreaDca') } },
                 },
@@ -776,7 +778,7 @@ function LocationDetailBody() {
                     meta: { mobileCard: { slot: 'status' } },
                 },
             ]),
-        [setParcelCrop, setSelected, setTab, t],
+        [setParcelCrop, setSelected, setTab, t, formatDecimal],
     );
 
 
@@ -926,7 +928,7 @@ function LocationDetailBody() {
                         figures (parcel count + total area). */}
                     <dl className="grid grid-cols-2 gap-default text-sm">
                         <div><dt className="text-content-muted">{t('overviewParcels')}</dt><dd className="font-medium">{loc?._count?.parcels ?? parcels.length}</dd></div>
-                        <div><dt className="text-content-muted">{t('overviewTotalArea')}</dt><dd className="font-medium">{trimNumber(haToDca(totalAreaHa))} dca</dd></div>
+                        <div><dt className="text-content-muted">{t('overviewTotalArea')}</dt><dd className="font-medium">{formatDecimal(haToDca(totalAreaHa))} dca</dd></div>
                         {leasedCount > 0 ? (
                             <div><dt className="text-content-muted">{t('overviewLeased')}</dt><dd className="font-medium">{leasedCount}</dd></div>
                         ) : null}

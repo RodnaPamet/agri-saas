@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/charts";
 import { AnimatedNumber } from "@/components/ui/animated-number";
 import { useDateFormat } from "@/lib/i18n/use-date-format";
+import { useNumberFormat } from "@/lib/i18n/use-number-format";
 import { useMemo } from "react";
 
 export interface TrendCardProps {
@@ -57,6 +58,7 @@ export function TrendCard({
     colorClassName,
 }: TrendCardProps) {
     const { formatDate } = useDateFormat();
+    const { formatDecimal } = useNumberFormat();
     const data = useMemo<TrendDatum[]>(
         () => points.map((p) => ({ date: p.date, values: { value: p.value } })),
         [points],
@@ -106,7 +108,7 @@ export function TrendCard({
                     type="area"
                     margin={COMPACT_CHART_MARGIN}
                     tooltipContent={(d) =>
-                        `${d.values.value}${suffix} — ${formatDate(d.date)}`
+                        `${formatDecimal(d.values.value, 3)}${suffix} — ${formatDate(d.date)}`
                     }
                     emptyState={
                         <div className="h-px w-full bg-border-subtle" data-trend-empty />

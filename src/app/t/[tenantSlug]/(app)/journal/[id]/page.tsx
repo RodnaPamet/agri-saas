@@ -28,6 +28,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { StatusBadge, type StatusBadgeVariant } from '@/components/ui/status-badge';
 import { sanitizeRichTextHtml } from '@/lib/security/sanitize';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { JournalEntryModal } from '../JournalEntryModal';
 import { JournalPhotosTab } from './JournalPhotosTab';
 import { LOG_ENTRY_TYPE_LABELS } from '../filter-defs';
@@ -107,6 +108,7 @@ interface LogEntryDetail {
 
 export default function JournalDetailPage() {
     const { formatDateTime } = useDateFormat();
+    const { formatDecimal } = useNumberFormat();
     const params = useParams();
     const apiUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
@@ -550,7 +552,7 @@ export default function JournalDetailPage() {
                             <Eyebrow>{t('cost')}</Eyebrow>
                             <p className="text-sm tabular-nums">
                                 {entry.costAmount != null
-                                    ? `${Number(entry.costAmount)}${entry.costCurrency ? ` ${entry.costCurrency}` : ''}`
+                                    ? `${formatDecimal(entry.costAmount)}${entry.costCurrency ? ` ${entry.costCurrency}` : ''}`
                                     : '—'}
                             </p>
                         </div>
@@ -608,7 +610,7 @@ export default function JournalDetailPage() {
                                         {q.label || '—'}
                                     </span>
                                     <span className="font-mono text-sm tabular-nums text-content-emphasis">
-                                        {q.value} {q.unit?.symbol ?? ''}
+                                        {formatDecimal(q.value, 6)} {q.unit?.symbol ?? ''}
                                     </span>
                                 </li>
                             ))}

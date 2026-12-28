@@ -12,6 +12,9 @@
  * the operator/task view (recompute from the persisted rate).
  */
 
+import type { Locale } from '@/lib/i18n/locales';
+import { formatDecimal } from '@/lib/number-format';
+
 /** Decares per hectare (1 ha = 10 dca). */
 export const DCA_PER_HA = 10;
 
@@ -94,7 +97,10 @@ export function totalForRate(
     return ratePerUnit * area;
 }
 
-/** Round to ≤2dp and drop trailing zeros ("10.00" → "10", "2.50" → "2.5"). */
+/**
+ * Round to ≤2dp and drop trailing zeros ("10.00" → "10", "2.50" → "2.5").
+ * Machine-readable, for an INPUT's text. On screen use `formatDecimal`.
+ */
 export function trimNumber(n: number): string {
     if (!Number.isFinite(n)) return '0';
     return String(Math.round(n * 100) / 100);
@@ -105,17 +111,17 @@ export function trimNumber(n: number): string {
  * is large: ml→L and g→kg at ≥ 1000. Other units pass through with the
  * raw amount unit preserved.
  *   formatTotal(10000, "ml/dca") → "10 L"
- *   formatTotal(1400,  "L/dca")  → "1400 L"
+ *   formatTotal(1400,  "L/dca")  → "1,400 L" / «1 400 L»
  *   formatTotal(100,   "ml/dca") → "100 ml"
  */
-export function formatTotal(total: number, rateSymbol: string): string {
+export function formatTotal(total: number, rateSymbol: string, locale: Locale): string {
     const raw = amountUnitOf(rateSymbol);
     const lower = raw.toLowerCase();
     if ((lower === 'ml' || lower === 'g') && total >= 1000) {
         const big = lower === 'ml' ? 'L' : 'kg';
-        return `${trimNumber(total / 1000)} ${big}`;
+        return `${formatDecimal(total / 1000, locale)} ${big}`;
     }
-    return `${trimNumber(total)} ${raw}`.trim();
+    return `${formatDecimal(total, locale)} ${raw}`.trim();
 }
 
 /**
@@ -126,6 +132,7 @@ export function totalLabel(
     ratePerUnit: number,
     rateSymbol: string,
     areaHa: number,
+    locale: Locale,
 ): string {
-    return formatTotal(totalForRate(ratePerUnit, rateSymbol, areaHa), rateSymbol);
+    return formatTotal(totalForRate(ratePerUnit, rateSymbol, areaHa), rateSymbol, locale);
 }

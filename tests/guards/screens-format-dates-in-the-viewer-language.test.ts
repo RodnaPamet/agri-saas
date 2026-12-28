@@ -183,6 +183,78 @@ it('no screen prints a decimal point with toFixed', () => {
     expect(bad).toEqual(Object.fromEntries(Object.entries(POINT_ON_PURPOSE).map(([f, e]) => [f, e.calls])));
 });
 
+/**
+ * The same point by another road (#3879): `Math.round(v * 10) / 10`, or
+ * `trimNumber(v)`, put straight into text. The map wrote "12.5 ha" that way.
+ *
+ * Only these two shapes, and only where the result IS the text: a JSX child, a
+ * template string, or a value handed to a translation. The same rounding in
+ * arithmetic, a chart point or a form value is left alone.
+ *
+ * A bare `{row.quantity}` or `` `${p.areaHa} ha` `` is NOT caught. The syntax
+ * does not say whether a name holds a decimal, a whole number or an id, and a
+ * list of names reported some 150 places for about 20 real ones. Those are held
+ * by the tests that show a screen in both languages.
+ */
+function roundsIntoText(source: string, name = 'x.tsx'): string[] {
+    const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true);
+    const found: string[] = [];
+    const isText = (from: ts.Node): boolean => {
+        let child = from;
+        let node = from.parent;
+        while (
+            ts.isParenthesizedExpression(node)
+            || (ts.isConditionalExpression(node) && node.condition !== child)
+            || (ts.isBinaryExpression(node) && /^(?:\?\?|\|\||&&)$/.test(node.operatorToken.getText()))
+        ) {
+            child = node;
+            node = node.parent;
+        }
+        if (ts.isTemplateSpan(node)) return !/^(?:translate|scale)\([^)]*$/.test(node.parent.head.text);
+        if (ts.isJsxExpression(node)) return !ts.isJsxAttribute(node.parent);
+        return (
+            ts.isPropertyAssignment(node)
+            && ts.isCallExpression(node.parent.parent)
+            && /^t(?:[A-Z]\w*)?$/.test(node.parent.parent.expression.getText())
+        );
+    };
+    const isRounding = (node: ts.Node): boolean => {
+        if (ts.isCallExpression(node)) return node.expression.getText() === 'trimNumber';
+        return (
+            ts.isBinaryExpression(node)
+            && node.operatorToken.kind === ts.SyntaxKind.SlashToken
+            && /^10+$/.test(node.right.getText().replace(/_/g, ''))
+            && ts.isCallExpression(node.left)
+            && node.left.expression.getText() === 'Math.round'
+        );
+    };
+    const visit = (node: ts.Node): void => {
+        if (isRounding(node) && isText(node)) found.push(node.getText());
+        ts.forEachChild(node, visit);
+    };
+    visit(file);
+    return found;
+}
+
+it('no screen rounds a decimal straight into its text', () => {
+    expect(roundsIntoText('const s = <p>{Math.round(a * 10) / 10} ha</p>;')).toEqual(['Math.round(a * 10) / 10']);
+    expect(roundsIntoText('const s = `${Math.round(a * 1_000) / 1_000} ha`;')).toHaveLength(1);
+    expect(roundsIntoText("const s = t('k', { area: a == null ? null : Math.round(a * 100) / 100 });")).toHaveLength(1);
+    expect(roundsIntoText('const s = <p>{a != null ? trimNumber(haToDca(a)) : null}</p>;')).toEqual(['trimNumber(haToDca(a))']);
+    expect(roundsIntoText('const s = <p>{Math.round(a / b * 100)}%</p>;')).toEqual([]);
+    expect(roundsIntoText('const v = Math.round(a * 10) / 10; set({ area: trimNumber(v) });')).toEqual([]);
+    expect(roundsIntoText('const s = <Chart value={Math.round(a * 10) / 10} />;')).toEqual([]);
+    expect(roundsIntoText('const s = `translate(${Math.round(x * 10) / 10}, 0)`;')).toEqual([]);
+
+    const bad = population
+        .filter((f) => !f.startsWith('src/app/api/'))
+        .flatMap((f) => {
+            const source = fs.readFileSync(path.join(ROOT, f), 'utf8');
+            return /Math\.round|trimNumber/.test(source) ? roundsIntoText(source, f).map((call) => `${f}: ${call}`) : [];
+        });
+    expect(bad).toEqual([]);
+});
+
 it('no stale entries', () => {
     expect(Object.keys(FIXED_ON_PURPOSE).filter((f) => !found.includes(f))).toEqual([]);
 });

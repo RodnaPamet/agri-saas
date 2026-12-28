@@ -242,7 +242,7 @@ function ParcelRiskCard({
                                 <StatusBadge variant={LEVEL_VARIANT[risk.vegetation]}>{levelLabel(risk.vegetation)}</StatusBadge>
                                 {risk.ndvi != null && (
                                     <span className="flex items-center gap-tight text-xs text-content-muted">
-                                        <span className="tabular-nums">NDVI {risk.ndvi}</span>
+                                        <span className="tabular-nums">NDVI {formatDecimal(risk.ndvi, 3)}</span>
                                         <InfoTooltip
                                             content={t('ndviHelp')}
                                             aria-label={t('ndviHelpLabel')}

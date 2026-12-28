@@ -180,7 +180,7 @@ export async function runChannelCards(now: Date = new Date()): Promise<ChannelCa
         db.channel.findMany({
             where: { archivedAt: null },
             select: { id: true, key: true },
-            // Bounded, like every repository read here. 43 today; the cap is
+            // Bounded, like every repository read here. The cap is
             // a guardrail rather than a page — a channel past it would get no
             // card, which the reading would show as `channels` falling short.
             take: 500,

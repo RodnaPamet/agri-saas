@@ -22,19 +22,24 @@ import { formatDecimal, withCurrencySymbol } from '@/lib/number-format';
 
 /**
  * Compact currency for chips, table cells and analytics tiles
- * (€1.2M, €430K, €900).
+ * (€1.2M, €430K, €900; in Bulgarian 1,2 млн. €, 430 хил. €, 900 €).
  *
  * `nullish` returns the em-dash placeholder so caller sites that would
  * otherwise write `v == null ? '—' : format(v)` collapse to one call.
  */
 export function formatCompactCurrency(
     v: number | null | undefined,
-    symbol = '€',
+    symbol: string,
+    locale: Locale,
 ): string {
     if (v == null) return '—';
-    if (v >= 1_000_000) return `${symbol}${(v / 1_000_000).toFixed(1)}M`;
-    if (v >= 1_000) return `${symbol}${(v / 1_000).toFixed(0)}K`;
-    return `${symbol}${Math.round(v)}`;
+    const digits = v >= 1_000_000 ? 1 : 0;
+    const amount = new Intl.NumberFormat(locale, {
+        notation: 'compact',
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+    }).format(v);
+    return withCurrencySymbol(amount, symbol, locale);
 }
 
 /**

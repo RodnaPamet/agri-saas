@@ -45,7 +45,7 @@ import { CheckCircle2, UploadCloud, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { FileTypeIcon } from '@/components/ui/file-type-icon';
-import { useAppLocale } from '@/lib/i18n/use-number-format';
+import { useAppLocale, useNumberFormat } from '@/lib/i18n/use-number-format';
 import { formatBytesIn } from '@/lib/spatial/refusal-copy';
 
 // ─── Types ──────────────────────────────────────────────────────────
@@ -202,6 +202,7 @@ function FileDropzoneInner(
 ) {
     const t = useTranslations('ui');
     const locale = useAppLocale();
+    const { formatDecimal } = useNumberFormat();
     const [entries, setEntries] = useState<FileUploadEntry[]>([]);
     const [dragActive, setDragActive] = useState(false);
     const [hint_, setHintMessage] = useState<string | null>(null);
@@ -323,12 +324,12 @@ function FileDropzoneInner(
             const sliceTo = multiple ? list : list.slice(0, 1);
             for (const file of sliceTo) {
                 if (accept_ && !fileMatchesAccept(file, accept_)) {
-                    rejections.push(`${file.name}: file type not accepted`);
+                    rejections.push(`${file.name}: ${t('fileUpload.fileTypeNotSupported')}`);
                     continue;
                 }
                 if (file.size > maxBytes) {
                     rejections.push(
-                        `${file.name}: exceeds ${maxFileSizeMB} MB limit`,
+                        `${file.name}: ${t('fileUpload.fileSizeTooBig', { maxFileSizeMB: formatDecimal(maxFileSizeMB) })}`,
                     );
                     continue;
                 }
@@ -366,12 +367,14 @@ function FileDropzoneInner(
         [
             accept_,
             autoStart,
+            formatDecimal,
             maxBytes,
             maxFileSizeMB,
             multiple,
             onAllSettled,
             onPick,
             runOne,
+            t,
         ],
     );
 

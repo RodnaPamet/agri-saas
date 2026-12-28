@@ -22,7 +22,8 @@ import {
     documentaryAreaDca,
     areaDivergesFromDocument,
 } from '@/lib/agriculture/cadastre';
-import { haToDca, trimNumber } from '@/lib/agro/rate-calc';
+import { haToDca } from '@/lib/agro/rate-calc';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 
 export interface ParcelCadastralInfoProps {
     cadastralId?: string | null;
@@ -51,16 +52,17 @@ export function ParcelCadastralInfo({
 }: ParcelCadastralInfoProps) {
     const t = useTranslations('ag.cadastre');
     const tc = useTranslations('common');
+    const { formatDecimal } = useNumberFormat();
     if (!cadastralId) return null;
 
     const docDca = documentaryAreaDca(properties);
     const diverges = areaDivergesFromDocument(areaHa ?? null, docDca);
-    const geomDca = areaHa != null ? trimNumber(haToDca(areaHa)) : null;
+    const geomDca = areaHa != null ? formatDecimal(haToDca(areaHa)) : null;
 
     const mismatchBadge =
         diverges && docDca != null && geomDca != null ? (
             <Tooltip
-                content={t('areaMismatchDetail', { doc: trimNumber(docDca), geom: geomDca })}
+                content={t('areaMismatchDetail', { doc: formatDecimal(docDca), geom: geomDca })}
                 side="top"
             >
                 <span

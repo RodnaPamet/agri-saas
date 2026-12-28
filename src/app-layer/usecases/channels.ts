@@ -1438,7 +1438,7 @@ export interface ChannelSearchHit {
  * they cannot look into first.
  *
  * So `scope` defaults to `joined` for RELEVANCE — a farmer in three channels
- * does not want 43 channels of noise — and `all` stays available because the
+ * does not want every channel's noise — and `all` stays available because the
  * data is public either way (owner ruling 2026-11-15). Stating which it is
  * matters: a `where` clause justified by a false premise is one a later reader
  * will not dare to change.

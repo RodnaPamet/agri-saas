@@ -190,8 +190,7 @@ describe('Widget Dependency Guard', () => {
         //   - @/components/ui/animated-number (Epic 61 number-flow)
         //   - @/components/ui/shimmer-dots (Epic 64 ShimmerDots primitive)
         //   - @/lib/kpi-trend (Epic 41.5 — pure trend math: computeKpiTrend,
-        //     formatTrendAbsolute, formatTrendPercent, trendDirectionIcon,
-        //     and the TrendPolarity type. Lives outside the component so
+        //     trendDirectionIcon and the TrendPolarity type. Lives outside the component so
         //     the math is reusable + tested + server-renderable.)
         // Cap raised 3 → 5 with Epic 61 + Epic 64 (animated-number,
         // shimmer-dots). Then 5 → 6 with v2-PR-8 (MetricCard chassis

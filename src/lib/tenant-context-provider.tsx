@@ -168,7 +168,11 @@ export function useTenantCurrencySymbol(): string {
 export function useMoneyFormatter(): (v: number | null | undefined) => string {
     const ctx = useTenantContext();
     const symbol = ctx.currencySymbol ?? '€';
-    return useCallback((v: number | null | undefined) => formatCompactCurrency(v, symbol), [symbol]);
+    const locale = useAppLocale();
+    return useCallback(
+        (v: number | null | undefined) => formatCompactCurrency(v, symbol, locale),
+        [symbol, locale],
+    );
 }
 
 /**

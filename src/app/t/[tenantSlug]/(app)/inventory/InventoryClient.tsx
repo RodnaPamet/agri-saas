@@ -763,7 +763,7 @@ export function InventoryClient({
                     header: t('colOnHand'),
                     cell: ({ row }) => (
                         <span className="flex items-center gap-tight">
-                            {row.original.quantityOnHand} {row.original.unit.symbol}
+                            {formatDecimal(row.original.quantityOnHand, 4)} {row.original.unit.symbol}
                             {row.original.lowStock && <StatusBadge variant="warning">{t('low')}</StatusBadge>}
                         </span>
                     ),
@@ -799,7 +799,7 @@ export function InventoryClient({
                     meta: { mobileCard: { slot: 'meta', label: t('colLocation') } },
                 },
             ]),
-        [t, formatDate, locale],
+        [t, formatDate, formatDecimal, locale],
     );
 
     const rows = lotRows;
@@ -1055,7 +1055,7 @@ export function InventoryClient({
             <Modal showModal={!!activeLotId} setShowModal={(v) => !v && setActiveLotId(null)} size="lg" title={t('lotTitle')} description={t('lotDescriptionTop')}>
                 <Modal.Header
                     title={lotDetail ? `${lotDetail.item.name} — ${lotDetail.lotCode}` : t('lotTitle')}
-                    description={lotDetail ? t('onHandLabel', { qty: lotDetail.quantityOnHand, unit: lotDetail.unit.symbol }) : undefined}
+                    description={lotDetail ? t('onHandLabel', { qty: formatDecimal(lotDetail.quantityOnHand, 4), unit: lotDetail.unit.symbol }) : undefined}
                 />
                 <Modal.Body>
                     {error && activeLotId && (
@@ -1179,7 +1179,7 @@ export function InventoryClient({
                                         </span>
                                         <span className={entry.quantityDelta < 0 ? 'text-content-error' : 'text-content-success'}>
                                             {entry.quantityDelta > 0 ? '+' : ''}
-                                            {entry.quantityDelta} {entry.unitSymbol}
+                                            {formatDecimal(entry.quantityDelta, 4)} {entry.unitSymbol}
                                         </span>
                                     </li>
                                 ))}
@@ -1400,6 +1400,7 @@ function TraceGroup({
     lotCodeById: Map<string, string>;
 }) {
     const t = useTranslations('inventory');
+    const { formatDecimal } = useNumberFormat();
     const [openPaths, setOpenPaths] = useState<Set<string>>(() => new Set());
     const togglePath = (id: string) =>
         setOpenPaths((prev) => {
@@ -1442,7 +1443,7 @@ function TraceGroup({
                                     {n.withdrawnAt && <StatusBadge variant="warning">{t('traceWithdrawnLabel')}</StatusBadge>}
                                 </span>
                                 <span className="text-sm text-content-muted">
-                                    {n.quantityOnHand} {n.unitSymbol}
+                                    {formatDecimal(n.quantityOnHand, 4)} {n.unitSymbol}
                                 </span>
                             </div>
                             <p className="mt-1 text-sm text-content-muted">{n.item.name}</p>

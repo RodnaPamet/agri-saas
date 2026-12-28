@@ -139,8 +139,8 @@ describe('inbox', () => {
 
         expect(screen.getByText(/Plovdiv/)).toBeInTheDocument();
         expect(screen.getByText(/Dobrich/)).toBeInTheDocument();
-        expect(screen.getByText(/100\.000/)).toBeInTheDocument();
-        expect(screen.getByText(/40\.500/)).toBeInTheDocument();
+        expect(screen.getByText(/100 unitTonne/)).toBeInTheDocument();
+        expect(screen.getByText(/40\.5 unitTonne/)).toBeInTheDocument();
         expect(screen.getByText(/Acme Farm/)).toBeInTheDocument();
         // Both rows are the same commodity — the point of the test.
         expect(screen.getAllByText('Wheat')).toHaveLength(2);

@@ -59,7 +59,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
-import { haToDca, trimNumber } from '@/lib/agro/rate-calc';
+import { haToDca } from '@/lib/agro/rate-calc';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { productKey } from '@/lib/agro/register-check';
 import type { RegisterProduct } from '@/lib/agro/register-names';
 import type { OfflineSync } from '@/lib/offline/use-offline-sync';
@@ -254,6 +255,7 @@ function parcelsOfOneCrop(said: Said) {
 
 export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, start = null, photoUrl = null }: Props) {
     const t = useTranslations('journal.treatmentForm');
+    const { formatDecimal } = useNumberFormat();
     const apiUrl = useTenantApiUrl();
 
     const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -533,7 +535,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
             label: t('doseValue'),
             // Dose and unit on one line: «2 л/дка» is how it is written on the
             // form and read by an inspector, not as two unrelated fields.
-            value: unitSymbol ? `${payload.doseValue} ${unitSymbol}` : String(payload.doseValue),
+            value: [formatDecimal(payload.doseValue, 4), unitSymbol].filter(Boolean).join(' '),
         });
         if (crop) rows.push({ key: 'crop', label: t('crop'), value: crop });
         if (payload.targetNote) {
@@ -554,7 +556,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
             });
         }
         return rows;
-    }, [draft, crop, payload, productName, unitOptions, t]);
+    }, [draft, crop, payload, productName, unitOptions, t, formatDecimal]);
 
     /**
      * The parcels under review, in the order the body sends them.
@@ -581,13 +583,13 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
                      * (`journal.colTreatedArea`). Showing hectares on a review
                      * screen for a regulated entry would be wrong by a factor
                      * of ten, in the direction that looks plausible. Same
-                     * `haToDca` + `trimNumber` the locations table uses, so
+                     * `haToDca` the locations table uses, so
                      * there is one conversion in the product rather than two.
                      */
-                    areaDca: row?.areaHa != null ? trimNumber(haToDca(Number(row.areaHa))) : null,
+                    areaDca: row?.areaHa != null ? formatDecimal(haToDca(Number(row.areaHa))) : null,
                 };
             }),
-        [payload.parcelIds, parcels],
+        [payload.parcelIds, parcels, formatDecimal],
     );
 
     /** For what it takes from the store: the whole treated area, or null when a parcel has none. */

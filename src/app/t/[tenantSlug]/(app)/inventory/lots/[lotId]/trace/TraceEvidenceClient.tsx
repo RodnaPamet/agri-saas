@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { ApiClientError } from '@/lib/api-client';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { EntityDetailLayout } from '@/components/layout/EntityDetailLayout';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { Heading } from '@/components/ui/typography';
@@ -29,6 +30,7 @@ type Direction = 'upstream' | 'downstream';
 
 export function TraceEvidenceClient({ tenantSlug, lotId }: { tenantSlug: string; lotId: string }) {
     const t = useTranslations('inventory');
+    const { formatDecimal } = useNumberFormat();
     // Never the previous lot's trace while this one loads, or after it failed to.
     const { data: trace, error, isLoading } = useTenantSWR<TraceLotResult>(`/inventory/lots/${lotId}/trace`, {
         keepPreviousData: false,
@@ -69,7 +71,7 @@ export function TraceEvidenceClient({ tenantSlug, lotId }: { tenantSlug: string;
                 <MetaStrip
                     items={[
                         { label: t('product'), value: trace.root.item.name },
-                        { label: t('colOnHand'), value: `${trace.root.quantityOnHand} ${trace.root.unitSymbol}` },
+                        { label: t('colOnHand'), value: `${formatDecimal(trace.root.quantityOnHand, 4)} ${trace.root.unitSymbol}` },
                         ...(trace.root.fields.length > 0
                             ? [{ label: t('colTraceFields'), value: fieldNames(trace.root) }]
                             : []),

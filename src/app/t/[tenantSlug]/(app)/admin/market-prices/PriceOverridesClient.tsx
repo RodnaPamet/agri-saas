@@ -81,6 +81,7 @@ import { toYMD, parseYMD } from '@/components/ui/date-picker/date-utils';
 import { SkeletonInput } from '@/components/ui/skeleton';
 import { useToast } from '@/components/ui/hooks';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { farmToday } from '@/lib/calendar-day-key';
 import { cn } from '@/lib/cn';
 import { sourceLabelKey } from '@/components/trends/trends-helpers';
@@ -124,6 +125,7 @@ export function PriceOverridesClient() {
     const tSources = useTranslations('trends.sources');
     const tc = useTranslations('common');
     const { formatDate } = useDateFormat();
+    const { formatDecimal } = useNumberFormat();
     const buildUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
     const toast = useToast();
@@ -312,23 +314,23 @@ export function PriceOverridesClient() {
                                     description={
                                         row.typed && row.api && row.inUse === 'api'
                                             ? t('typedWaits', {
-                                                  value: row.typed.value,
+                                                  value: formatDecimal(row.typed.value, 4),
                                                   unit: row.typed.unit,
                                                   date: formatDate(row.typed.date),
-                                                  apiValue: row.api.value,
+                                                  apiValue: formatDecimal(row.api.value, 4),
                                                   apiUnit: row.api.unit,
                                                   apiDate: formatDate(row.api.date),
                                                   source: tSources(sourceLabelKey(row.api.source)),
                                               })
                                             : row.typed
                                             ? t('liveTyped', {
-                                                  value: row.typed.value,
+                                                  value: formatDecimal(row.typed.value, 4),
                                                   unit: row.typed.unit,
                                                   date: formatDate(row.typed.date),
                                               })
                                             : row.api
                                               ? t('liveApi', {
-                                                    value: row.api.value,
+                                                    value: formatDecimal(row.api.value, 4),
                                                     unit: row.api.unit,
                                                     date: formatDate(row.api.date),
                                                     source: tSources(sourceLabelKey(row.api.source)),

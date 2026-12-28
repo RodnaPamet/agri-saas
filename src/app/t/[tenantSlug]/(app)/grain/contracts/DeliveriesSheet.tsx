@@ -70,7 +70,7 @@ export function DeliveriesSheet({
 }: DeliveriesSheetProps) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('grain.contracts.deliveries');
-    const { formatTonnes } = useNumberFormat();
+    const { formatDecimal, formatTonnes } = useNumberFormat();
     const queryClient = useQueryClient();
     const triggerUndoToast = useToastWithUndo();
     const writeKey = useWriteKey();
@@ -233,7 +233,7 @@ export function DeliveriesSheet({
                                 size="sm"
                                 showValue
                                 aria-label={t('progressAria', {
-                                    pct: fulfilment.progressPct,
+                                    pct: formatDecimal(fulfilment.progressPct, 1),
                                 })}
                             />
                         )}

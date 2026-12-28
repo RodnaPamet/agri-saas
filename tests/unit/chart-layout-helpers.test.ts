@@ -17,7 +17,6 @@ import {
     buildTimeSeriesXScale,
     buildYScale,
     computeYDomain,
-    formatNumericTick,
     getDateExtent,
     getFactors,
     pickXAxisTickCount,
@@ -327,13 +326,6 @@ describe('getFactors', () => {
         expect(getFactors(-4)).toEqual([]);
         expect(getFactors(Number.NaN)).toEqual([]);
         expect(getFactors(Number.POSITIVE_INFINITY)).toEqual([]);
-    });
-});
-
-describe('formatters', () => {
-    it('formatNumericTick renders `value.toString()`', () => {
-        expect(formatNumericTick(42)).toBe('42');
-        expect(formatNumericTick(3.14)).toBe('3.14');
     });
 });
 

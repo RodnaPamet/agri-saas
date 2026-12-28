@@ -32,7 +32,7 @@ import { AnimatedNumber, type AnimatedNumberFormat } from '@/components/ui/anima
 import { MetricCard } from '@/components/ui/MetricCard';
 import { MiniAreaChart, type MiniAreaChartVariant } from '@/components/ui/mini-area-chart';
 import { ShimmerDots } from '@/components/ui/shimmer-dots';
-import { computeKpiTrend, formatTrendAbsolute, formatTrendPercent, trendDirectionIcon, type TrendPolarity } from '@/lib/kpi-trend';
+import { computeKpiTrend, trendDirectionIcon, type TrendPolarity } from '@/lib/kpi-trend';
 
 // ─── Props ──────────────────────────────────────────────────────────
 
@@ -161,14 +161,6 @@ interface TrendIndicator {
     direction: 'up' | 'down' | 'flat';
     semantic: 'good' | 'bad' | 'neutral';
     icon: string;
-    /**
-     * Pre-rendered text — kept for backward compatibility with any
-     * caller / test that asserts on the indicator's full string. The
-     * decomposed (sign + magnitude + unit) fields below are what the
-     * card renders so the magnitude can animate smoothly through
-     * AnimatedNumber.
-     */
-    text: string;
     /** '+' (positive), '−' (Unicode minus, negative), '' (flat). */
     sign: '+' | '−' | '';
     /** Magnitude — always non-negative. Fed to AnimatedNumber. */
@@ -185,10 +177,8 @@ interface TrendIndicator {
 
 // ─── Magnitude format mapping ───────────────────────────────────────
 //
-// The trend indicator splits the formatter's output into
-// (sign, magnitude, unit) so the magnitude can be animated in
-// isolation. The format spec returned here mirrors the existing
-// `formatTrendAbsolute` / `formatTrendPercent` digit conventions.
+// The trend indicator is (sign, magnitude, unit), so AnimatedNumber can
+// animate the magnitude in isolation and write it in the viewer's language.
 
 function magnitudeFormatForPercent(): AnimatedNumberFormat {
     return { kind: 'decimal', fractionDigits: 1 };
@@ -251,7 +241,6 @@ function resolveTrendIndicator(input: {
             direction,
             semantic,
             icon: trendDirectionIcon(direction),
-            text: formatTrendAbsolute(input.delta, input.format),
             sign: signFromDelta(input.delta),
             magnitude,
             unit,
@@ -272,7 +261,6 @@ function resolveTrendIndicator(input: {
             direction: 'flat',
             semantic: 'neutral',
             icon: trendDirectionIcon('flat'),
-            text: formatTrendPercent(0),
             sign: '',
             magnitude: 0,
             unit: '%',
@@ -283,7 +271,6 @@ function resolveTrendIndicator(input: {
         direction: trend.direction,
         semantic: trend.semantic,
         icon: trendDirectionIcon(trend.direction),
-        text: formatTrendPercent(trend.deltaPercent),
         sign: signFromDelta(trend.deltaPercent),
         magnitude: Math.abs(trend.deltaPercent),
         unit: '%',

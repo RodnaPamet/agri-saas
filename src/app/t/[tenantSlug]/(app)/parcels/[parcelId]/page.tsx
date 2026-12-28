@@ -38,6 +38,7 @@ import { weedLabel, localizedWeedOptions } from '@/lib/agriculture/weed-options'
 import { MetaStrip } from '@/components/ui/meta-strip';
 import type { SoilAnalysis } from '@/lib/agriculture/soil-analysis';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { useDailyStart } from '@/lib/hooks/use-form-start';
 import { AddCropSeasonModal } from './AddCropSeasonModal';
 import { AddWeedObservationModal } from './AddWeedObservationModal';
@@ -106,6 +107,7 @@ export default function ParcelHistoryPage() {
     const t = useTranslations('ag.parcelHistory');
     // The day only: no time is meaningful here. Nothing recorded reads «—».
     const { formatDate } = useDateFormat();
+    const { formatDecimal } = useNumberFormat();
     const tCrops = useTranslations('crops');
     const tWeeds = useTranslations('weeds');
     const buildUrl = useTenantApiUrl();
@@ -285,7 +287,7 @@ export default function ParcelHistoryPage() {
                                     <span className="tabular-nums">{formatDate(o.completedAt)}</span>
                                     <span>{o.title}</span>
                                     <span className="text-xs text-content-muted">
-                                        {o.productName} · {o.doseValue} {o.doseUnit}
+                                        {o.productName} · {formatDecimal(o.doseValue, 4)} {o.doseUnit}
                                     </span>
                                 </li>
                             ))}

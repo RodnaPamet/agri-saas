@@ -17,6 +17,7 @@ import dynamic from 'next/dynamic';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { apiPatch, isOfflineError } from '@/lib/api-client';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { useOfflineSync, type OfflineSync } from '@/lib/offline/use-offline-sync';
 import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { HarvestLotError } from '@/lib/offline/harvest-lot-exists';
@@ -204,6 +205,7 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
     const enqueueSubmit = offlineSubmit ?? localSync.submit;
     const t = useTranslations('journal.entryModal');
     const te = useTranslations('journalEnums');
+    const { formatDecimal } = useNumberFormat();
     // Authoring dropdowns are localized from journalEnums — the English
     // LOG_ENTRY_*_LABELS maps stay only as the value source.
     const TYPE_OPTIONS: ComboboxOption[] = useMemo(
@@ -897,7 +899,7 @@ export function JournalEntryModal({ open, setOpen, tenantSlug, initial, onSaved,
                                 {grainEnabled && yieldTonnes != null && (
                                     <div className="border-t border-border-subtle pt-3">
                                         <FormField
-                                            label={t('recordYieldLabel', { tonnes: yieldTonnes })}
+                                            label={t('recordYieldLabel', { tonnes: formatDecimal(yieldTonnes, 3) })}
                                             description={t('recordYieldHint')}
                                         >
                                             <Checkbox
