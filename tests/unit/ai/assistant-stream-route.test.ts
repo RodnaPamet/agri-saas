@@ -946,6 +946,7 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
     const BASIC_TOOLS = ALL_TOOLS.filter((n) => !ASSISTANT_TOOLS[n]!.farmData);
     const REVIEWED_BASIC: Record<string, string> = {
         agrent_services: "the product's own guide; without the switch it is static — no module gate is read, so every farm gets the same answer",
+        farm_sector_statistics: "the country's published counts of farmers, the same for every farm; it reads no farm",
         soil_guide: 'the «Почва» guide, the same text for every farm',
         list_promotions: 'the platform catalogue, narrowed only by a product word from the question',
         lunar_calendar: 'computed from the date alone',

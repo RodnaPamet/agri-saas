@@ -799,6 +799,22 @@ executorRegistry.register('source-document-watch', async () => {
     );
 });
 
+// ── farm-sector-figures ──────────────────────────────────────────────────
+
+executorRegistry.register('farm-sector-figures', async () => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runFarmSectorFigures } = await import('./farm-sector-figures');
+    const r = await runFarmSectorFigures();
+    // scanned = the two documents, actioned = figures that changed, skipped =
+    // what went wrong, each named in the meta.
+    return makeResult(
+        'farm-sector-figures', startedAt, startMs,
+        2, r.changed.length, r.problems.length,
+        { read: r.read, changed: r.changed, problems: r.problems, mail: r.mail },
+    );
+});
+
 // ── source-document-discovery ───────────────────────────────────────
 //
 // #3146, second slice. Reads МЗХ's listing pages for NEW documents and emails

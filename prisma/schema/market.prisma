@@ -347,6 +347,35 @@ model CampaignProgressSnapshot {
   @@index([asOf])
 }
 
+/// One of МЗХ's yearly counts of farmers, for the assistant (owner,
+/// 2026-12-29): registered farmers per farming year, and applications for
+/// direct payments per campaign. GLOBAL reference data, no tenantId, like
+/// CampaignProgressSnapshot. Written only by the weekly `farm-sector-figures`
+/// job; the survey that runs every three years is in the code
+/// (`src/lib/agro/sector-statistics/survey.ts`).
+model FarmSectorFigure {
+  id              String   @id @default(cuid())
+  /// `registered-farmers` | `direct-payment-applications`, held by a CHECK.
+  kind            String
+  /// `2025/2026` for a farming year, `2026` for a campaign.
+  period          String
+  value           Int
+  /// The campaign's declared area, whole hectares.
+  areaHa          Int?
+  /// The year was not over when it was counted; the next report corrects it.
+  provisional     Boolean
+  /// `YYYY-MM` of a provisional count.
+  asOf            String?
+  sourceTitle     String
+  sourceUrl       String
+  sourcePublished DateTime @db.Date
+  /// When the job last read this number in its source.
+  checkedAt       DateTime
+  createdAt       DateTime @default(now())
+
+  @@unique([kind, period])
+}
+
 /// A document FOUND on one of МЗХ's listing pages — agri-saas#3146, second
 /// slice (the server half of agrent-ios#639: "a cron job for querying the МЗХ
 /// for new series content every day").

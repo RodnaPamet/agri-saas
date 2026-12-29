@@ -846,6 +846,11 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // newest snapshot with the global client; the route gates it on a
         // signed-in caller, like /api/agro-benchmarks.
         'campaign-progress.ts',
+        // `FarmSectorFigure` is GLOBAL reference data like the snapshot above:
+        // МЗХ's yearly counts of farmers, the same for every farm. The one read
+        // takes them with the global client, for the assistant and for the
+        // weekly job that keeps them current.
+        'farm-sector-statistics.ts',
         // #3308 — `SourceDocumentDiscovery` is GLOBAL (no tenantId / no RLS,
         // like CampaignProgressSnapshot above): a document МЗХ published is
         // one fact for every farm. The one read lists the newest non-baseline

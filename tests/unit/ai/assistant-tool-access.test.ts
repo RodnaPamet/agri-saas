@@ -18,6 +18,7 @@ import { readCatalogue } from '../../helpers/catalogue';
 /** Offered with the second switch OFF, each with why it reads no farm data. */
 const BASIC: Record<string, string> = {
     agrent_services: "the product's guide; without the switch it reads no module gate, so it is the same for every farm",
+    farm_sector_statistics: "the country's published counts of farmers, the same for every farm; it reads no farm",
     soil_guide: 'the «Почва» guide, the same text for every farm',
     list_promotions: 'the platform catalogue, narrowed only by a product word from the question',
     lunar_calendar: 'computed from the date alone',
