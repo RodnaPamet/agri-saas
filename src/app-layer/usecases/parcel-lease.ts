@@ -34,6 +34,9 @@ export interface ParcelLeaseInput {
     startDate?: string | null;
     endDate?: string | null;
     documentRef?: string | null;
+    officeRegistered?: boolean;
+    entryNumber?: string | null;
+    entryDate?: string | null;
     notes?: string | null;
 }
 
@@ -49,6 +52,9 @@ const LEASE_SELECT = {
     startDate: true,
     endDate: true,
     documentRef: true,
+    officeRegistered: true,
+    entryNumber: true,
+    entryDate: true,
     notes: true,
     createdAt: true,
     updatedAt: true,
@@ -154,6 +160,11 @@ function mapLeaseData(input: ParcelLeaseInput, storedRentUnit?: string | null) {
         startDate: toDate(input.startDate),
         endDate: toDate(input.endDate),
         documentRef: input.documentRef ? sanitizePlainText(input.documentRef.trim()) : null,
+        // Left out means unchanged, unlike the fields around them (#4096): a
+        // client that predates these sends the rest and would clear them.
+        ...(input.officeRegistered === undefined ? {} : { officeRegistered: input.officeRegistered }),
+        ...(input.entryNumber === undefined ? {} : { entryNumber: sanitizePlainText(input.entryNumber ?? '') || null }),
+        ...(input.entryDate === undefined ? {} : { entryDate: toDate(input.entryDate) }),
         notes: input.notes ? sanitizePlainText(input.notes.trim()) : null,
     };
 }

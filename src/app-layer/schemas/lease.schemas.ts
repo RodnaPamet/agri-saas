@@ -37,6 +37,13 @@ export const ParcelLeaseSchema = z.object({
     startDate: requestTimestamp().max(40).nullable().optional(),
     endDate: requestTimestamp().max(40).nullable().optional(),
     documentRef: z.string().max(120).nullable().optional(),
+    // чл. 70 ППЗСПЗЗ (#4096). An update that leaves one of these three out
+    // keeps what is stored: a client that predates them must not clear them.
+    /** The farmer's own mark: registered with the общинска служба по земеделие. */
+    officeRegistered: z.boolean().optional(),
+    /** № of вписване in the property register; not the contract's own number. */
+    entryNumber: z.string().max(60).nullable().optional(),
+    entryDate: requestTimestamp().max(40).nullable().optional(),
     notes: z.string().max(1000).nullable().optional(),
 });
 

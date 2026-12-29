@@ -18,10 +18,12 @@ import {
 import { carriesEgn } from '@/lib/arenda/identity-numbers';
 import { isValidEik } from '@/lib/bg-identifiers';
 import { ekatteOf } from '@/lib/cadastre/identifier';
+import { farmlandUse } from '@/lib/cadastre/land-use';
 import { dayKeyInTz, farmDayRange, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
 import { codedBadRequest } from '@/lib/errors/types';
 import type { Prisma } from '@prisma/client';
 import type { Art70DocumentInput } from '../schemas/land-rent.schemas';
+import { resolveSettlementIndexes } from './cadastre-settlement-index';
 import { MAX_PROPERTIES } from './land-properties';
 import { RENT_LEASE_CAP } from './land-rent';
 
@@ -53,21 +55,24 @@ function applicantOf(profile: {
     };
 }
 
-export async function getArt70Data(ctx: RequestContext, farmingYear: number): Promise<Art70Data> {
-    assertCanRead(ctx);
-    // A contract «до 01.10» ends as the farming year begins, so it is not in it.
-    const endsAfter = farmDayRange(`${farmingYear}-10-02`).start;
-    const startsBy = farmDayRange(`${farmingYear + 1}-09-30`).end;
-    const inForce = {
-        tenantId: ctx.tenantId,
+/** The contracts in force at any time in a farming year, for the page and for the reminders. */
+export function inFarmingYear(farmingYear: number) {
+    return {
         deletedAt: null,
         AND: [
-            { OR: [{ startDate: null }, { startDate: { lt: startsBy } }] },
-            { OR: [{ endDate: null }, { endDate: { gte: endsAfter } }] },
+            { OR: [{ startDate: null }, { startDate: { lt: farmDayRange(`${farmingYear + 1}-09-30`).end } }] },
+            // A contract «до 01.10» ends as the farming year begins, so it is not in it.
+            { OR: [{ endDate: null }, { endDate: { gte: farmDayRange(`${farmingYear}-10-02`).start } }] },
         ],
     } satisfies Prisma.ParcelLeaseWhereInput;
+}
 
-    return runInTenantContext(ctx, async (db) => {
+export async function getArt70Data(ctx: RequestContext, farmingYear: number): Promise<Art70Data> {
+    assertCanRead(ctx);
+    const inForce = { tenantId: ctx.tenantId, ...inFarmingYear(farmingYear) } satisfies Prisma.ParcelLeaseWhereInput;
+
+    const unread = new Set<string>();
+    const data = await runInTenantContext(ctx, async (db): Promise<Art70Data> => {
         const [profile, found, uncontracted] = await Promise.all([
             db.farmProfile.findUnique({
                 where: { tenantId: ctx.tenantId },
@@ -77,6 +82,7 @@ export async function getArt70Data(ctx: RequestContext, farmingYear: number): Pr
                 where: inForce,
                 select: {
                     id: true, lessorName: true, kind: true, documentRef: true, startDate: true, endDate: true,
+                    officeRegistered: true, entryNumber: true, entryDate: true,
                     parcel: { select: { name: true } },
                     properties: {
                         where: { property: { deletedAt: null } },
@@ -106,6 +112,7 @@ export async function getArt70Data(ctx: RequestContext, farmingYear: number): Pr
                     propertyId: property.id,
                     cadastralId: property.cadastralId,
                     areaDca: property.areaDca == null ? null : Number(property.areaDca),
+                    landUse: null,
                     contracts: [],
                     gaps: [],
                 };
@@ -117,17 +124,30 @@ export async function getArt70Data(ctx: RequestContext, farmingYear: number): Pr
                     number: carriesEgn(lease.documentRef ?? '') ? null : contractNumber(lease.documentRef),
                     startsOn: day(lease.startDate),
                     endsOn: day(lease.endDate),
+                    registered: lease.officeRegistered,
+                    entryNumber: carriesEgn(lease.entryNumber ?? '') ? null : said(lease.entryNumber),
+                    entryDate: day(lease.entryDate),
                 });
                 byProperty.set(property.id, row);
             }
         }
 
+        // Column 4, from КАИС's own file. A settlement nobody has looked at yet
+        // has no rows, and is asked for once this transaction is over.
+        const uses = await db.cadastreLookupParcel.findMany({
+            where: { cadastralId: { in: [...byProperty.values()].map((p) => p.cadastralId) } },
+            select: { cadastralId: true, nusetype: true },
+            take: byProperty.size,
+        });
+        const useOf = new Map(uses.map((u) => [u.cadastralId, farmlandUse(u.nusetype)]));
+
         const settlements = new Map<string, Art70Settlement>();
         for (const row of byProperty.values()) {
             const ekatte = ekatteOf(row.cadastralId);
             if (!ekatte) continue; // unreachable: the register stores checked КИ numbers only
-            const at = settlements.get(ekatte) ?? { ekatte, name: null, properties: [] };
-            const property = { ...row, contracts: distinctContracts(row.contracts) };
+            const at = settlements.get(ekatte) ?? { ekatte, name: null, landUsePending: false, properties: [] };
+            const property = { ...row, landUse: useOf.get(row.cadastralId) ?? null, contracts: distinctContracts(row.contracts) };
+            if (!useOf.has(row.cadastralId)) unread.add(ekatte);
             at.properties.push({ ...property, gaps: art70Gaps(property, farmingYear) });
             settlements.set(ekatte, at);
         }
@@ -150,6 +170,11 @@ export async function getArt70Data(ctx: RequestContext, farmingYear: number): Pr
             leaseCap: RENT_LEASE_CAP,
         };
     });
+    if (unread.size > 0) {
+        const { pending } = await resolveSettlementIndexes(ctx, [...unread]);
+        for (const s of data.settlements) s.landUsePending = pending.has(s.ekatte);
+    }
+    return data;
 }
 
 export interface Art70Document {

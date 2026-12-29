@@ -86,6 +86,17 @@ describeFn('parcel lease register (RLS)', () => {
         expect(String(updated.rentAmount)).toBe('75');
     });
 
+    test('keeps the чл. 70 fields when an update leaves them out, and clears them when it says so', async () => {
+        const base = { lessorName: 'Агро ЕООД', kind: 'NAEM' as const, documentRef: '7' };
+        const said = await updateParcelLease(ctx(), leaseId, { ...base, officeRegistered: true, entryNumber: ' 55, том 1 ', entryDate: '2026-10-08' });
+        expect(said).toMatchObject({ officeRegistered: true, entryNumber: '55, том 1', entryDate: new Date('2026-10-08T00:00:00Z') });
+        // A client that predates them sends the rest, and clears what it does know.
+        const older = await updateParcelLease(ctx(), leaseId, { lessorName: 'Агро ЕООД', kind: 'NAEM' });
+        expect(older).toMatchObject({ documentRef: null, officeRegistered: true, entryNumber: '55, том 1', entryDate: new Date('2026-10-08T00:00:00Z') });
+        expect(await updateParcelLease(ctx(), leaseId, { ...base, officeRegistered: false, entryNumber: null, entryDate: null }))
+            .toMatchObject({ officeRegistered: false, entryNumber: null, entryDate: null });
+    });
+
     test('soft-deletes a lease (drops from the list)', async () => {
         await deleteParcelLease(ctx(), leaseId);
         expect(await listParcelLeases(ctx(), parcelId)).toHaveLength(0);

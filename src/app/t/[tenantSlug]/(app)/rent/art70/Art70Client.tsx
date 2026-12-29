@@ -51,6 +51,10 @@ const GAP_KEY = {
     NO_END: 'gapNoEnd',
     PART_OF_YEAR: 'gapPartOfYear',
     SEVERAL_CONTRACTS: 'gapSeveral',
+    NOT_REGISTERED: 'gapNotRegistered',
+    NO_ENTRY: 'gapNoEntry',
+    NO_LAND_USE: 'gapNoLandUse',
+    PASTURE: 'gapPasture',
 } as const satisfies Record<Art70GapReason, string>;
 
 export function Art70Client() {
@@ -119,6 +123,12 @@ export function Art70Client() {
                     <span className="tabular-nums">{row.original.areaDca == null ? t('noGaps') : area(row.original.areaDca)}</span>
                 ),
                 meta: { mobileCard: { slot: 'meta', label: t('colArea') } },
+            },
+            {
+                id: 'landUse',
+                header: t('colLandUse'),
+                cell: ({ row }) => row.original.landUse ?? t('noGaps'),
+                meta: { mobileCard: { slot: 'meta', label: t('colLandUse') } },
             },
             {
                 id: 'contract',
@@ -315,6 +325,14 @@ export function Art70Client() {
                             <Button variant="secondary" size="sm" id="art70-all-not-wish" onClick={() => markAll('NOT_WISH')}>{t('allNotWish')}</Button>
                         </div>
                     </div>
+                ) : null}
+                {settlement?.landUsePending ? (
+                    <InlineNotice variant="info" id="art70-land-use-pending">
+                        <div className="flex flex-wrap items-center justify-between gap-compact">
+                            <span>{t('landUsePending')}</span>
+                            <Button variant="secondary" size="sm" onClick={() => void mutate()}>{t('landUseRetry')}</Button>
+                        </div>
+                    </InlineNotice>
                 ) : null}
                 <DataTable
                     mobileFallback="card"

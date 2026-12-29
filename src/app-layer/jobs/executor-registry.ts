@@ -988,6 +988,16 @@ executorRegistry.register('lease-expiry-sweep', async (payload) => {
     return result;
 });
 
+// ── art70-reminder (#4096) ────────────────────────────────────────────
+
+executorRegistry.register('art70-reminder', async (payload) => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runArt70Reminder } = await import('./art70-reminder');
+    const r = await runArt70Reminder({ tenantId: payload.tenantId });
+    return makeResult('art70-reminder', startedAt, startMs, r.farms, r.notified, 0, { due: r.due, skippedReason: r.skippedReason });
+});
+
 // ── contract-delivery-window-sweep (grain fulfilment) ────────────────
 
 executorRegistry.register('contract-delivery-window-sweep', async (payload) => {

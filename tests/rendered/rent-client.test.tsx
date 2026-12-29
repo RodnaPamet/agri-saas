@@ -140,6 +140,19 @@ it('revalidates the rent-roll card key when a lease is saved', async () => {
     expect(leasesMutate).toHaveBeenCalled();
 });
 
+it('sends the office mark and the entry number of a contract (#4096)', async () => {
+    leasesData = { leases: [lease({ id: 'l1' })] };
+    renderClient();
+    fireEvent.click(screen.getByText('Иван Петров'));
+    await waitFor(() => expect(screen.getByText('Save')).toBeInTheDocument());
+    fireEvent.change(document.getElementById('lease-entry-number-input')!, { target: { value: ' 55, том 1 ' } });
+    fireEvent.click(document.getElementById('lease-office-registered')!);
+    apiPatch.mockClear();
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(apiPatch).toHaveBeenCalled());
+    expect(apiPatch.mock.calls[0][1]).toMatchObject({ lessorName: 'Иван Петров', officeRegistered: true, entryNumber: '55, том 1', entryDate: null });
+});
+
 it('lists a payment in another unit apart from the money still due', async () => {
     const row = { lessorEik: null, leaseCount: 1, leasedDca: 60, rentTotal: 3000, rentUnit: 'EUR_PER_DCA', paid: 0, outstanding: 3000 };
     rentRollData = {

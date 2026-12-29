@@ -26,19 +26,19 @@ import { upcomingFarmingYear, type Art70Data } from '@/lib/arenda/art70';
 import { farmToday } from '@/lib/calendar-day-key';
 
 const YEAR = upcomingFarmingYear(farmToday());
-const contract = { leaseId: 'l1', lessorName: 'Синт Наемодател', kind: 'ARENDA' as const, number: '12/2024', startsOn: '2024-10-01', endsOn: '2034-09-30' };
+const contract = { leaseId: 'l1', lessorName: 'Синт Наемодател', kind: 'ARENDA' as const, number: '12/2024', startsOn: '2024-10-01', endsOn: '2034-09-30', registered: true, entryNumber: '55', entryDate: '2024-10-08' };
 const DATA: Art70Data = {
     farmingYear: YEAR,
     applicant: { name: 'Синт Стопанство', eik: null, street: null, settlement: 'с. Синтово', municipality: 'Синт', oblast: 'Синтска', egnWithheld: false },
     settlements: [
-        { ekatte: '99871', name: 'с. Синтово', properties: [
-            { propertyId: 'p1', cadastralId: '99871.1.1', areaDca: 12.5, contracts: [contract], gaps: [] },
-            { propertyId: 'p2', cadastralId: '99871.1.2', areaDca: null, contracts: [{ ...contract, number: null }], gaps: [
+        { ekatte: '99871', name: 'с. Синтово', landUsePending: false, properties: [
+            { propertyId: 'p1', cadastralId: '99871.1.1', areaDca: 12.5, landUse: 'Нива', contracts: [contract], gaps: [] },
+            { propertyId: 'p2', cadastralId: '99871.1.2', areaDca: null, landUse: 'Пасище', contracts: [{ ...contract, number: null }], gaps: [
                 { reason: 'NO_AREA', lessorName: null }, { reason: 'NO_CONTRACT_NUMBER', lessorName: 'Синт Наемодател' },
             ] },
         ] },
-        { ekatte: '99872', name: null, properties: [
-            { propertyId: 'p3', cadastralId: '99872.4.4', areaDca: 7, contracts: [contract], gaps: [] },
+        { ekatte: '99872', name: null, landUsePending: true, properties: [
+            { propertyId: 'p3', cadastralId: '99872.4.4', areaDca: 7, landUse: null, contracts: [contract], gaps: [] },
         ] },
     ],
     contractsWithoutProperties: [{ leaseId: 'l9', lessorName: 'Синт Несвързан', parcelName: 'SYNTH-70' }],
@@ -96,6 +96,16 @@ describe('before the download', () => {
         expect(row).toHaveTextContent(COPY.gapNoArea);
         expect(row).toHaveTextContent(COPY.gapNoContractNumber);
         expect(screen.getByText('99871.1.1').closest('tr')).not.toHaveTextContent(COPY.gapNoArea);
+    });
+
+    it('shows the land use, and says when it is still being read', () => {
+        mount();
+        expect(screen.getByText('99871.1.1').closest('tr')).toHaveTextContent('Нива');
+        expect(screen.queryByText(COPY.landUsePending)).toBeNull();
+        pick('art70-settlement', /99872/);
+        expect(screen.getByText(COPY.landUsePending)).toBeVisible();
+        fireEvent.click(screen.getByRole('button', { name: COPY.landUseRetry }));
+        expect(mutate).toHaveBeenCalled();
     });
 
     it('names a contract that can be on no application, and an unnamed землище', () => {

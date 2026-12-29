@@ -3060,6 +3060,10 @@ exports[`API contract — per-schema snapshots schema: Art70Data 1`] = `
               "null"
             ]
           },
+          "landUsePending": {
+            "type": "boolean",
+            "description": "КАИС's file for this землище is being fetched. Read again in a minute for \`landUse\`."
+          },
           "properties": {
             "type": "array",
             "items": {
@@ -3076,6 +3080,14 @@ exports[`API contract — per-schema snapshots schema: Art70Data 1`] = `
                     "number",
                     "null"
                   ]
+                },
+                "landUse": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Начин на трайно ползване as КАИС names it, in Bulgarian; null when unknown or not farmland.",
+                  "example": "Нива"
                 },
                 "contracts": {
                   "type": "array",
@@ -3114,6 +3126,24 @@ exports[`API contract — per-schema snapshots schema: Art70Data 1`] = `
                           "null"
                         ],
                         "example": "2036-09-30"
+                      },
+                      "registered": {
+                        "type": "boolean",
+                        "description": "The farmer's own mark: registered with the общинска служба. Only such contracts may be listed."
+                      },
+                      "entryNumber": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "№ of вписване in the property register."
+                      },
+                      "entryDate": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "example": "2026-10-08"
                       }
                     },
                     "required": [
@@ -3122,7 +3152,10 @@ exports[`API contract — per-schema snapshots schema: Art70Data 1`] = `
                       "kind",
                       "number",
                       "startsOn",
-                      "endsOn"
+                      "endsOn",
+                      "registered",
+                      "entryNumber",
+                      "entryDate"
                     ]
                   }
                 },
@@ -3139,7 +3172,11 @@ exports[`API contract — per-schema snapshots schema: Art70Data 1`] = `
                           "NO_START",
                           "NO_END",
                           "PART_OF_YEAR",
-                          "SEVERAL_CONTRACTS"
+                          "SEVERAL_CONTRACTS",
+                          "NOT_REGISTERED",
+                          "NO_ENTRY",
+                          "NO_LAND_USE",
+                          "PASTURE"
                         ]
                       },
                       "lessorName": {
@@ -3160,6 +3197,7 @@ exports[`API contract — per-schema snapshots schema: Art70Data 1`] = `
                 "propertyId",
                 "cadastralId",
                 "areaDca",
+                "landUse",
                 "contracts",
                 "gaps"
               ]
@@ -3169,6 +3207,7 @@ exports[`API contract — per-schema snapshots schema: Art70Data 1`] = `
         "required": [
           "ekatte",
           "name",
+          "landUsePending",
           "properties"
         ]
       }
@@ -28617,6 +28656,23 @@ exports[`API contract — per-schema snapshots schema: ParcelLease 1`] = `
         "null"
       ]
     },
+    "officeRegistered": {
+      "type": "boolean",
+      "description": "The farmer's own mark that it is registered with the общинска служба по земеделие. False means not said."
+    },
+    "entryNumber": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "№ of вписване in the property register. Not the contract's own number, which is \`documentRef\`."
+    },
+    "entryDate": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "notes": {
       "type": [
         "string",
@@ -28644,6 +28700,9 @@ exports[`API contract — per-schema snapshots schema: ParcelLease 1`] = `
     "startDate",
     "endDate",
     "documentRef",
+    "officeRegistered",
+    "entryNumber",
+    "entryDate",
     "notes",
     "createdAt",
     "updatedAt"
@@ -28743,6 +28802,23 @@ exports[`API contract — per-schema snapshots schema: ParcelLeaseRequest 1`] = 
         "null"
       ],
       "maxLength": 120
+    },
+    "officeRegistered": {
+      "type": "boolean"
+    },
+    "entryNumber": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 60
+    },
+    "entryDate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 40
     },
     "notes": {
       "type": [

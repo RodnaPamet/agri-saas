@@ -314,7 +314,9 @@ describe('Infrastructure Regression Guards', () => {
             // bucket is configured.
             // 55 -> 56: `farm-sector-figures`, Mondays 05:20 UTC — the yearly
             // counts of Bulgarian farmers, for the assistant (owner, 2026-12-29).
-            expect(SCHEDULED_JOBS).toHaveLength(56);
+            // 56 -> 57 by #4096: `art70-reminder`, 07:20 UTC daily — the чл. 70
+            // deadlines in June and July, quiet otherwise.
+            expect(SCHEDULED_JOBS).toHaveLength(57);
         });
 
         test('scheduled job names match expected set', () => {
@@ -325,6 +327,8 @@ describe('Infrastructure Regression Guards', () => {
                 // Art 17(3)(b) keeps the DSA trail answerable, so erasure is
                 // incomplete by design.
                 'account-erasure-sweep',
+                // #4096 — the чл. 70 deadlines, told in June and July.
+                'art70-reminder',
                 // P9.3d — every 10 minutes, hides a channel post after three
                 // DISTINCT verified farms report it, recording a
                 // CONTENT_AUTO_HIDDEN action from `auto:report-threshold` and

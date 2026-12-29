@@ -14,6 +14,7 @@
  * payments log. This component owns fields, nothing else.
  */
 import { useTranslations } from 'next-intl';
+import { Checkbox } from '@/components/ui/checkbox';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { ToggleGroup } from '@/components/ui/toggle-group';
@@ -28,6 +29,9 @@ export interface LeaseFormState {
     startDate: DateValue | null;
     endDate: DateValue | null;
     documentRef: string;
+    officeRegistered: boolean;
+    entryNumber: string;
+    entryDate: DateValue | null;
     notes: string;
 }
 
@@ -55,6 +59,9 @@ export const EMPTY_LEASE_FORM: LeaseFormState = {
     startDate: null,
     endDate: null,
     documentRef: '',
+    officeRegistered: false,
+    entryNumber: '',
+    entryDate: null,
     notes: '',
 };
 
@@ -85,6 +92,9 @@ export function leaseToForm(l: any): LeaseFormState {
         startDate: parseDate(l.startDate),
         endDate: parseDate(l.endDate),
         documentRef: l.documentRef ?? '',
+        officeRegistered: l.officeRegistered ?? false,
+        entryNumber: l.entryNumber ?? '',
+        entryDate: parseDate(l.entryDate),
         notes: l.notes ?? '',
     };
 }
@@ -100,6 +110,9 @@ export function leaseFormToBody(form: LeaseFormState) {
         startDate: toYMD(form.startDate),
         endDate: toYMD(form.endDate),
         documentRef: form.documentRef.trim() || null,
+        officeRegistered: form.officeRegistered,
+        entryNumber: form.entryNumber.trim() || null,
+        entryDate: toYMD(form.entryDate),
         notes: form.notes.trim() || null,
     };
 }
@@ -196,6 +209,34 @@ export function LeaseFormFields({
                     disabled={disabled}
                 />
             </FormField>
+
+            <div className="grid grid-cols-2 gap-default">
+                <FormField label={tl('entryNumber')} hint={tl('entryNumberHint')}>
+                    <Input
+                        id="lease-entry-number-input"
+                        value={form.entryNumber}
+                        maxLength={60}
+                        onChange={(e) => setField('entryNumber', e.target.value)}
+                        disabled={disabled}
+                    />
+                </FormField>
+                <FormField label={tl('entryDate')}>
+                    <DatePicker value={form.entryDate} onChange={(d) => setField('entryDate', d)} />
+                </FormField>
+            </div>
+
+            <label className="flex cursor-pointer items-start gap-compact text-sm" htmlFor="lease-office-registered">
+                <Checkbox
+                    id="lease-office-registered"
+                    checked={form.officeRegistered}
+                    onCheckedChange={(v) => setField('officeRegistered', v === true)}
+                    disabled={disabled}
+                />
+                <span>
+                    {tl('officeRegistered')}
+                    <span className="block text-xs text-content-muted">{tl('officeRegisteredHint')}</span>
+                </span>
+            </label>
 
             <FormField label={tl('notes')}>
                 <textarea
