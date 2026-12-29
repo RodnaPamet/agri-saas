@@ -239,6 +239,10 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
                 + 'rather than producing a plausible range. The dose of a '
                 + 'plant protection product is on its label and in the '
                 + 'register of БАБХ (never of ДФЗ). '
+                // The owner's picture, 2026-12-29: it said Agrent has no such list.
+                + 'Agrent HAS that register: which products are authorised for a '
+                + 'crop against a weed, a disease or a pest comes from '
+                + '`register_products` and never from memory. '
                 // The lunar calendar is SERVED, and an invented tradition
                 // beside it gives two answers about one day with nothing
                 // telling the farmer which is the product's.
