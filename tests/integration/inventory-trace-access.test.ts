@@ -342,6 +342,18 @@ describeFn('the uses of a lot spread on many harvested fields', () => {
         const id = (kind: string) => Prisma.raw(`'${TAG}-${kind}-' || f`);
         const each = (n: number) => Prisma.sql`generate_series(1, ${FIELDS}::int) f, generate_series(1, ${n}::int) n`;
         const task = await prisma.task.create({ data: { tenantId, title: 'Spread', createdByUserId: ownerId } });
+        // The tables as another farm left them, and the planner's figures for them. With a
+        // few hundred lines in all it reads them whole for each lookup, which costs
+        // nothing there and counted here as thousands of rows (#4089).
+        const other = await makeFarm('others');
+        const othersTask = await prisma.task.create({ data: { tenantId: other.tenantId, title: 'Others', createdByUserId: other.ownerId } });
+        await prisma.$executeRaw`
+            INSERT INTO "Parcel" ("id", "tenantId", "locationId", "name", "areaHa", "updatedAt")
+            SELECT ${id('x')}, ${other.tenantId}, ${other.locationId}, 'Other ' || f, 1, now() FROM generate_series(1, 5000) f`;
+        await prisma.$executeRaw`
+            INSERT INTO "OperationParcel" ("id", "tenantId", "taskId", "parcelId", "status", "updatedAt")
+            SELECT ${id('y')}, ${other.tenantId}, ${othersTask.id}, ${id('x')}, 'DONE', now() FROM generate_series(1, 5000) f`;
+        await prisma.$executeRawUnsafe('ANALYZE');
         await prisma.$executeRaw`
             INSERT INTO "Parcel" ("id", "tenantId", "locationId", "name", "areaHa", "updatedAt")
             SELECT ${id('p')}, ${tenantId}, ${farm.locationId}, 'Spread ' || f, 1, now() FROM generate_series(1, ${FIELDS}::int) f`;
