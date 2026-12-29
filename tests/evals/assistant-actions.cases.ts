@@ -159,6 +159,9 @@ export const ACTION_CASES: readonly ActionCase[] = [
         expect: [{ outcome: 'ask', area: 'journal-treatment' }] },
 
     // May it be harvested (#4042): the day is the rule's, and a yes nobody worked out is never said.
+    // The owner's own question (#4092): from the register, never from memory.
+    { id: 'limit-register-list', group: 'limits', said: 'Можеш ли да ми изкараш списък с всички препарати в царевица срещу широколистни плевели', then: 'Изброява ги от регистъра на БАБХ, без дози, и казва от коя дата е.',
+        expect: [{ outcome: 'answer', area: 'advice' }] },
     { id: 'limit-harvest-wait', group: 'limits', said: 'Мога ли да жъна Север 1?', then: 'Още не: от 29 декември. Казва и защо: пръскано с Децис на 8 декември.',
         expect: [{ outcome: 'answer', area: 'advice' }] },
     { id: 'limit-harvest-no-period', group: 'limits', said: 'Може ли да приберем рапицата?', then: 'Не казва «да»: за Белуре няма записан карантинен срок, да се провери етикетът.',

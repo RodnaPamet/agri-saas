@@ -84,6 +84,7 @@ import {
 import { listLogEntriesPaginated } from '@/app-layer/usecases/journal';
 import { listTasks } from '@/app-layer/usecases/task';
 import { checkSprayInRegister } from '@/app-layer/usecases/register-check';
+import { listProductsAgainst } from '@/app-layer/usecases/register-products';
 import { unusualDose } from '@/app-layer/usecases/usual-dose';
 import { getSoilSection } from '@/app-layer/usecases/knowledge';
 import { SOIL_SECTION_IDS, soilLanguage } from '@/lib/knowledge/soil-guide';
@@ -677,6 +678,8 @@ const ListStockArgs = z
 const PARCELS_AS_SAID =
     'Parcel names or cadastral numbers, as said. A number beside a name belongs to it: «Север 30» goes here WHOLE, not '
     + '«Север» as a block, also when it sounds wrong. Never leave a number out: the result says when there is no such parcel.';
+
+const RegisterProductsArgs = z.object({ crop: z.string().trim().min(1).max(60), against: z.string().trim().min(1).max(120) }).strict();
 
 const HarvestWaitingArgs = z
     .object({
@@ -1779,6 +1782,36 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         isPartial: (r) => (r as { hasMore?: boolean }).hasMore === true,
         link: { template: '/parcels/[parcelId]', idField: 'parcelId', labelField: 'parcel' },
         run: (ctx, args) => soilAnalysesFor(ctx, ListSoilAnalysesArgs.parse(args).place),
+    },
+    register_products: {
+        // The national register, the same for every farm.
+        keyScopes: [],
+        farmData: false,
+        def: {
+            name: 'register_products',
+            description:
+                'Which plant protection products (препарати, хербициди, фунгициди, инсектициди) the БАБХ register authorises for a crop '
+                + 'AGAINST a weed, a disease or a pest. ALWAYS use it for «кои препарати», «списък с препарати», «с какво да пръскам срещу…»; never name '
+                + 'a product from memory. Give EVERY name it returns, exactly as written, as short lists under one line each: `only`; '
+                + '`withOtherWeeds` (for broadleaf and grass weeds together); `allWeeds` (the register says only «плевели»); `forItsKind` (for that kind of '
+                + 'weed, not naming this one); then `forGroupsOfCrops` (stubble, before sowing or all crops, so to be checked) and `notClear` '
+                + '(authorised for the crop, and the register does not say against what). Leave out an empty one. `sweetMaizeOnly`: say which of them '
+                + 'are for sweet maize alone. Say the register is of `registerOf`, and that the label decides. No dose, no waiting period, no '
+                + 'recommendation and no order of preference: when asked which is best, say that Agrent does not rank them and an agronomist can. '
+                + '`NONE_FOUND`: say so, with `notClear`. `WHICH_TARGET`: ask against what. `UNKNOWN_CROP`: say this crop cannot be looked up. '
+                + '`NO_REGISTER`: say the register is not available now.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    crop: { type: 'string', description: 'The crop as said: «царевица», «сладка царевица».' },
+                    against: { type: 'string', description: 'Against what, as said: «широколистни плевели», «балур», «брашнеста мана», «въшки», «болести».' },
+                },
+                required: ['crop', 'against'],
+                additionalProperties: false,
+            },
+        },
+        args: RegisterProductsArgs,
+        run: (ctx, args) => listProductsAgainst(ctx, RegisterProductsArgs.parse(args)),
     },
     harvest_waiting_period: {
         keyScopes: ['journal'],
