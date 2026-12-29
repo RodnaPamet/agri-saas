@@ -71,7 +71,7 @@ export async function listProductsAgainst(ctx: RequestContext, asked: { crop: st
         });
         const found = productsAgainst(uses.map((use) => ({ ...use, crops: register.cropsKnown ? use.crops : null })), asked);
         if (found === null) return { answer: 'WHICH_TARGET' };
-        const any = [found.only, found.withOtherWeeds, found.allWeeds, found.forItsKind].some((names) => names.length > 0);
-        return { answer: any ? 'FOUND' : 'NONE_FOUND', registerOf: dayKeyInTz(register.importedAt, FARM_TIME_ZONE), ...found };
+        const listed = [found.only, found.withOtherWeeds, found.allWeeds, found.forItsKind].some((names) => names.length > 0);
+        return { answer: listed ? 'FOUND' : 'NONE_FOUND', registerOf: dayKeyInTz(register.importedAt, FARM_TIME_ZONE), ...found };
     });
 }

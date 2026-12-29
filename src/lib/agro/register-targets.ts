@@ -19,7 +19,7 @@ function oneAlphabet(text: string): string {
 
 /** «Широко-листни», «широколист ни» and «житни ишироколистни» all read alike. */
 function squeezed(text: string): string {
-    return oneAlphabet(text).replace(/[^а-яa-z]+/gu, '')
+    return oneAlphabet(text).replace(/\P{L}+/gu, '')
         // One pest, written in two ways.
         .replace(/стъбл[ео]н?пробивач/gu, 'стъблопробивач');
 }
