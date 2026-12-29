@@ -325,11 +325,11 @@ describe('deliberately-rowless flag keys (#2841)', () => {
         // count (owner ruling 2026-12-26). Eight since #3676: the
         // direct-message and notice-score sweeps, the same way (OD65 and OD67,
         // owner rulings 2026-12-22). Nine since #3636: «Заявление по чл. 70»
-        // waits for the owner to see a sample (2026-12-28). Seven since both
-        // sweeps were turned on (2026-12-29). A growing list means
+        // waits for the owner to see a sample (2026-12-28). Six since all three
+        // were turned on (2026-12-29). A growing list means
         // absences are being excused rather than decided, which is how
         // this stops meaning anything — so raising it names the ruling.
-        expect(DELIBERATELY_ROWLESS_FLAG_KEYS.length).toBeLessThanOrEqual(7);
+        expect(DELIBERATELY_ROWLESS_FLAG_KEYS.length).toBeLessThanOrEqual(6);
         // CONTROL: and it is not empty, so the assertion above is not
         // passing over nothing.
         expect(DELIBERATELY_ROWLESS_FLAG_KEYS.length).toBeGreaterThan(0);

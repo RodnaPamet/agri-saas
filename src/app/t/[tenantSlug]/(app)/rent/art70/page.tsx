@@ -5,7 +5,7 @@ import { Art70Client } from './Art70Client';
 
 export const dynamic = 'force-dynamic';
 
-/** «Заявление по чл. 70» from the «Аренда» register (#3636). Dark until the owner has seen a sample. */
+/** «Заявление по чл. 70» from the «Аренда» register (#3636). Dark while `arenda.art70` is off. */
 export default async function Art70Page({ params }: { params: Promise<{ tenantSlug: string }> }) {
     const ctx = await getTenantCtx(await params);
     if (!(await isFeatureEnabled('arenda.art70', ctx.userId))) notFound();

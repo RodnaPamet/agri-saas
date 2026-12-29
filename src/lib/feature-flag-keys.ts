@@ -113,8 +113,8 @@ export const REFERENCED_FLAG_KEYS = [
     /**
      * «Заявление по чл. 70» from the «Аренда» register (#3636). Gates the page
      * `/t/{slug}/rent/art70`, its link on «Аренда» and both
-     * `/arenda/art70` routes. OFF until the owner has seen a sample
-     * (owner, 2026-12-28); resolved per person, so a cohort works.
+     * `/arenda/art70` routes. On since the owner saw a sample
+     * (2026-12-29); resolved per person, so a cohort works.
      */
     'arenda.art70',
     // «Асистент» (#2578). Dark by default and expected to STAY dark until the
@@ -395,9 +395,6 @@ export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
     // row only to roll the vector branch back. The one key whose ON state is
     // the safe one, so FEATURE_FLAGS_FORCE_OFF selects it (`retrieve.ts`).
     'ai.keyword-only-retrieval',
-    // #3636 (owner, 2026-12-28): no row until the owner has seen a sample of
-    // «Заявление по чл. 70». Delete this entry with the change that turns it on.
-    'arenda.art70',
     // P11.8 (owner ruling 2026-12-21): the national registration switch. No
     // row until launch is the decided state — the LAUNCH CONSOLE
     // (`POST /api/admin/launch`) writes it, through `upsertFeatureFlag`, and

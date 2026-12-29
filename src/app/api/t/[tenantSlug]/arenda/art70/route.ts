@@ -1,7 +1,7 @@
 /**
  * GET …/arenda/art70?year=2027 — what «Заявление по чл. 70» would say for the
  * farming year that begins on 1 October 2027, and what it would leave empty
- * (#3636). Dark until `arenda.art70` is on: the owner sees a sample first.
+ * (#3636). Dark while `arenda.art70` is off.
  */
 import { NextRequest } from 'next/server';
 import { getTenantCtx } from '@/app-layer/context';
