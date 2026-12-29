@@ -23,6 +23,7 @@ function row(over: {
     attributableCostPerDca?: number | null;
     marginPerDca?: number | null;
     costCurrency?: string | null;
+    incomePerDca?: number | null;
     unvaluedNoUnitCost?: number;
     unattributedCostEntries?: number;
     payrollAllocated?: boolean;
@@ -41,6 +42,7 @@ function row(over: {
             areaDca,
             costAreaDca: or(over.costAreaDca, areaDca),
             standingValuePerDca: or(over.standingValuePerDca, 50),
+            incomePerDca: or(over.incomePerDca, null),
             attributableCostPerDca: or(over.attributableCostPerDca, 20),
             marginPerDca: or(over.marginPerDca, 30),
             costCurrency: or(over.costCurrency, 'BGN'),
@@ -192,6 +194,7 @@ describe('the row level now guarantees what this fold used to check (#2259)', ()
                 standingCropAreaHa: 12.5,
                 occupiedAreaHa: 12.5,
                 standingCropValue: 15_000,
+                supportValue: 0,
                 attributableCost: 5_000,
                 standingCropExcludedCount: 0,
                 unvaluedNoUnitCost: 0,
@@ -328,4 +331,15 @@ describe('shape and ordering', () => {
         ]);
         expect(out.byCurrency[0].without.standingValuePerDca).toEqual(['BARLEY', 'SUNFLOWER']);
     });
+});
+
+it('the farm’s income counts a crop with no yield, by its subsidies and its land (#4088)', () => {
+    const out = foldFarmPerArea([
+        // 300 dca at 103.40 of harvest and 12 of subsidies; 700 dca with subsidies alone.
+        row({ commodity: 'WHEAT', areaDca: 300, standingValuePerDca: 103.4, incomePerDca: 115.4 }),
+        row({ commodity: 'MAIZE', areaDca: 0, costAreaDca: 700, standingValuePerDca: null, incomePerDca: 12, marginPerDca: null }),
+        // A crop with a yield on half its land: the subsidies are for all of it.
+        row({ commodity: 'BARLEY', areaDca: 50, costAreaDca: 100, standingValuePerDca: 80, incomePerDca: 90 }),
+    ]);
+    expect(out.byCurrency.find((c) => c.currency === 'BGN')!.incomePerDca).toBe(Math.round(((300 * 115.4 + 700 * 12 + 50 * 80 + 100 * 10) / 1100) * 100) / 100);
 });

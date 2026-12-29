@@ -35,6 +35,7 @@ const base = {
     // the cases where they DIFFER are new tests below.
     occupiedAreaHa: 12.5,
     standingCropValue: 15_000 as number | null,
+    supportValue: 0,
     attributableCost: 5_000,
     // EMPTY is the owner's farm and the common case: the journal path never
     // writes `costCurrency`. It resolves to `costCurrency: null`, meaning
@@ -572,5 +573,20 @@ describe('cost refusal — rent no longer poisons a euro-only farm (#2397 follow
         // removing the sentinel does not disarm it.
         const r = computePerArea({ ...base, costCurrencies: ['EUR', 'USD'] });
         expect(r.costRefusalCode).toBe('COST_CURRENCY_MIXED');
+    });
+});
+
+describe('expected subsidies are income (#4088)', () => {
+    it('beside a harvest: each over its own land, in the income and in the margin', () => {
+        // 100 dca with a yield, of 200 the crop is on: 5000 of harvest, 2400 of subsidies, 1000 of cost.
+        const r = computePerArea({ ...base,  standingCropAreaHa: 10, occupiedAreaHa: 20, standingCropValue: 5_000, supportValue: 2_400, attributableCost: 1_000 });
+        expect(r).toMatchObject({ standingValuePerDca: 50, incomePerDca: 62, marginPerDca: 52 });
+    });
+
+    it('with no expected yield the income is the subsidies alone, and the margin still waits', () => {
+        const r = computePerArea({ ...base,  standingCropAreaHa: 0, occupiedAreaHa: 32.478, standingCropValue: 0, supportValue: 4_171.29, attributableCost: 0 });
+        expect(r).toMatchObject({ incomePerDca: 12.84, standingValuePerDca: null, marginPerDca: null, refusalCode: 'NO_STANDING_CROP_AREA' });
+        expect(computePerArea({ ...base,  standingCropAreaHa: 0, supportValue: 0 }).incomePerDca).toBeNull();
+        expect(computePerArea({ ...base,  standingCropAreaHa: 0, occupiedAreaHa: 0, supportValue: 100 }).incomePerDca).toBeNull();
     });
 });

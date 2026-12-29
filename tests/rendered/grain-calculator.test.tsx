@@ -170,6 +170,7 @@ function withServerDerived(
                 // feature exists for.
                 occupiedAreaHa: row.occupiedAreaHa,
                 standingCropValue: row.standingCropValue,
+                supportValue: row.supportValue,
                 attributableCost: row.cashCostTotal,
                 // #2259: taken from the row, like the rest. The margin is only
                 // subtractable when the cost currency agrees with this, and a
@@ -236,6 +237,7 @@ function wheatRow(over: Partial<CalculatorRow> = {}): CalculatorRow {
 
         grainOnHandTonnes: 40,
         grainOnHandValue: 10_000,
+        supportValue: 0,
 
         costBreakdown: [
             { id: 'field', labelKey: 'costFieldLabel', value: 4_000, variant: 'brand' },
@@ -282,6 +284,7 @@ function maizeRow(over: Partial<CalculatorRow> = {}): CalculatorRow {
 
         grainOnHandTonnes: 0,
         grainOnHandValue: null,
+        supportValue: 0,
 
         costBreakdown: [
             { id: 'field', labelKey: 'costFieldLabel', value: 900, variant: 'brand' },
@@ -2046,7 +2049,7 @@ describe('the farm block carries per-decare figures (#2249)', () => {
     it('shows the farm rates beside the farm total', () => {
         renderPage();
 
-        const labels = [COPY.areaLabel, COPY.colStandingValue, COPY.costPerDcaLabel, COPY.marginPerDcaLabel];
+        const labels = [COPY.areaLabel, COPY.incomePerDcaLabel, COPY.costPerDcaLabel, COPY.marginPerDcaLabel];
         for (const label of labels) {
             // getAllBy: the per-crop sections name some of these too. What
             // matters is that the FARM block now has its own set.
@@ -2166,5 +2169,28 @@ describe('the expected yield of a crop (#4085)', () => {
         renderPage(data({ rows: [wheatRow({ farmYieldKgPerDca: 500 })] }));
         expect(screen.getByText('500 kg/dca')).toBeVisible();
         expect(screen.queryByRole('button', { name: 'Expected yield: Wheat' })).toBeNull();
+    });
+});
+
+describe('expected subsidies are income (#4088)', () => {
+    it('with no yield: the income per decare is there, and says it is the subsidies alone', () => {
+        const row = wheatRow({
+            standingCropAreaHa: 0, standingCropExpectedKg: 0, standingCropValue: 0, grainOnHandTonnes: 0, grainOnHandValue: 0,
+            rentCostProduceKg: 0, rentCostProduceValue: 0, cashCostTotal: 0, supportValue: 160, netWorth: 160,
+        });
+        renderPage(data({ rows: [row] }));
+        expect(row.perArea.incomePerDca).toBe(1.28);
+        expect(screen.getByText('1.28 EUR / dca')).toBeVisible();
+        expect(screen.getByText(COPY.incomeOnlySupport)).toBeVisible();
+    });
+
+    it('the farm’s total says how much of it is subsidies, and is no «0.00» when nothing is known', () => {
+        const zero = { standingCropAreaHa: 0, standingCropExpectedKg: 0, standingCropValue: 0, grainOnHandTonnes: 0, grainOnHandValue: 0, rentCostProduceKg: 0, rentCostProduceValue: 0, cashCostTotal: 0 };
+        const { unmount } = renderPage(data({ rows: [wheatRow({ supportValue: 1_500, netWorth: 20_250 }), maizeRow()] }));
+        expect(screen.getByText(COPY.farmSupportNote.replace('{amount}', '1,500 EUR'))).toBeVisible();
+        unmount();
+        renderPage(data({ rows: [wheatRow({ ...zero, netWorth: 0 }), wheatRow({ ...zero, commodity: 'barley', netWorth: 0 })] }));
+        expect(screen.queryByText(/^0(\.00)? EUR$/)).toBeNull();
+        expect(screen.queryByText(/farm. Expected subsidies|Expected subsidies included/)).toBeNull();
     });
 });

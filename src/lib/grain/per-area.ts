@@ -128,6 +128,12 @@ export interface PerAreaInput {
      */
     occupiedAreaHa: number;
     standingCropValue: number | null;
+    /**
+     * Expected subsidies on the crop's land, in `priceCurrency`; 0 when there are
+     * none (owner, 2026-12-29: they count as income). Paid on the land the crop
+     * OCCUPIES, yield or no yield, so per decare they divide by that area.
+     */
+    supportValue: number;
     /** `cashCostTotal` — the per-planting attributed cost. */
     attributableCost: number;
     /**
@@ -193,9 +199,16 @@ export interface PerAreaFigures {
      */
     costAreaDca: number;
     standingValuePerDca: number | null;
+    /**
+     * The harvest and the subsidies of one decare: `standingValuePerDca` plus the
+     * subsidies over `costAreaDca`. With no expected yield it is the subsidies
+     * alone (owner, 2026-12-29), and `refusalCode` still says what is missing.
+     * Null when there is neither. The margin does wait for the yield.
+     */
+    incomePerDca: number | null;
     attributableCostPerDca: number | null;
     /**
-     * `(standingCropValue − attributableCost) / area`.
+     * `(standingCropValue − attributableCost) / area`, plus the subsidies per decare.
      *
      * Named a MARGIN and never "net worth per dca", because it is built
      * from a strict subset of net worth's terms — the ones that share an
@@ -307,6 +320,8 @@ export function computePerArea(input: PerAreaInput): PerAreaFigures {
           ? 'NO_STANDING_CROP_VALUE'
           : null;
 
+    const supportPerDca = costDivisible ? input.supportValue / costAreaDca : 0;
+
     if (refusalCode != null) {
         return {
             areaDca: Number.isFinite(areaDca) ? areaDca : 0,
@@ -316,6 +331,7 @@ export function computePerArea(input: PerAreaInput): PerAreaFigures {
             // describing exactly that, which is what the calculator's
             // per-commodity list keys on.
             standingValuePerDca: null,
+            incomePerDca: supportPerDca > 0 ? round2(supportPerDca) : null,
             attributableCostPerDca,
             // Carried on the refusal path too: the whole point of #1512 is that
             // the cost rate survives a value refusal, so the fields that make it
@@ -362,12 +378,13 @@ export function computePerArea(input: PerAreaInput): PerAreaFigures {
         areaDca,
         costAreaDca: reportedCostAreaDca,
         standingValuePerDca: round2(value / areaDca),
+        incomePerDca: round2(value / areaDca + supportPerDca),
         attributableCostPerDca,
         costCurrency: attributableCostPerDca == null ? null : costCurrency,
         costRefusalCode,
         marginPerDca:
             marginRefusalCode == null
-                ? round2((value - input.attributableCost) / areaDca)
+                ? round2((value - input.attributableCost) / areaDca + supportPerDca)
                 : null,
         marginRefusalCode,
         uncertainty: perAreaUncertainty(input),

@@ -117,6 +117,7 @@ import {
     UNCERTAINTY,
     explainRefusal,
     localiseRefusalParams,
+    nothingToValue,
 } from '@/lib/grain/uncertainty';
 import { GrainSectionNav } from '../GrainSectionNav';
 import { sourceLabelKey } from '@/components/trends/trends-helpers';
@@ -467,7 +468,7 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
                 .map((r) => ({
                     commodity: r.commodity,
                     label: commodityLabel(r.commodity),
-                    netWorth: r.netWorth,
+                    netWorth: nothingToValue(r) ? null : r.netWorth,
                     currency: r.priceCurrency,
                     uncertainty: r.netUncertainty,
                     breakEven: r.breakEven,
@@ -545,6 +546,7 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
 
     const farmTotalValue = useCallback(
         (total: FarmNetWorthTotal) => {
+            if (nothingToValue(total)) return '—';
             const amount = `${formatDecimal(total.netWorth, 2)} ${total.currency}`;
             return total.uncertainty === UNCERTAINTY.AT_MOST
                 ? tc('uncertaintyAtMost', { value: amount })
@@ -665,6 +667,11 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
                             />
                         ))}
                     </div>
+                    {farm.totals.filter((total) => total.supportValue > 0).map((total) => (
+                        <p key={total.currency} className="text-xs text-content-muted">
+                            {tc('farmSupportNote', { amount: `${formatDecimal(total.supportValue, 2)} ${total.currency}` })}
+                        </p>
+                    ))}
                     {/* ── Per DECARE, folded server-side (#2249) ──
 
                         The phone computed these itself in `FarmFigures` while
@@ -691,10 +698,10 @@ export function CalculatorClient({ tenantSlug, data }: CalculatorClientProps) {
                             </div>
                             <div>
                                 <dt className="text-xs text-content-subtle">
-                                    {tc('colStandingValue')}
+                                    {tc('incomePerDcaLabel')}
                                 </dt>
                                 <dd className="tabular-nums">
-                                    {perDcaText(pa.standingValuePerDca, pa.currency) ?? '—'}
+                                    {perDcaText(pa.incomePerDca, pa.currency) ?? '—'}
                                 </dd>
                             </div>
                             <div>
@@ -1136,6 +1143,16 @@ function CommodityDetailCard({
                         details={[`${formatDecimal(row.grainOnHandTonnes, 3)} ${tc('tonnesUnit')}`]}
                         amount={row.grainOnHandValue}
                     />
+                    {row.supportValue > 0 && (
+                        // Counted as income (owner, 2026-12-29). The badge says
+                        // what the harvest's says: it is expected, not here.
+                        <SumLine
+                            sign="+"
+                            label={tc('supportLabel')}
+                            badge={tc('panelStandingSubtitle')}
+                            amount={row.supportValue}
+                        />
+                    )}
                     {row.showProduceRent && (
                         // A TERM, not a footnote. netAssetPosition already
                         // subtracts it, so grain owed to a landlord is
@@ -1247,6 +1264,17 @@ function CommodityDetailCard({
                             {row.farmYieldKgPerDca === null && onEnterYield === null && '—'}
                         </span>
                     </div>
+                    {row.perArea.incomePerDca !== null && (
+                        <div className="flex flex-wrap items-baseline justify-between gap-tight pb-1 text-sm">
+                            <span className="text-content-muted">{tc('incomePerDcaLabel')}</span>
+                            <span className="font-medium tabular-nums text-content-emphasis">
+                                {tc('marginPerDcaValue', { value: `${formatDecimal(row.perArea.incomePerDca, 2)} ${row.priceCurrency ?? ''}`.trim() })}
+                            </span>
+                        </div>
+                    )}
+                    {row.perArea.incomePerDca !== null && row.perArea.standingValuePerDca === null && (
+                        <p className="pb-1 text-xs text-content-subtle">{tc('incomeOnlySupport')}</p>
+                    )}
                     {/* The COST rate, above the margin and before it
                         (#1512). A farmer asks "what is this costing me per
                         decare" before "what will I make", and the cost side
@@ -1324,7 +1352,7 @@ function CommodityDetailCard({
                     <KPIStat
                         size="md"
                         value={
-                            row.netWorth == null
+                            row.netWorth == null || nothingToValue(row)
                                 ? '—'
                                 : netState === UNCERTAINTY.AT_MOST
                                   ? tc('uncertaintyAtMost', { value: money(row.netWorth) })

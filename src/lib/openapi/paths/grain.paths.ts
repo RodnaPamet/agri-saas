@@ -385,7 +385,7 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             'so summing only the rows reports a cost that shrank. ' +
             '`stockUse` is what was used from the store, already inside the crop costs; `cashOut` is what was ' +
             'paid. The same bag appears in both, so the two are never added. ' +
-            '`support` is what the published support rates come to on each crop’s land; an estimate, in none of the net worths. ' +
+            '`support` is what the published support rates come to on each crop’s land; an estimate, counted as income in every net worth and margin; `supportValue` says how much. ' +
             'Carries a weak ETag and honours `If-None-Match` with a 304. ' +
             'Requires the GRAIN module; a tenant without it gets 403 `module_disabled: GRAIN`.',
         tags: ['Grain'],

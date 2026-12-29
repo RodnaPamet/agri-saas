@@ -1914,7 +1914,9 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             description:
                 "Калкулатор — the farm's grain position: what each commodity is worth against "
                 + 'what it cost. The cost includes inputs USED from the store; `list_cost_entries` '
-                + 'is what was PAID, so never add the two. Takes no arguments. If `complete` is false, say so: figures were '
+                + 'is what was PAID, so never add the two. The net worth and the margin COUNT the expected subsidies '
+                + '(`supportValue`): say so, and that they are not paid yet. A crop with no `farmYieldKgPerDca` and no harvest has the subsidies alone.'
+                + ' Takes no arguments. If `complete` is false, say so: figures were '
                 + 'left out and the totals are partial.',
             parameters: { type: 'object', properties: {}, additionalProperties: false },
         },
