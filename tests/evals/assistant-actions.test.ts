@@ -88,6 +88,16 @@ jest.mock('@/app-layer/usecases/waiting-period', () => ({
         jest.requireActual<typeof import('@/lib/agriculture/waiting-period')>('@/lib/agriculture/waiting-period')
             .waitingOn(mockDay(day), mockFarm().spraysOn(parcelIds)),
 }));
+jest.mock('@/app-layer/usecases/register-products', () => ({
+    listProductsAgainst: async (_ctx: unknown, asked: { crop: string; against: string }) => ({
+        answer: 'FOUND', registerOf: '2026-12-28',
+        ...jest.requireActual<typeof import('@/lib/agro/register-targets')>('@/lib/agro/register-targets').productsAgainst([
+            { crop: 'Царевица\nСрещу широколистни плевели', crops: ['царевица'], productName: 'ПРОБА АЛФА' },
+            { crop: 'Царевица\nСрещу житни и широколистни плевели', crops: ['царевица'], productName: 'ПРОБА БЕТА' },
+            { crop: 'Царевица\nВнася се във фаза ВВСН 12-16', crops: ['царевица'], productName: 'ПРОБА ГАМА' },
+        ], asked),
+    }),
+}));
 jest.mock('@/app-layer/usecases/field-conclusions', () => ({
     fieldConclusionsFor: async (_ctx: unknown, { parcelIds = [] }: { parcelIds?: string[] }, day: string) => ({
         ...jest.requireActual<typeof import('@/lib/rules/field-conclusions')>('@/lib/rules/field-conclusions')

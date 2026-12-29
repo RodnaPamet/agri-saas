@@ -950,6 +950,7 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         soil_guide: 'the «Почва» guide, the same text for every farm',
         list_promotions: 'the platform catalogue, narrowed only by a product word from the question',
         lunar_calendar: 'computed from the date alone',
+        register_products: 'the national register of authorised products, the same for every farm',
         price_trends: 'market prices, the same for every farm',
         propose_activity: 'a draft built from the question alone; it reads nothing',
         propose_cost_entry: 'a draft built from the question alone; it reads nothing',
