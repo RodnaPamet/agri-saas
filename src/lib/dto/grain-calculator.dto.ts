@@ -116,6 +116,9 @@ const StatusBreakdownVariantSchema = z.enum([
 ]);
 assertMirrors<Equals<z.infer<typeof StatusBreakdownVariantSchema>, StatusBreakdownVariant>>();
 
+const INCOME =
+    'Expected income of one decare: the harvest and the subsidies. With no expected yield it is the subsidies alone, and the refusal says what is missing. Show this one as the income; `standingValuePerDca` is the harvest alone.';
+
 export const PerAreaFiguresSchema = z
     .object({
         /** Display unit. Storage stays hectares; there is no second stored unit. */
@@ -125,6 +128,7 @@ export const PerAreaFiguresSchema = z
                 'Decares that `attributableCostPerDca` was divided by — the land the crop OCCUPIES. DIFFERENT from `areaDca`, which is the yield-covered area and is the denominator of the value and margin figures only. Display this one beside the cost rate: showing `areaDca` there contradicts it, and on a farm with no yield estimates `areaDca` is 0 while the cost rate is real.',
         }),
         standingValuePerDca: z.number().nullable(),
+        incomePerDca: z.number().nullable().openapi({ description: INCOME }),
         attributableCostPerDca: z.number().nullable(),
         /**
          * `(standingCropValue − attributableCost) / area`. A MARGIN, never
@@ -191,6 +195,7 @@ export const FarmNetWorthTotalSchema = z
         currency: z.string(),
         standingCropValue: z.number(),
         grainOnHandValue: z.number(),
+        supportValue: z.number().openapi({ description: 'Of `netWorth`, what is expected subsidies: an estimate, not paid yet.' }),
         rentCostProduceValue: z.number(),
         cashCostTotal: z.number(),
         netWorth: z.number(),
@@ -224,6 +229,7 @@ export const FarmPerAreaCurrencyTotalSchema = z
         areaDca: z.number(),
         costAreaDca: z.number(),
         standingValuePerDca: z.number().nullable(),
+        incomePerDca: z.number().nullable().openapi({ description: INCOME }),
         attributableCostPerDca: z.number().nullable(),
         marginPerDca: z.number().nullable(),
         without: FarmPerAreaOmissionsSchema,
@@ -399,6 +405,7 @@ export const CalculatorRowSchema = z
 
         grainOnHandTonnes: z.number(),
         grainOnHandValue: z.number().nullable(),
+        supportValue: z.number().openapi({ description: 'Expected subsidies on the crop’s land, inside `netWorth`, the income and the margin per decare. 0 when there are none, or no euro price to add them to; `support` has the sum all the same.' }),
 
         rentCostProduceKg: z.number(),
         rentCostProduceValue: z.number().nullable(),
@@ -513,7 +520,7 @@ export const CalculatorSupportSchema = z
     })
     .openapi('CalculatorSupport', {
         description:
-            'What the published support rates come to on the land each crop occupies, in euro. An ESTIMATE beside the net worth and never part of it: eligibility is the paying agency’s decision. The redistributive payment covers the first 300 decares of the whole farm, so the crops share those by area — do not multiply its rate by a crop’s area. A crop with no scheme is absent.',
+            'What the published support rates come to on the land each crop occupies, in euro. An ESTIMATE, counted as income in each row’s `supportValue` and `netWorth`: eligibility is the paying agency’s decision, so say that it is expected and not paid. The redistributive payment covers the first 300 decares of the whole farm, so the crops share those by area — do not multiply its rate by a crop’s area. A crop with no scheme is absent.',
     });
 
 export const CalculatorDataSchema = z

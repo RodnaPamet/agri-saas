@@ -92,6 +92,12 @@ export function assertNetWorthInvariants(rows: readonly CommodityNetWorthRow[]):
         });
 
         if (row.netWorth != null) {
+            // Every term of the position is a line the page can show, the
+            // expected subsidies among them (#4088).
+            expect({ commodity: row.commodity, netAssetPosition: row.netAssetPosition }).toEqual({
+                commodity: row.commodity,
+                netAssetPosition: round2((row.standingCropValue ?? 0) + (row.grainOnHandValue ?? 0) + row.supportValue - (row.rentCostProduceValue ?? 0)),
+            });
             // A computed net worth cannot rest on an absent asset
             // position: the usecase only reaches the arithmetic once a
             // price exists, and a price is what makes the position real.

@@ -272,3 +272,17 @@ export function explainRefusal(
     if (isKnownRefusalCode(code)) return translate(`refusal.${code}`, params ?? {});
     return fallbackEnglish;
 }
+
+/**
+ * A net worth of 0 made of nothing: no harvest expected, no grain, no cost. It
+ * is not known, so it is not said as «0,00» (owner, 2026-12-29).
+ */
+export function nothingToValue(sum: {
+    netWorth: number | null;
+    standingCropValue: number | null;
+    grainOnHandValue: number | null;
+    rentCostProduceValue: number | null;
+    cashCostTotal: number;
+}): boolean {
+    return sum.netWorth === 0 && !sum.standingCropValue && !sum.grainOnHandValue && !sum.rentCostProduceValue && sum.cashCostTotal === 0;
+}

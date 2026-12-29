@@ -3,8 +3,9 @@
  * 2026-12-26: «calculate the value automatically based on the shp file»).
  *
  * The land is the parcels' own area, measured from their boundaries at import.
- * An estimate beside the net worth, never inside it: whether an area is
- * eligible is ДФЗ's decision, and nobody has paid it yet.
+ * An estimate: whether an area is eligible is ДФЗ's decision, and nobody has
+ * paid it yet. The calculator counts it as income and says so (owner,
+ * 2026-12-29).
  *
  * ## The first 30 ha belong to the FARM
  *

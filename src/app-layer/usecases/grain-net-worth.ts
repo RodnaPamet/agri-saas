@@ -373,6 +373,8 @@ export interface CommodityNetWorthRow {
     grainOnHandLotIds: string[];
     /** `grainOnHandTonnes × pricePerTonne`; null with no price. */
     grainOnHandValue: number | null;
+    /** Expected subsidies on the crop's land (owner, 2026-12-29: they are income), in `priceCurrency`. 0 when none can be added. */
+    supportValue: number;
 
     // ── 3. Costs ──
     /** Reused verbatim from `getCostRollupByPlanting`, summed per commodity. */
@@ -1734,6 +1736,8 @@ function finalizeRow(
     reference: { pricePerTonne: number; currency: string; observedAt: string; source: string } | null,
     exclusions: RawExclusions,
     imputedPerHa: number | null,
+    /** Expected subsidies on the crop's land, EUR. */
+    supportEur: number,
 ): CommodityNetWorthRow {
     /*
      * THE PRICE IS NORMALISED TO EURO HERE, for the same reason the cost rows
@@ -1789,6 +1793,10 @@ function finalizeRow(
         pricePerTonne != null ? round2((a.standingCropExpectedKg / KG_PER_TONNE) * pricePerTonne) : null;
     const grainOnHandValue = pricePerTonne != null ? round2(a.grainOnHandTonnes * pricePerTonne) : null;
 
+    // Income (owner, 2026-12-29), with an expected yield or before it. In euro:
+    // beside a foreign price, or none, there is nothing it could be added to.
+    const supportValue = priceCurrency === EXCHANGE_CURRENCY ? supportEur : 0;
+
     let rentCostProduceValue: number | null = 0;
     if (a.rentCostProduceKg > 0) {
         if (pricePerTonne != null) {
@@ -1838,7 +1846,7 @@ function finalizeRow(
 
     const netAssetPosition =
         pricePerTonne != null
-            ? round2((standingCropValue ?? 0) + (grainOnHandValue ?? 0) - (rentCostProduceValue ?? 0))
+            ? round2((standingCropValue ?? 0) + (grainOnHandValue ?? 0) + supportValue - (rentCostProduceValue ?? 0))
             : null;
 
     let netWorth: number | null = null;
@@ -1934,6 +1942,7 @@ function finalizeRow(
         grainOnHandTonnes: round3(a.grainOnHandTonnes),
         grainOnHandLotIds: a.grainOnHandLotIds,
         grainOnHandValue,
+        supportValue,
 
         attributedCropCost: a.attributedCropCost,
         attributedCropCostCurrencies: [...a.attributedCropCostCurrencies].sort(),
@@ -1980,6 +1989,7 @@ function finalizeRow(
             // yield-covered area.
             occupiedAreaHa: a.occupiedAreaHa,
             standingCropValue,
+            supportValue,
             attributableCost: cashCostTotal,
             // The cost rate's UNIT, and it cannot be `priceCurrency`:
             // `cashCostTotal` is a magnitude sum taken across whatever the rows
@@ -2465,6 +2475,12 @@ export async function getGrainNetWorth(
     const commodities = [...acc.keys()].sort(byCanonicalOrder);
     const references = await getMarketReferences(commodities);
 
+    const support = farmSupport(
+        commodities.map((commodity) => ({ commodity, parcelsHa: landPieces.get(commodity) ?? [] })),
+        parcelInfos.reduce((sum, p) => sum + p.areaHa, 0),
+    );
+    const supportOf = new Map(support.crops.map((c) => [c.commodity, c.amount]));
+
     const rows = commodities.map((commodity) =>
         finalizeRow(
             commodity,
@@ -2472,6 +2488,7 @@ export async function getGrainNetWorth(
             references.get(commodity) ?? null,
             exclusions,
             imputedPerHa,
+            supportOf.get(commodity) ?? 0,
         ),
     );
 
@@ -2601,10 +2618,7 @@ export async function getGrainNetWorth(
         // makes the conservation visible instead of merely true.
         unallocatedToCrop: finalizeUnallocated(unallocated),
         imputedLandCharge,
-        support: farmSupport(
-            rows.map((r) => ({ commodity: r.commodity, parcelsHa: landPieces.get(r.commodity) ?? [] })),
-            parcelInfos.reduce((sum, p) => sum + p.areaHa, 0),
-        ),
+        support,
         truncated: fetched.truncated || costRollup.truncated || stockUse.capped,
     };
 }

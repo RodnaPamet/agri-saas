@@ -5873,6 +5873,13 @@
               "null"
             ]
           },
+          "incomePerDca": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Expected income of one decare: the harvest and the subsidies. With no expected yield it is the subsidies alone, and the refusal says what is missing. Show this one as the income; `standingValuePerDca` is the harvest alone."
+          },
           "attributableCostPerDca": {
             "type": [
               "number",
@@ -5905,6 +5912,7 @@
           "areaDca",
           "costAreaDca",
           "standingValuePerDca",
+          "incomePerDca",
           "attributableCostPerDca",
           "marginPerDca",
           "without",
@@ -5972,6 +5980,10 @@
           "grainOnHandValue": {
             "type": "number"
           },
+          "supportValue": {
+            "type": "number",
+            "description": "Of `netWorth`, what is expected subsidies: an estimate, not paid yet."
+          },
           "rentCostProduceValue": {
             "type": "number"
           },
@@ -6003,6 +6015,7 @@
           "currency",
           "standingCropValue",
           "grainOnHandValue",
+          "supportValue",
           "rentCostProduceValue",
           "cashCostTotal",
           "netWorth",
@@ -6063,6 +6076,13 @@
               "number",
               "null"
             ]
+          },
+          "incomePerDca": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Expected income of one decare: the harvest and the subsidies. With no expected yield it is the subsidies alone, and the refusal says what is missing. Show this one as the income; `standingValuePerDca` is the harvest alone."
           },
           "attributableCostPerDca": {
             "type": [
@@ -6152,6 +6172,7 @@
           "areaDca",
           "costAreaDca",
           "standingValuePerDca",
+          "incomePerDca",
           "attributableCostPerDca",
           "marginPerDca",
           "marginRefusalCode",
@@ -6242,6 +6263,10 @@
               "number",
               "null"
             ]
+          },
+          "supportValue": {
+            "type": "number",
+            "description": "Expected subsidies on the crop’s land, inside `netWorth`, the income and the margin per decare. 0 when there are none, or no euro price to add them to; `support` has the sum all the same."
           },
           "rentCostProduceKg": {
             "type": "number"
@@ -6358,6 +6383,7 @@
           "breakEven",
           "grainOnHandTonnes",
           "grainOnHandValue",
+          "supportValue",
           "rentCostProduceKg",
           "rentCostProduceValue",
           "payrollAllocated",
@@ -6660,7 +6686,7 @@
           "amount",
           "crops"
         ],
-        "description": "What the published support rates come to on the land each crop occupies, in euro. An ESTIMATE beside the net worth and never part of it: eligibility is the paying agency’s decision. The redistributive payment covers the first 300 decares of the whole farm, so the crops share those by area — do not multiply its rate by a crop’s area. A crop with no scheme is absent."
+        "description": "What the published support rates come to on the land each crop occupies, in euro. An ESTIMATE, counted as income in each row’s `supportValue` and `netWorth`: eligibility is the paying agency’s decision, so say that it is expected and not paid. The redistributive payment covers the first 300 decares of the whole farm, so the crops share those by area — do not multiply its rate by a crop’s area. A crop with no scheme is absent."
       },
       "CalendarResponse": {
         "type": "object",
@@ -52545,7 +52571,7 @@
       "get": {
         "operationId": "getGrainCalculator",
         "summary": "Grain net-worth calculator",
-        "description": "The whole calculator payload, identical to what the web page renders — both call `buildCalculatorPayload` in `@/lib/grain/calculator-payload`, which is the contract. Top level: `generatedAt`, `seasonId`, `rows`, `farm`, `exclusions`, `unvalued`, `cashOut`, `stockUse`, `unallocatedToCrop`, `imputedLandCharge`, `support`, `truncated`. Every field is a number, string, boolean or array thereof — no Decimal, no Date. `unallocatedToCrop` and `imputedLandCharge` sit BESIDE the cost side and must never be folded into a cost line: a spread is conserved across `rows + unallocatedToCrop`, so summing only the rows reports a cost that shrank. `stockUse` is what was used from the store, already inside the crop costs; `cashOut` is what was paid. The same bag appears in both, so the two are never added. `support` is what the published support rates come to on each crop’s land; an estimate, in none of the net worths. Carries a weak ETag and honours `If-None-Match` with a 304. Requires the GRAIN module; a tenant without it gets 403 `module_disabled: GRAIN`.",
+        "description": "The whole calculator payload, identical to what the web page renders — both call `buildCalculatorPayload` in `@/lib/grain/calculator-payload`, which is the contract. Top level: `generatedAt`, `seasonId`, `rows`, `farm`, `exclusions`, `unvalued`, `cashOut`, `stockUse`, `unallocatedToCrop`, `imputedLandCharge`, `support`, `truncated`. Every field is a number, string, boolean or array thereof — no Decimal, no Date. `unallocatedToCrop` and `imputedLandCharge` sit BESIDE the cost side and must never be folded into a cost line: a spread is conserved across `rows + unallocatedToCrop`, so summing only the rows reports a cost that shrank. `stockUse` is what was used from the store, already inside the crop costs; `cashOut` is what was paid. The same bag appears in both, so the two are never added. `support` is what the published support rates come to on each crop’s land; an estimate, counted as income in every net worth and margin; `supportValue` says how much. Carries a weak ETag and honours `If-None-Match` with a 304. Requires the GRAIN module; a tenant without it gets 403 `module_disabled: GRAIN`.",
         "tags": [
           "Grain"
         ],

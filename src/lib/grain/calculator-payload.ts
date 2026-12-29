@@ -117,6 +117,7 @@ export function toCalculatorRow(row: CommodityNetWorthRow): CalculatorRow {
 
         grainOnHandTonnes: row.grainOnHandTonnes,
         grainOnHandValue: row.grainOnHandValue,
+        supportValue: row.supportValue,
 
         rentCostProduceKg: row.rentCostProduceKg,
         rentCostProduceValue: row.rentCostProduceValue,
@@ -196,7 +197,7 @@ export function buildCalculatorPayload(result: GrainNetWorthResult): CalculatorD
         // reads as a cost that shrank.
         unallocatedToCrop: result.unallocatedToCrop,
         imputedLandCharge: result.imputedLandCharge,
-        // An estimate of what is not paid yet, so in no net worth above.
+        // An estimate, and counted: each row's `supportValue` (owner, 2026-12-29).
         support: result.support,
         truncated: result.truncated,
     };

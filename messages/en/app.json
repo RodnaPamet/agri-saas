@@ -5386,7 +5386,7 @@
             "marginPerDcaMixedCurrency": "This crop's costs are recorded in more than one currency, so the margin per decare is not computed — subtracting them would distort it.",
             "marginPerDcaCurrencyUnrecorded": "The lease currency is not recorded in the contract, so the margin per decare is not computed.",
             "marginPerDcaNoCostArea": "No parcel is recorded with this crop, so the cost cannot be attributed and the margin per decare is not computed.",
-            "marginPerDcaHint": "Expected revenue minus attributed cost, over the area actually estimated. Not net worth per dca — grain in store and farm-wide overhead have no area.",
+            "marginPerDcaHint": "Expected revenue with the subsidies, minus attributed cost, over the area actually estimated. Not net worth per dca — grain in store and farm-wide overhead have no area.",
             "perAreaNoArea": "No area with a yield forecast, so value and margin per decare are not calculated.",
             "expectedYield": {
                 "title": "Expected yield",
@@ -5432,7 +5432,9 @@
             "breakEvenNote": "How far the market price goes toward the price this crop must fetch to clear its attributed cost. A ratio, so crops in different currencies are comparable; the money beside each is in its own currency.",
             "tableTitle": "Every commodity",
             "colCommodity": "Commodity",
-            "colStandingValue": "Standing crop",
+            "incomePerDcaLabel": "Expected income / dca",
+            "incomeOnlySupport": "The subsidies alone. The harvest is added once you enter an expected yield.",
+            "farmSupportNote": "Expected subsidies included: {amount}. Not paid yet.",
             "colOnHandValue": "On hand",
             "colCashCost": "Farm cost",
             "colNetWorth": "Net worth",
@@ -5460,7 +5462,7 @@
             "supportBasisConverted": "{area} dca at {rate} per dca, Ministry of Agriculture ({year}), converted to euro.",
             "supportShared": "The first 300 dca are for the whole farm, and the crops share them by area.",
             "supportSmallParcels": "Without {area} dca in parcels under 1 dca.",
-            "supportEstimate": "An estimate, by the area of your boundaries. Not in the value or the margin."
+            "supportEstimate": "An estimate, by the area of your boundaries. Counted as income, and not paid yet."
         },
         "nav": {
             "ariaLabel": "Grain sections",

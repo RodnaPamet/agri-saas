@@ -95,6 +95,7 @@ export interface FarmPerAreaRowFigures {
     areaDca: number;
     costAreaDca: number;
     standingValuePerDca: number | null;
+    incomePerDca: number | null;
     attributableCostPerDca: number | null;
     marginPerDca: number | null;
     costCurrency: string | null;
@@ -123,6 +124,12 @@ export interface FarmPerAreaCurrencyTotal {
     /** Denominator of `attributableCostPerDca`, in decares. */
     costAreaDca: number;
     standingValuePerDca: number | null;
+    /**
+     * The expected harvests and subsidies over all the land of the priced crops: a
+     * crop with no expected yield is in it with its subsidies (owner, 2026-12-29).
+     * So its denominator is their occupied land, and not `areaDca`.
+     */
+    incomePerDca: number | null;
     attributableCostPerDca: number | null;
     marginPerDca: number | null;
     without: FarmPerAreaOmissions;
@@ -235,6 +242,13 @@ export function foldFarmPerArea(rows: readonly FarmPerAreaInput[]): FarmPerAreaF
         );
 
         const value = weightedRate(valueRows, (r) => r.perArea.standingValuePerDca, (r) => r.perArea.areaDca);
+        // Harvest money over the land with a yield, subsidies over all the crop's land.
+        const incomeRows = valueRows.filter((r) => r.perArea.incomePerDca != null);
+        const incomeLand = incomeRows.reduce((sum, r) => sum + landOf(r), 0);
+        const income = incomeRows.reduce((sum, { perArea: p, ...r }) => {
+            const harvest = p.standingValuePerDca ?? 0;
+            return sum + harvest * p.areaDca + ((p.incomePerDca ?? 0) - harvest) * landOf({ ...r, perArea: p });
+        }, 0);
         const cost = weightedRate(costRows, (r) => r.perArea.attributableCostPerDca, landOf);
 
         const marginRows = valueRows.filter(marginIsSingleCurrency);
@@ -248,6 +262,7 @@ export function foldFarmPerArea(rows: readonly FarmPerAreaInput[]): FarmPerAreaF
             areaDca: value.weight,
             costAreaDca: cost.weight,
             standingValuePerDca: value.value,
+            incomePerDca: incomeLand > 0 ? round2(income / incomeLand) : null,
             attributableCostPerDca: cost.value,
             marginPerDca: margin.value,
             without: {

@@ -31,6 +31,7 @@ function row(over: Partial<Parameters<typeof foldFarmTotals>[0][number]> = {}) {
         priceCurrency: 'EUR' as string | null,
         standingCropValue: 15_000 as number | null,
         grainOnHandValue: 10_000 as number | null,
+        supportValue: 0,
         rentCostProduceValue: 750 as number | null,
         cashCostTotal: 5_500,
         netWorth: 18_750 as number | null,

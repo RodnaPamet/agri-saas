@@ -2610,3 +2610,41 @@ describe('cashCostTotal equals the sum of its printed slices (#556)', () => {
         }
     });
 });
+
+describe('expected subsidies are income (#4088; owner, 2026-12-29)', () => {
+    const price = (currency: string) => mockGetMarketReferences.mockResolvedValue(
+        new Map(['wheat', 'maize'].map((c) => [c, { pricePerTonne: 200, currency, observedAt: '2026-12-02', source: 'X' }])));
+    beforeEach(() => {
+        price('EUR');
+        mockDb.parcel.findMany.mockResolvedValue([
+            { id: 'pa-1', areaHa: 32.478, cropType: 'Wheat', isSampleData: false },
+            { id: 'pa-2', areaHa: 69.098, cropType: 'Maize', isSampleData: false },
+        ]);
+    });
+    const expect2 = (n: number) => Math.round(n * 100) / 100;
+
+    it('with no yield entered they are the crop’s whole net worth and income per decare', async () => {
+        const result = await netWorthResult(ctx);
+        const wheat = result.rows.find((r) => r.commodity === 'wheat')!;
+        const support = result.support.crops.find((c) => c.commodity === 'wheat')!.amount;
+        expect(support).toBeGreaterThan(1_000);
+        expect(wheat).toMatchObject({ supportValue: support, netWorth: support, standingCropValue: 0 });
+        expect(wheat.perArea).toMatchObject({ incomePerDca: expect2(support / 324.78), marginPerDca: null });
+        // Every crop's, once: the total is the farm's own subsidies.
+        expect(result.farm.totals).toEqual([expect.objectContaining({ netWorth: result.support.amount, supportValue: result.support.amount })]);
+    });
+
+    it('beside a harvest they are added to it, and to the margin', async () => {
+        mockDb.cropYieldForecast.findMany.mockResolvedValue([{ commodityCanonical: 'wheat', yieldKgPerHa: 5_500 }]);
+        const wheat = (await netWorthResult(ctx)).rows.find((r) => r.commodity === 'wheat')!;
+        expect(wheat.standingCropValue).toBe(35_725.8);
+        expect(wheat.netWorth).toBe(expect2(35_725.8 + wheat.supportValue));
+        expect(wheat.perArea).toMatchObject({ standingValuePerDca: 110, incomePerDca: expect2(110 + wheat.supportValue / 324.78), marginPerDca: expect2(110 + wheat.supportValue / 324.78) });
+    });
+
+    it('beside a price that is not in euro they are not added', async () => {
+        price('USD');
+        const wheat = (await netWorthResult(ctx)).rows.find((r) => r.commodity === 'wheat')!;
+        expect(wheat).toMatchObject({ supportValue: 0, netWorth: 0 });
+    });
+});

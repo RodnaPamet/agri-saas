@@ -6153,6 +6153,13 @@ exports[`API contract — per-schema snapshots schema: CalculatorFarmPerArea 1`]
         "null"
       ]
     },
+    "incomePerDca": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Expected income of one decare: the harvest and the subsidies. With no expected yield it is the subsidies alone, and the refusal says what is missing. Show this one as the income; \`standingValuePerDca\` is the harvest alone."
+    },
     "attributableCostPerDca": {
       "type": [
         "number",
@@ -6185,6 +6192,7 @@ exports[`API contract — per-schema snapshots schema: CalculatorFarmPerArea 1`]
     "areaDca",
     "costAreaDca",
     "standingValuePerDca",
+    "incomePerDca",
     "attributableCostPerDca",
     "marginPerDca",
     "without",
@@ -6261,6 +6269,10 @@ exports[`API contract — per-schema snapshots schema: CalculatorFarmTotal 1`] =
     "grainOnHandValue": {
       "type": "number"
     },
+    "supportValue": {
+      "type": "number",
+      "description": "Of \`netWorth\`, what is expected subsidies: an estimate, not paid yet."
+    },
     "rentCostProduceValue": {
       "type": "number"
     },
@@ -6292,6 +6304,7 @@ exports[`API contract — per-schema snapshots schema: CalculatorFarmTotal 1`] =
     "currency",
     "standingCropValue",
     "grainOnHandValue",
+    "supportValue",
     "rentCostProduceValue",
     "cashCostTotal",
     "netWorth",
@@ -6358,6 +6371,13 @@ exports[`API contract — per-schema snapshots schema: CalculatorPerAreaFigures 
         "number",
         "null"
       ]
+    },
+    "incomePerDca": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Expected income of one decare: the harvest and the subsidies. With no expected yield it is the subsidies alone, and the refusal says what is missing. Show this one as the income; \`standingValuePerDca\` is the harvest alone."
     },
     "attributableCostPerDca": {
       "type": [
@@ -6447,6 +6467,7 @@ exports[`API contract — per-schema snapshots schema: CalculatorPerAreaFigures 
     "areaDca",
     "costAreaDca",
     "standingValuePerDca",
+    "incomePerDca",
     "attributableCostPerDca",
     "marginPerDca",
     "marginRefusalCode",
@@ -6540,6 +6561,10 @@ exports[`API contract — per-schema snapshots schema: CalculatorRow 1`] = `
         "number",
         "null"
       ]
+    },
+    "supportValue": {
+      "type": "number",
+      "description": "Expected subsidies on the crop’s land, inside \`netWorth\`, the income and the margin per decare. 0 when there are none, or no euro price to add them to; \`support\` has the sum all the same."
     },
     "rentCostProduceKg": {
       "type": "number"
@@ -6656,6 +6681,7 @@ exports[`API contract — per-schema snapshots schema: CalculatorRow 1`] = `
     "breakEven",
     "grainOnHandTonnes",
     "grainOnHandValue",
+    "supportValue",
     "rentCostProduceKg",
     "rentCostProduceValue",
     "payrollAllocated",
@@ -6964,7 +6990,7 @@ exports[`API contract — per-schema snapshots schema: CalculatorSupport 1`] = `
     "amount",
     "crops"
   ],
-  "description": "What the published support rates come to on the land each crop occupies, in euro. An ESTIMATE beside the net worth and never part of it: eligibility is the paying agency’s decision. The redistributive payment covers the first 300 decares of the whole farm, so the crops share those by area — do not multiply its rate by a crop’s area. A crop with no scheme is absent."
+  "description": "What the published support rates come to on the land each crop occupies, in euro. An ESTIMATE, counted as income in each row’s \`supportValue\` and \`netWorth\`: eligibility is the paying agency’s decision, so say that it is expected and not paid. The redistributive payment covers the first 300 decares of the whole farm, so the crops share those by area — do not multiply its rate by a crop’s area. A crop with no scheme is absent."
 }"
 `;
 

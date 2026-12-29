@@ -50,6 +50,8 @@ export interface FarmTotalInput extends UncertaintyInput {
     priceCurrency: string | null;
     standingCropValue: number | null;
     grainOnHandValue: number | null;
+    /** Expected subsidies in the row's currency; 0 when none. */
+    supportValue: number;
     rentCostProduceValue: number | null;
     cashCostTotal: number;
 }
@@ -59,6 +61,8 @@ export interface FarmNetWorthTotal {
     /** Same terms the per-commodity sum shows, so the two read alike. */
     standingCropValue: number;
     grainOnHandValue: number;
+    /** Of `netWorth`, what is expected subsidies and not paid yet. */
+    supportValue: number;
     rentCostProduceValue: number;
     cashCostTotal: number;
     netWorth: number;
@@ -100,6 +104,7 @@ export function foldFarmTotals(rows: readonly FarmTotalInput[]): FarmNetWorthTot
             currency,
             standingCropValue: round2(sum(contributing, (r) => r.standingCropValue)),
             grainOnHandValue: round2(sum(contributing, (r) => r.grainOnHandValue)),
+            supportValue: round2(sum(contributing, (r) => r.supportValue)),
             rentCostProduceValue: round2(sum(contributing, (r) => r.rentCostProduceValue)),
             cashCostTotal: round2(sum(contributing, (r) => r.cashCostTotal)),
             netWorth: round2(sum(contributing, (r) => r.netWorth)),
