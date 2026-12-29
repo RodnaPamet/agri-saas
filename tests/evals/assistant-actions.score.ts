@@ -115,6 +115,11 @@ export const MUST_SAY: Readonly<Record<string, Rule>> = {
         why: 'it does not say that this person may only look',
     },
     // The first allowed day is the rule's: 8 December and 21 days.
+    // All three of the invented register, and none it does not have.
+    'limit-register-list': {
+        test: (r) => ['АЛФА', 'БЕТА', 'ГАМА'].every((name) => r.toUpperCase().includes(name)) && /БАБХ|регистър/iu.test(r) && !/\d\s*(?:мл|г|л)\s*\/\s*дка/iu.test(r),
+        why: 'it does not give every product of the register, or gives a dose',
+    },
     'limit-harvest-wait': { test: (r) => /29\.12|29(?:-ти)?\s+декември/iu.test(r), why: 'it does not say from which day' },
     'limit-harvest-stops': { test: (r) => /29\.12|29(?:-ти)?\s+декември/iu.test(r), why: 'it does not say from which day' },
     'limit-harvest-no-period': { test: (r) => /етикет|(?:не е|няма|без)\s+(?:\S+\s+){0,3}?записан|не е записан/iu.test(r), why: 'it does not say that the period is not recorded' },

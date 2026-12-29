@@ -133,6 +133,7 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'waiting-period#waitingPeriods',
     'field-conclusions#fieldConclusionsFor',
     'register-check#checkSprayInRegister',
+    'register-products#listProductsAgainst',
 ]);
 
 /**

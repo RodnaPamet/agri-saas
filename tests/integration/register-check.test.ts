@@ -7,7 +7,7 @@ import { DB_AVAILABLE, DB_URL } from './db-helper';
 import { catalogUnitId } from '../helpers/catalog-units';
 import { makeRequestContext } from '../helpers/make-context';
 import { checkSprayInRegister } from '@/app-layer/usecases/register-check';
-import { listRegisterProducts } from '@/app-layer/usecases/register-products';
+import { listProductsAgainst, listRegisterProducts } from '@/app-layer/usecases/register-products';
 import { hashForLookup } from '@/lib/security/encryption';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
@@ -78,5 +78,21 @@ describeFn('a spraying beside the register', () => {
         expect(await checkSprayInRegister(ctx(), { itemId: await item('FERTILIZER', null), crop: 'Wheat' })).toEqual({ registerOf: null, findings: [], unclear: [] });
         const other = makeRequestContext('OWNER', { userId: farm.userId, tenantId: 'another-farm', tenantSlug: 'another' });
         await expect(checkSprayInRegister(other, { itemId: await item('PESTICIDE', null), crop: 'Wheat' })).rejects.toThrow();
+    });
+
+    it('the products for a crop against a target are of the newest finished import, active, by name alone (#4092)', async () => {
+        const importId = imports[1]!;
+        await prisma.pppRegisterEntry.createMany({ data: [
+            { importId, crop: 'Царевица\nСрещу широколистни плевели', crops: ['царевица'], productName: 'ПРОБА АЛФА', doseMin: 10, doseMax: 20, doseUnit: 'мл/дка' },
+            { importId, crop: 'Царевица\nСрещу широколистни плевели', crops: ['царевица'], productName: 'ПРОБА ОТТЕГЛЕНА', withdrawn: true },
+            { importId: imports[0]!, crop: 'Царевица\nСрещу широколистни плевели', crops: ['царевица'], productName: 'ПРОБА СТАРА' },
+        ] });
+        const found = await listProductsAgainst(ctx(), { crop: 'царевицата', against: 'широколистни плевели' });
+        expect(found).toEqual({
+            answer: 'FOUND', registerOf: '2099-02-01', only: ['ПРОБА АЛФА'], withOtherWeeds: [], allWeeds: [], forItsKind: [], notClear: [], forGroupsOfCrops: [], sweetMaizeOnly: [],
+        });
+        expect(await listProductsAgainst(ctx(), { crop: 'царевица', against: 'мана' })).toMatchObject({ answer: 'NONE_FOUND', registerOf: '2099-02-01' });
+        expect(await listProductsAgainst(ctx(), { crop: 'ананас', against: 'мана' })).toEqual({ answer: 'UNKNOWN_CROP' });
+        expect(await listProductsAgainst(ctx(), { crop: 'царевица', against: 'препарати' })).toEqual({ answer: 'WHICH_TARGET' });
     });
 });
