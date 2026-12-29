@@ -236,6 +236,9 @@ async function whyNot(ctx: RequestContext, screen: AssistantScreen): Promise<str
         case 'referrals':
             if (!(await isFeatureEnabled('social.referrals', ctx.userId))) return NOT_AVAILABLE;
             break;
+        case 'art70':
+            if (!(await isFeatureEnabled('arenda.art70', ctx.userId))) return NOT_AVAILABLE;
+            break;
         case 'promotions':
             if (!(await hasVisiblePromotions())) return 'There are no offers published at the moment.';
             break;

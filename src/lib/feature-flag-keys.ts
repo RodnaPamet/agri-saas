@@ -113,8 +113,8 @@ export const REFERENCED_FLAG_KEYS = [
     /**
      * «Заявление по чл. 70» from the «Аренда» register (#3636). Gates the page
      * `/t/{slug}/rent/art70`, its link on «Аренда» and both
-     * `/arenda/art70` routes. OFF until the owner has seen a sample
-     * (owner, 2026-12-28); resolved per person, so a cohort works.
+     * `/arenda/art70` routes. On since the owner saw a sample
+     * (2026-12-29); resolved per person, so a cohort works.
      */
     'arenda.art70',
     // «Асистент» (#2578). Dark by default and expected to STAY dark until the
@@ -267,8 +267,8 @@ export const REFERENCED_FLAG_KEYS = [
      * would change and logs the count. ON makes it delete (or, for AI usage,
      * clear the person). Read with no user, so turning one on is
      * `enabled = true` with NO cohorts — and the owner does that only after
-     * reading the production counts. Listed in
-     * `DELIBERATELY_ROWLESS_FLAG_KEYS` until then.
+     * reading the production counts. All six are on: four since 2026-12-23,
+     * direct messages and notice scores since 2026-12-29.
      */
     'privacy.retention-ai-usage',
     'privacy.retention-assistant-tombstones',
@@ -395,9 +395,6 @@ export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
     // row only to roll the vector branch back. The one key whose ON state is
     // the safe one, so FEATURE_FLAGS_FORCE_OFF selects it (`retrieve.ts`).
     'ai.keyword-only-retrieval',
-    // #3636 (owner, 2026-12-28): no row until the owner has seen a sample of
-    // «Заявление по чл. 70». Delete this entry with the change that turns it on.
-    'arenda.art70',
     // P11.8 (owner ruling 2026-12-21): the national registration switch. No
     // row until launch is the decided state — the LAUNCH CONSOLE
     // (`POST /api/admin/launch`) writes it, through `upsertFeatureFlag`, and
@@ -415,11 +412,6 @@ export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
     // legitimate-interest assessment exists. Delete this entry in the change
     // that inserts the row.
     'moderation.notice-score',
-    // OD65 and OD67 (owner rulings 2026-12-22): both sweeps only count until
-    // the owner has read a count. Delete each entry in the change that inserts
-    // its row.
-    'privacy.retention-direct-messages',
-    'privacy.retention-notice-scores',
 ] as const;
 
 /**

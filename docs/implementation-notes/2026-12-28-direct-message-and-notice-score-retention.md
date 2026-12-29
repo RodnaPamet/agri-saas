@@ -12,7 +12,8 @@ the owner's retention rulings.
 | direct conversations (OD65) | deleted whole, photos included, 24 calendar months after the last message, or after it was opened when nobody wrote; kept while a message in it is under a report not yet decided | `DIRECT_CONVERSATION_RETENTION_MONTHS` | `privacy.retention-direct-messages` |
 | `NoticeScore` (OD67) | deleted 90 days after it was written | `NOTICE_SCORE_RETENTION_DAYS` | `privacy.retention-notice-scores` |
 
-Both flags have no row, so both only count. The log line carries, besides the
+Both are on since 2026-12-29 (counts before: 0 and 0). Before that they had no
+row, so both only counted. The log line carries, besides the
 two counts, `directMessagesCascaded`, `directMessagePhotos` and
 `directConversationsHeld` (past the period, kept for an open report). To turn
 one on: read a production count, then set the flag to enabled with no cohorts

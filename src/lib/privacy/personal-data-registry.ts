@@ -280,8 +280,8 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
             + 'the ExchangeThread reasoning with a person in place of the farm. '
             + 'Exported because which conversations they started is information '
             + 'about them. The whole conversation is deleted 24 months after its last '
-            + 'message by personal-data-retention (OD65), once '
-            + 'privacy.retention-direct-messages is on.',
+            + 'message by personal-data-retention (OD65; '
+            + 'privacy.retention-direct-messages, on since 2026-12-29).',
     },
     {
         model: 'ConversationParticipant',

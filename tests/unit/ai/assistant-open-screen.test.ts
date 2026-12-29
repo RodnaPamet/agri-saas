@@ -389,7 +389,7 @@ describe('a page the person may not open', () => {
         moduleAvailable.mockResolvedValue(false);
         expect((await go({ screen: 'diary.open' })).open).toBeUndefined();
         featureEnabled.mockResolvedValue(false);
-        for (const need of ['channels', 'library', 'referrals', 'public_page', 'scim', 'company_sign_in']) {
+        for (const need of ['channels', 'library', 'referrals', 'art70', 'public_page', 'scim', 'company_sign_in']) {
             expect((await go({ screen: first(need) })).open).toBeUndefined();
         }
         promotionsVisible.mockResolvedValue(false);

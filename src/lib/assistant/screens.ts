@@ -64,7 +64,7 @@ export type ScreenFilter = (typeof SCREEN_FILTERS)[number];
  *   · `operator`   — Agrent's own farm only; the page does not exist elsewhere.
  *   · `evidence`   — a custom role can switch the evidence list off.
  *   · `tasks`      — the same for tasks.
- *   · `channels`, `library`, `referrals` — behind a feature flag, per person.
+ *   · `channels`, `library`, `referrals`, `art70` — behind a feature flag, per person.
  *   · `public_page` — an «Администрация» screen behind a flag of its own.
  *   · `promotions` — the row is in the menu only while something is published.
  */
@@ -81,6 +81,7 @@ export type ScreenNeed =
     | 'channels'
     | 'library'
     | 'referrals'
+    | 'art70'
     | 'public_page'
     | 'promotions';
 
@@ -153,6 +154,7 @@ export const ASSISTANT_SCREENS: readonly AssistantScreen[] = [
     { key: 'rent.open' },
     { key: 'rent.owners' },
     { key: 'rent.year' },
+    { key: 'rent.art70', need: 'art70' },
 
     // Planning
     { key: 'planning.open', module: 'PLANNING' },
@@ -247,10 +249,6 @@ export const NOT_OPENED: Readonly<Record<string, string>> = {
     '/t/[tenantSlug]/assets/new': 'Only redirects to the machine form in «Активи».',
     '/f/[handle]': "Another farm's page. Reached from its listing.",
     '/social/message/[handle]': "Opens a conversation with the farm whose page it is reached from.",
-
-    // Switched off for everybody for now.
-    '/t/[tenantSlug]/rent/art70':
-        'Behind `arenda.art70` until the owner has seen a sample. When it goes on, it becomes a row above with a need of its own.',
 
     // Not reachable, or pointless, for somebody who is signed in to a farm.
     '/t/[tenantSlug]/auth/mfa': 'A step of signing in.',
