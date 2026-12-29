@@ -47,6 +47,8 @@ import { readMzhDocumentText, type DocumentTextDeps } from '@/lib/sources/mzh-do
 
 const FETCH_TIMEOUT_MS = 30_000;
 const DOCUMENTS_TAKE = 500;
+/** Campaign headlines tried a week, newest first. */
+const CAMPAIGNS_TRIED = 5;
 
 export type SectorProblem =
     /** The newest document could not be fetched, or its table was not where it always was. */
@@ -86,8 +88,15 @@ const newestOf = (figures: readonly SectorFigure[], kind: FigureKind): SectorFig
     // Never empty: the code carries figures of both kinds.
     figures.filter((f) => f.kind === kind).sort((a, b) => b.period.localeCompare(a.period))[0]!;
 
-/** The newest report, and the newest news of a closed campaign: discovered, or the one cited in the code. */
-async function newestDocuments(figures: readonly SectorFigure[]): Promise<Record<FigureKind, Document>> {
+/**
+ * What to read for each kind, newest first: discovered, or cited in the code.
+ *
+ * One report: a new one that cannot be read must be reported, not passed over.
+ * Several campaign headlines: «Информационната кампания … 2027 приключи» looks
+ * like the news wanted and is not it, so the first that states the number is
+ * taken. A real one that could not be read shows as `overdue` in September.
+ */
+async function newestDocuments(figures: readonly SectorFigure[]): Promise<Record<FigureKind, Document[]>> {
     const found = await prisma.sourceDocumentDiscovery.findMany({
         where: { series: { in: ['agraren-doklad', 'support-news'] } },
         orderBy: [{ firstSeenAt: 'desc' }, { id: 'desc' }],
@@ -108,7 +117,10 @@ async function newestDocuments(figures: readonly SectorFigure[]): Promise<Record
     ]
         .filter((d) => closedCampaignYear(d.title) !== null)
         .sort((a, b) => closedCampaignYear(b.title)! - closedCampaignYear(a.title)!);
-    return { 'registered-farmers': reports[0]!, 'direct-payment-applications': campaigns[0]! };
+    return {
+        'registered-farmers': reports.slice(0, 1),
+        'direct-payment-applications': campaigns.slice(0, CAMPAIGNS_TRIED),
+    };
 }
 
 function readRegister(doc: Document, text: string, known: readonly SectorFigure[]): SectorFigure[] | { refused: string } | null {
@@ -203,11 +215,18 @@ export async function runFarmSectorFigures(opts: FarmSectorFiguresOptions = {}):
         ['direct-payment-applications', readCampaign],
     ] as const;
     for (const [kind, reader] of readers) {
-        const doc = documents[kind];
-        const text = await readMzhDocumentText(doc.url, opts);
-        const figures = text === null ? null : reader(doc, text, known);
-        if (figures === null) problems.push({ code: 'unreadable', kind, detail: doc.url });
-        else if ('refused' in figures) problems.push({ code: 'refused', kind, detail: `${figures.refused} (${doc.url})` });
+        let figures: ReturnType<typeof reader> = null;
+        let from = documents[kind][0]!.url;
+        for (const doc of documents[kind]) {
+            const text = await readMzhDocumentText(doc.url, opts);
+            figures = text === null ? null : reader(doc, text, known);
+            if (figures !== null) {
+                from = doc.url;
+                break;
+            }
+        }
+        if (figures === null) problems.push({ code: 'unreadable', kind, detail: from });
+        else if ('refused' in figures) problems.push({ code: 'refused', kind, detail: `${figures.refused} (${from})` });
         else {
             read += 1;
             accepted.push(...figures);

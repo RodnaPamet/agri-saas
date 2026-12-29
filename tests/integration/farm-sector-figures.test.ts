@@ -109,6 +109,14 @@ describeFn('farm-sector-figures', () => {
         expect(figures.find((f) => f.period === '2027')).toMatchObject({ value: 60_105, areaHa: 3_841_002 });
     });
 
+    it('passes over a headline that only sounds like the campaign\'s news', async () => {
+        const talks = `${MZH}/bg/press-center/novini/informacionnata-kampaniya/`;
+        await discover(talks, 'support-news', 'Информационната кампания за директните плащания за 2027 г. приключи');
+        const d = deps({ [talks]: '<p>12 Март 2027</p><p>Срещите във всички области приключиха.</p>' }, '2027-03-15T05:20:00Z');
+        expect(await runFarmSectorFigures(d)).toEqual({ read: 2, changed: [], problems: [], mail: 'not-needed' });
+        expect(d.asked).toEqual([REPORT_2026, talks, CAMPAIGN_2026, SURVEY_PAGE]);
+    });
+
     it('a report that contradicts a known year stores nothing and is reported', async () => {
         await discover(REPORT_2027, 'agraren-doklad', 'Аграрен доклад `2027');
         const wrong = report2027.replace('67 742', '76 742');
