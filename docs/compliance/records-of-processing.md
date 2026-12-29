@@ -114,7 +114,7 @@ them) or for ever.
 | Registry models | `Conversation`, `ConversationParticipant`, `DirectMessage`, `MessageReaction` |
 | Basis | Art 6(1)(b) |
 | Recipients | X1; X7/X9 (push with catalogue copy only, no message text); moderators when a message is reported (`ReportSnapshot`) |
-| Retention | 24 calendar months after a conversation's last message, or after it was opened when nobody wrote (`DIRECT_CONVERSATION_RETENTION_MONTHS`, OD65): the conversation, its messages, reactions, read cursors and stored photos are deleted by `personal-data-retention`. A conversation with a message under a report not yet decided is kept until the decision; the report's own copy follows the moderation period (P9). **Counting only until the owner turns on `privacy.retention-direct-messages`** (built 2026-12-28), so until then nothing is deleted by age. On erasure: authorship pseudonymised, body kept for the counterparty until the conversation's own period ends, photos and reactions deleted |
+| Retention | 24 calendar months after a conversation's last message, or after it was opened when nobody wrote (`DIRECT_CONVERSATION_RETENTION_MONTHS`, OD65): the conversation, its messages, reactions, read cursors and stored photos are deleted by `personal-data-retention`. A conversation with a message under a report not yet decided is kept until the decision; the report's own copy follows the moderation period (P9). On since 2026-12-29 (`privacy.retention-direct-messages`). On erasure: authorship pseudonymised, body kept for the counterparty until the conversation's own period ends, photos and reactions deleted |
 | Transfers | push only — no content |
 
 ### P4 — Channels
@@ -197,7 +197,7 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | Categories | notice detail text, reason code, anonymous flag; output score + rationale (`NoticeScore`) |
 | Basis | Art 6(1)(f) — **an LIA is needed** |
 | Recipients | X2; nobody reads the output |
-| Retention | the score and its reason are deleted 90 days after they were written (`NOTICE_SCORE_RETENTION_DAYS`, OD67) by `personal-data-retention`, or earlier with their case. **Counting only until the owner turns on `privacy.retention-notice-scores`** (built 2026-12-28). A report older than 90 days is never scored, so a deleted score is not written again |
+| Retention | the score and its reason are deleted 90 days after they were written (`NOTICE_SCORE_RETENTION_DAYS`, OD67) by `personal-data-retention`, or earlier with their case. On since 2026-12-29 (`privacy.retention-notice-scores`). A report older than 90 days is never scored, so a deleted score is not written again |
 | Transfers | USA via X2 |
 
 ### P11 — Notifications (push and email)

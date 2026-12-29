@@ -267,8 +267,8 @@ export const REFERENCED_FLAG_KEYS = [
      * would change and logs the count. ON makes it delete (or, for AI usage,
      * clear the person). Read with no user, so turning one on is
      * `enabled = true` with NO cohorts — and the owner does that only after
-     * reading the production counts. Listed in
-     * `DELIBERATELY_ROWLESS_FLAG_KEYS` until then.
+     * reading the production counts. All six are on: four since 2026-12-23,
+     * direct messages and notice scores since 2026-12-29.
      */
     'privacy.retention-ai-usage',
     'privacy.retention-assistant-tombstones',
@@ -415,11 +415,6 @@ export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
     // legitimate-interest assessment exists. Delete this entry in the change
     // that inserts the row.
     'moderation.notice-score',
-    // OD65 and OD67 (owner rulings 2026-12-22): both sweeps only count until
-    // the owner has read a count. Delete each entry in the change that inserts
-    // its row.
-    'privacy.retention-direct-messages',
-    'privacy.retention-notice-scores',
 ] as const;
 
 /**
