@@ -588,7 +588,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             select: {
                 id: true, tenantId: true, role: true, status: true,
                 createdAt: true, invitedAt: true, deactivatedAt: true,
-                applicatorCertNo: true, agronomistCertNo: true, agronomistName: true,
+                applicatorCertNo: true, applicatorCertUntil: true, agronomistCertNo: true, agronomistName: true,
                 entraGateDeniedAt: true,
                 tenant: { select: { name: true } },
             },

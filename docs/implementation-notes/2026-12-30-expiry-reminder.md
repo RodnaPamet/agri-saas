@@ -23,3 +23,17 @@ about each date: within the 30 days before it and within the 30 after it.
   and the sprayer's three years are from its own last check, so the form explains
   both and the farmer types the date.
 - No migration and no flag. Rollback is a revert.
+
+## The spraying certificate
+
+`TenantMembership.applicatorCertUntil`, filled in beside the certificate's № on
+the members page. A certificate got after a course is valid for ten years; one
+given for a degree has no term, so empty means both «без срок» and «not filled
+in», and neither is told.
+
+- **90 days ahead, not 30**: a new one takes a course from the year before the
+  application (чл. 88, ал. 2) and up to 14 days at БАБХ (чл. 87, ал. 1).
+- **The row does not name the person.** A notification is kept as plain text.
+- The column goes with the other certificate fields: exported, cleared at
+  erasure, redacted in the audit log.
+- One additive migration; the previous image ignores the column.

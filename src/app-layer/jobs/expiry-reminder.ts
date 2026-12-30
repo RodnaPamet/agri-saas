@@ -2,10 +2,11 @@
  * What the farm holds that runs out (#4110, part 3; owner, 2026-12-30): plant
  * protection products in stock, which are unfit once expired (ЗЗР чл. 51,
  * т. 1), and the next date written on a machine's maintenance record: the
- * yearly inspection (ЗРКЗГТ чл. 16), the sprayer's check, a service.
+ * yearly inspection (ЗРКЗГТ чл. 16), the sprayer's check, a service. And the
+ * certificate for working with those products, valid for ten years (ЗЗР чл. 87).
  *
- * Each is told twice: within 30 days before the day, and within the 30 after
- * it. Nothing older is told, or the first run would announce years of history.
+ * Each is told twice: within 30 days before the day (90 for a certificate: a
+ * new one takes a course and an application), and within the 30 after it. Nothing older is told, or the first run would announce years of history.
  *
  * To the OWNER/ADMIN members. The names in the words are the farm's own
  * products and machines, and they stay in the list: the push names nothing.
@@ -27,6 +28,8 @@ import { RELATED_READ_CAP, warnIfReadCapped } from './per-farm-scan';
 
 const JOB = 'expiry-reminder';
 const DAYS = 30;
+/** The course has to be from the year before the application (ЗЗР чл. 88, ал. 2). */
+const CERTIFICATE_DAYS = 90;
 /** How long before a machine's date the work may be done and still answer it. */
 const EARLY_DAYS = 90;
 /** How many products one row names before it says how many there are. */
@@ -36,8 +39,10 @@ export interface ExpiryReminderResult {
     /** Lots of plant protection products, and machine dates, inside the 60 days. */
     lots: number;
     machines: number;
+    certificates: number;
     productsNotified: number;
     machinesNotified: number;
+    certificatesNotified: number;
 }
 
 export async function runExpiryReminder(options: { tenantId?: string; now?: Date } = {}): Promise<ExpiryReminderResult> {
@@ -53,10 +58,11 @@ const shown = (day: string) => day.split('-').reverse().join('.');
 
 async function remind({ tenantId, now = new Date() }: { tenantId?: string; now?: Date }): Promise<ExpiryReminderResult> {
     const today = dayOf(now);
-    const window = { gte: new Date(`${addDays(today, -DAYS)}T00:00:00Z`), lt: new Date(`${addDays(today, DAYS + 1)}T00:00:00Z`) };
+    const until = (days: number) => ({ gte: new Date(`${addDays(today, -DAYS)}T00:00:00Z`), lt: new Date(`${addDays(today, days + 1)}T00:00:00Z`) });
+    const window = until(DAYS);
     const farm = { tenant: { deletedAt: null }, ...(tenantId ? { tenantId } : {}) };
 
-    const [lots, services] = await Promise.all([
+    const [lots, services, holders] = await Promise.all([
         prisma.inventoryLot.findMany({
             where: {
                 ...farm, expiresAt: window, deletedAt: null, withdrawnAt: null, isSampleData: false,
@@ -73,9 +79,16 @@ async function remind({ tenantId, now = new Date() }: { tenantId?: string; now?:
             orderBy: { id: 'asc' },
             take: RELATED_READ_CAP,
         }),
+        prisma.tenantMembership.findMany({
+            where: { ...farm, status: 'ACTIVE', applicatorCertUntil: until(CERTIFICATE_DAYS), user: { pseudonymisedAt: null } },
+            select: { id: true, tenantId: true, applicatorCertUntil: true },
+            orderBy: { id: 'asc' },
+            take: RELATED_READ_CAP,
+        }),
     ]);
     warnIfReadCapped(JOB, 'lots', lots.length);
     warnIfReadCapped(JOB, 'services', services.length);
+    warnIfReadCapped(JOB, 'holders', holders.length);
 
     // One row per farm per expiry day: a delivery is often several products with the same date.
     const byDay = new Map<string, { tenantId: string; day: string; names: Set<string> }>();
@@ -113,11 +126,27 @@ async function remind({ tenantId, now = new Date() }: { tenantId?: string; now?:
         };
     });
 
+    // The row says whose only by where it leads: a colleague's name does not belong in it.
+    const certificates = holders.map((h): FarmNews => {
+        const day = dayOf(h.applicatorCertUntil!);
+        const stage = day < today ? 'Expired' : 'Expiring';
+        return {
+            tenantId: h.tenantId,
+            key: `expiry-certificate:${h.id}:${day}:${stage}`,
+            title: `notifications.expiryReminder.certificate${stage}Title`,
+            body: `notifications.expiryReminder.certificate${stage}Body`,
+            said: { date: shown(day) },
+            linkUrl: (slug) => `/t/${slug}/admin/members`,
+        };
+    });
+
     return {
         lots: lots.length,
         machines: machines.length,
+        certificates: certificates.length,
         productsNotified: await tellManagers(JOB, 'expiry-product', products),
         machinesNotified: await tellManagers(JOB, 'expiry-machine', machines),
+        certificatesNotified: await tellManagers(JOB, 'expiry-certificate', certificates),
     };
 }
 

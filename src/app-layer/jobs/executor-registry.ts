@@ -1016,7 +1016,7 @@ executorRegistry.register('expiry-reminder', async (payload) => {
     const startMs = performance.now();
     const { runExpiryReminder } = await import('./expiry-reminder');
     const r = await runExpiryReminder({ tenantId: payload.tenantId });
-    return makeResult('expiry-reminder', startedAt, startMs, r.lots + r.machines, r.productsNotified + r.machinesNotified, 0, { ...r });
+    return makeResult('expiry-reminder', startedAt, startMs, r.lots + r.machines + r.certificates, r.productsNotified + r.machinesNotified + r.certificatesNotified, 0, { ...r });
 });
 
 // ── contract-delivery-window-sweep (grain fulfilment) ────────────────

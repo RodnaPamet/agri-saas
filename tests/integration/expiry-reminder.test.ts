@@ -129,6 +129,20 @@ describeFn('expiry-reminder — real database', () => {
         expect((await told()).map((r) => r.title)).toEqual(['Преглед на Пръскачка до 01.04.2027']);
     });
 
+    it('tells a certificate 90 days ahead and once after, and never whose', async () => {
+        const membership = await db.tenantMembership.findFirstOrThrow({ where: { ...where, userId: OWNER } });
+        const until = (day: string | null) => db.tenantMembership.update({ where: { id: membership.id }, data: { applicatorCertUntil: day ? d(day) : null } });
+        await until('2027-06-14');
+        expect(await run()).toMatchObject({ certificates: 0 });
+        await until('2027-06-13');
+        expect(await run()).toMatchObject({ certificates: 1, certificatesNotified: 1 });
+        expect((await run(new Date('2027-06-14T07:35:00Z'))).certificatesNotified).toBe(1);
+        const rows = await told();
+        expect(rows.map((r) => r.title)).toEqual(['Изтекъл сертификат за работа с препарати: 13.06.2027', 'Сертификат за работа с препарати изтича на 13.06.2027']);
+        expect(JSON.stringify(rows)).not.toContain(OWNER);
+        await until(null);
+    });
+
     it('says nothing of a machine that is retired or removed', async () => {
         await service((await machine('Стар', { status: 'RETIRED' })).id, '2026-04-01', '2027-04-01');
         await service((await machine('Махнат', { deletedAt: new Date() })).id, '2026-04-01', '2027-04-01');

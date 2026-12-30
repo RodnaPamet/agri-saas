@@ -417,6 +417,7 @@ const PersonalDataExportSchema = z
                 invitedAt: z.string().datetime({ offset: true }).nullable(),
                 deactivatedAt: z.string().datetime({ offset: true }).nullable(),
                 applicatorCertNo: z.string().nullable(),
+                applicatorCertUntil: z.string().datetime({ offset: true }).nullable(),
                 agronomistCertNo: z.string().nullable(),
                 agronomistName: z.string().nullable(),
                 entraGateDeniedAt: z.string().datetime({ offset: true }).nullable(),

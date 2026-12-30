@@ -958,6 +958,7 @@ export const UpdateAdminMemberSchema = z
 export const UpdateMemberCertificatesSchema = z
     .object({
         applicatorCertNo: z.string().max(120).nullable().optional(),
+        applicatorCertUntil: requestTimestamp().max(40).nullable().optional(),
         agronomistCertNo: z.string().max(120).nullable().optional(),
         agronomistName: z.string().max(200).nullable().optional(),
     })
