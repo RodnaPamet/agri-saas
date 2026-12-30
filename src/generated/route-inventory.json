@@ -1605,6 +1605,16 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/arenda/art70/filings",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/arenda/art70/filings/{filingId}",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/arenda/art70/pdf",
       "status": "live",
       "documented": true

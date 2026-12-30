@@ -72,6 +72,10 @@ const REGISTERED: Readonly<Record<string, Registration>> = {
         kind: 'sentinel-not-written',
         note: "Context carries `userId: 'system'` and no write takes it.",
     },
+    'src/app-layer/jobs/art70-reminder.ts': {
+        kind: 'sentinel-not-written',
+        note: "Context carries `userId: 'system'` into the чл. 70 page's own read. The bell rows take each member's own id.",
+    },
     'src/app-layer/jobs/push-send.ts': {
         kind: 'sentinel-not-written',
         note: "Context carries `userId: 'system'` alongside a real `recipientUserId` parameter. It performs no model create of its own.",
