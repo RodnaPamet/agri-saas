@@ -318,7 +318,9 @@ describe('Infrastructure Regression Guards', () => {
             // deadlines in June and July, quiet otherwise.
             // 57 -> 58 by #4110: `law-reminder`, 07:25 UTC daily — the yearly
             // legal dates, quiet for most of the year.
-            expect(SCHEDULED_JOBS).toHaveLength(58);
+            // 58 -> 59 by #4110: `expiry-reminder`, 07:35 UTC daily — products
+            // in stock and machine inspections that run out.
+            expect(SCHEDULED_JOBS).toHaveLength(59);
         });
 
         test('scheduled job names match expected set', () => {
@@ -389,6 +391,8 @@ describe('Infrastructure Regression Guards', () => {
                 // Exchange — daily global sweep flipping ACTIVE listings past
                 // their expiresAt to EXPIRED (+ audit row per transition).
                 'exchange-expiry-sweep',
+                // #4110 — products in stock and machine dates that run out.
+                'expiry-reminder',
                 // #809 — every 2 minutes, drives the worker heartbeat that
                 // the container healthcheck reads. Deleting this schedule
                 // makes a HEALTHY idle worker report unhealthy, because the

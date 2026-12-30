@@ -88,6 +88,16 @@ const SWEEPS = {
         one: { title: 'notifications.lawReminder.insurancePushTitle', body: 'notifications.lawReminder.insurancePush' },
         many: { title: 'notifications.lawReminder.insurancePushTitle', body: 'notifications.lawReminder.insurancePush' },
     },
+    'expiry-product': {
+        module: 'INVENTORY',
+        one: { title: 'notifications.expiryReminder.productPushTitle', body: 'notifications.expiryReminder.productPush' },
+        many: { title: 'notifications.expiryReminder.productPushTitle', body: 'notifications.expiryReminder.productPush' },
+    },
+    'expiry-machine': {
+        module: null,
+        one: { title: 'notifications.expiryReminder.machinePushTitle', body: 'notifications.expiryReminder.machinePush' },
+        many: { title: 'notifications.expiryReminder.machinePushTitle', body: 'notifications.expiryReminder.machinePush' },
+    },
     'contract-delivery': {
         module: 'GRAIN',
         one: {

@@ -331,6 +331,7 @@
         "maintVendor": "Performed by",
         "maintDoneOn": "Done on",
         "maintNextDueAt": "Next due (date)",
+        "maintNextDueHint": "The yearly technical inspection is in the month on the sign. A sprayer also has its own check, every three years. We will remind you 30 days before the date.",
         "maintNextDueMeter": "Next due (meter)",
         "maintClose": "Close record",
         "maintCloseConfirm": "Close maintenance record",
@@ -670,6 +671,24 @@
             "insuranceBody": "If your application asked for help with the insurance premium, hand in the papers in the SEU system by 15 August: the payment request, the insurance contract, the policy and proof that the whole premium was paid (Art. 8, para. 3 of Ordinance No. 2 of 2025).",
             "insurancePushTitle": "Help with the insurance premium",
             "insurancePush": "The papers are due by 15 August. See them in Notifications."
+        },
+        "expiryReminder": {
+            "productExpiringTitle": "Products that expire on {date}",
+            "productExpiringBody": "{products}. They may not be used after that day (Art. 51, item 1 of the Plant Protection Act).",
+            "productExpiredTitle": "Expired products: {date}",
+            "productExpiredBody": "{products}. They may not be used (Art. 51, item 1 of the Plant Protection Act). Set them apart and hand them over for disposal. If they are already gone, correct the stock.",
+            "productPushTitle": "Product expiry",
+            "productPush": "Products in your store are about to expire or have expired. See them in Notifications.",
+            "inspectionDueTitle": "Inspection of {machine} by {date}",
+            "inspectionDueBody": "The next inspection date you recorded is close. After the inspection, add a new record with the new date.",
+            "inspectionOverdueTitle": "Overdue inspection of {machine}: {date}",
+            "inspectionOverdueBody": "The inspection date has passed and there is no new record. If it was done, add it with the new date.",
+            "serviceDueTitle": "Service of {machine} by {date}",
+            "serviceDueBody": "The next service date you recorded is close.",
+            "serviceOverdueTitle": "Overdue service of {machine}: {date}",
+            "serviceOverdueBody": "The service date has passed and there is no new record. If it was done, add it.",
+            "machinePushTitle": "Machine inspection or service",
+            "machinePush": "A date for one of your machines is close or has passed. See it in Notifications."
         },
         "contractDeliveryWindow": {
             "overdueTitle": "Overdue delivery window",
