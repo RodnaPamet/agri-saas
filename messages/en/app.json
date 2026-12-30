@@ -649,6 +649,28 @@
             "changedPushTitle": "Art. 70 application",
             "changedPush": "Something changed after the Art. 70 application you handed in. See it in Notifications."
         },
+        "lawReminder": {
+            "whiteSpotsTitle": "Payment for “white spots”: by about 10 January",
+            "whiteSpotsBody": "If the order for the land blocks for {year} gave you “white spots” (land without a contract), pay for them within three months of its publication. The orders are published by 10 October, so the time usually runs out around 10 January. Left unpaid, the sum is tripled (Art. 37c, para. 7 of the Agricultural Land Act). Check the date with the regional Agriculture directorate.",
+            "whiteSpotsPushTitle": "Payment for “white spots”",
+            "whiteSpotsPush": "The time usually runs out around 10 January. See it in Notifications.",
+            "lateRentTitle": "Unpaid lease rent for {year}",
+            "lateRentBody": "“Rent” has lease contracts with no full payment recorded for {year}. Number: {count}. Unless the contract says otherwise, the rent is due from the beginning of October. When it is over three months late, the owner may cancel the contract (Art. 28, para. 1 of the Agricultural Lease Act). If you have paid, record the payment.",
+            "lateRentPushTitle": "Unpaid lease rent",
+            "lateRentPush": "Some contracts have no full payment recorded. See it in Notifications.",
+            "subsidyStartTitle": "Subsidy applications: from 1 March",
+            "subsidyStartBody": "Applications are usually taken from 1 March to 15 May. The farmer’s yearly registration form is handed in by the end of the same period.",
+            "subsidyStartPushTitle": "Subsidy applications",
+            "subsidyStartPush": "They usually open on 1 March. See the dates in Notifications.",
+            "subsidyEndTitle": "Subsidy applications: by 15 May",
+            "subsidyEndBody": "Applications are usually taken until 15 May. The minister may extend the period, so check the State Fund Agriculture website. The farmer’s yearly registration form is handed in by the end of the same period. If you have done both, there is nothing to do.",
+            "subsidyEndPushTitle": "Subsidy applications",
+            "subsidyEndPush": "They are usually taken until 15 May. See the dates in Notifications.",
+            "insuranceTitle": "Insurance papers: by 15 August",
+            "insuranceBody": "If your application asked for help with the insurance premium, hand in the papers in the SEU system by 15 August: the payment request, the insurance contract, the policy and proof that the whole premium was paid (Art. 8, para. 3 of Ordinance No. 2 of 2025).",
+            "insurancePushTitle": "Help with the insurance premium",
+            "insurancePush": "The papers are due by 15 August. See them in Notifications."
+        },
         "contractDeliveryWindow": {
             "overdueTitle": "Overdue delivery window",
             "closingTitle": "Delivery window approaching",

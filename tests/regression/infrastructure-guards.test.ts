@@ -316,7 +316,9 @@ describe('Infrastructure Regression Guards', () => {
             // counts of Bulgarian farmers, for the assistant (owner, 2026-12-29).
             // 56 -> 57 by #4096: `art70-reminder`, 07:20 UTC daily — the чл. 70
             // deadlines in June and July, quiet otherwise.
-            expect(SCHEDULED_JOBS).toHaveLength(57);
+            // 57 -> 58 by #4110: `law-reminder`, 07:25 UTC daily — the yearly
+            // legal dates, quiet for most of the year.
+            expect(SCHEDULED_JOBS).toHaveLength(58);
         });
 
         test('scheduled job names match expected set', () => {
@@ -406,6 +408,8 @@ describe('Infrastructure Regression Guards', () => {
                 'landscape-feature-scan',
                 // P11.8 — the launch rollback guard, every minute (OD29).
                 'launch-rollback-guard',
+                // #4110 — the yearly legal dates, told in the weeks before each.
+                'law-reminder',
                 // Land administration (roadmap 3/3) — daily cross-tenant
                 // sweep firing LEASE_EXPIRING alerts for parcel leases
                 // (аренда/наем) ending within 30 days.
