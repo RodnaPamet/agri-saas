@@ -79,6 +79,19 @@ export interface SafeFetchOptions {
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 /**
+ * Sent on every hop unless the caller names itself. `fetch` adds a User-Agent
+ * of its own and `node:https` adds none, so moving to the latter (#3729) began
+ * sending nameless requests, which МЗХ's server answers with 400: every reader
+ * of its site was dead from 2026-12-22 to 2026-12-30.
+ */
+const DEFAULT_USER_AGENT = 'Agrent/1.0 (+https://app.agrent.bg)';
+
+function withUserAgent(headers: Record<string, string> = {}): Record<string, string> {
+    const named = Object.keys(headers).some((h) => h.toLowerCase() === 'user-agent');
+    return named ? headers : { ...headers, 'User-Agent': DEFAULT_USER_AGENT };
+}
+
+/**
  * `fetch`, with the two-layer host policy re-applied at every hop.
  *
  * Throws {@link BlockedRequestError} when a hop is refused, so a caller can
@@ -168,7 +181,7 @@ function requestOnce(
     return new Promise<Response>((resolve, reject) => {
         const req = transport.request(
             url,
-            { method: opts.method, headers: opts.headers, lookup: guardedLookup, signal },
+            { method: opts.method, headers: withUserAgent(opts.headers), lookup: guardedLookup, signal },
             (res) => {
                 try {
                     resolve(toWebResponse(res, opts.method));
