@@ -3015,7 +3015,8 @@
             "spray": {
                 "GOOD": "Good to spray",
                 "CAUTION": "Spray with caution",
-                "UNSUITABLE": "Not suitable to spray"
+                "UNSUITABLE": "Not suitable to spray",
+                "UNKNOWN": "No full forecast for today"
             }
         },
         "offers": {
@@ -6224,6 +6225,10 @@
             "bestSprayWindow": "Best window",
             "sprayWindowRange": "{from}–{to}",
             "sprayNoWindowToday": "No suitable window today",
+            "sprayGood": "Good to spray",
+            "sprayCaution": "Spray with caution",
+            "sprayUnsuitable": "Not suitable to spray",
+            "sprayUnknown": "No full forecast for today",
             "nextCropPlanTask": "Next crop-plan task",
             "diseaseRiskToday": "Disease risk",
             "diseaseHigh": "High",
@@ -6239,7 +6244,8 @@
                 "windCaution": "Wind {wind} km/h — drift caution above {limit} km/h",
                 "rainUnsuitable": "Rain {rain} mm risks wash-off (limit {limit} mm)",
                 "tempOutside": "Temperature {temp}°C outside the {min}–{max}°C window",
-                "withinLimits": "Conditions within spray limits"
+                "withinLimits": "Conditions within spray limits",
+                "incomplete": "Today's forecast is incomplete"
             },
             "diseaseReason": {
                 "noSustainedWarmWet": "No sustained warm-wet period",
