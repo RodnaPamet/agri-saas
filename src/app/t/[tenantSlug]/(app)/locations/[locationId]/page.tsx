@@ -40,6 +40,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { takeFile, WAITING_FILE_EVENT } from '@/lib/assistant/waiting-file';
 import { SpatialImportModal } from '@/components/ui/map/SpatialImportModal';
 import { PrescriptionPanel } from '@/components/ui/map/PrescriptionPanel';
+import { FloweringNote } from '@/components/agro/FloweringNote';
 import { DownloadBasemapButton } from '@/components/ui/map/DownloadBasemapButton';
 import { FieldOperationPanel } from '@/components/ui/map/FieldOperationPanel';
 import { ParcelDetailSheet, type ParcelSheetData } from '@/components/ui/map/ParcelDetailSheet';
@@ -1365,6 +1366,7 @@ function LocationDetailBody() {
                         {!isMobile && (
                             <div className="rounded-lg border border-border-subtle p-4">
                                 <Heading level={3} className="mb-3">{t('newSprayJob')}</Heading>
+                                <FloweringNote crops={parcels.flatMap((p) => (p.cropType && selected.includes(p.id) ? [p.cropType] : []))} />
                                 <PrescriptionPanel
                                     locationId={locationId}
                                     tenantSlug={tenantSlug}

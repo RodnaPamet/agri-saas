@@ -34,6 +34,7 @@ import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { EPORD_URL } from '@/lib/regulatory/epord';
 import { dayKeyOf, epordInstant } from '@/lib/regulatory/epord-time';
 import { cn } from '@/lib/cn';
+import { FloweringNote } from '@/components/agro/FloweringNote';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { startDay, startNumber, startText, type FormStartValues } from '@/lib/assistant/form-start';
@@ -475,6 +476,7 @@ function NewNoticeModal({
                                 {t('opensAt', { date: epordDateTime(preview.window.opensAt).slice(0, 10) })}
                             </p>
                         ) : null}
+                        <FloweringNote crops={preview.blocks.flatMap((block) => block.crops)} />
                         {preview.blocks.map((block) => (
                             <BlockFacts
                                 key={block.blockId}

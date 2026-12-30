@@ -137,6 +137,19 @@ describe('preparing a notice', () => {
         return user;
     }
 
+    it('says what is banned when a crop bees go to is in flower, and nothing of wheat (#4110)', async () => {
+        apiPost.mockReset()
+            .mockResolvedValueOnce(preview({ blocks: [{ ...NOTICE.blocks[0], crops: ['Рапица', 'Wheat'] }, { ...NOTICE.blocks[0], blockId: '00000-13-2', crops: ['Рапица'] }] }))
+            .mockResolvedValueOnce(preview({}));
+        const user = await prepare();
+        expect(screen.getByTestId('flowering-note')).toHaveTextContent('(Рапица), spraying is banned');
+        expect(document.getElementById('epord-submit')).toBeEnabled();
+        await user.click(screen.getByRole('button', { name: COPY.back }));
+        await user.click(document.getElementById('epord-submit')!);
+        await waitFor(() => expect(document.getElementById('epord-preview')).not.toBeNull());
+        expect(screen.queryByTestId('flowering-note')).toBeNull();
+    });
+
     it('does not offer to save while МЗХ answered for only some fields, and asks again', async () => {
         apiPost.mockReset()
             .mockResolvedValueOnce(preview({ blocksUnavailable: true }))

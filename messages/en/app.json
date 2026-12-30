@@ -4340,6 +4340,7 @@
             "prepare": "Prepare",
             "save": "Save"
         },
+        "floweringNote": "If it is in flower that day ({crops}), spraying is banned, whatever the product (Art. 33(1) of the Beekeeping Act). Mow anything flowering between the rows too.",
         "epordBtn": "Beekeepers (ЕПОРД)",
         "epordHint": "Before spraying, announce it in БАБХ’s ЕПОРД. Beekeepers within 3 km are notified.",
         "searchPlaceholder": "Search entries…",
