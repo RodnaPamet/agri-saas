@@ -37,9 +37,12 @@ import { makeRequestContext } from '../helpers/make-context';
 import { prismaTestClient } from '../helpers/db';
 import { hashForLookup } from '@/lib/security/encryption';
 import { createLandProperty, deleteLandProperty, setLeaseProperties } from '@/app-layer/usecases/land-properties';
-import { getArt70Data, getArt70Document } from '@/app-layer/usecases/art70';
+import { getArt70Data, getArt70Document, recordArt70Filing, removeArt70Filing } from '@/app-layer/usecases/art70';
+import { farmToday } from '@/lib/calendar-day-key';
 import { GET } from '@/app/api/t/[tenantSlug]/arenda/art70/route';
 import { POST } from '@/app/api/t/[tenantSlug]/arenda/art70/pdf/route';
+import { POST as FILE } from '@/app/api/t/[tenantSlug]/arenda/art70/filings/route';
+import { DELETE } from '@/app/api/t/[tenantSlug]/arenda/art70/filings/[filingId]/route';
 
 const globalPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -112,6 +115,7 @@ describeFn('art70 — real database', () => {
         const where = { tenantId: { in: [TENANT_A, TENANT_B] } };
         await globalPrisma.cadastreLookupParcel.deleteMany({ where: { ekatte: '99871' } });
         await globalPrisma.cadastreSettlementFolder.deleteMany({ where: { ekatte: '99871' } });
+        await globalPrisma.art70Filing.deleteMany({ where });
         await globalPrisma.farmProfile.deleteMany({ where });
         await globalPrisma.leaseProperty.deleteMany({ where });
         await globalPrisma.landProperty.deleteMany({ where });
@@ -232,6 +236,83 @@ describeFn('art70 — real database', () => {
         expect(pdf.headers.get('content-type')).toBe('application/pdf');
         expect(pdf.headers.get('cache-control')).toBe('private, no-store');
         expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 4).toString()).toBe('%PDF');
+    });
+
+    describe('«Подадох го» (#4098)', () => {
+        const filing = (filedOn = farmToday(), ekatte = '99871', choices = [...choose('WISH', 'p2'), ...choose('NOT_WISH', 'p10'), ...choose('LEAVE_OUT', 'bare')]) =>
+            ({ farmingYear: YEAR, ekatte, choices, filedOn });
+        const first = async () => (await getArt70Data(A, YEAR)).settlements[0].filed;
+
+        it('keeps what was handed in, and tells what changed since', async () => {
+            expect(await first()).toBeNull();
+            const { filingId } = await recordArt70Filing(A, filing());
+            expect(await first()).toEqual({
+                filingId, filedOn: farmToday(), changes: [],
+                choices: [{ propertyId: ids.p2, choice: 'WISH' }, { propertyId: ids.bare, choice: 'LEAVE_OUT' }, { propertyId: ids.p10, choice: 'NOT_WISH' }],
+            });
+            // No lessor and no ЕГН is kept with it.
+            const kept = JSON.stringify(await globalPrisma.art70Filing.findUniqueOrThrow({ where: { id: filingId } }));
+            expect(kept).toContain('99871.1.2');
+            expect(kept).not.toContain('Синт');
+            expect(kept).not.toContain(EGN);
+
+            await globalPrisma.landProperty.update({ where: { id: ids.p2 }, data: { areaDca: 18 } });
+            await globalPrisma.landProperty.update({ where: { id: ids.bare }, data: { areaDca: 4 } });
+            expect((await first())!.changes).toEqual([{ cadastralId: '99871.1.2', kind: 'AREA', was: '20', now: '18' }]);
+            // Another year's application is not touched by it.
+            expect((await getArt70Data(A, YEAR - 1)).settlements[0].filed).toBeNull();
+        });
+
+        it('lets a second one take its place, and gives the first back when it is taken back', async () => {
+            const before = (await first())!;
+            const { filingId } = await recordArt70Filing(A, filing());
+            expect(await first()).toMatchObject({ filingId, changes: [] });
+            await expect(removeArt70Filing(B, filingId)).rejects.toMatchObject({ code: 'ART70_FILING_NOT_FOUND' });
+            await removeArt70Filing(A, filingId);
+            expect(await first()).toEqual(before);
+            await expect(removeArt70Filing(A, filingId)).rejects.toMatchObject({ code: 'ART70_FILING_NOT_FOUND' });
+            expect(await globalPrisma.auditLog.count({ where: { tenantId: TENANT_A, entity: 'Art70Filing' } })).toBeGreaterThanOrEqual(3);
+        });
+
+        it('keeps a землище on the page when nothing of it is left', async () => {
+            const { filingId } = await recordArt70Filing(A, filing(farmToday(), '99872', choose('WISH', 'other')));
+            const leases = await globalPrisma.leaseProperty.findMany({ where: { tenantId: TENANT_A, propertyId: ids.other } });
+            await globalPrisma.leaseProperty.deleteMany({ where: { propertyId: ids.other } });
+            expect((await getArt70Data(A, YEAR)).settlements[1]).toMatchObject({
+                ekatte: '99872', properties: [], landUsePending: false,
+                filed: { filingId, changes: [{ cadastralId: '99872.4.4', kind: 'REMOVED' }] },
+            });
+            await globalPrisma.leaseProperty.createMany({ data: leases });
+            await removeArt70Filing(A, filingId);
+        });
+
+        it('refuses a day that cannot be, choices the register does not hold, and somebody who may not write', async () => {
+            const day = { code: 'ART70_FILED_ON_INVALID' };
+            await expect(recordArt70Filing(A, filing('2099-01-01'))).rejects.toMatchObject(day);
+            await expect(recordArt70Filing(A, filing(`${YEAR - 1}-09-30`))).rejects.toMatchObject(day);
+            await expect(recordArt70Filing(A, filing(farmToday(), '99871', choose('WISH', 'p2')))).rejects.toMatchObject({ code: 'ART70_REGISTER_CHANGED' });
+            const reader = makeRequestContext('READER', { tenantId: TENANT_A, tenantSlug: TENANT_A, userId: USER_ID });
+            const kept = (await first())!.filingId;
+            await expect(recordArt70Filing(reader, filing())).rejects.toMatchObject({ status: 403 });
+            await expect(removeArt70Filing(reader, kept)).rejects.toMatchObject({ status: 403 });
+            expect((await first())!.filingId).toBe(kept);
+        });
+
+        it('has both routes dark while the flag is off', async () => {
+            getTenantCtxMock.mockResolvedValue(A);
+            const write = () => FILE(new NextRequest('http://localhost/x', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(filing()),
+            }), { params: Promise.resolve({ tenantSlug: TENANT_A }) });
+            const remove = (filingId: string) => DELETE(new NextRequest('http://localhost/x', { method: 'DELETE' }), { params: Promise.resolve({ tenantSlug: TENANT_A, filingId }) });
+            const kept = (await first())!.filingId;
+            flagOn = false;
+            expect([(await write()).status, (await remove(kept)).status]).toEqual([404, 404]);
+            flagOn = true;
+            const made = await write();
+            expect(made.status).toBe(201);
+            expect((await remove((await made.json()).filingId)).status).toBe(200);
+            expect((await first())!.filingId).toBe(kept);
+        });
     });
 
     it('forgets an имот taken off the register', async () => {

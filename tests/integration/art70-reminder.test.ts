@@ -33,6 +33,7 @@ const FARM = `a70r-${TAG}`;
 const EMPTY = `a70r-none-${TAG}`;
 const at = (day: string) => new Date(`${day}T07:20:00Z`);
 const d = (day: string) => new Date(`${day}T00:00:00Z`);
+const unchanged = { changed: 0, changesNotified: 0 };
 
 describe('which part of the year it is', () => {
     it('speaks in June and July only', () => {
@@ -80,6 +81,9 @@ describeFn('art70-reminder — real database', () => {
     afterAll(async () => {
         const where = { tenantId: { in: [FARM, EMPTY] } };
         await db.notification.deleteMany({ where });
+        await db.art70Filing.deleteMany({ where });
+        await db.leaseProperty.deleteMany({ where });
+        await db.landProperty.deleteMany({ where });
         await db.parcelLease.deleteMany({ where });
         await db.parcel.deleteMany({ where });
         await db.location.deleteMany({ where });
@@ -98,7 +102,7 @@ describeFn('art70-reminder — real database', () => {
     });
 
     it('tells the owner and the admin once, each in their language, with counts and no names', async () => {
-        expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-06-01') })).toEqual({ skippedReason: null, farms: 1, due: 1, notified: 2 });
+        expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-06-01') })).toEqual({ skippedReason: null, farms: 1, due: 1, notified: 2, ...unchanged });
         const told = await rows();
         expect(told.map((n) => n.userId).sort()).toEqual([user('admin'), user('owner')]);
         const bg = told.find((n) => n.userId === user('owner'))!;
@@ -123,7 +127,7 @@ describeFn('art70-reminder — real database', () => {
     it('is quiet about registration once every contract is marked, and still tells of the application', async () => {
         await db.parcelLease.update({ where: { id: marked }, data: { officeRegistered: true } });
         await db.notification.deleteMany({ where: { tenantId: FARM } });
-        expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-06-24') })).toEqual({ skippedReason: null, farms: 1, due: 0, notified: 0 });
+        expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-06-24') })).toEqual({ skippedReason: null, farms: 1, due: 0, notified: 0, ...unchanged });
         expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-07-01') })).toMatchObject({ due: 1, notified: 2 });
         const bg = (await rows()).find((n) => n.userId === user('owner'))!;
         expect(bg.title).toBe('Заявление по чл. 70 до 31.07.2027');
@@ -131,7 +135,61 @@ describeFn('art70-reminder — real database', () => {
     });
 
     it('leaves alone a farm with no contract in the coming year', async () => {
-        expect(await runArt70Reminder({ tenantId: EMPTY, now: at('2027-07-01') })).toEqual({ skippedReason: null, farms: 0, due: 0, notified: 0 });
+        expect(await runArt70Reminder({ tenantId: EMPTY, now: at('2027-07-01') })).toEqual({ skippedReason: null, farms: 0, due: 0, notified: 0, ...unchanged });
         expect(await rows(EMPTY)).toEqual([]);
+    });
+
+    describe('once the application is marked as handed in (#4098)', () => {
+        let property = '';
+        const file = (areaDca: number, day: string) => db.art70Filing.create({
+            data: {
+                tenantId: FARM, farmingYear: 2027, ekatte: '99873', filedOn: d(day),
+                propertiesJson: [{ cadastralId: '99873.1.1', areaDca, landUse: null, choice: 'WISH', contracts: [{ leaseId: marked, kind: 'ARENDA', number: null, startsOn: '2024-10-01', endsOn: '2034-09-30' }] }],
+            },
+        });
+        const told = async () => (await rows()).filter((n) => n.dedupeKey!.startsWith('art71:'));
+
+        beforeAll(async () => {
+            await db.notification.deleteMany({ where: { tenantId: FARM } });
+            enqueueMock.mockClear();
+            property = (await db.landProperty.create({ data: { tenantId: FARM, cadastralId: '99873.1.1', areaDca: 12 } })).id;
+            await db.leaseProperty.create({ data: { tenantId: FARM, leaseId: marked, propertyId: property } });
+        });
+
+        it('stops reminding of the deadline, and starts again with a землище not handed in', async () => {
+            await file(12, '2027-07-05');
+            expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-07-24') })).toEqual({ skippedReason: null, farms: 1, due: 0, notified: 0, ...unchanged });
+            const other = (await db.landProperty.create({ data: { tenantId: FARM, cadastralId: '99874.1.1', areaDca: 5 } })).id;
+            await db.leaseProperty.create({ data: { tenantId: FARM, leaseId: marked, propertyId: other } });
+            expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-07-24') })).toMatchObject({ due: 1, notified: 2 });
+            await db.leaseProperty.deleteMany({ where: { propertyId: other } });
+        });
+
+        it('tells of a change once, on a day with no deadline in it too', async () => {
+            expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-08-03') })).toEqual({ skippedReason: 'quiet_day', farms: 0, due: 0, notified: 0, ...unchanged });
+            await db.landProperty.update({ where: { id: property }, data: { areaDca: 9 } });
+            enqueueMock.mockClear();
+            expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-08-04') })).toMatchObject({ skippedReason: 'quiet_day', notified: 0, changed: 1, changesNotified: 2 });
+            const news = await told();
+            expect(news.map((n) => n.userId).sort()).toEqual([user('admin'), user('owner')]);
+            const bg = news.find((n) => n.userId === user('owner'))!;
+            expect(bg).toMatchObject({ title: 'Промени след заявлението по чл. 70', linkUrl: `/t/${FARM}/rent/art70` });
+            expect(bg.message).toContain('ЕКАТТЕ 99873. Промени: 1.');
+            expect(bg.message).toContain('до 15.08.2027');
+            expect(enqueueMock.mock.calls.map((c) => c[0])).toEqual(['push-send', 'push-send']);
+            expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-08-05') })).toMatchObject({ changed: 1, changesNotified: 0 });
+        });
+
+        it('is quiet once the corrected one is in, tells of the next change, and stops after 15 August', async () => {
+            await file(9, '2027-08-06');
+            expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-08-07') })).toMatchObject(unchanged);
+            await db.landProperty.update({ where: { id: property }, data: { areaDca: 8 } });
+            expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-08-16') })).toMatchObject(unchanged);
+            flagOn = false;
+            expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-08-15') })).toMatchObject(unchanged);
+            flagOn = true;
+            expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-08-15') })).toMatchObject({ changed: 1, changesNotified: 2 });
+            expect(await told()).toHaveLength(4);
+        });
     });
 });

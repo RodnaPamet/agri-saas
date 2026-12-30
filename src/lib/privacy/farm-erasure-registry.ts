@@ -38,7 +38,7 @@ export const FARM_DELETE_GROUPS: readonly { readonly what: string; readonly mode
             + 'reason not to keep them once the farm that dealt with them is gone.',
         models: [
             'ParcelLease', 'LeasePayment', 'LandOwner', 'LandOwnerShare', 'LandOwnerHeir',
-            'LandProperty', 'LeaseProperty', 'RentProducePrice', 'OwnerRentPayout',
+            'LandProperty', 'LeaseProperty', 'RentProducePrice', 'OwnerRentPayout', 'Art70Filing',
         ],
     },
     {

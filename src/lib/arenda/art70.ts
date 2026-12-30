@@ -12,6 +12,13 @@ import { isPasture } from '@/lib/cadastre/land-use';
  */
 export const ART70_DEADLINES = { registration: '06-30', application: '07-31' } as const;
 
+/**
+ * The last day a change still counts for the farming year that is coming
+ * (ППЗСПЗЗ, чл. 72, ал. 5). One handed in later counts for the year after
+ * (чл. 71, ал. 1); one never handed in counts as no change (ал. 2).
+ */
+export const ART71_LAST_DAY = '08-15';
+
 /** Which приложение an имот goes in: 1 («желая»), 2 («не желая»), or neither. */
 export const ART70_CHOICES = ['WISH', 'NOT_WISH', 'LEAVE_OUT'] as const;
 export type Art70Choice = (typeof ART70_CHOICES)[number];
@@ -60,13 +67,50 @@ export interface Art70Property {
     gaps: Art70Gap[];
 }
 
+/** One contract as the paper carried it. */
+export type Art70FiledContract = Pick<Art70Contract, 'leaseId' | 'kind' | 'number' | 'startsOn' | 'endsOn'>;
+
+/** One имот as it was handed in: what the form carries, and nothing else. */
+export interface Art70FiledProperty {
+    cadastralId: string;
+    areaDca: number | null;
+    landUse: string | null;
+    choice: Art70Choice;
+    contracts: Art70FiledContract[];
+}
+
+export const ART70_CHANGE_KINDS = [
+    'ADDED', 'REMOVED', 'AREA', 'LAND_USE', 'CONTRACT_NEW', 'CONTRACT_GONE', 'CONTRACT_CHANGED',
+] as const;
+
+export interface Art70Change {
+    cadastralId: string;
+    kind: (typeof ART70_CHANGE_KINDS)[number];
+    /** Handed in, and now: the area in decares, the land use, or the contract's number. */
+    was: string | null;
+    now: string | null;
+}
+
+export interface Art70Filed {
+    filingId: string;
+    /** `YYYY-MM-DD` */
+    filedOn: string;
+    /** What was said then of the имоти that are still here. */
+    choices: Array<{ propertyId: string; choice: Art70Choice }>;
+    /** What differs now; null when not every contract was read, so it cannot be told. */
+    changes: Art70Change[] | null;
+}
+
 export interface Art70Settlement {
     ekatte: string;
     /** As КАИС writes it, «с. Бояново»; null when it is not known. */
     name: string | null;
     /** КАИС's file for it is being fetched, so its `landUse` is still to come. */
     landUsePending: boolean;
+    /** Empty for one that was applied for and has no имоти left that year. */
     properties: Art70Property[];
+    /** The last application marked as handed in, if any. */
+    filed: Art70Filed | null;
 }
 
 export interface Art70Applicant {
@@ -171,4 +215,59 @@ export function art70Gaps(property: Pick<Art70Property, 'areaDca' | 'landUse' | 
         }
     }
     return gaps;
+}
+
+/** What of an имот is kept when its application is marked as handed in. */
+export function filedProperty(property: Art70Property, choice: Art70Choice): Art70FiledProperty {
+    const { cadastralId, areaDca, landUse, contracts } = property;
+    return {
+        cadastralId, areaDca, landUse, choice,
+        contracts: contracts.map(({ leaseId, kind, number, startsOn, endsOn }) => ({ leaseId, kind, number, startsOn, endsOn })),
+    };
+}
+
+/** Both known and different. An empty field was filled in by hand, so what it said is not known here. */
+const differs = <T>(was: T | null, now: T | null) => was != null && now != null && was !== now;
+
+function contractChanges(cadastralId: string, filed: Art70FiledContract[], current: Art70Contract[]): Art70Change[] {
+    const changes: Art70Change[] = [];
+    const left = [...current];
+    for (const was of filed) {
+        // The same record, or the same contract entered again.
+        const at = [
+            left.findIndex((c) => c.leaseId === was.leaseId),
+            left.findIndex((c) => was.number != null && c.number === was.number && c.kind === was.kind),
+        ].find((i) => i >= 0);
+        if (at === undefined) {
+            changes.push({ cadastralId, kind: 'CONTRACT_GONE', was: was.number, now: null });
+            continue;
+        }
+        const [now] = left.splice(at, 1);
+        if (was.kind !== now.kind || differs(was.number, now.number) || differs(was.startsOn, now.startsOn) || differs(was.endsOn, now.endsOn)) {
+            changes.push({ cadastralId, kind: 'CONTRACT_CHANGED', was: was.number, now: now.number });
+        }
+    }
+    return [...changes, ...left.map((c): Art70Change => ({ cadastralId, kind: 'CONTRACT_NEW', was: null, now: c.number }))];
+}
+
+/**
+ * What the application would say differently today (чл. 71). An имот the farmer
+ * left out was on no paper, so nothing about it is a change; the lessor is not
+ * on the form, and a new owner files a declaration of their own.
+ */
+export function art70Changes(filed: Art70FiledProperty[], current: Art70Property[]): Art70Change[] {
+    const now = new Map(current.map((p) => [p.cadastralId, p]));
+    const known = new Set(filed.map((p) => p.cadastralId));
+    const changes = filed.filter((p) => p.choice !== 'LEAVE_OUT').flatMap((was): Art70Change[] => {
+        const { cadastralId } = was;
+        const is = now.get(cadastralId);
+        if (!is) return [{ cadastralId, kind: 'REMOVED', was: null, now: null }];
+        return [
+            ...(differs(was.areaDca, is.areaDca) ? [{ cadastralId, kind: 'AREA' as const, was: String(was.areaDca), now: String(is.areaDca) }] : []),
+            ...(differs(was.landUse, is.landUse) ? [{ cadastralId, kind: 'LAND_USE' as const, was: was.landUse, now: is.landUse }] : []),
+            ...contractChanges(cadastralId, was.contracts, is.contracts),
+        ];
+    });
+    const added = current.filter((p) => !known.has(p.cadastralId)).map((p): Art70Change => ({ cadastralId: p.cadastralId, kind: 'ADDED', was: null, now: null }));
+    return [...changes, ...added];
 }

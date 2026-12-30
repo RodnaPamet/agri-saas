@@ -3202,13 +3202,105 @@ exports[`API contract — per-schema snapshots schema: Art70Data 1`] = `
                 "gaps"
               ]
             }
+          },
+          "filed": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "filingId": {
+                "type": "string"
+              },
+              "filedOn": {
+                "type": "string",
+                "example": "2027-07-12"
+              },
+              "choices": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "propertyId": {
+                      "type": "string"
+                    },
+                    "choice": {
+                      "type": "string",
+                      "enum": [
+                        "WISH",
+                        "NOT_WISH",
+                        "LEAVE_OUT"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "propertyId",
+                    "choice"
+                  ]
+                },
+                "description": "What was said then of the имоти still listed. An имот with none was added since."
+              },
+              "changes": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "cadastralId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "ADDED",
+                        "REMOVED",
+                        "AREA",
+                        "LAND_USE",
+                        "CONTRACT_NEW",
+                        "CONTRACT_GONE",
+                        "CONTRACT_CHANGED"
+                      ]
+                    },
+                    "was": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "now": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "cadastralId",
+                    "kind",
+                    "was",
+                    "now"
+                  ]
+                },
+                "description": "What the application would say differently today. \`was\` and \`now\` are the area in decares, the land use, or the contract's number. Null when \`truncated\`, because it cannot be told."
+              }
+            },
+            "required": [
+              "filingId",
+              "filedOn",
+              "choices",
+              "changes"
+            ],
+            "description": "The last application marked as handed in. A землище with no имоти left is listed because of it."
           }
         },
         "required": [
           "ekatte",
           "name",
           "landUsePending",
-          "properties"
+          "properties",
+          "filed"
         ]
       }
     },

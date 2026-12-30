@@ -9,6 +9,9 @@
  * farmer's own statement under чл. 313 НК: no парцел is marked for them, and
  * there is no download until each one is.
  *
+ * «Подадох го» (#4098) keeps what was handed in, and from then on the page says
+ * what differs from it (чл. 71): a corrected application is this same form.
+ *
  * Not on the SWR disk cache: the lessors' names are third parties'.
  */
 import { useMemo, useState } from 'react';
@@ -22,15 +25,17 @@ import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { EmptyState } from '@/components/ui/empty-state';
 import { FormField } from '@/components/ui/form-field';
 import { FileContent, Lock } from '@/components/ui/icons/nucleo';
+import { DatePicker } from '@/components/ui/date-picker/date-picker';
+import { parseYMD, toYMD } from '@/components/ui/date-picker/date-utils';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { ToggleGroup } from '@/components/ui/toggle-group';
-import { useDownloadFanfare } from '@/components/ui/hooks';
+import { useDownloadFanfare, useToastWithUndo } from '@/components/ui/hooks';
 import { Heading } from '@/components/ui/typography';
 import { useRentFormat } from '@/lib/agro/use-rent-format';
-import { parseApiError } from '@/lib/api-client';
+import { apiDelete, apiPost, parseApiError } from '@/lib/api-client';
 import {
-    ART70_CHOICES, farmingYearLabel, upcomingFarmingYear,
-    type Art70Choice, type Art70Contract, type Art70Data, type Art70Gap, type Art70GapReason, type Art70Property,
+    ART70_CHOICES, ART71_LAST_DAY, farmingYearLabel, upcomingFarmingYear,
+    type Art70Change, type Art70Choice, type Art70Contract, type Art70Data, type Art70Gap, type Art70GapReason, type Art70Property,
 } from '@/lib/arenda/art70';
 import { farmToday } from '@/lib/calendar-day-key';
 import { cn } from '@/lib/cn';
@@ -57,7 +62,10 @@ const GAP_KEY = {
     PASTURE: 'gapPasture',
 } as const satisfies Record<Art70GapReason, string>;
 
-export function Art70Client() {
+/** Changes listed before «и още». */
+const CHANGES_SHOWN = 60;
+
+export function Art70Client({ canWrite }: { canWrite: boolean }) {
     const t = useTranslations('ag.art70');
     const tr = useTranslations('ag.rent');
     const tl = useTranslations('ag.lease');
@@ -72,15 +80,24 @@ export function Art70Client() {
     const upcoming = upcomingFarmingYear(farmToday());
     const [year, setYear] = useState(upcoming);
     const [chosenEkatte, setChosenEkatte] = useState<string | null>(null);
-    const [choices, setChoices] = useState<Readonly<Record<string, Art70Choice>>>({});
+    const [marked, setMarked] = useState<Readonly<Record<string, Art70Choice>>>({});
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const undoToast = useToastWithUndo();
+    /** Taken back, while «Върни» is still on screen. */
+    const [takenBack, setTakenBack] = useState<string | null>(null);
 
     const { data: loaded, error: loadError, mutate } = useTenantSWR<Art70Data>(`/arenda/art70?year=${year}`);
     // The previous answer stays while the next loads: another year's contracts are not this one's.
     const data = loaded?.farmingYear === year ? loaded : undefined;
     const settlement = data?.settlements.find((s) => s.ekatte === chosenEkatte) ?? data?.settlements[0];
     const properties = useMemo(() => settlement?.properties ?? [], [settlement]);
+    const filed = settlement?.filed && settlement.filed.filingId !== takenBack ? settlement.filed : null;
+    // What the farmer already signed for once, until they say otherwise here.
+    const choices = useMemo<Readonly<Record<string, Art70Choice>>>(
+        () => ({ ...Object.fromEntries((filed?.choices ?? []).map((c) => [c.propertyId, c.choice])), ...marked }),
+        [filed, marked],
+    );
 
     const unsaid = properties.filter((p) => !choices[p.propertyId]).length;
     const nothing = properties.length > 0 && properties.every((p) => choices[p.propertyId] === 'LEAVE_OUT');
@@ -174,7 +191,7 @@ export function Art70Client() {
                         ariaLabel={t('choiceFor', { parcel: row.original.cadastralId })}
                         options={ART70_CHOICES.map((c) => ({ value: c, label: t(CHOICE_KEY[c]) }))}
                         selected={choices[row.original.propertyId] ?? null}
-                        selectAction={(c) => setChoices((s) => ({ ...s, [row.original.propertyId]: c as Art70Choice }))}
+                        selectAction={(c) => setMarked((s) => ({ ...s, [row.original.propertyId]: c as Art70Choice }))}
                     />
                 ),
                 meta: { mobileCard: { slot: 'meta', label: t('colChoice') } },
@@ -183,7 +200,7 @@ export function Art70Client() {
     }, [t, tl, area, formatDate, choices]);
 
     const markAll = (choice: Art70Choice) =>
-        setChoices((s) => ({ ...s, ...Object.fromEntries(properties.map((p) => [p.propertyId, choice])) }));
+        setMarked((s) => ({ ...s, ...Object.fromEntries(properties.map((p) => [p.propertyId, choice])) }));
 
     // The same rule as <UpgradeGate>: no plan means nothing is gated.
     const pdfAllowed = !plan || hasFeature(plan, 'PDF_EXPORTS');
@@ -224,6 +241,19 @@ export function Art70Client() {
         }
     };
 
+    const takeBack = (filingId: string) => {
+        setTakenBack(filingId);
+        const restore = () => setTakenBack(null);
+        undoToast({
+            action: () => apiDelete(apiUrl(`/arenda/art70/filings/${filingId}`)),
+            undoAction: restore,
+            onCommit: () => void mutate(),
+            onError: restore,
+            message: t('filedTakenBack'),
+            undoMessage: tr('undo'),
+        });
+    };
+
     return (
         <div className="space-y-section">
             <div className="flex flex-wrap items-start justify-between gap-default">
@@ -252,7 +282,7 @@ export function Art70Client() {
                             if (!o || Number(o.value) === year) return;
                             // A choice is about one year's contracts.
                             setYear(Number(o.value));
-                            setChoices({});
+                            setMarked({});
                             setError(null);
                         }}
                     />
@@ -286,7 +316,11 @@ export function Art70Client() {
                 </ul>
             </section>
 
-            {data && settlement ? <LeftEmpty applicant={data.applicant} settlement={settlement} /> : null}
+            {filed ? (
+                <Filed filed={filed} year={year} canWrite={canWrite} onTakeBack={() => takeBack(filed.filingId)} />
+            ) : null}
+
+            {data && settlement && properties.length > 0 ? <LeftEmpty applicant={data.applicant} settlement={settlement} /> : null}
 
             {data && data.contractsWithoutProperties.length > 0 ? (
                 <section className={cn(cardVariants(), 'space-y-tight')} id="art70-unlinked">
@@ -319,7 +353,7 @@ export function Art70Client() {
             <section className="space-y-default">
                 {properties.length > 0 ? (
                     <div className="flex flex-wrap items-center justify-between gap-compact">
-                        <p className="min-w-0 grow basis-64 text-sm">{t('choiceHint')}</p>
+                        <p className="min-w-0 grow basis-64 text-sm">{t(filed ? 'choiceHintFiled' : 'choiceHint')}</p>
                         <div className="flex flex-wrap gap-tight">
                             <Button variant="secondary" size="sm" id="art70-all-wish" onClick={() => markAll('WISH')}>{t('allWish')}</Button>
                             <Button variant="secondary" size="sm" id="art70-all-not-wish" onClick={() => markAll('NOT_WISH')}>{t('allNotWish')}</Button>
@@ -369,7 +403,111 @@ export function Art70Client() {
                     </div>
                 </div>
             ) : null}
+
+            {canWrite && settlement && properties.length > 0 ? (
+                <MarkFiled
+                    key={`${year}-${settlement.ekatte}`}
+                    again={filed != null}
+                    ready={unsaid === 0 && !nothing}
+                    send={(filedOn) => apiPost(apiUrl('/arenda/art70/filings'), {
+                        farmingYear: year,
+                        ekatte: settlement.ekatte,
+                        filedOn,
+                        choices: properties.map((p) => ({ propertyId: p.propertyId, choice: choices[p.propertyId] })),
+                    })}
+                    onDone={() => { setMarked({}); setTakenBack(null); void mutate(); }}
+                />
+            ) : null}
         </div>
+    );
+}
+
+/** The application as it was handed in, and what would be said differently today (чл. 71). */
+function Filed({ filed, year, canWrite, onTakeBack }: {
+    filed: NonNullable<Art70Data['settlements'][number]['filed']>; year: number; canWrite: boolean; onTakeBack: () => void;
+}) {
+    const t = useTranslations('ag.art70');
+    const { area } = useRentFormat();
+    const { formatDate } = useDateFormat();
+    const { changes } = filed;
+    const inTime = farmToday() <= `${year}-${ART71_LAST_DAY}`;
+    const text = (c: Art70Change) => {
+        const number = c.now ?? c.was;
+        switch (c.kind) {
+            case 'ADDED': return t('changeAdded');
+            case 'REMOVED': return t('changeRemoved');
+            case 'AREA': return t('changeArea', { was: area(Number(c.was)), now: area(Number(c.now)) });
+            case 'LAND_USE': return t('changeLandUse', { was: c.was ?? '', now: c.now ?? '' });
+            case 'CONTRACT_NEW': return number ? t('changeContractNew', { number }) : t('changeContractNewNoNumber');
+            case 'CONTRACT_GONE': return number ? t('changeContractGone', { number }) : t('changeContractGoneNoNumber');
+            case 'CONTRACT_CHANGED': return number ? t('changeContractChanged', { number }) : t('changeContractChangedNoNumber');
+        }
+    };
+    return (
+        <section className={cn(cardVariants(), 'space-y-tight')} id="art70-filed">
+            <div className="flex flex-wrap items-start justify-between gap-compact">
+                <Heading level={2}>{t('filedTitle', { date: formatDate(filed.filedOn) })}</Heading>
+                {canWrite ? <Button variant="ghost" size="sm" id="art70-take-back" onClick={onTakeBack}>{t('takeBack')}</Button> : null}
+            </div>
+            {changes == null ? (
+                <p className="text-sm">{t('changesUnknown')}</p>
+            ) : changes.length === 0 ? (
+                <p className="text-sm">{t('changesNone')}</p>
+            ) : (
+                <>
+                    <p className="text-sm font-medium text-content-warning">{t('changesTitle', { count: changes.length })}</p>
+                    <ul className="list-disc space-y-tight pl-5 text-sm">
+                        {changes.slice(0, CHANGES_SHOWN).map((c, i) => (
+                            <li key={i} className="tabular-nums">{t('changeItem', { parcel: c.cadastralId, change: text(c) })}</li>
+                        ))}
+                        {changes.length > CHANGES_SHOWN ? <li>{t('unlinkedMore', { count: changes.length - CHANGES_SHOWN })}</li> : null}
+                    </ul>
+                    <p className="text-sm">{t(inTime ? 'changesInTime' : 'changesLate', { year, label: farmingYearLabel(year) })}</p>
+                </>
+            )}
+            <p className="text-sm text-content-muted">{t('changesOwner')}</p>
+        </section>
+    );
+}
+
+/** «Подадох го»: the day it was handed in, once every парцел has its choice. */
+function MarkFiled({ again, ready, send, onDone }: {
+    again: boolean; ready: boolean; send: (filedOn: string) => Promise<unknown>; onDone: () => void;
+}) {
+    const t = useTranslations('ag.art70');
+    const [filedOn, setFiledOn] = useState<Date | null>(() => parseYMD(farmToday()));
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const mark = async () => {
+        const day = toYMD(filedOn);
+        if (!day) return;
+        setBusy(true);
+        setError(null);
+        try {
+            await send(day);
+            onDone();
+        } catch (err) {
+            setError(err instanceof Error && err.message ? err.message : t('markFailed'));
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <section className={cn(cardVariants(), 'space-y-default')} id="art70-mark">
+            <div className="space-y-tight">
+                <Heading level={2}>{t(again ? 'markAgainTitle' : 'markTitle')}</Heading>
+                <p className="text-sm">{t('markBody')}</p>
+            </div>
+            {error ? <InlineNotice variant="error">{error}</InlineNotice> : null}
+            <div className="flex flex-wrap items-end gap-compact">
+                <FormField label={t('markDate')}>
+                    <DatePicker id="art70-filed-on" align="start" value={filedOn} onChange={(d) => setFiledOn(d ?? null)} />
+                </FormField>
+                <Button variant="secondary" id="art70-mark-filed" loading={busy} disabled={busy || !ready || !filedOn} onClick={() => void mark()}>
+                    {t('mark')}
+                </Button>
+            </div>
+        </section>
     );
 }
 
