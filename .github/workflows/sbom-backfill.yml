@@ -82,9 +82,9 @@ jobs:
       - name: Verify the tag has a GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          TAG='${{ inputs.tag }}'
 
           if ! git rev-parse "refs/tags/${TAG}" >/dev/null 2>&1; then
             echo "::error::No git tag '${TAG}'. Check the spelling — it should look like v2.3.13."
@@ -173,14 +173,15 @@ jobs:
       - name: Attach to the GitHub Release
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: gh release upload '${{ inputs.tag }}' sbom.spdx.json --clobber
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "${TAG}" sbom.spdx.json --clobber
 
       - name: Confirm the asset is actually there
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          TAG='${{ inputs.tag }}'
           ASSETS="$(gh release view "${TAG}" --json assets --jq '[.assets[].name] | join(", ")')"
           case "${ASSETS}" in
             *sbom.spdx.json*) : ;;

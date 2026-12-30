@@ -216,30 +216,37 @@ function decodeCanonicalEntitiesOnce(s: string): string {
         .replace(/&amp;/g, '&');
 }
 
-/** Bound on the fixed-point loop. Four levels of nesting is already absurd. */
-const MAX_DECODE_PASSES = 6;
-
 /**
- * Decode until the value stops changing.
+ * Decode until the value stops changing, in two passes over the text.
  *
  * This is what makes the strip below SAFE BY CONSTRUCTION rather than by
  * argument: once no entity remains, every escape in `sanitize-html`'s output
  * must be the library's own, so the trailing decode cannot resurrect an
- * entity the USER typed. One decode pass is not enough — it peels one level,
- * and `&amp;lt;script&amp;gt;` needs two.
+ * entity the USER typed.
  *
- * Bounded rather than `while`: the loop converges because each pass strictly
- * shortens the string, but a bound is cheaper to reason about than that
- * argument, and a pathological input must not become a hang on a write path.
+ * It used to be a loop of single decodes that gave up after six, and a value
+ * nested one level deeper than the loop peeled came out of the function as
+ * literal markup: `&lt;b&gt;` with each `&` written as `&amp;` six more times
+ * was stored as `<b>`. A loop with no bound is no answer either: every level
+ * costs a pass over the whole text, and the depth is the caller's to choose.
+ *
+ * So the nesting is taken off in ONE step. Only `&amp;` can nest (it is the
+ * one entity whose decoded form starts another), so a run of it collapses to
+ * a single `&` first. The seven others then decode once: what they decode to
+ * (`<`, `>`, `"`, `'`, `/`) is part of no entity, so nothing new can form,
+ * and no `&` is left standing before an `amp;`. The result is the value the
+ * old loop reached whenever it did reach one.
  */
 function decodeEntitiesToFixedPoint(s: string): string {
-    let cur = s;
-    for (let i = 0; i < MAX_DECODE_PASSES; i += 1) {
-        const next = decodeCanonicalEntitiesOnce(cur);
-        if (next === cur) return cur;
-        cur = next;
-    }
-    return cur;
+    return s
+        .replace(/&(?:amp;)+/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#x27;/g, "'")
+        .replace(/&#39;/g, "'")
+        .replace(/&#x2F;/g, '/')
+        .replace(/&#47;/g, '/');
 }
 
 /**

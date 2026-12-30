@@ -120,12 +120,26 @@ jobs:
       # 404 from `/api/social/inbox`, which is what a disabled flag answers.
       - name: Pick parameters (manual vs scheduled)
         id: params
+        # The input reaches the shell as a variable, never as part of the
+        # script's own text.
+        env:
+          IN_SCENARIO: ${{ inputs.scenario }}
+          IN_VUS: ${{ inputs.vus }}
+          IN_DURATION: ${{ inputs.duration }}
+          IN_MEMBERS: ${{ inputs.members }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "scenario=${{ inputs.scenario }}" >> "$GITHUB_OUTPUT"
-            echo "vus=${{ inputs.vus }}" >> "$GITHUB_OUTPUT"
-            echo "duration=${{ inputs.duration }}" >> "$GITHUB_OUTPUT"
-            echo "members=${{ inputs.members }}" >> "$GITHUB_OUTPUT"
+            # The later steps put these values into their commands, so only
+            # the plain shapes go on: a name, whole numbers, and a k6 duration.
+            ok() { printf '%s' "$2" | grep -Eqx "$3" || { echo "::error::Input '$1' is not in the expected form."; exit 1; }; }
+            ok scenario "${IN_SCENARIO}" '[a-z][a-z0-9-]*'
+            ok vus "${IN_VUS}" '[0-9]{1,5}'
+            ok duration "${IN_DURATION}" '([0-9]{1,4}(ms|s|m|h)){1,3}'
+            ok members "${IN_MEMBERS}" '[0-9]{1,6}'
+            echo "scenario=${IN_SCENARIO}" >> "$GITHUB_OUTPUT"
+            echo "vus=${IN_VUS}" >> "$GITHUB_OUTPUT"
+            echo "duration=${IN_DURATION}" >> "$GITHUB_OUTPUT"
+            echo "members=${IN_MEMBERS}" >> "$GITHUB_OUTPUT"
           else
             # Nightly smoke — keep it light and fast.
             echo "scenario=both" >> "$GITHUB_OUTPUT"
