@@ -19,6 +19,8 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { ToggleGroup } from '@/components/ui/toggle-group';
 import { DatePicker, type DateValue } from '@/components/ui/date-picker';
+import { contractNotes, type ContractNote } from '@/lib/arenda/contract-check';
+import { dayKeyInTz, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
 
 export interface LeaseFormState {
     lessorName: string;
@@ -122,6 +124,13 @@ export function validateLeaseForm(form: LeaseFormState): 'lessorRequired' | null
     return form.lessorName.trim() ? null : 'lessorRequired';
 }
 
+/** Catalogue keys under `ag.lease`, by note. */
+const NOTE_COPY: Record<ContractNote, string> = {
+    SHORT_ARENDA: 'noteShortArenda',
+    ENDS_BEFORE_31_MAY: 'noteEndsBefore31May',
+    NEEDS_ENTRY: 'noteNeedsEntry',
+};
+
 export function LeaseFormFields({
     form,
     setField,
@@ -132,6 +141,11 @@ export function LeaseFormFields({
     disabled?: boolean;
 }) {
     const tl = useTranslations('ag.lease');
+    const endsOn = toYMD(form.endDate);
+    const notes = contractNotes(
+        { kind: form.kind, startsOn: toYMD(form.startDate), endsOn, entered: Boolean(form.entryNumber.trim() || form.entryDate) },
+        dayKeyInTz(new Date(), FARM_TIME_ZONE),
+    );
 
     return (
         <>
@@ -198,6 +212,13 @@ export function LeaseFormFields({
                 <FormField label={tl('endDate')}>
                     <DatePicker value={form.endDate} onChange={(d) => setField('endDate', d)} />
                 </FormField>
+            </div>
+            <div role="status" className="space-y-tight text-xs text-content-muted empty:hidden" id="lease-law-notes">
+                {notes.map((note) => (
+                    <p key={note} className={note === 'NEEDS_ENTRY' ? undefined : 'text-content-warning'}>
+                        {tl(NOTE_COPY[note], { year: endsOn?.slice(0, 4) ?? '' })}
+                    </p>
+                ))}
             </div>
 
             <FormField label={tl('documentRef')}>
