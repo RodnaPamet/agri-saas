@@ -90,6 +90,15 @@ describe('DashboardClient — composition', () => {
         expect(screen.queryByTestId('onboarding-banner-stub')).not.toBeInTheDocument();
     });
 
+    it('shows the notifications under the prices and above the tasks', () => {
+        render(<DashboardClient />, { wrapper: makeWrapper() });
+        const title = document.getElementById('home-notifications-heading')!;
+        const follows = (a: Element, b: Element) =>
+            Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(follows(screen.getByTestId('market-trends-stub'), title)).toBe(true);
+        expect(follows(title, screen.getByTestId('tasks-trend-stub'))).toBe(true);
+    });
+
     it('never invokes router.refresh()', () => {
         render(<DashboardClient />, { wrapper: makeWrapper() });
         expect(refreshSpy).not.toHaveBeenCalled();
