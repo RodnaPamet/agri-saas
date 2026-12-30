@@ -1083,6 +1083,16 @@ export interface SourceDocumentWatchPayload {
 }
 
 /**
+ * farm-sector-figures — refresh the yearly counts of Bulgarian farmers from
+ * МЗХ's documents (owner, 2026-12-29). Tenantless like its neighbours: a
+ * published count is one fact for every farm.
+ */
+export interface FarmSectorFiguresPayload {
+    /** No arguments — the documents and the clock are the job's own. */
+    _?: never;
+}
+
+/**
  * source-document-discovery — find NEW documents on МЗХ's listing pages and
  * email the owner (#3146, second slice of the server half of agrent-ios#639).
  * Tenantless like its sibling: a publication has no farm.
@@ -1272,6 +1282,7 @@ export interface JobPayloadMap {
     'mzh-prices-pull': MzhPricesPullPayload;
     'source-document-watch': SourceDocumentWatchPayload;
     'source-document-discovery': SourceDocumentDiscoveryPayload;
+    'farm-sector-figures': FarmSectorFiguresPayload;
     'exchange-expiry-sweep': ExchangeExpirySweepPayload;
     'unverified-account-sweep': UnverifiedAccountSweepPayload;
     'mail-canary': MailCanaryPayload;
@@ -1455,6 +1466,14 @@ export const JOB_DEFAULTS: Record<JobName, {
          * it is a real one: the comparison is against a stored hash, so a
          * day's gap costs a day of detection latency and nothing else.
          */
+        attempts: 1,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: 100,
+        removeOnFail: 500,
+    },
+    'farm-sector-figures': {
+        // ONE attempt: a retry reads the same documents, and could send the
+        // same email twice. Next week's run is the retry.
         attempts: 1,
         backoff: { type: 'exponential', delay: 5000 },
         removeOnComplete: 100,

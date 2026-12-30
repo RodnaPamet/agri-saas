@@ -312,7 +312,9 @@ describe('Infrastructure Regression Guards', () => {
             // 54 -> 55 by #3762: `deletion-ledger`, every minute — deletions
             // recorded outside the database, for a restore. Off until its
             // bucket is configured.
-            expect(SCHEDULED_JOBS).toHaveLength(55);
+            // 55 -> 56: `farm-sector-figures`, Mondays 05:20 UTC — the yearly
+            // counts of Bulgarian farmers, for the assistant (owner, 2026-12-29).
+            expect(SCHEDULED_JOBS).toHaveLength(56);
         });
 
         test('scheduled job names match expected set', () => {
@@ -389,6 +391,8 @@ describe('Infrastructure Regression Guards', () => {
                 'farm-erasure-sweep',
                 // #3806 — unused public-page images, 30 days on (dry run first).
                 'farm-media-retention',
+                // Mondays 05:20 UTC — МЗХ's yearly counts of farmers.
+                'farm-sector-figures',
                 'health-check',
                 // Retention for insurance quote requests: deleted 24 months
                 // after the request (owner, 2026-11-20). Scheduled because the

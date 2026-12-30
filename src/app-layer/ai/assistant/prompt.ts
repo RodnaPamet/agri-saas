@@ -223,6 +223,8 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
                 + 'soil analysis, pH, erosion, soil cover, rotation, '
                 + 'earthworms — call `soil_guide` with the topic that fits '
                 + 'and answer from it, naming the document it comes from. '
+                + 'For how many farmers or farms Bulgaria has, call '
+                + '`farm_sector_statistics` and say the year and the source. '
                 + 'Answer in the language of the question. Never invent a '
                 + 'figure — use the tools to read the farm\'s own data. '
                 // #3090 — "never invent a FIGURE" is about the farm's

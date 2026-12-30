@@ -309,6 +309,14 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         defaultPayload: {},
     },
     {
+        // Mondays, after the day's discovery (05:10) has recorded what is new
+        // and before the bulletin pull (05:40): all three read МЗХ's CMS.
+        name: 'farm-sector-figures',
+        pattern: '20 5 * * 1',
+        description: 'Refresh the yearly counts of Bulgarian farmers from МЗХ (owner, 2026-12-29)',
+        defaultPayload: {},
+    },
+    {
         name: 'channel-digest',
         pattern: '*/15 * * * *',
         description: 'Send the opt-in 07:15 channel digest (#2941)',

@@ -10042,6 +10042,22 @@
         "line": "{publisher} — {series}\n{url}\nfirst changed: {changedAt}; times changed since we began watching: {count}",
         "noSeries": "unclassified series"
     },
+    "farmSectorFigures": {
+        "subject": "Agrent: check of the number of farmers",
+        "intro": "The weekly check of the ministry's figures on the number of farmers found this:",
+        "kind": {
+            "registered-farmers": "registered farmers",
+            "direct-payment-applications": "applications for direct payments"
+        },
+        "problem": {
+            "unreadable": "I could not read {what} from the document: {detail}",
+            "refused": "The new number for {what} does not fit the known figures and was not saved: {detail}",
+            "overdue": "There is nothing new on {what} after {detail}. The ministry should have published it by now.",
+            "survey-page": "The page of the farm survey could not be read: {detail}",
+            "new-survey": "The ministry has published a new farm survey ({detail}). The figures in Agrent need updating."
+        },
+        "outro": "The assistant goes on answering with the last checked numbers and says their year. This email comes every Monday until the cause is gone."
+    },
     "mzhDiscovery": {
         "subject": "MZH: new documents ({count})",
         "intro": "MZH published new documents ({count}) in the watched series:",

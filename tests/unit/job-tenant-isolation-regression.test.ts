@@ -369,6 +369,9 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         // #3146 second slice — reads МЗХ's listing pages; the rows it writes
         // are published documents, which have no farm.
         'source-document-discovery',
+        // Reads МЗХ's yearly counts of farmers into `FarmSectorFigure`, which
+        // has no tenantId: a published count is one fact for every farm.
+        'farm-sector-figures',
         // #3307 — builds the GLOBAL cadastre lookup index of ONE settlement
         // from its КАИС OpenData archive. `CadastreLookupParcel` and
         // `CadastreLookupSettlement` carry no tenantId, like `CadastreArchive`:
@@ -551,6 +554,8 @@ describe('Payload Type Contract — tenantId field audit', () => {
         // registry it writes holds published documents, which have no farm.
         'SourceDocumentWatchPayload',
         'SourceDocumentDiscoveryPayload',
+        // No arguments: it reads МЗХ's published counts of farmers.
+        'FarmSectorFiguresPayload',
         // #3020 — the 06:00 summary's payload: a recipient and the night key
         // that scheduled it. No tenantId for its producer's reason, and the
         // night key is the SCHEDULING identity rather than a scope — the job

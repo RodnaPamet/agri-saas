@@ -99,6 +99,7 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'inbox#listInbox',
     'inventory#listLots',
     'journal#listLogEntriesPaginated',
+    'farm-sector-statistics#getFarmSectorStatistics',
     'knowledge#getSoilSection',
     'land-owners#listLandOwners',
     'farm-task#listMyFarmTasks',

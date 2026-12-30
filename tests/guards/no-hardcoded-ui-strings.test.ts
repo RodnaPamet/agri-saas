@@ -127,6 +127,14 @@ const FILE_ALLOWLIST: { pattern: RegExp; reason: string }[] = [
             + 'shows belongs in `messages/`, and would fail here (#3522).',
     },
     {
+        pattern: /^src\/lib\/agro\/sector-statistics\/survey\.ts$/,
+        reason:
+            'CITATIONS — the land rules\' kind. Every hit is the `title:` of the МЗХ '
+            + 'publication a number comes from («Аграрен доклад 2026»), named as the '
+            + 'ministry names it so that a farmer can find it. The assistant reads '
+            + 'the file and answers in the person\'s language; no screen shows it.',
+    },
+    {
         pattern: /^src\/lib\/assistant\/actions\/areas\//,
         reason:
             'WHAT A FARMER CALLS A THING — the fourth kind. Every hit is the `title:` '

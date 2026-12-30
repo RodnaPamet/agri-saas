@@ -65,6 +65,8 @@ export type OutboundPurpose =
      * both would make them indistinguishable in the outbound log.
      */
     | 'mzh-watch'
+    /** A yearly count of farmers could not be refreshed, to the owner. */
+    | 'farm-sector-figures'
     /**
      * A farm's new owner, told that its sole owner handed it over before
      * deleting their account (owner decision 2026-12-22).

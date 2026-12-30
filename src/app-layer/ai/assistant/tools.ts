@@ -87,6 +87,8 @@ import { checkSprayInRegister } from '@/app-layer/usecases/register-check';
 import { listProductsAgainst } from '@/app-layer/usecases/register-products';
 import { unusualDose } from '@/app-layer/usecases/usual-dose';
 import { getSoilSection } from '@/app-layer/usecases/knowledge';
+import { getFarmSectorStatistics } from '@/app-layer/usecases/farm-sector-statistics';
+import { SECTOR_TOPICS } from '@/lib/agro/sector-statistics/survey';
 import { SOIL_SECTION_IDS, soilLanguage } from '@/lib/knowledge/soil-guide';
 import type { RequestContext } from '@/app-layer/types';
 import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
@@ -781,6 +783,13 @@ const SoilGuideArgs = z
     })
     .strict();
 
+/** One part of МЗХ's figures per call, each under `TOOL_RESULT_MAX_CHARS`. */
+const FarmSectorStatisticsArgs = z
+    .object({
+        topic: z.enum(SECTOR_TOPICS).optional(),
+    })
+    .strict();
+
 /** The soil section's page — the link under an answer drawn from it. */
 export const SOIL_GUIDE_ROUTE = '/knowledge/soil';
 
@@ -1064,6 +1073,39 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 ],
             };
         },
+    },
+    /*
+     * How many farmers and farms the country has (owner, 2026-12-29). МЗХ's
+     * published counts, the same for every farm; the weekly
+     * `farm-sector-figures` job keeps the yearly ones current.
+     */
+    farm_sector_statistics: {
+        keyScopes: [],
+        farmData: false,
+        def: {
+            name: 'farm_sector_statistics',
+            description:
+                'Official figures about farming in Bulgaria as a whole, published by МЗХ: how many farmers, '
+                + 'farms and applications for direct payments there are. Call it for any question about '
+                + 'numbers for the country, and never answer one from memory. `overview` (the default): '
+                + 'registered farmers and applications by year, farms by legal form (people, companies, '
+                + 'cooperatives), average size, internet and farm software. `size`: farms by yearly '
+                + 'production value, and how many are above each step. `regions`: the six statistical '
+                + 'regions. `production`: how many farms grow each group of crops or keep each kind of '
+                + 'animal. Always say the year and name МЗХ as the source; say a `provisional` count is not '
+                + 'final. The counts overlap, so never add them up. If the answer is not here, say so. It '
+                + 'says nothing about this farm or any other single farm.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    topic: { type: 'string', enum: [...SECTOR_TOPICS] },
+                },
+                additionalProperties: false,
+            },
+        },
+        args: FarmSectorStatisticsArgs,
+        run: async (_ctx, args) =>
+            getFarmSectorStatistics((args as z.infer<typeof FarmSectorStatisticsArgs>).topic ?? 'overview'),
     },
     /*
      * The ONE tool whose result is not tenant-scoped — #2665.

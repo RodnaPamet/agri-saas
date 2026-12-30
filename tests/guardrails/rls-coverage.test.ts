@@ -662,6 +662,12 @@ const GLOBAL_BY_DESIGN_MODELS: ReadonlyMap<string, string> = new Map([
             'through `GET /mzh/documents`, which is why it must hold nothing a farm may not see.',
     ],
     [
+        'FarmSectorFigure',
+        'МЗХ\u2019s yearly counts of Bulgarian farmers (owner, 2026-12-29). One fact for every ' +
+            'farm, like CampaignProgressSnapshot: a number, its year and its source, nothing ' +
+            'about any farm or person. Written only by the weekly farm-sector-figures job.',
+    ],
+    [
         'SourceListingRead',
         '#3146 \u2014 which \u041c\u0417\u0425 listing pages discovery has read: a URL and two ' +
             'timestamps, global like SourceDocumentDiscovery above. Nothing about any farm or person.',

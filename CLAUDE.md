@@ -1669,6 +1669,15 @@ model wrote, so none may read one character two ways (a class that is both a
 separator and part of a word): one that did froze the process for forty seconds
 on forty colons. `answer-support.test.ts` times them; a new one joins it.
 
+**Published figures about the country are a TOOL, not corpus passages.**
+`farm_sector_statistics` answers how many farmers and farms Bulgaria has from
+`FarmSectorFigure`, which the weekly `farm-sector-figures` job refreshes out of
+the documents `source-document-discovery` finds, and from the 2023 farm survey
+in `src/lib/agro/sector-statistics/survey.ts` (every three years, by hand; the
+job emails the owner when a new one is out). A number that contradicts a known
+year is refused, never stored. See
+`docs/implementation-notes/2026-12-29-farm-sector-statistics.md`.
+
 ### Billing & entitlements (GAP-18)
 
 The codebase has two billing modes, decided by a single env var:
