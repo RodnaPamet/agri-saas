@@ -51,11 +51,11 @@ describe('accumulateGdd', () => {
 
 describe('evaluateSprayWindow', () => {
     it('GOOD when all within limits', () => {
-        const r = evaluateSprayWindow({ windMaxKmh: 8, precipMm: 0, tempMeanC: 18 });
+        const r = evaluateSprayWindow({ windMaxKmh: 8, precipMm: 0, tempMeanC: 18, tempMaxC: 23 });
         expect(r.status).toBe('GOOD');
     });
     it('CAUTION on moderate wind', () => {
-        const r = evaluateSprayWindow({ windMaxKmh: 18, precipMm: 0, tempMeanC: 18 });
+        const r = evaluateSprayWindow({ windMaxKmh: 18, precipMm: 0, tempMeanC: 18, tempMaxC: 23 });
         expect(r.status).toBe('CAUTION');
         expect(r.reasons.join(' ')).toMatch(/Wind 18/);
     });
@@ -80,11 +80,17 @@ describe('evaluateSprayWindow', () => {
         expect(hot.status).toBe('CAUTION');
         expect(hot.reasonCodes).toEqual([{ code: 'tempOutside', params: { temp: 29, min: 5, max: 25 } }]);
     });
-    it('missing inputs never fabricate a warning', () => {
-        expect(evaluateSprayWindow({}).status).toBe('GOOD');
+    it('a missing reading is neither a warning nor a good window', () => {
+        const good = { windMaxKmh: 8, precipMm: 0, tempMeanC: 18, tempMaxC: 23 };
+        for (const missing of Object.keys(good)) {
+            expect(evaluateSprayWindow({ ...good, [missing]: null })).toMatchObject({ status: 'UNKNOWN', reasonCodes: [{ code: 'incomplete' }] });
+        }
+        expect(evaluateSprayWindow({}).status).toBe('UNKNOWN');
+        // What was read can still rule it out.
+        expect(evaluateSprayWindow({ windMaxKmh: 40 }).status).toBe('UNSUITABLE');
     });
     it('respects custom thresholds', () => {
-        const r = evaluateSprayWindow({ windMaxKmh: 12 }, { ...DEFAULT_SPRAY_THRESHOLDS, windCautionKmh: 10 });
+        const r = evaluateSprayWindow({ windMaxKmh: 12, precipMm: 0, tempMeanC: 18, tempMaxC: 23 }, { ...DEFAULT_SPRAY_THRESHOLDS, windCautionKmh: 10 });
         expect(r.status).toBe('CAUTION');
     });
 });

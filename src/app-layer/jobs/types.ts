@@ -834,6 +834,16 @@ export interface Art70ReminderPayload {
     tenantId?: string;
 }
 
+/** The yearly dates of the land and subsidy laws (#4110), told in the weeks before each. */
+export interface LawReminderPayload {
+    tenantId?: string;
+}
+
+/** Products and machine inspections that run out (#4110), told before and after the day. */
+export interface ExpiryReminderPayload {
+    tenantId?: string;
+}
+
 /** Grain fulfilment — daily cross-tenant sweep of ACTIVE contracts whose
  *  delivery window is closing or lapsed + CONTRACT_DELIVERY_DUE alerts. */
 export interface ContractDeliveryWindowSweepPayload {
@@ -1270,6 +1280,8 @@ export interface JobPayloadMap {
     'sharepoint-delta-sync-dispatch': SharePointDeltaSyncDispatchPayload;
     'lease-expiry-sweep': LeaseExpirySweepPayload;
     'art70-reminder': Art70ReminderPayload;
+    'law-reminder': LawReminderPayload;
+    'expiry-reminder': ExpiryReminderPayload;
     'contract-delivery-window-sweep': ContractDeliveryWindowSweepPayload;
     'reconcile-inventory-ledgers': ReconcileInventoryLedgersPayload;
     'weather-pull': WeatherPullPayload;
@@ -1602,6 +1614,20 @@ export const JOB_DEFAULTS: Record<JobName, {
         removeOnFail: 200,
     },
     'art70-reminder': {
+        // The dedupeKey means a re-run tells nobody twice.
+        attempts: 2,
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 100,
+        removeOnFail: 200,
+    },
+    'law-reminder': {
+        // The dedupeKey means a re-run tells nobody twice.
+        attempts: 2,
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 100,
+        removeOnFail: 200,
+    },
+    'expiry-reminder': {
         // The dedupeKey means a re-run tells nobody twice.
         attempts: 2,
         backoff: { type: 'exponential', delay: 10000 },

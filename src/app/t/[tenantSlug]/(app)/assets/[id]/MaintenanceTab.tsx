@@ -358,7 +358,7 @@ function AddMaintenanceModal({
                             onChange={(e) => setCost(e.target.value)}
                         />
                     </FormField>
-                    <FormField label={t('maintNextDueAt')}>
+                    <FormField label={t('maintNextDueAt')} hint={kind === 'INSPECTION' ? t('maintNextDueHint') : undefined}>
                         <DatePicker id="maint-next-due" value={nextDueAt} onChange={setNextDueAt} />
                     </FormField>
                     <FormField label={t('maintNextDueMeter')}>

@@ -107,6 +107,13 @@ describeFn('climate read usecase', () => {
         expect(w.endHour).toBe(10);
     });
 
+    test('gives no verdict for a day it has no weather for', async () => {
+        // Two days after the newest stored row: its calm morning is not today's.
+        const c = await getLocationClimate(ctx(), locationId, { now: new Date('2026-06-18T05:00:00Z') });
+        expect(c!.current?.date).toBe('2026-06-16');
+        expect(c!.sprayWindow).toMatchObject({ status: 'UNKNOWN', windows: [] });
+    });
+
     test('a foreign / missing location returns null', async () => {
         const c = await getLocationClimate(ctx(), 'nonexistent-id', { now: NOW });
         expect(c).toBeNull();

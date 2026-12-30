@@ -31,8 +31,9 @@ const ctx = {
 
 // A spray-GOOD reading (all within DEFAULT_SPRAY_THRESHOLDS), UNSUITABLE
 // reading (wind over the drift limit), and a CAUTION reading.
-const GOOD = { tempMeanC: 18, precipMm: 0, windMaxKmh: 8 };
-const UNSUITABLE = { tempMeanC: 18, precipMm: 0, windMaxKmh: 40 };
+const day = (days: number) => { const d = new Date(todayAt(0)); d.setUTCDate(d.getUTCDate() + days); return d; };
+const GOOD = { obsDate: day(0), utcOffsetSeconds: 0, tempMeanC: 18, tempMaxC: 23, precipMm: 0, windMaxKmh: 8 };
+const UNSUITABLE = { ...GOOD, windMaxKmh: 40 };
 
 /** Build a today-UTC Date with the given hour. */
 function todayAt(hour: number): Date {
@@ -51,37 +52,56 @@ describe('getHomeGreeting', () => {
         listMyFarmTasks.mockResolvedValue([]);
     });
 
-    it('counts GOOD fields from the LATEST reading per location (recency reduction)', async () => {
-        db.location.findMany.mockResolvedValue([{ id: 'L1' }, { id: 'L2' }]);
-        // obsDate-desc order: first row per location is its latest. L1's
-        // latest is GOOD (an older UNSUITABLE row must be ignored); L2's
-        // latest is UNSUITABLE.
+    it('judges each field on today, not on tomorrow\'s forecast or an older day', async () => {
+        db.location.findMany.mockResolvedValue([{ id: 'L1' }, { id: 'L2' }, { id: 'L3' }]);
         db.weatherObservation.findMany.mockResolvedValue([
-            { locationId: 'L1', ...GOOD },        // L1 latest → GOOD
-            { locationId: 'L2', ...UNSUITABLE },  // L2 latest → not GOOD
-            { locationId: 'L1', ...UNSUITABLE },  // L1 older → ignored
+            { locationId: 'L1', ...UNSUITABLE, obsDate: day(1) },
+            // Too hot today, cool tomorrow.
+            { locationId: 'L2', ...GOOD, obsDate: day(1) },
+            { locationId: 'L1', ...GOOD },
+            { locationId: 'L2', ...GOOD, tempMeanC: 27, tempMaxC: 34 },
+            // Nothing stored for today at all.
+            { locationId: 'L3', ...GOOD, obsDate: day(-1) },
         ]);
 
         const res = await getHomeGreeting(ctx);
 
         expect(res.fieldsGoodToSpray).toBe(1);
         expect(res.fieldsWithWeather).toBe(2);
-        expect(res.representativeWindKmh).toBe(GOOD.windMaxKmh); // median of [8] → 8
+        expect(res.representativeWindKmh).toBe(GOOD.windMaxKmh);
         // No per-location query — exactly ONE weather read across all ids.
         expect(db.weatherObservation.findMany).toHaveBeenCalledTimes(1);
         const arg = db.weatherObservation.findMany.mock.calls[0][0];
-        expect(arg.where.tenantId).toBe('t1');
-        expect(arg.where.locationId).toEqual({ in: ['L1', 'L2'] });
-        expect(arg.orderBy).toEqual({ obsDate: 'desc' });
+        expect(arg.where).toMatchObject({ tenantId: 't1', locationId: { in: ['L1', 'L2', 'L3'] } });
+        expect(arg.where.obsDate.gte <= day(-1) && arg.where.obsDate.lte >= day(1)).toBe(true);
         expect(arg.take).toBeGreaterThan(0);
+    });
+
+    it('takes today from the field\'s own clock', async () => {
+        jest.useFakeTimers({ now: new Date('2027-07-10T22:30:00Z') }); // 01:30 on the 11th in Bulgaria
+        try {
+            db.location.findMany.mockResolvedValue([{ id: 'L1' }]);
+            const row = (iso: string, over = {}) => ({ locationId: 'L1', ...GOOD, utcOffsetSeconds: 10_800, obsDate: new Date(iso), ...over });
+            db.weatherObservation.findMany.mockResolvedValue([row('2027-07-11T00:00:00Z'), row('2027-07-10T00:00:00Z', { windMaxKmh: 40 })]);
+            expect((await getHomeGreeting(ctx)).fieldsGoodToSpray).toBe(1);
+        } finally { jest.useRealTimers(); }
+    });
+
+    it('does not count a field with a missing reading as good', async () => {
+        db.location.findMany.mockResolvedValue([{ id: 'L1' }, { id: 'L2' }]);
+        db.weatherObservation.findMany.mockResolvedValue([
+            { locationId: 'L1', ...GOOD, windMaxKmh: null },
+            { locationId: 'L2', ...GOOD, tempMaxC: null },
+        ]);
+        expect(await getHomeGreeting(ctx)).toMatchObject({ fieldsGoodToSpray: 0, fieldsWithWeather: 2, representativeWindKmh: null });
     });
 
     it('representativeWindKmh is the rounded median wind among GOOD fields', async () => {
         db.location.findMany.mockResolvedValue([{ id: 'L1' }, { id: 'L2' }, { id: 'L3' }]);
         db.weatherObservation.findMany.mockResolvedValue([
-            { locationId: 'L1', tempMeanC: 18, precipMm: 0, windMaxKmh: 4 },
-            { locationId: 'L2', tempMeanC: 18, precipMm: 0, windMaxKmh: 10 },
-            { locationId: 'L3', tempMeanC: 18, precipMm: 0, windMaxKmh: 13 },
+            { locationId: 'L1', ...GOOD, windMaxKmh: 4 },
+            { locationId: 'L2', ...GOOD, windMaxKmh: 10 },
+            { locationId: 'L3', ...GOOD, windMaxKmh: 13 },
         ]);
 
         const res = await getHomeGreeting(ctx);
@@ -95,7 +115,7 @@ describe('getHomeGreeting', () => {
         const dec = (n: number) => ({ toNumber: () => n });
         db.location.findMany.mockResolvedValue([{ id: 'L1' }]);
         db.weatherObservation.findMany.mockResolvedValue([
-            { locationId: 'L1', tempMeanC: dec(18), precipMm: dec(0), windMaxKmh: dec(9) },
+            { locationId: 'L1', ...GOOD, tempMeanC: dec(18), tempMaxC: dec(23), precipMm: dec(0), windMaxKmh: dec(9) },
         ]);
 
         const res = await getHomeGreeting(ctx);
