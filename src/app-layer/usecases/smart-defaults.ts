@@ -279,6 +279,7 @@ export async function loadTodaysWarnings(db: Db, tenantId: string, locationId: s
             windMaxKmh: true,
             precipMm: true,
             tempMeanC: true,
+            tempMaxC: true,
             humidityMean: true,
             hourlyJson: true,
             utcOffsetSeconds: true,
@@ -303,6 +304,7 @@ export async function loadTodaysWarnings(db: Db, tenantId: string, locationId: s
         windMaxKmh: toNumberOrNull(todayRow.windMaxKmh),
         precipMm: toNumberOrNull(todayRow.precipMm),
         tempMeanC: toNumberOrNull(todayRow.tempMeanC),
+        tempMaxC: toNumberOrNull(todayRow.tempMaxC),
     });
 
     // Only clip to "now" when the row really is today's — a fallback (no data

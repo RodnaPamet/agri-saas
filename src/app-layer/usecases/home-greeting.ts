@@ -88,7 +88,7 @@ export async function getHomeGreeting(ctx: RequestContext): Promise<HomeGreeting
         const observations = await db.weatherObservation.findMany({
             where: { tenantId: t, locationId: { in: ids } },
             orderBy: { obsDate: 'desc' },
-            select: { locationId: true, tempMeanC: true, precipMm: true, windMaxKmh: true },
+            select: { locationId: true, tempMeanC: true, tempMaxC: true, precipMm: true, windMaxKmh: true },
             take: MAX_OBSERVATIONS,
         });
 
@@ -106,6 +106,7 @@ export async function getHomeGreeting(ctx: RequestContext): Promise<HomeGreeting
                 windMaxKmh: toNum(obs.windMaxKmh),
                 precipMm: toNum(obs.precipMm),
                 tempMeanC: toNum(obs.tempMeanC),
+                tempMaxC: toNum(obs.tempMaxC),
             });
             if (result.status === 'GOOD') {
                 fieldsGoodToSpray++;
