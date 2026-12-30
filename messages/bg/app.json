@@ -3037,7 +3037,8 @@
             "spray": {
                 "GOOD": "Подходящо за пръскане",
                 "CAUTION": "Пръскайте с внимание",
-                "UNSUITABLE": "Неподходящо за пръскане"
+                "UNSUITABLE": "Неподходящо за пръскане",
+                "UNKNOWN": "Няма пълна прогноза за днес"
             }
         },
         "offers": {
@@ -6246,6 +6247,10 @@
             "bestSprayWindow": "Най-добър прозорец",
             "sprayWindowRange": "{from}–{to}",
             "sprayNoWindowToday": "Няма подходящ прозорец днес",
+            "sprayGood": "Подходящо за пръскане",
+            "sprayCaution": "Пръскайте с внимание",
+            "sprayUnsuitable": "Неподходящо за пръскане",
+            "sprayUnknown": "Няма пълна прогноза за днес",
             "nextCropPlanTask": "Следваща задача от плана",
             "diseaseRiskToday": "Риск от болести",
             "diseaseHigh": "Висок",
@@ -6261,7 +6266,8 @@
                 "windCaution": "Вятър {wind} км/ч — внимание за отнасяне над {limit} км/ч",
                 "rainUnsuitable": "Дъжд {rain} мм — риск от отмиване (граница {limit} мм)",
                 "tempOutside": "Температура {temp}°C извън прозореца {min}–{max}°C",
-                "withinLimits": "Условията са в границите за пръскане"
+                "withinLimits": "Условията са в границите за пръскане",
+                "incomplete": "Прогнозата за днес не е пълна"
             },
             "diseaseReason": {
                 "noSustainedWarmWet": "Няма продължителен топло-влажен период",

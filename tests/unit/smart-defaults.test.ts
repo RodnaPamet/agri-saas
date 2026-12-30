@@ -31,7 +31,10 @@ beforeEach(() => {
 });
 
 describe('getLocationSmartDefaults', () => {
+    afterEach(() => { jest.useRealTimers(); });
+
     it('regroups the latest job, gives per-parcel recency, default unit, spray window, and next planting', async () => {
+        jest.useFakeTimers({ now: d('2026-06-18T03:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] });
         db.parcel.findMany.mockResolvedValue([{ id: 'p1' }, { id: 'p2' }]);
 
         // Op lines newest-first. The latest job is task "job-2" (p1+p2, newest).
@@ -50,8 +53,7 @@ describe('getLocationSmartDefaults', () => {
                 { parcelId: 'p2', productItemId: 'prodA', doseValue: dec(2.5), doseUnitId: 'unitL', createdAt: d('2026-06-10T00:00:00Z') },
             ]);
 
-        // A fixed-date obs (not "today") so the fallback-row path runs
-        // deterministically: daily verdict UNSUITABLE, but the hourly series
+        // 05:00 on the block's own 18 June: daily verdict UNSUITABLE, but the hourly series
         // still yields concrete suitable windows. hours 6–8 are calm/dry/warm
         // (one window 06:00–09:00), hour 9 is windy (closes it).
         db.weatherObservation.findMany.mockResolvedValue([
@@ -60,6 +62,7 @@ describe('getLocationSmartDefaults', () => {
                 windMaxKmh: dec(30), // ≥ 25 ⇒ UNSUITABLE (daily aggregate)
                 precipMm: dec(0),
                 tempMeanC: dec(18),
+                tempMaxC: dec(22),
                 utcOffsetSeconds: 7200,
                 hourlyJson: [
                     { hour: 6, windKmh: 8, precipMm: 0, tempC: 17 },
@@ -158,5 +161,22 @@ describe('getLocationSmartDefaults', () => {
         // Weather that stopped arriving three weeks ago says nothing about today.
         db.weatherObservation.findMany.mockResolvedValue([21, 22, 23, 24, 25].map(day));
         expect((await getLocationSmartDefaults(ctx, 'loc1')).diseaseRisk).toBeNull();
+    });
+
+    it('gives no spray verdict from another day\'s weather', async () => {
+        const row = (days: number) => ({
+            obsDate: new Date(new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)),
+            windMaxKmh: 5, precipMm: 0, tempMeanC: 18, tempMaxC: 22, humidityMean: 50, utcOffsetSeconds: 0,
+            hourlyJson: Array.from({ length: 24 }, (_, hour) => ({ hour, windKmh: 5, precipMm: 0, tempC: 18 })),
+        });
+        db.parcel.findMany.mockResolvedValue([]);
+        db.planting.findMany.mockResolvedValue([]);
+        db.weatherObservation.findMany.mockResolvedValue([row(1), row(-1)]);
+        expect((await getLocationSmartDefaults(ctx, 'loc1')).sprayWindow).toMatchObject({
+            status: 'UNKNOWN', windows: [], obsDate: row(-1).obsDate.toISOString(),
+        });
+        // Control: the same weather, stored for today.
+        db.weatherObservation.findMany.mockResolvedValue([row(1), row(0)]);
+        expect((await getLocationSmartDefaults(ctx, 'loc1')).sprayWindow?.status).toBe('GOOD');
     });
 });

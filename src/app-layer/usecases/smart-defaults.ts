@@ -296,24 +296,19 @@ export async function loadTodaysWarnings(db: Db, tenantId: string, locationId: s
     const localDate = dayKey(localNow);
 
     // "Today" = the row whose obsDate matches the location-local calendar date;
-    // fall back to the most-recent row so the daily verdict still shows.
-    const todayRow = rows.find((r) => dayKey(r.obsDate) === localDate) ?? rows[0];
+    // else the newest day already past, which gives no verdict for today.
+    const todayRow = rows.find((r) => dayKey(r.obsDate) <= localDate) ?? rows[0];
     const isToday = dayKey(todayRow.obsDate) === localDate;
 
-    const { status, reasons, reasonCodes } = evaluateSprayWindow({
+    const { status, reasons, reasonCodes } = evaluateSprayWindow(isToday ? {
         windMaxKmh: toNumberOrNull(todayRow.windMaxKmh),
         precipMm: toNumberOrNull(todayRow.precipMm),
         tempMeanC: toNumberOrNull(todayRow.tempMeanC),
         tempMaxC: toNumberOrNull(todayRow.tempMaxC),
-    });
-
-    // Only clip to "now" when the row really is today's — a fallback (no data
-    // for today) shouldn't have its morning hours dropped by today's clock.
-    const windows = computeSprayWindows(
-        parseHourly(todayRow.hourlyJson),
-        DEFAULT_SPRAY_THRESHOLDS,
-        isToday ? { fromHour: localHour } : {},
-    );
+    } : {});
+    const windows = isToday
+        ? computeSprayWindows(parseHourly(todayRow.hourlyJson), DEFAULT_SPRAY_THRESHOLDS, { fromHour: localHour })
+        : [];
 
     const since = now.getTime() - DISEASE_LOOKBACK_DAYS * 86_400_000;
     const days = [...rows].reverse().map((r) => ({
