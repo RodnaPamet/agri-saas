@@ -26,7 +26,8 @@ export interface SprayWeather {
     tempMaxC?: number | null;
 }
 
-export type SprayWindowStatus = 'GOOD' | 'CAUTION' | 'UNSUITABLE';
+/** UNKNOWN: a reading is missing and nothing that was read rules spraying out. */
+export type SprayWindowStatus = 'GOOD' | 'CAUTION' | 'UNSUITABLE' | 'UNKNOWN';
 
 export interface SprayWindowThresholds {
     /** Above this wind ⇒ CAUTION (drift). */
@@ -66,6 +67,7 @@ export type SprayReasonCode =
     | 'windCaution'
     | 'rainUnsuitable'
     | 'tempOutside'
+    | 'incomplete'
     | 'withinLimits';
 
 export interface SprayReason {
@@ -83,8 +85,9 @@ export interface SprayWindowResult {
 
 /**
  * Classify a spray window. UNSUITABLE conditions dominate; otherwise any
- * CAUTION condition downgrades a GOOD window. Missing inputs are simply
- * not evaluated (a partial observation never fabricates a warning).
+ * CAUTION condition downgrades a GOOD window. A missing reading never
+ * fabricates a warning, and never passes for a good one: without all four the
+ * window is UNKNOWN, unless what was read already rules spraying out.
  */
 export function evaluateSprayWindow(
     w: SprayWeather,
@@ -126,6 +129,11 @@ export function evaluateSprayWindow(
             reasons.push(`Temperature reaches ${w.tempMaxC}°C, above the ${thresholds.tempMaxC}°C limit, during the day`);
             reasonCodes.push({ code: 'tempOutside', params: { temp: w.tempMaxC, min: thresholds.tempMinC, max: thresholds.tempMaxC } });
         }
+    }
+
+    const complete = [w.windMaxKmh, w.precipMm, w.tempMeanC, w.tempMaxC].every((v) => v != null);
+    if (!complete && status !== ('UNSUITABLE' as SprayWindowStatus)) {
+        return { status: 'UNKNOWN', reasons: ['The forecast for the day is incomplete'], reasonCodes: [{ code: 'incomplete', params: {} }] };
     }
 
     if (status === 'GOOD') {

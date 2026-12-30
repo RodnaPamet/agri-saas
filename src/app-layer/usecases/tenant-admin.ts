@@ -287,6 +287,8 @@ export async function updateMemberCertificates(
     input: {
         membershipId: string;
         applicatorCertNo?: string | null;
+        /** The last day of a certificate with a term; null for one without. */
+        applicatorCertUntil?: string | null;
         agronomistCertNo?: string | null;
         agronomistName?: string | null;
     },
@@ -315,6 +317,9 @@ export async function updateMemberCertificates(
         const agronomistCert = clean(input.agronomistCertNo);
         const agronomistName = clean(input.agronomistName);
         if (applicator !== undefined) data.applicatorCertNo = applicator;
+        if (input.applicatorCertUntil !== undefined) {
+            data.applicatorCertUntil = input.applicatorCertUntil === null ? null : new Date(input.applicatorCertUntil);
+        }
         if (agronomistCert !== undefined) data.agronomistCertNo = agronomistCert;
         if (agronomistName !== undefined) data.agronomistName = agronomistName;
 
@@ -324,6 +329,7 @@ export async function updateMemberCertificates(
             select: {
                 id: true,
                 applicatorCertNo: true,
+                applicatorCertUntil: true,
                 agronomistCertNo: true,
                 agronomistName: true,
             },

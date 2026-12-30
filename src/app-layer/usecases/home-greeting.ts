@@ -5,8 +5,8 @@
  * route — the dashboard server component calls this directly).
  *
  * Three signals:
- *   • spray readiness — how many fields' LATEST weather reading lands a
- *     GOOD spray window (vs. how many fields have any weather at all), plus
+ *   • spray readiness — how many fields' weather for TODAY lands a GOOD
+ *     spray window (vs. how many fields have weather for today at all), plus
  *     a representative (median) wind speed among the counted fields.
  *   • tasks due today — the caller's farm-task queue, filtered to today.
  *
@@ -20,9 +20,9 @@ import { evaluateSprayWindow } from '@/lib/agro/rules';
 import { listMyFarmTasks } from './farm-task';
 
 export interface HomeGreeting {
-    /** Tenant locations whose latest weather reading → GOOD spray window. */
+    /** Tenant locations whose weather for today → GOOD spray window. */
     fieldsGoodToSpray: number;
-    /** Locations that have ANY weather reading (the denominator). */
+    /** Locations that have weather for today (the denominator). */
     fieldsWithWeather: number;
     /** Rounded median windMaxKmh among the counted fields (null if no weather). */
     representativeWindKmh: number | null;
@@ -32,7 +32,7 @@ export interface HomeGreeting {
 
 /** Bounds — generous enough for any realistic tenant, hard ceiling for safety. */
 const MAX_LOCATIONS = 500;
-const MAX_OBSERVATIONS = 1000;
+const MAX_OBSERVATIONS = 1500;
 
 /** Decimal | number | null → number | null (Prisma Decimals carry .toNumber()). */
 function toNum(v: unknown): number | null {
@@ -83,25 +83,29 @@ export async function getHomeGreeting(ctx: RequestContext): Promise<HomeGreeting
         }
 
         // ONE bounded query for recent observations across all those
-        // locations (NOT one per location — N+1). obsDate-desc, so the
-        // first row seen per locationId is that location's latest reading.
+        // locations (NOT one per location — N+1): a day either side of now,
+        // since forecasts are stored too and each field has its own calendar.
         const observations = await db.weatherObservation.findMany({
-            where: { tenantId: t, locationId: { in: ids } },
+            where: {
+                tenantId: t,
+                locationId: { in: ids },
+                obsDate: { gte: new Date(startOfToday.getTime() - 86_400_000), lte: endOfToday },
+            },
             orderBy: { obsDate: 'desc' },
-            select: { locationId: true, tempMeanC: true, tempMaxC: true, precipMm: true, windMaxKmh: true },
+            select: { locationId: true, obsDate: true, utcOffsetSeconds: true, tempMeanC: true, tempMaxC: true, precipMm: true, windMaxKmh: true },
             take: MAX_OBSERVATIONS,
         });
 
-        // Reduce in memory to the latest obs per location (first-seen wins).
-        const latestByLocation = new Map<string, (typeof observations)[number]>();
-        for (const obs of observations) {
-            if (!latestByLocation.has(obs.locationId)) latestByLocation.set(obs.locationId, obs);
-        }
+        // The row on each field's own calendar day (one at most: unique per day).
+        const todays = observations.filter((obs) => {
+            const localNow = new Date(now.getTime() + (obs.utcOffsetSeconds ?? 0) * 1000);
+            return obs.obsDate.toISOString().slice(0, 10) === localNow.toISOString().slice(0, 10);
+        });
 
-        const fieldsWithWeather = latestByLocation.size;
+        const fieldsWithWeather = todays.length;
         let fieldsGoodToSpray = 0;
         const goodWinds: number[] = [];
-        for (const obs of latestByLocation.values()) {
+        for (const obs of todays) {
             const result = evaluateSprayWindow({
                 windMaxKmh: toNum(obs.windMaxKmh),
                 precipMm: toNum(obs.precipMm),

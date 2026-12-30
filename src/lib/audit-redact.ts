@@ -182,7 +182,7 @@ export const FREE_TEXT_NAMES: Readonly<Record<string, readonly string[]>> = {
  */
 const PERSON_DATA_FIELDS: ReadonlyMap<string, readonly string[]> = (() => {
     const byModel = new Map<string, string[]>([
-        ['TenantMembership', ['applicatorCertNo', 'agronomistCertNo', 'agronomistName']],
+        ['TenantMembership', ['applicatorCertNo', 'applicatorCertUntil', 'agronomistCertNo', 'agronomistName']],
         ...Object.entries(FREE_TEXT_NAMES).map(([model, columns]) => [model, [...columns]] as [string, string[]]),
     ]);
     for (const [key, entry] of Object.entries(OTHER_PERSON_REFERENCES)) {

@@ -50,6 +50,8 @@ import { GridIcon, Plus, PenWriting, Trash } from '@/components/ui/icons/nucleo'
 import { LeaseParcelsModal, type LeaseParcelsTarget } from './LeaseParcelsModal';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useWriteKey } from '@/lib/hooks/use-write-key';
+import { contractNotes } from '@/lib/arenda/contract-check';
+import { dayKeyInTz, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
 
 interface LeaseRow {
     id: string;
@@ -332,6 +334,11 @@ export function RentClient({
         if (s) return `${s} →`;
         return '—';
     };
+    /** What the law says of the term. Not the entry: most contracts here have none typed. */
+    const termNotes = (l: LeaseRow) => contractNotes(
+        { kind: l.kind, startsOn: l.startDate?.slice(0, 10) ?? null, endsOn: l.endDate?.slice(0, 10) ?? null, entered: true },
+        dayKeyInTz(new Date(), FARM_TIME_ZONE),
+    ).map((note) => t(note === 'SHORT_ARENDA' ? 'termShortArenda' : 'termEndsBefore31May'));
     const statusBadge = (l: LeaseRow) => {
         if (!l.endDate) return <StatusBadge variant="success">{t('statusActive')}</StatusBadge>;
         const d = daysUntil(l.endDate);
@@ -384,7 +391,14 @@ export function RentClient({
                 {
                     id: 'term',
                     header: t('colTerm'),
-                    cell: ({ row }) => <span className="tabular-nums">{termLabel(row.original)}</span>,
+                    cell: ({ row }) => (
+                        <span className="tabular-nums">
+                            {termLabel(row.original)}
+                            {termNotes(row.original).map((note) => (
+                                <span key={note} className="block text-xs text-content-warning">{note}</span>
+                            ))}
+                        </span>
+                    ),
                     meta: { mobileCard: { slot: 'meta', label: t('colTerm') } },
                 },
                 {
