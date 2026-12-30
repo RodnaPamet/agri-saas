@@ -221,6 +221,7 @@ export async function getLocationClimate(
             windMaxKmh: toNumberOrNull(todayRow.windMaxKmh),
             precipMm: toNumberOrNull(todayRow.precipMm),
             tempMeanC: toNumberOrNull(todayRow.tempMeanC),
+            tempMaxC: toNumberOrNull(todayRow.tempMaxC),
         });
 
         // Only clip to "now" when the row is genuinely today's — a fallback

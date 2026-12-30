@@ -70,6 +70,16 @@ describe('evaluateSprayWindow', () => {
         expect(evaluateSprayWindow({ windMaxKmh: 5, precipMm: 0, tempMeanC: 35 }).status).toBe('UNSUITABLE');
         expect(evaluateSprayWindow({ windMaxKmh: 5, precipMm: 0, tempMeanC: 2 }).status).toBe('UNSUITABLE');
     });
+    // Наредба № 12/2023, чл. 8, ал. 2, т. 1: no spraying above 25°C in the shade.
+    it('holds the legal 25°C', () => {
+        const day = { windMaxKmh: 5, precipMm: 0 };
+        expect(evaluateSprayWindow({ ...day, tempMeanC: 25, tempMaxC: 25 }).status).toBe('GOOD');
+        expect(evaluateSprayWindow({ ...day, tempMeanC: 26, tempMaxC: 33 }).status).toBe('UNSUITABLE');
+        // Mild on average, too hot in the afternoon: not «good» all day.
+        const hot = evaluateSprayWindow({ ...day, tempMeanC: 21, tempMaxC: 29 });
+        expect(hot.status).toBe('CAUTION');
+        expect(hot.reasonCodes).toEqual([{ code: 'tempOutside', params: { temp: 29, min: 5, max: 25 } }]);
+    });
     it('missing inputs never fabricate a warning', () => {
         expect(evaluateSprayWindow({}).status).toBe('GOOD');
     });
@@ -87,6 +97,10 @@ describe('computeSprayWindows', () => {
     const wet = (hour: number): SprayHour => ({ hour, windKmh: 8, precipMm: 0.5, tempC: 18 });
     const cold = (hour: number): SprayHour => ({ hour, windKmh: 8, precipMm: 0, tempC: 2 });
 
+    it('ends a window where the air passes 25°C', () => {
+        const hours = [[7, 19], [8, 23], [9, 25], [10, 25.1], [11, 27], [19, 26], [20, 24]].map(([hour, tempC]) => ({ hour, windKmh: 8, precipMm: 0, tempC }));
+        expect(computeSprayWindows(hours)).toEqual([{ startHour: 7, endHour: 10 }, { startHour: 20, endHour: 21 }]);
+    });
     it('merges consecutive suitable hours into one exclusive-end window', () => {
         const w = computeSprayWindows([good(6), good(7), good(8), good(9)]);
         expect(w).toEqual([{ startHour: 6, endHour: 10 }]);
