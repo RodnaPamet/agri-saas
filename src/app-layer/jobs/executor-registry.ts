@@ -1009,6 +1009,16 @@ executorRegistry.register('law-reminder', async (payload) => {
     return makeResult('law-reminder', startedAt, startMs, r.farms, written, r.unread, { due: r.due, notified: r.notified });
 });
 
+// ── expiry-reminder (#4110) ───────────────────────────────────────────
+
+executorRegistry.register('expiry-reminder', async (payload) => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runExpiryReminder } = await import('./expiry-reminder');
+    const r = await runExpiryReminder({ tenantId: payload.tenantId });
+    return makeResult('expiry-reminder', startedAt, startMs, r.lots + r.machines, r.productsNotified + r.machinesNotified, 0, { ...r });
+});
+
 // ── contract-delivery-window-sweep (grain fulfilment) ────────────────
 
 executorRegistry.register('contract-delivery-window-sweep', async (payload) => {

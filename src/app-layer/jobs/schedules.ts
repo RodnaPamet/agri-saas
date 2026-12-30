@@ -636,6 +636,12 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         defaultPayload: {},
     },
     {
+        name: 'expiry-reminder',
+        pattern: '35 7 * * *',    // daily at 07:35 UTC
+        description: 'Tell farms 30 days before, and once after, the expiry of plant protection products in stock and the next date on a machine maintenance record',
+        defaultPayload: {},
+    },
+    {
         name: 'contract-delivery-window-sweep',
         pattern: '30 7 * * *',    // daily at 07:30 UTC
         description: 'Scan ACTIVE grain contracts whose delivery window closes within 14 days or has lapsed, and fire CONTRACT_DELIVERY_DUE notifications (carrying the outstanding tonnage) to tenant OWNER/ADMIN members',
