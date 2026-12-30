@@ -22,6 +22,8 @@ export interface SprayWeather {
     precipMm?: number | null;
     /** Mean temperature (°C). */
     tempMeanC?: number | null;
+    /** The day's highest temperature (°C). */
+    tempMaxC?: number | null;
 }
 
 export type SprayWindowStatus = 'GOOD' | 'CAUTION' | 'UNSUITABLE';
@@ -33,7 +35,7 @@ export interface SprayWindowThresholds {
     windUnsuitableKmh: number;
     /** Precip at/above this ⇒ UNSUITABLE (wash-off). */
     rainUnsuitableMm: number;
-    /** Temperature outside [min,max] ⇒ UNSUITABLE; within the inner margin ⇒ CAUTION. */
+    /** Mean temperature outside [min,max] ⇒ UNSUITABLE; only the day's highest above max ⇒ CAUTION. */
     tempMinC: number;
     tempMaxC: number;
 }
@@ -43,7 +45,8 @@ export const DEFAULT_SPRAY_THRESHOLDS: SprayWindowThresholds = {
     windUnsuitableKmh: 25,
     rainUnsuitableMm: 2,
     tempMinC: 5,
-    tempMaxC: 28,
+    // Наредба № 12/2023, чл. 8, ал. 2, т. 1 forbids spraying above 25°C in the shade.
+    tempMaxC: 25,
 };
 
 /**
@@ -117,6 +120,11 @@ export function evaluateSprayWindow(
             downgrade('UNSUITABLE');
             reasons.push(`Temperature ${w.tempMeanC}°C outside the ${thresholds.tempMinC}–${thresholds.tempMaxC}°C window`);
             reasonCodes.push({ code: 'tempOutside', params: { temp: w.tempMeanC, min: thresholds.tempMinC, max: thresholds.tempMaxC } });
+        } else if (w.tempMaxC != null && w.tempMaxC > thresholds.tempMaxC) {
+            // Fit for spraying early and late, not all day: `computeSprayWindows` has the hours.
+            downgrade('CAUTION');
+            reasons.push(`Temperature reaches ${w.tempMaxC}°C, above the ${thresholds.tempMaxC}°C limit, during the day`);
+            reasonCodes.push({ code: 'tempOutside', params: { temp: w.tempMaxC, min: thresholds.tempMinC, max: thresholds.tempMaxC } });
         }
     }
 

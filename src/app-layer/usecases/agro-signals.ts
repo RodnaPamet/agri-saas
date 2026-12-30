@@ -188,6 +188,7 @@ export async function evaluateLocationSignals(
             windMaxKmh: num(todays.windMaxKmh),
             precipMm: num(todays.precipMm),
             tempMeanC: num(todays.tempMeanC),
+            tempMaxC: num(todays.tempMaxC),
         };
         const spray = evaluateSprayWindow(sprayInput);
 
