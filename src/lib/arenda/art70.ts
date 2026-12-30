@@ -4,6 +4,14 @@
  * follows are quoted in `docs/implementation-notes/2026-12-28-art70.md`.
  */
 
+import { isPasture } from '@/lib/cadastre/land-use';
+
+/**
+ * The two days that matter each year, as `MM-DD` (ППЗСПЗЗ, чл. 70, ал. 1 and
+ * 2): contracts registered with the общинска служба, then the application.
+ */
+export const ART70_DEADLINES = { registration: '06-30', application: '07-31' } as const;
+
 /** Which приложение an имот goes in: 1 («желая»), 2 («не желая»), or neither. */
 export const ART70_CHOICES = ['WISH', 'NOT_WISH', 'LEAVE_OUT'] as const;
 export type Art70Choice = (typeof ART70_CHOICES)[number];
@@ -15,7 +23,11 @@ export type Art70GapReason =
     | 'NO_START'
     | 'NO_END'
     | 'PART_OF_YEAR'
-    | 'SEVERAL_CONTRACTS';
+    | 'SEVERAL_CONTRACTS'
+    | 'NOT_REGISTERED'
+    | 'NO_ENTRY'
+    | 'NO_LAND_USE'
+    | 'PASTURE';
 
 export interface Art70Gap {
     reason: Art70GapReason;
@@ -31,12 +43,19 @@ export interface Art70Contract {
     /** `YYYY-MM-DD` */
     startsOn: string | null;
     endsOn: string | null;
+    /** The farmer's own mark: registered with the общинска служба. */
+    registered: boolean;
+    /** № and day of вписване in the property register, column 6. */
+    entryNumber: string | null;
+    entryDate: string | null;
 }
 
 export interface Art70Property {
     propertyId: string;
     cadastralId: string;
     areaDca: number | null;
+    /** Column 4, начин на трайно ползване, as КАИС names it; null when it is not known. */
+    landUse: string | null;
     contracts: Art70Contract[];
     gaps: Art70Gap[];
 }
@@ -45,6 +64,8 @@ export interface Art70Settlement {
     ekatte: string;
     /** As КАИС writes it, «с. Бояново»; null when it is not known. */
     name: string | null;
+    /** КАИС's file for it is being fetched, so its `landUse` is still to come. */
+    landUsePending: boolean;
     properties: Art70Property[];
 }
 
@@ -106,25 +127,43 @@ export const contractNumber = (documentRef: string | null) =>
 
 /**
  * One имот's contracts as the paper lists them. A contract is entered once per
- * field, so an имот that lies in two fields has the same one twice.
+ * field, so an имот that lies in two fields has the same one twice, and what
+ * was said on either of the two is said of the contract.
  */
 export function distinctContracts(contracts: Art70Contract[]): Art70Contract[] {
-    const seen = new Set<string>();
-    return contracts.filter((c) => {
+    const distinct = new Map<string, Art70Contract>();
+    for (const c of contracts) {
         // With no number there is nothing to say two are one.
-        if (!c.number) return true;
-        const key = JSON.stringify([c.lessorName, c.kind, c.number, c.startsOn, c.endsOn]);
-        return !seen.has(key) && seen.add(key);
-    });
+        const key = c.number ? JSON.stringify([c.lessorName, c.kind, c.number, c.startsOn, c.endsOn]) : c.leaseId;
+        const first = distinct.get(key);
+        distinct.set(key, first ? {
+            ...first,
+            registered: first.registered || c.registered,
+            ...(first.entryNumber ? {} : { entryNumber: c.entryNumber, entryDate: c.entryDate }),
+        } : c);
+    }
+    return [...distinct.values()];
 }
 
+/** Аренда is always entered in the property register; наем only when longer than a year (ЗСПЗЗ, чл. 4б, ал. 3). */
+function needsEntry({ kind, startsOn, endsOn }: Art70Contract): boolean {
+    if (kind === 'ARENDA' || !startsOn || !endsOn) return true;
+    return endsOn > `${Number(startsOn.slice(0, 4)) + 1}${startsOn.slice(4)}`;
+}
+
+
 /** What the paper leaves empty for one имот, and what to check on it. */
-export function art70Gaps(property: Pick<Art70Property, 'areaDca' | 'contracts'>, farmingYear: number): Art70Gap[] {
+export function art70Gaps(property: Pick<Art70Property, 'areaDca' | 'landUse' | 'contracts'>, farmingYear: number): Art70Gap[] {
     const gaps: Art70Gap[] = [];
     if (property.areaDca == null || !(property.areaDca > 0)) gaps.push({ reason: 'NO_AREA', lessorName: null });
+    if (!property.landUse) gaps.push({ reason: 'NO_LAND_USE', lessorName: null });
+    if (isPasture(property.landUse)) gaps.push({ reason: 'PASTURE', lessorName: null });
     if (property.contracts.length > 1) gaps.push({ reason: 'SEVERAL_CONTRACTS', lessorName: null });
-    for (const { lessorName, number, startsOn, endsOn } of property.contracts) {
+    for (const contract of property.contracts) {
+        const { lessorName, number, startsOn, endsOn, registered } = contract;
+        if (!registered) gaps.push({ reason: 'NOT_REGISTERED', lessorName });
         if (!number) gaps.push({ reason: 'NO_CONTRACT_NUMBER', lessorName });
+        if (!contract.entryNumber && needsEntry(contract)) gaps.push({ reason: 'NO_ENTRY', lessorName });
         if (!startsOn) gaps.push({ reason: 'NO_START', lessorName });
         if (!endsOn) gaps.push({ reason: 'NO_END', lessorName });
         if ((startsOn && startsOn > `${farmingYear}-10-01`) || (endsOn && endsOn < `${farmingYear + 1}-09-30`)) {

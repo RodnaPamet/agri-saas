@@ -22,6 +22,12 @@ jest.mock('@/lib/feature-flags', () => ({
     },
 }));
 
+// What КАИС's file is asked for, without asking for it.
+const resolveMock = jest.fn(async (_ctx: unknown, ekattes: string[]) => ({ pending: new Set(ekattes) }));
+jest.mock('@/app-layer/usecases/cadastre-settlement-index', () => ({
+    resolveSettlementIndexes: (ctx: unknown, ekattes: string[]) => resolveMock(ctx, ekattes),
+}));
+
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { NextRequest } from 'next/server';
@@ -81,7 +87,7 @@ describeFn('art70 — real database', () => {
             ['p2', '99871-1-2', 20], ['p10', '99871-1-10', 10], ['bare', '99871-1-3', null], ['other', '99872-4-4', 7], ['lapsed', '99871-1-20', 3], ['none', '99871-1-4', 3],
         ] as const) ids[key] = (await createLandProperty(A, { cadastralId, areaDca })).id;
 
-        await lease('Синт Пълен', { documentRef: 'Договор №12/2024', startDate: d('2024-10-01'), endDate: d('2034-09-30') }, [ids.p2, ids.p10]);
+        await lease('Синт Пълен', { documentRef: 'Договор №12/2024', startDate: d('2024-10-01'), endDate: d('2034-09-30'), officeRegistered: true, entryNumber: '55', entryDate: d('2024-10-08') }, [ids.p2, ids.p10]);
         await lease('Синт Празен', { kind: 'NAEM', documentRef: `ЕГН ${EGN}` }, [ids.bare]);
         await lease('Синт Друго землище', { documentRef: '5', startDate: d('2027-10-01'), endDate: d('2028-10-01') }, [ids.other]);
         // On the edges: over as the year begins, and starting as it ends.
@@ -91,6 +97,10 @@ describeFn('art70 — real database', () => {
         await lease('Синт Пълен', { documentRef: '№ 12/2024', startDate: d('2024-10-01'), endDate: d('2034-09-30') }, [ids.p10]);
         await lease('Синт Бъдещ', { startDate: d('2028-10-01'), endDate: d('2038-09-30') }, [ids.p2]);
         await lease('Синт Несвързан', { startDate: d('2024-10-01'), endDate: d('2034-09-30') }, []);
+        // КАИС has two of the three имоти of the first землище, and nothing of the second.
+        await globalPrisma.cadastreLookupParcel.createMany({
+            data: [['99871.1.2', '2500'], ['99871.1.10', '2800'], ['99871.1.3', '2230']].map(([cadastralId, nusetype]) => ({ cadastralId, nusetype, ekatte: '99871' })),
+        });
         await globalPrisma.cadastreSettlementFolder.upsert({
             where: { ekatte: '99871' },
             create: { ekatte: '99871', name: 'с. Синтово', path: `/${TAG}`, communePath: `/${TAG}` },
@@ -100,6 +110,7 @@ describeFn('art70 — real database', () => {
 
     afterAll(async () => {
         const where = { tenantId: { in: [TENANT_A, TENANT_B] } };
+        await globalPrisma.cadastreLookupParcel.deleteMany({ where: { ekatte: '99871' } });
         await globalPrisma.cadastreSettlementFolder.deleteMany({ where: { ekatte: '99871' } });
         await globalPrisma.farmProfile.deleteMany({ where });
         await globalPrisma.leaseProperty.deleteMany({ where });
@@ -134,9 +145,27 @@ describeFn('art70 — real database', () => {
 
     it('names every gap, and a contract with no имот', async () => {
         const data = await getArt70Data(A, YEAR);
-        expect(data.settlements[0].properties[1].gaps.map((g) => g.reason)).toEqual(['NO_AREA', 'NO_CONTRACT_NUMBER', 'NO_START', 'NO_END']);
+        expect(data.settlements[0].properties[1].gaps.map((g) => g.reason)).toEqual(['NO_AREA', 'NO_LAND_USE', 'NOT_REGISTERED', 'NO_CONTRACT_NUMBER', 'NO_ENTRY', 'NO_START', 'NO_END']);
         expect(data.contractsWithoutProperties).toEqual([expect.objectContaining({ lessorName: 'Синт Несвързан', parcelName: 'SYNTH-70' })]);
         expect(data.truncated).toBe(false);
+    });
+
+    it('reads the land use from КАИС, leaves what is not farmland empty, and asks only for the землище it has nothing of', async () => {
+        resolveMock.mockClear();
+        const data = await getArt70Data(A, YEAR);
+        expect(data.settlements.map((s) => [s.landUsePending, s.properties.map((p) => p.landUse)])).toEqual([
+            [false, ['Нива', null, 'Пасище']],
+            [true, [null]],
+        ]);
+        expect(resolveMock.mock.calls.map((c) => c[1])).toEqual([['99872']]);
+    });
+
+    it('prints no ЕГН typed in as the entry number', async () => {
+        const { id } = (await globalPrisma.parcelLease.findFirst({ where: { tenantId: TENANT_A, documentRef: '5' } }))!;
+        await globalPrisma.parcelLease.update({ where: { id }, data: { entryNumber: `ЕГН ${EGN}` } });
+        const contract = (await getArt70Data(A, YEAR)).settlements[1].properties[0].contracts[0];
+        await globalPrisma.parcelLease.update({ where: { id }, data: { entryNumber: null } });
+        expect(contract).toMatchObject({ number: '5', entryNumber: null });
     });
 
     it('names the имоти left without a contract that year, and only then', async () => {
@@ -148,7 +177,8 @@ describeFn('art70 — real database', () => {
     it('lists a contract entered on two fields once', async () => {
         const p10 = (await getArt70Data(A, YEAR)).settlements[0].properties[2];
         expect(p10.contracts).toHaveLength(1);
-        expect(p10.gaps).toEqual([]);
+        // Marked on one of the two, and a pasture.
+        expect(p10.gaps.map((g) => g.reason)).toEqual(['PASTURE']);
     });
 
     it('takes the applicant from the farm\'s details, and no ЕГН with it', async () => {

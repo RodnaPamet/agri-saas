@@ -68,10 +68,12 @@ const Art70DataSchema = z
         settlements: z.array(z.object({
             ekatte: z.string(),
             name: z.string().nullable(),
+            landUsePending: z.boolean().openapi({ description: 'КАИС\'s file for this землище is being fetched. Read again in a minute for `landUse`.' }),
             properties: z.array(z.object({
                 propertyId: z.string(),
                 cadastralId: z.string(),
                 areaDca: z.number().nullable(),
+                landUse: z.string().nullable().openapi({ description: 'Начин на трайно ползване as КАИС names it, in Bulgarian; null when unknown or not farmland.', example: 'Нива' }),
                 contracts: z.array(z.object({
                     leaseId: z.string(),
                     lessorName: z.string(),
@@ -79,9 +81,12 @@ const Art70DataSchema = z
                     number: z.string().nullable(),
                     startsOn: z.string().nullable().openapi({ example: '2026-10-01' }),
                     endsOn: z.string().nullable().openapi({ example: '2036-09-30' }),
+                    registered: z.boolean().openapi({ description: 'The farmer\'s own mark: registered with the общинска служба. Only such contracts may be listed.' }),
+                    entryNumber: z.string().nullable().openapi({ description: '№ of вписване in the property register.' }),
+                    entryDate: z.string().nullable().openapi({ example: '2026-10-08' }),
                 })),
                 gaps: z.array(z.object({
-                    reason: z.enum(['NO_AREA', 'NO_CONTRACT_NUMBER', 'NO_START', 'NO_END', 'PART_OF_YEAR', 'SEVERAL_CONTRACTS']),
+                    reason: z.enum(['NO_AREA', 'NO_CONTRACT_NUMBER', 'NO_START', 'NO_END', 'PART_OF_YEAR', 'SEVERAL_CONTRACTS', 'NOT_REGISTERED', 'NO_ENTRY', 'NO_LAND_USE', 'PASTURE']),
                     lessorName: z.string().nullable(),
                 })),
             })),
@@ -608,7 +613,7 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         description:
             'The register\'s имоти on a contract in force during the farming year (1 October to 30 September), by землище, because the form is filed per землище. '
             + '`year` is the one it begins in; absent, the coming one. `gaps` names what the form leaves empty or what to check. '
-            + 'Never on the form, whatever is recorded: an ЕГН, the имот\'s permanent use, and the contract\'s entry number. 404 while the runtime flag `arenda.art70` is off.',
+            + 'An ЕГН is never on the form, whatever is recorded. 404 while the runtime flag `arenda.art70` is off.',
         tags: ['Leases'],
         params: TenantParams,
         query: z.object({ year: z.string().regex(/^\d{4}$/).optional().openapi({ example: '2027' }) }),

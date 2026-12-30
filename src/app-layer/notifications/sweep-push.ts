@@ -48,6 +48,16 @@ const SWEEPS = {
             body: 'notifications.leaseExpiring.pushBodyMany',
         },
     },
+    'art70-registration': {
+        module: null,
+        one: { title: 'notifications.art70Reminder.registrationPushTitle', body: 'notifications.art70Reminder.registrationPush' },
+        many: { title: 'notifications.art70Reminder.registrationPushTitle', body: 'notifications.art70Reminder.registrationPush' },
+    },
+    'art70-application': {
+        module: null,
+        one: { title: 'notifications.art70Reminder.applicationPushTitle', body: 'notifications.art70Reminder.applicationPush' },
+        many: { title: 'notifications.art70Reminder.applicationPushTitle', body: 'notifications.art70Reminder.applicationPush' },
+    },
     'contract-delivery': {
         module: 'GRAIN',
         one: {

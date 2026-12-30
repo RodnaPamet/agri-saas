@@ -581,6 +581,13 @@ model ParcelLease {
   endDate     DateTime?
   /// Contract reference (№ на договор).
   documentRef String?
+  /// The farmer's own mark: registered with the общинска служба по земеделие,
+  /// which чл. 70 ППЗСПЗЗ asks for by 30 June (#4096). False = not said.
+  officeRegistered Boolean @default(false)
+  /// № and day of вписване in the property register: column 6 of the чл. 70
+  /// form. Not the contract's own number (`documentRef`).
+  entryNumber String?
+  entryDate   DateTime?
   notes       String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt

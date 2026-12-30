@@ -5,9 +5,8 @@
  * («не желая»), landscape. Source: docs/implementation-notes/2026-12-28-art70.md
  *
  * Nothing is guessed: what is not known is the form's own dotted line. That
- * always holds for ЕГН/ЛНЧ (owner's ruling: none anywhere), начин на трайно
- * ползване and № / дата на вписване, which the register does not store. The
- * lessors' names are not on the form, so they are not on this paper.
+ * always holds for ЕГН/ЛНЧ (owner's ruling: none anywhere). The lessors' names
+ * are not on the form, so they are not on this paper.
  *
  * Returns the doc WITHOUT calling `.end()`: `collectPdfBuffer` finalises it.
  */
@@ -41,6 +40,10 @@ function basis(contract: Art70Contract): string {
     return `${kind} № ${contract.number ?? '………………'}`;
 }
 
+/** Column 6: № and date of вписване in the property register. */
+const entry = ({ entryNumber, entryDate }: Art70Contract): string =>
+    [entryNumber && `№ ${entryNumber.replace(/^№\s*/, '')}`, entryDate && paperDate(entryDate)].filter(Boolean).join('\n');
+
 /** Whole years as the column asks; otherwise the last day, which is what is known. */
 function term({ startsOn, endsOn }: Art70Contract): string {
     if (!startsOn || !endsOn) return '';
@@ -55,9 +58,9 @@ export function art70Rows(properties: Art70Property[]): string[][] {
             n === 0 ? String(i + 1) : '',
             n === 0 ? p.cadastralId : '',
             n === 0 && p.areaDca != null && p.areaDca > 0 ? decares(p.areaDca) : '',
-            '',
+            n === 0 ? p.landUse ?? '' : '',
             basis(c),
-            '',
+            entry(c),
             c.startsOn ? paperDate(c.startsOn) : '',
             term(c),
         ]),

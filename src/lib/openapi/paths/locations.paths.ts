@@ -412,6 +412,13 @@ const ParcelLease = z
         startDate: z.string().nullable(),
         endDate: z.string().nullable(),
         documentRef: z.string().nullable(),
+        officeRegistered: z.boolean().openapi({
+            description: 'The farmer\'s own mark that it is registered with the общинска служба по земеделие. False means not said.',
+        }),
+        entryNumber: z.string().nullable().openapi({
+            description: '№ of вписване in the property register. Not the contract\'s own number, which is `documentRef`.',
+        }),
+        entryDate: z.string().nullable(),
         notes: z.string().nullable(),
         createdAt: z.string().datetime(),
         updatedAt: z.string().datetime(),

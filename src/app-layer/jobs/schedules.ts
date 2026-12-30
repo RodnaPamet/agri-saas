@@ -622,6 +622,13 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         defaultPayload: {},
     },
     {
+        // Quiet for ten months: it speaks in June and July (#4096).
+        name: 'art70-reminder',
+        pattern: '20 7 * * *',    // daily at 07:20 UTC
+        description: 'Tell farms with rent contracts about the чл. 70 deadlines: contracts registered by 30 June, application by 31 July',
+        defaultPayload: {},
+    },
+    {
         name: 'contract-delivery-window-sweep',
         pattern: '30 7 * * *',    // daily at 07:30 UTC
         description: 'Scan ACTIVE grain contracts whose delivery window closes within 14 days or has lapsed, and fire CONTRACT_DELIVERY_DUE notifications (carrying the outstanding tonnage) to tenant OWNER/ADMIN members',

@@ -13,10 +13,11 @@ import { collectPdfBuffer } from '@/app-layer/reports/pdf/collect-buffer';
 import type { Art70Document } from '@/app-layer/usecases/art70';
 
 const contract = (over: Partial<Art70Contract> = {}): Art70Contract => ({
-    leaseId: 'l1', lessorName: 'Синт Наемодател', kind: 'ARENDA', number: '12/2024', startsOn: '2024-10-01', endsOn: '2034-09-30', ...over,
+    leaseId: 'l1', lessorName: 'Синт Наемодател', kind: 'ARENDA', number: '12/2024', startsOn: '2024-10-01', endsOn: '2034-09-30',
+    registered: true, entryNumber: '55, том 1', entryDate: '2024-10-08', ...over,
 });
 const property = (over: Partial<Art70Property> = {}): Art70Property => ({
-    propertyId: 'p1', cadastralId: '99871.1.1', areaDca: 12.5, contracts: [contract()], gaps: [], ...over,
+    propertyId: 'p1', cadastralId: '99871.1.1', areaDca: 12.5, landUse: 'Нива', contracts: [contract()], gaps: [], ...over,
 });
 const reasons = (p: Art70Property) => art70Gaps(p, 2027).map((g) => g.reason);
 
@@ -68,8 +69,32 @@ describe('what is named before the download', () => {
     });
 
     it('is each thing the form would leave empty', () => {
-        expect(reasons(property({ areaDca: null, contracts: [contract({ number: null, startsOn: null, endsOn: null })] })))
-            .toEqual(['NO_AREA', 'NO_CONTRACT_NUMBER', 'NO_START', 'NO_END']);
+        expect(reasons(property({ areaDca: null, landUse: null, contracts: [contract({ number: null, startsOn: null, endsOn: null, registered: false, entryNumber: null })] })))
+            .toEqual(['NO_AREA', 'NO_LAND_USE', 'NOT_REGISTERED', 'NO_CONTRACT_NUMBER', 'NO_ENTRY', 'NO_START', 'NO_END']);
+    });
+
+    it('is a pasture or meadow, which cannot take part', () => {
+        for (const landUse of ['Пасище', 'Ливада', 'Изоставена ливада']) expect(reasons(property({ landUse }))).toEqual(['PASTURE']);
+        for (const landUse of ['Нива', 'Лозе', 'Друг вид земеделска земя']) expect(reasons(property({ landUse }))).toEqual([]);
+    });
+
+    it('asks for the entry number only of a contract that has to be entered', () => {
+        const without = (over: Partial<Art70Contract>) => reasons(property({ contracts: [contract({ entryNumber: null, startsOn: '2027-10-01', ...over })] }));
+        // Наем of up to one year, to either way of writing its last day, is not entered.
+        expect(without({ kind: 'NAEM', endsOn: '2028-09-30' })).toEqual([]);
+        expect(without({ kind: 'NAEM', endsOn: '2028-10-01' })).toEqual([]);
+        expect(without({ kind: 'NAEM', endsOn: '2028-10-02' })).toEqual(['NO_ENTRY']);
+        expect(without({ kind: 'ARENDA', endsOn: '2028-09-30' })).toEqual(['NO_ENTRY']);
+    });
+
+    it('takes what was said on either copy of one contract', () => {
+        const [one, ...rest] = distinctContracts([
+            contract({ registered: false, entryNumber: null, entryDate: null }),
+            contract({ leaseId: 'l2' }),
+        ]);
+        expect(rest).toEqual([]);
+        expect(one).toMatchObject({ leaseId: 'l1', registered: true, entryNumber: '55, том 1', entryDate: '2024-10-08' });
+        expect(distinctContracts([contract({ number: null }), contract({ leaseId: 'l2', number: null })])).toHaveLength(2);
     });
 
     it('is a contract that starts late or ends early, and a parcel on two of them', () => {
@@ -104,14 +129,14 @@ describe('the paper', () => {
         }
     }
 
-    it('fills columns 1, 2, 3, 5, 7 and 8, and leaves 4 and 6 for the pen', () => {
+    it('fills all eight columns', () => {
         expect(art70Rows([property()])).toEqual([
-            ['1', '99871.1.1', '12,500', '', 'договор за аренда № 12/2024', '', '01.10.2024 г.', '10'],
+            ['1', '99871.1.1', '12,500', 'Нива', 'договор за аренда № 12/2024', '№ 55, том 1\n08.10.2024 г.', '01.10.2024 г.', '10'],
         ]);
     });
 
     it('leaves an unknown value empty, and never turns a part of a year into years', () => {
-        expect(art70Rows([property({ areaDca: null, contracts: [contract({ kind: 'NAEM', number: null, startsOn: null })] })])[0])
+        expect(art70Rows([property({ areaDca: null, landUse: null, contracts: [contract({ kind: 'NAEM', number: null, startsOn: null, entryNumber: null, entryDate: null })] })])[0])
             .toEqual(['1', '99871.1.1', '', '', 'договор за наем № ………………', '', '', '']);
         expect(art70Rows([property({ contracts: [contract({ startsOn: '2025-10-01', endsOn: '2028-03-15' })] })])[0][7])
             .toBe('до 15.03.2028 г.');

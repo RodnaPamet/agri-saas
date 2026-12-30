@@ -2969,6 +2969,10 @@
                     "null"
                   ]
                 },
+                "landUsePending": {
+                  "type": "boolean",
+                  "description": "КАИС's file for this землище is being fetched. Read again in a minute for `landUse`."
+                },
                 "properties": {
                   "type": "array",
                   "items": {
@@ -2985,6 +2989,14 @@
                           "number",
                           "null"
                         ]
+                      },
+                      "landUse": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Начин на трайно ползване as КАИС names it, in Bulgarian; null when unknown or not farmland.",
+                        "example": "Нива"
                       },
                       "contracts": {
                         "type": "array",
@@ -3023,6 +3035,24 @@
                                 "null"
                               ],
                               "example": "2036-09-30"
+                            },
+                            "registered": {
+                              "type": "boolean",
+                              "description": "The farmer's own mark: registered with the общинска служба. Only such contracts may be listed."
+                            },
+                            "entryNumber": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "№ of вписване in the property register."
+                            },
+                            "entryDate": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "example": "2026-10-08"
                             }
                           },
                           "required": [
@@ -3031,7 +3061,10 @@
                             "kind",
                             "number",
                             "startsOn",
-                            "endsOn"
+                            "endsOn",
+                            "registered",
+                            "entryNumber",
+                            "entryDate"
                           ]
                         }
                       },
@@ -3048,7 +3081,11 @@
                                 "NO_START",
                                 "NO_END",
                                 "PART_OF_YEAR",
-                                "SEVERAL_CONTRACTS"
+                                "SEVERAL_CONTRACTS",
+                                "NOT_REGISTERED",
+                                "NO_ENTRY",
+                                "NO_LAND_USE",
+                                "PASTURE"
                               ]
                             },
                             "lessorName": {
@@ -3069,6 +3106,7 @@
                       "propertyId",
                       "cadastralId",
                       "areaDca",
+                      "landUse",
                       "contracts",
                       "gaps"
                     ]
@@ -3078,6 +3116,7 @@
               "required": [
                 "ekatte",
                 "name",
+                "landUsePending",
                 "properties"
               ]
             }
@@ -27146,6 +27185,23 @@
               "null"
             ]
           },
+          "officeRegistered": {
+            "type": "boolean",
+            "description": "The farmer's own mark that it is registered with the общинска служба по земеделие. False means not said."
+          },
+          "entryNumber": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "№ of вписване in the property register. Not the contract's own number, which is `documentRef`."
+          },
+          "entryDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "notes": {
             "type": [
               "string",
@@ -27173,6 +27229,9 @@
           "startDate",
           "endDate",
           "documentRef",
+          "officeRegistered",
+          "entryNumber",
+          "entryDate",
           "notes",
           "createdAt",
           "updatedAt"
@@ -27263,6 +27322,23 @@
               "null"
             ],
             "maxLength": 120
+          },
+          "officeRegistered": {
+            "type": "boolean"
+          },
+          "entryNumber": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 60
+          },
+          "entryDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40
           },
           "notes": {
             "type": [
@@ -97474,6 +97550,23 @@
                     ],
                     "maxLength": 120
                   },
+                  "officeRegistered": {
+                    "type": "boolean"
+                  },
+                  "entryNumber": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 60
+                  },
+                  "entryDate": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 40
+                  },
                   "notes": {
                     "type": [
                       "string",
@@ -97899,6 +97992,23 @@
                       "null"
                     ],
                     "maxLength": 120
+                  },
+                  "officeRegistered": {
+                    "type": "boolean"
+                  },
+                  "entryNumber": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 60
+                  },
+                  "entryDate": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 40
                   },
                   "notes": {
                     "type": [
@@ -129039,7 +129149,7 @@
       "get": {
         "operationId": "getArt70Data",
         "summary": "What «Заявление по чл. 70» would say for a farming year, and what it would leave empty",
-        "description": "The register's имоти on a contract in force during the farming year (1 October to 30 September), by землище, because the form is filed per землище. `year` is the one it begins in; absent, the coming one. `gaps` names what the form leaves empty or what to check. Never on the form, whatever is recorded: an ЕГН, the имот's permanent use, and the contract's entry number. 404 while the runtime flag `arenda.art70` is off.",
+        "description": "The register's имоти on a contract in force during the farming year (1 October to 30 September), by землище, because the form is filed per землище. `year` is the one it begins in; absent, the coming one. `gaps` names what the form leaves empty or what to check. An ЕГН is never on the form, whatever is recorded. 404 while the runtime flag `arenda.art70` is off.",
         "tags": [
           "Leases"
         ],

@@ -62,6 +62,9 @@ interface LeaseRow {
     startDate: string | null;
     endDate: string | null;
     documentRef: string | null;
+    officeRegistered: boolean;
+    entryNumber: string | null;
+    entryDate: string | null;
     notes: string | null;
     /** Its rent is paid out per person on «Рента за година» (#3636). */
     paidPerPerson: boolean;
@@ -397,6 +400,12 @@ export function RentClient({
                     meta: { mobileCard: { slot: 'meta', label: tl('documentRef') } },
                 },
                 {
+                    id: 'officeRegistered',
+                    header: t('colOffice'),
+                    accessorFn: (l: LeaseRow) => (l.officeRegistered ? t('officeYes') : '—'),
+                    meta: { mobileCard: { slot: 'meta', label: t('colOffice') } },
+                },
+                {
                     id: 'actions',
                     header: '',
                     // Read-only members get no row actions (the server asserts
@@ -457,6 +466,7 @@ export function RentClient({
                 { id: 'rent', label: tl('rent') },
                 { id: 'term', label: t('colTerm') },
                 { id: 'documentRef', label: tl('documentRef'), defaultVisible: false },
+                { id: 'officeRegistered', label: t('colOffice'), defaultVisible: false },
                 { id: 'status', label: t('colStatus') },
             ],
         });
