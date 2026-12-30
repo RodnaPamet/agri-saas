@@ -264,6 +264,30 @@ describe('sanitizePlainText — strips everything', () => {
         expect(CORPUS.some((i) => sanitizePlainText(i) !== i)).toBe(true);
     });
 
+    it('however deep the encoding is nested, no markup comes out', () => {
+        // The decode used to stop after six passes, and the depth one past
+        // what it peeled was stored as the literal tag.
+        const nested = (text: string, depth: number) => {
+            let out = text;
+            for (let i = 0; i < depth; i += 1) out = out.replace(/&/g, '&amp;');
+            return out;
+        };
+        for (const depth of [0, 1, 5, 6, 7, 8, 40]) {
+            const out = sanitizePlainText(nested('&lt;img src=x onerror=alert(1)&gt;име', depth));
+            expect(out).toBe('име');
+            expect(sanitizePlainText(out)).toBe(out);
+        }
+        // A control: the nesting is what is removed, not the ampersand.
+        expect(sanitizePlainText(nested('Иван &amp; Петър', 40))).toBe('Иван & Петър');
+    });
+
+    it('a text of nothing but nested ampersands is read once, not once per level', () => {
+        const input = `&${'amp;'.repeat(50_000)}lt;b&gt;`;
+        const started = performance.now();
+        expect(sanitizePlainText(input)).toBe('');
+        expect(performance.now() - started).toBeLessThan(1000);
+    });
+
     it('the #1825 contract survives: trim last, whitespace-only stays falsy', () => {
         // 28 blank-check call sites do `if (!name) throw …_REQUIRED`.
         expect(sanitizePlainText('  Блок 12  ')).toBe('Блок 12');

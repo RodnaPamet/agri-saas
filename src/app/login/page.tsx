@@ -2,7 +2,7 @@
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { getProviders, signIn } from 'next-auth/react';
-import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
+import { browserSupportsWebAuthn, getBrowserCapabilities, startAuthentication } from '@simplewebauthn/browser';
 import { useTranslations, useLocale } from 'next-intl';
 
 import { messageKeyForErrorParam } from '@/lib/auth/redirect-error-codes';
@@ -107,6 +107,8 @@ function LoginForm() {
     const [appleAvailable, setAppleAvailable] = useState(false);
     /** #3478 — the server offers passkeys AND this browser can make one. */
     const [passkeyAvailable, setPasskeyAvailable] = useState(false);
+    /** …and this browser can take one from another device, by a scanned code. */
+    const [passkeyElsewhere, setPasskeyElsewhere] = useState(false);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [name, setName] = useState('');
@@ -161,7 +163,14 @@ function LoginForm() {
             fetch('/api/auth/ui-config')
                 .then((r) => (r.ok ? r.json() : null))
                 .catch(() => null),
-        ]).then(([providers, uiConfig]) => {
+            // Here rather than on its own, so both passkey buttons arrive in
+            // one paint. Only a browser that says NO hides the second button:
+            // many do not say at all.
+            Promise.resolve()
+                .then(getBrowserCapabilities)
+                .then((can) => can.hybridTransport !== 'unsupported')
+                .catch(() => true),
+        ]).then(([providers, uiConfig, codeSupported]) => {
             if (cancelled) return;
             // Set BEFORE the early return below. The credentials-hidden
             // branch exits, and production HAS it set — so reading this after
@@ -181,7 +190,9 @@ function LoginForm() {
             setAppleAvailable(Boolean(providers?.apple));
             // Before the early return too, for the same reason: passkeys are
             // for exactly the OAuth-only deployment that hides the form.
-            setPasskeyAvailable(Boolean(providers?.passkey) && browserSupportsWebAuthn());
+            const passkeys = Boolean(providers?.passkey) && browserSupportsWebAuthn();
+            setPasskeyAvailable(passkeys);
+            setPasskeyElsewhere(passkeys && codeSupported);
 
             if (uiConfig?.credentialsFormHidden === true) {
                 setCredentialsEnabled(false);
@@ -255,15 +266,25 @@ function LoginForm() {
      * passkey sheet, then the `passkey` provider verifies. Closing the sheet
      * is the person changing their mind, so it says nothing; every other
      * failure says the same thing, like a wrong password does.
+     *
+     * `onAnotherDevice` asks the browser to start with a code that the phone
+     * holding the passkey scans and approves. The browser draws the code, never
+     * this page: its own exchange checks over Bluetooth that the two devices
+     * are side by side, and the passkey signs for this host only. A code of ours
+     * would have neither, so a stranger could send theirs to a farmer to scan.
+     * `hints` is a preference. A browser that ignores it opens its usual sheet,
+     * where another device is one of the choices.
      */
-    const handlePasskeySignIn = async () => {
+    const handlePasskeySignIn = async (onAnotherDevice = false) => {
         setError('');
         setLoading(true);
         try {
             const optionsRes = await fetch('/api/auth/passkey/options', { method: 'POST' });
             if (!optionsRes.ok) throw new Error('options');
             const { challengeId, options } = await optionsRes.json();
-            const response = await startAuthentication({ optionsJSON: options });
+            const response = await startAuthentication({
+                optionsJSON: onAnotherDevice ? { ...options, hints: ['hybrid'] } : options,
+            });
             const result = await signIn('passkey', {
                 challengeId,
                 response: JSON.stringify(response),
@@ -462,12 +483,29 @@ function LoginForm() {
                                 <Button
                                     type="button"
                                     variant="secondary"
-                                    onClick={handlePasskeySignIn}
+                                    onClick={() => handlePasskeySignIn()}
                                     disabled={loading}
                                     className="w-full"
                                 >
                                     {t('continueWithPasskey')}
                                 </Button>
+                            ) : null}
+                            {passkeyElsewhere ? (
+                                <>
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        onClick={() => handlePasskeySignIn(true)}
+                                        disabled={loading}
+                                        className="w-full"
+                                        aria-describedby="passkey-elsewhere-hint"
+                                    >
+                                        {t('continueWithPasskeyElsewhere')}
+                                    </Button>
+                                    <p id="passkey-elsewhere-hint" className="text-xs text-content-muted">
+                                        {t('passkeyElsewhereHint')}
+                                    </p>
+                                </>
                             ) : null}
                         </div>
                     )}

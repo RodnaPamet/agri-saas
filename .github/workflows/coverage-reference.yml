@@ -165,9 +165,12 @@ jobs:
           fetch-depth: 0
 
       - name: Check out the requested ref
+        # The input reaches the shell as a variable, never as part of the
+        # script's own text.
+        env:
+          REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
-          REF='${{ inputs.ref }}'
           if ! git rev-parse --verify "${REF}^{commit}" >/dev/null 2>&1; then
             echo "::error::Cannot resolve '${REF}' to a commit in this repository."
             echo "::error::Pass a commit sha (short or full), a branch, or a tag that exists on origin."
@@ -217,7 +220,7 @@ jobs:
           }
 
           SHA="$(git rev-parse HEAD)"
-          echo "Resolved ${{ inputs.ref }} -> ${SHA}"
+          echo "Resolved ${REF} -> ${SHA}"
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
 
           RUN_ID="$(gh run list --workflow=CI --limit 60 \

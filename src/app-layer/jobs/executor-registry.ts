@@ -998,6 +998,17 @@ executorRegistry.register('art70-reminder', async (payload) => {
     return makeResult('art70-reminder', startedAt, startMs, r.farms, r.notified + r.changesNotified, 0, { due: r.due, changed: r.changed, skippedReason: r.skippedReason });
 });
 
+// ── law-reminder (#4110) ──────────────────────────────────────────────
+
+executorRegistry.register('law-reminder', async (payload) => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runLawReminder } = await import('./law-reminder');
+    const r = await runLawReminder({ tenantId: payload.tenantId });
+    const written = Object.values(r.notified).reduce((sum, n) => sum + n, 0);
+    return makeResult('law-reminder', startedAt, startMs, r.farms, written, r.unread, { due: r.due, notified: r.notified });
+});
+
 // ── contract-delivery-window-sweep (grain fulfilment) ────────────────
 
 executorRegistry.register('contract-delivery-window-sweep', async (payload) => {
