@@ -103,7 +103,46 @@ export function normaliseClient(raw: string | null | undefined): string {
     if (value.length === 0 || value.length > MAX_CLIENT_HEADER_BYTES) return 'other';
     const m = CLIENT_RE.exec(value);
     if (!m || !KNOWN_PLATFORMS.has(m[1])) return 'other';
-    return `${m[1]}/${m[2]}.${m[3]}`;
+    return admitVersion(m[1], `${Number(m[2])}.${Number(m[3])}`);
+}
+
+/**
+ * How many versions of one platform are counted by name in a day. A handful
+ * are in use at once; the rest of the day's are counted as `<platform>/other`.
+ *
+ * The grammar alone is no bound: three digits twice is a million versions a
+ * platform, the header is the caller's to write, and requests that carry no
+ * session are counted too. Without this one caller could mint fields until the
+ * day's hash reached `USAGE_MAX_FIELDS`, after which every real combination
+ * not yet seen was dropped. With it the client axis holds at most
+ * `3 * (MAX_VERSIONS_PER_PLATFORM + 1) + 2` values whatever is sent.
+ *
+ * What it does not do: the first versions seen in a day are the ones named, so
+ * a made-up one can still appear on the report, and can take a real one's
+ * place there. The real one is then counted under `<platform>/other`, and no
+ * surface loses a count. Kept per process and per UTC day, as the bucket is.
+ */
+export const MAX_VERSIONS_PER_PLATFORM = 12;
+
+let _versionsDay = '';
+const _versions = new Map<string, Set<string>>();
+
+function admitVersion(platform: string, version: string): string {
+    const day = new Date().toISOString().slice(0, 10);
+    if (day !== _versionsDay) {
+        _versionsDay = day;
+        _versions.clear();
+    }
+    let seen = _versions.get(platform);
+    if (!seen) {
+        seen = new Set();
+        _versions.set(platform, seen);
+    }
+    if (!seen.has(version)) {
+        if (seen.size >= MAX_VERSIONS_PER_PLATFORM) return `${platform}/other`;
+        seen.add(version);
+    }
+    return `${platform}/${version}`;
 }
 
 /**
@@ -190,6 +229,8 @@ let _cappedOnce = false;
 export function __resetUsageWarningsForTests(): void {
     _warnedOnce = false;
     _cappedOnce = false;
+    _versionsDay = '';
+    _versions.clear();
 }
 
 /**

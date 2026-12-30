@@ -120,32 +120,90 @@ async function readCapped(res: Response): Promise<string> {
 }
 
 /**
- * The FIRST match for each tag, Open Graph preferred.
- *
- * Deliberately a small regex pass rather than an HTML parser: the subject is
- * two attributes in `<head>`, the input is capped at 128 KB, and adding a
- * parser would add a dependency that decodes hostile markup for no gain. What
- * it does NOT do is interpret anything — the value goes straight to
- * `sanitizePlainText`, which strips every tag, so a malformed match costs a
- * wrong title rather than markup reaching a reader.
+ * The longest opening tag that is read. A real `<meta>` or `<title>` tag is a
+ * few hundred characters; a longer one is passed over.
  */
-function extractMeta(html: string, names: readonly string[]): string | null {
-    for (const name of names) {
-        const re = new RegExp(
-            `<meta[^>]+(?:property|name)\\s*=\\s*["']${name}["'][^>]*content\\s*=\\s*["']([^"']*)["']`,
-            'i',
-        );
-        const m = re.exec(html);
-        if (m?.[1]) return m[1];
-        // The attribute order is not fixed, so try `content` first too.
-        const flipped = new RegExp(
-            `<meta[^>]+content\\s*=\\s*["']([^"']*)["'][^>]*(?:property|name)\\s*=\\s*["']${name}["']`,
-            'i',
-        );
-        const m2 = flipped.exec(html);
-        if (m2?.[1]) return m2[1];
+const TAG_MAX_CHARS = 2048;
+
+/** `name="value"` pairs of ONE tag, which is at most `TAG_MAX_CHARS` long. */
+const ATTRIBUTE = /([a-z][a-z0-9:_-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+
+/**
+ * Where the opening tag that starts at `from` ends, or -1 when it has no `>`
+ * within `TAG_MAX_CHARS`. The slice is what keeps a page of unclosed tags from
+ * being searched to its end once per tag.
+ */
+function tagEnd(html: string, from: number): number {
+    const at = html.slice(from, from + TAG_MAX_CHARS).indexOf('>');
+    return at === -1 ? -1 : from + at;
+}
+
+/**
+ * Every `<meta>` of the page, by its `property` or `name`: the first value
+ * each one gives.
+ *
+ * ONE PASS over the page, and each tag is read on its own. This used to be a
+ * regular expression per name over the whole page, and those took time that
+ * grew with the square of the page's size on a page with no match: the page
+ * is somebody else's, and the search runs in the web process, where nothing
+ * else is answered meanwhile. `tests/unit/dm-link-card-extract.test.ts` times
+ * it on such pages.
+ *
+ * Still no HTML parser: the value goes straight to `sanitizePlainText` at the
+ * write, so a malformed tag costs a wrong title and nothing else.
+ */
+function metaValues(html: string): Map<string, string> {
+    const found = new Map<string, string>();
+    const opening = /<meta\b/gi;
+    while (opening.exec(html)) {
+        const start = opening.lastIndex;
+        const end = tagEnd(html, start);
+        if (end === -1) continue;
+        opening.lastIndex = end;
+        let key: string | null = null;
+        let content: string | null = null;
+        ATTRIBUTE.lastIndex = 0;
+        const tag = html.slice(start, end);
+        for (let pair = ATTRIBUTE.exec(tag); pair; pair = ATTRIBUTE.exec(tag)) {
+            const attribute = pair[1].toLowerCase();
+            const value = pair[2] ?? pair[3] ?? '';
+            if ((attribute === 'property' || attribute === 'name') && key === null) key = value.toLowerCase();
+            if (attribute === 'content' && content === null) content = value;
+        }
+        if (key && content && !found.has(key)) found.set(key, content);
+    }
+    return found;
+}
+
+/** The first `<title>` that holds plain text. */
+function titleText(html: string): string | null {
+    const opening = /<title\b/gi;
+    while (opening.exec(html)) {
+        const end = tagEnd(html, opening.lastIndex);
+        if (end === -1) continue;
+        // Each search for the next `<` stops at or before the next `<title`,
+        // so together they read the page once.
+        const close = html.indexOf('<', end + 1);
+        if (close === -1) return null;
+        opening.lastIndex = close;
+        if (html.slice(close, close + 8).toLowerCase() === '</title>') return html.slice(end + 1, close);
     }
     return null;
+}
+
+/**
+ * The title and description a page gives for itself, Open Graph preferred.
+ * UNSANITISED, as `LinkCard` says.
+ *
+ * Exported with an `_` prefix as a test seam, as `_fetchCardAt` is.
+ */
+export function _extractCardText(html: string): { title: string | null; description: string | null } {
+    const meta = metaValues(html);
+    const first = (names: readonly string[]) => names.map((n) => meta.get(n)).find((v) => v) ?? null;
+    return {
+        title: first(['og:title', 'twitter:title']) ?? titleText(html),
+        description: first(['og:description', 'twitter:description', 'description']),
+    };
 }
 
 /**
@@ -231,19 +289,11 @@ export async function _fetchCardAt(url: string): Promise<LinkCard> {
             return { url, title: null, description: null, fetchedAt: new Date() };
         }
 
-        const html = await readCapped(res);
+        const found = _extractCardText(await readCapped(res));
         return {
             url,
-            title: clean(
-                extractMeta(html, ['og:title', 'twitter:title'])
-                    ?? /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1]
-                    ?? null,
-                LINK_TITLE_MAX,
-            ),
-            description: clean(
-                extractMeta(html, ['og:description', 'twitter:description', 'description']),
-                LINK_DESCRIPTION_MAX,
-            ),
+            title: clean(found.title, LINK_TITLE_MAX),
+            description: clean(found.description, LINK_DESCRIPTION_MAX),
             fetchedAt: new Date(),
         };
     } catch (err) {

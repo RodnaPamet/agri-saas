@@ -9,6 +9,8 @@
  */
 import {
     normaliseClient,
+    __resetUsageWarningsForTests,
+    MAX_VERSIONS_PER_PLATFORM,
     normaliseDevice,
     usageSurface,
     usageField,
@@ -27,6 +29,25 @@ describe('client normalisation - a bounded enum, never a rejection', () => {
         ['  ios/1.0  ', 'ios/1.0'],
     ])('accepts %p as %p', (input, expected) => {
         expect(normaliseClient(input)).toBe(expected);
+    });
+
+    it('names a bounded number of versions a platform in a day, and counts the rest as other', () => {
+        __resetUsageWarningsForTests();
+        const seen = new Set<string>();
+        for (let major = 0; major < 300; major += 1) {
+            for (const platform of ['ios', 'android', 'web']) seen.add(normaliseClient(`${platform}/${major}.0`));
+        }
+        // Whatever is sent, the client axis stays this small.
+        expect(seen.size).toBe(3 * (MAX_VERSIONS_PER_PLATFORM + 1));
+        expect(normaliseClient('ios/999.999')).toBe('ios/other');
+        // One already named keeps its name, and two spellings of it are one.
+        expect(normaliseClient('ios/0.0')).toBe('ios/0.0');
+        expect(normaliseClient('ios/00.000')).toBe('ios/0.0');
+        // The platform survives, which the AI consent record reads.
+        expect(normaliseClient('android/999.1').split('/')[0]).toBe('android');
+        __resetUsageWarningsForTests();
+        expect(normaliseClient('ios/999.999')).toBe('ios/999.999');
+        __resetUsageWarningsForTests();
     });
 
     it('absent is `unknown`, and an EMPTY value counts as absent too', () => {
