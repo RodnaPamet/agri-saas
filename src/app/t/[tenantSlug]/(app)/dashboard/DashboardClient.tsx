@@ -29,10 +29,6 @@ export default function DashboardClient() {
                 are the cards below, never a second copy here. */}
             <HomeBlocks />
 
-            {/* ─── «Известия» ───
-                The newest one alone (owner, 2026-12-30); its title opens the list. */}
-            <NewestNotificationCard />
-
             {/* ─── What crops are offered for on the exchange ───
                 Asking prices, not the market price below. Absent when no crop
                 is on offer. */}
@@ -43,6 +39,12 @@ export default function DashboardClient() {
                 the full Trends page. Market data is global; renders a muted
                 empty state when the backend has no data. */}
             <MarketTrendsWidget />
+
+            {/* ─── «Известия» ───
+                The newest one alone (owner, 2026-12-30); its title opens the list.
+                Under the prices: the phone has it under «Разходи», which this
+                page does not show. */}
+            <NewestNotificationCard />
 
             {/* ─── Tasks trendline (always shown) ───
                 Daily "created vs completed" farm-task counts over the last
