@@ -63,6 +63,31 @@ const SWEEPS = {
         one: { title: 'notifications.art70Reminder.changedPushTitle', body: 'notifications.art70Reminder.changedPush' },
         many: { title: 'notifications.art70Reminder.changedPushTitle', body: 'notifications.art70Reminder.changedPush' },
     },
+    'law-white-spots': {
+        module: null,
+        one: { title: 'notifications.lawReminder.whiteSpotsPushTitle', body: 'notifications.lawReminder.whiteSpotsPush' },
+        many: { title: 'notifications.lawReminder.whiteSpotsPushTitle', body: 'notifications.lawReminder.whiteSpotsPush' },
+    },
+    'law-late-rent': {
+        module: null,
+        one: { title: 'notifications.lawReminder.lateRentPushTitle', body: 'notifications.lawReminder.lateRentPush' },
+        many: { title: 'notifications.lawReminder.lateRentPushTitle', body: 'notifications.lawReminder.lateRentPush' },
+    },
+    'law-subsidy-start': {
+        module: null,
+        one: { title: 'notifications.lawReminder.subsidyStartPushTitle', body: 'notifications.lawReminder.subsidyStartPush' },
+        many: { title: 'notifications.lawReminder.subsidyStartPushTitle', body: 'notifications.lawReminder.subsidyStartPush' },
+    },
+    'law-subsidy-end': {
+        module: null,
+        one: { title: 'notifications.lawReminder.subsidyEndPushTitle', body: 'notifications.lawReminder.subsidyEndPush' },
+        many: { title: 'notifications.lawReminder.subsidyEndPushTitle', body: 'notifications.lawReminder.subsidyEndPush' },
+    },
+    'law-insurance': {
+        module: null,
+        one: { title: 'notifications.lawReminder.insurancePushTitle', body: 'notifications.lawReminder.insurancePush' },
+        many: { title: 'notifications.lawReminder.insurancePushTitle', body: 'notifications.lawReminder.insurancePush' },
+    },
     'contract-delivery': {
         module: 'GRAIN',
         one: {
