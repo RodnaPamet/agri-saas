@@ -49,6 +49,8 @@ function takePushes(): Push[] {
     mockEnqueue.mockClear();
     return calls.sort((a, b) => a.recipientUserId.localeCompare(b.recipientUserId));
 }
+/** What a phone shows. The whole payload also carries random ids, and one of those held «777». */
+const shown = (pushes: Push[]) => JSON.stringify(pushes.map((p) => [p.title, p.body]));
 const toldTo = (pushes: Push[]) => pushes.map((p) => p.recipientUserId).sort();
 
 /** Words no copy string holds by accident. */
@@ -261,7 +263,8 @@ describeFn('the phone alerts of 2026-12-28 (#2929)', () => {
                 },
             ]));
             // The message, the contact, the crop and every name are SECRET; the amount is 777.
-            expect(JSON.stringify(pushes)).not.toMatch(/ZZQX|777/);
+            expect(JSON.stringify(pushes)).not.toContain('ZZQX');
+            expect(shown(pushes)).not.toContain('777');
             // «Известия» names it for both, where the night's summary leads.
             expect(await d.bells()).toBe(2);
             // The email still goes to owners and administrators only.
@@ -416,7 +419,8 @@ describeFn('the phone alerts of 2026-12-28 (#2929)', () => {
                     { ...common, recipientUserId: owner, title: kind.one[0], body: kind.one[1] },
                     { ...common, recipientUserId: admin, title: kind.enOne[0], body: kind.enOne[1] },
                 ]));
-                expect(JSON.stringify(pushes)).not.toMatch(/ZZQX|777/);
+                expect(JSON.stringify(pushes)).not.toContain('ZZQX');
+                expect(shown(pushes)).not.toContain('777');
 
                 await kind.sweep(f.id);
                 expect(takePushes()).toEqual([]);

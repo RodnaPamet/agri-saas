@@ -110,7 +110,11 @@ describeFn('art70-reminder — real database', () => {
         expect(JSON.stringify(told)).not.toContain('Синт');
         // One push each, with nothing of the farm's in it.
         expect(enqueueMock.mock.calls.map((c) => c[0])).toEqual(['push-send', 'push-send']);
-        expect(JSON.stringify(enqueueMock.mock.calls)).not.toMatch(/Синт|2027/);
+        expect(JSON.stringify(enqueueMock.mock.calls)).not.toContain('Синт');
+        // The text alone: a random id may hold any four digits.
+        const pushed = enqueueMock.mock.calls.map((c) => c[1] as { title: string; body: string });
+        expect(JSON.stringify(pushed.map((p) => [p.title, p.body]))).not.toContain('2027');
+        expect(pushed.every((p) => p.title && p.body)).toBe(true);
 
         expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-06-22') })).toMatchObject({ due: 1, notified: 0 });
         expect(await runArt70Reminder({ tenantId: FARM, now: at('2027-06-23') })).toMatchObject({ notified: 2 });
