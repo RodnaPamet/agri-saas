@@ -54,10 +54,11 @@ export interface ClimateClientProps {
     canConfigure: boolean;
 }
 
-const SPRAY_TONE: Record<SprayWindowStatus, 'success' | 'warning' | 'error'> = {
+const SPRAY_TONE: Record<SprayWindowStatus, 'success' | 'warning' | 'error' | 'neutral'> = {
     GOOD: 'success',
     CAUTION: 'warning',
     UNSUITABLE: 'error',
+    UNKNOWN: 'neutral',
 };
 
 const TEMP_MAX_LINE = 'text-content-error';
@@ -317,7 +318,7 @@ export function ClimateClient({
                                                 </span>
                                             </p>
                                         ) : (
-                                            <p className="text-sm text-content-muted">{t('sprayNone')}</p>
+                                            <p className="text-sm text-content-muted">{t(spray.status === 'UNKNOWN' ? 'spray.UNKNOWN' : 'sprayNone')}</p>
                                         )}
                                     </div>
                                 )}

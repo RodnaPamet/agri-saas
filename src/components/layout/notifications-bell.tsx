@@ -68,6 +68,7 @@ import { Popover } from '@/components/ui/popover';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useHydratedNow } from '@/lib/hooks/use-hydrated-now';
+import { announceNotificationRead, onNotificationRead } from '@/lib/notifications-sync';
 import { NAV_BAR_SLOT_PRESS } from './nav-bar';
 
 // ─── Types ─────────────────────────────────────────────────────────
@@ -225,6 +226,7 @@ export function NotificationsBell({ tenantSlug }: NotificationsBellProps) {
     }, [fetchList]);
 
     const realtimeState = useRealtime('notification', onNotification);
+    useEffect(() => onNotificationRead('bell', onNotification), [onNotification]);
 
     /**
      * REST poll as the fallback, at a cadence DERIVED from the connection.
@@ -324,6 +326,7 @@ export function NotificationsBell({ tenantSlug }: NotificationsBellProps) {
                 // update remains so the user perceives the row as
                 // handled. Next fetch will reconcile if needed.
             }
+            announceNotificationRead('bell');
         },
         [tenantSlug],
     );
@@ -350,6 +353,7 @@ export function NotificationsBell({ tenantSlug }: NotificationsBellProps) {
                 }).catch(() => {}),
             ),
         );
+        announceNotificationRead('bell');
     }, [items, tenantSlug]);
 
     return (
