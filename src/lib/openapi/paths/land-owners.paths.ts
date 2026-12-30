@@ -654,6 +654,19 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         success: { status: 200, description: 'The PDF.', content: PdfBytes },
     });
     op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/arenda/registration/pdf',
+        operationId: 'getFarmRegistration',
+        summary: 'What the farm has recorded for its yearly анкетен формуляр',
+        description:
+            'PDF bytes: таблици 1 (имоти) and 2 (areas by crop) of приложение № 2 to Наредба № 3 от 1999 г., a page per землище, for the farming year of today. '
+            + 'Data to copy onto the card, not the card itself. What the app does not hold is an empty cell. Needs the plan feature PDF_EXPORTS.'
+            + EXPORT_SWITCH_NOTE,
+        tags: ['Leases'],
+        params: TenantParams,
+        success: { status: 200, description: 'The PDF.', content: PdfBytes },
+    });
+    op(registry, {
         method: 'post',
         path: '/api/t/{tenantSlug}/arenda/art70/filings',
         operationId: 'recordArt70Filing',

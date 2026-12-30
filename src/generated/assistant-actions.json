@@ -4510,6 +4510,20 @@
       "naturalKey": "one price per season, and the call sets it"
     },
     {
+      "key": "rent.registration-form",
+      "title": "Анкетен формуляр",
+      "words": [
+        "пререгистрация на земеделски производител",
+        "анкетна карта",
+        "анкетни формуляри за годината"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/rent",
+      "covers": [
+        "GET /api/t/[tenantSlug]/arenda/registration/pdf"
+      ]
+    },
+    {
       "key": "rent.year",
       "title": "Рента за година",
       "words": [

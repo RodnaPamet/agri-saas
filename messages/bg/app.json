@@ -2926,6 +2926,7 @@
         "rent": {
             "ownersLink": "Собственици",
             "yearLink": "Рента за година",
+            "registrationLink": "Анкетен формуляр",
             "art70Link": "Заявление по чл. 70",
             "parcelsAction": "Парцели по договора",
             "title": "Ренти",

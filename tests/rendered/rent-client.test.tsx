@@ -113,6 +113,15 @@ it('opens the create modal from the header action', async () => {
     expect(screen.getAllByText('New lease').length).toBeGreaterThan(0);
 });
 
+it('offers the registration data only to who may export (#4110)', () => {
+    renderClient();
+    expect(document.getElementById('rent-registration-link')).toHaveAttribute('href', '/api/t/acme/arenda/registration/pdf');
+    mockCanExport = false;
+    renderClient();
+    expect(document.querySelectorAll('#rent-registration-link')).toHaveLength(1);
+    mockCanExport = true;
+});
+
 it('drives the row status badge from the shared lease-expiry clock', async () => {
     leasesData = {
         leases: [
