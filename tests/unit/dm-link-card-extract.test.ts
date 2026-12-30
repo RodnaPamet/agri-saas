@@ -40,8 +40,14 @@ describe('link card text', () => {
         expect(_extractCardText('<title><b>x</b></title>').title).toBeNull();
     });
 
+    it('reads a value that holds a `>`, a long one, and one with no quotes', () => {
+        expect(_extractCardText('<meta property="og:title" content="<b>a > b</b>">').title).toBe('<b>a > b</b>');
+        expect(_extractCardText(`<meta property="og:title" content="${'я'.repeat(5000)}">`).title).toHaveLength(5000);
+        expect(_extractCardText('<meta name=description content=кратко>').description).toBe('кратко');
+    });
+
     it('passes over a tag longer than any real one', () => {
-        const long = `<meta data-x="${'a'.repeat(5000)}" property="og:title" content="скрито">`;
+        const long = `<meta data-x="${'a'.repeat(20_000)}" property="og:title" content="скрито">`;
         expect(_extractCardText(`${long}<meta property="og:title" content="видимо">`).title).toBe('видимо');
     });
 
@@ -56,6 +62,9 @@ describe('link card text', () => {
         '<title',
         '<title>',
         '<meta x="y" y=\'',
+        '<meta a="',
+        '<meta a ',
+        '<title a="b" ',
     ])('reads a full page of %j within a second', (piece) => {
         const page = piece.repeat(Math.ceil(LINK_CARD_MAX_BYTES / piece.length));
         const started = performance.now();

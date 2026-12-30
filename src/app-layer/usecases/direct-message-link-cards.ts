@@ -120,22 +120,56 @@ async function readCapped(res: Response): Promise<string> {
 }
 
 /**
- * The longest opening tag that is read. A real `<meta>` or `<title>` tag is a
- * few hundred characters; a longer one is passed over.
+ * The longest opening tag that is read. A description can run to a few
+ * thousand characters; past this the tag is given up on and the reading goes
+ * on AFTER what was read of it, so no part of the page is read twice.
  */
-const TAG_MAX_CHARS = 2048;
+const TAG_MAX_CHARS = 16 * 1024;
 
-/** `name="value"` pairs of ONE tag, which is at most `TAG_MAX_CHARS` long. */
-const ATTRIBUTE = /([a-z][a-z0-9:_-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+const SPACE = /\s/;
 
 /**
- * Where the opening tag that starts at `from` ends, or -1 when it has no `>`
- * within `TAG_MAX_CHARS`. The slice is what keeps a page of unclosed tags from
- * being searched to its end once per tag.
+ * The attributes of the opening tag whose name ends at `from`, and where the
+ * reading stopped. `closed` is false when no `>` outside a quoted value came
+ * within `TAG_MAX_CHARS`.
+ *
+ * Read by hand and aware of quotes, because a value may hold a `>`.
  */
-function tagEnd(html: string, from: number): number {
-    const at = html.slice(from, from + TAG_MAX_CHARS).indexOf('>');
-    return at === -1 ? -1 : from + at;
+function readTag(html: string, from: number): { end: number; closed: boolean; attributes: Map<string, string> } {
+    const attributes = new Map<string, string>();
+    const limit = Math.min(html.length, from + TAG_MAX_CHARS);
+    let i = from;
+    while (i < limit) {
+        const c = html[i];
+        if (c === '>') return { end: i, closed: true, attributes };
+        if (c === '/' || SPACE.test(c)) {
+            i += 1;
+            continue;
+        }
+        const nameStart = i;
+        while (i < limit && !'=>/'.includes(html[i]) && !SPACE.test(html[i])) i += 1;
+        const name = html.slice(nameStart, i).toLowerCase();
+        while (i < limit && SPACE.test(html[i])) i += 1;
+        if (html[i] !== '=') {
+            if (i === nameStart) i += 1;
+            continue;
+        }
+        i += 1;
+        while (i < limit && SPACE.test(html[i])) i += 1;
+        let value: string;
+        if (html[i] === '"' || html[i] === "'") {
+            const close = html.indexOf(html[i], i + 1);
+            if (close === -1 || close >= limit) break;
+            value = html.slice(i + 1, close);
+            i = close + 1;
+        } else {
+            const valueStart = i;
+            while (i < limit && html[i] !== '>' && !SPACE.test(html[i])) i += 1;
+            value = html.slice(valueStart, i);
+        }
+        if (name && !attributes.has(name)) attributes.set(name, value);
+    }
+    return { end: limit, closed: false, attributes };
 }
 
 /**
@@ -156,20 +190,11 @@ function metaValues(html: string): Map<string, string> {
     const found = new Map<string, string>();
     const opening = /<meta\b/gi;
     while (opening.exec(html)) {
-        const start = opening.lastIndex;
-        const end = tagEnd(html, start);
-        if (end === -1) continue;
-        opening.lastIndex = end;
-        let key: string | null = null;
-        let content: string | null = null;
-        ATTRIBUTE.lastIndex = 0;
-        const tag = html.slice(start, end);
-        for (let pair = ATTRIBUTE.exec(tag); pair; pair = ATTRIBUTE.exec(tag)) {
-            const attribute = pair[1].toLowerCase();
-            const value = pair[2] ?? pair[3] ?? '';
-            if ((attribute === 'property' || attribute === 'name') && key === null) key = value.toLowerCase();
-            if (attribute === 'content' && content === null) content = value;
-        }
+        const tag = readTag(html, opening.lastIndex);
+        opening.lastIndex = tag.end;
+        if (!tag.closed) continue;
+        const key = (tag.attributes.get('property') ?? tag.attributes.get('name'))?.toLowerCase();
+        const content = tag.attributes.get('content');
         if (key && content && !found.has(key)) found.set(key, content);
     }
     return found;
@@ -179,8 +204,10 @@ function metaValues(html: string): Map<string, string> {
 function titleText(html: string): string | null {
     const opening = /<title\b/gi;
     while (opening.exec(html)) {
-        const end = tagEnd(html, opening.lastIndex);
-        if (end === -1) continue;
+        const tag = readTag(html, opening.lastIndex);
+        opening.lastIndex = tag.end;
+        if (!tag.closed) continue;
+        const end = tag.end;
         // Each search for the next `<` stops at or before the next `<title`,
         // so together they read the page once.
         const close = html.indexOf('<', end + 1);
