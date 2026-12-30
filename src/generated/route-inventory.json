@@ -1671,6 +1671,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/arenda/registration/pdf",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/arenda/rent",
       "status": "live",
       "documented": true

@@ -184,6 +184,14 @@ export const RENT_ACTIONS: readonly AssistantAction[] = [
         ],
     },
     {
+        key: 'rent.registration-form',
+        title: 'Анкетен формуляр',
+        words: ['пререгистрация на земеделски производител', 'анкетна карта', 'анкетни формуляри за годината'],
+        way: 'SCREEN',
+        web: '/t/[tenantSlug]/rent',
+        covers: ['GET /api/t/[tenantSlug]/arenda/registration/pdf'],
+    },
+    {
         key: 'rent.art70',
         title: 'Заявление по чл. 70',
         words: ['заявление по член 70', 'декларация по член 70', 'участие в масиви за ползване', 'промяна по член 71'],

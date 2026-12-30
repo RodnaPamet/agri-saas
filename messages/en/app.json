@@ -2978,6 +2978,7 @@
         "rent": {
             "ownersLink": "Owners",
             "yearLink": "Rent by year",
+            "registrationLink": "Registration form",
             "art70Link": "Application under Art. 70",
             "parcelsAction": "Parcels on the contract",
             "title": "Rent",

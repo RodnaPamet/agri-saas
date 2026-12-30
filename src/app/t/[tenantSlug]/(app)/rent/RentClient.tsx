@@ -14,7 +14,8 @@ import { useFillOnce, useFormStart } from '@/lib/hooks/use-form-start';
 import { useStartRecord } from '@/lib/hooks/use-start-record';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { onlySaid, startDay, startRecordId, startText, type FormStartValues } from '@/lib/assistant/form-start';
-import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
+import { usePermissions, useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
+import { UpgradeGate } from '@/components/UpgradeGate';
 import { apiPatch, apiDelete } from '@/lib/api-client';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
@@ -44,7 +45,7 @@ import {
 } from '@/components/agro/LeaseFormFields';
 import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import { Fab } from '@/components/ui/fab';
-import { PullToRefresh, useToastWithUndo } from '@/components/ui/hooks';
+import { PullToRefresh, useDownloadFanfare, useToastWithUndo } from '@/components/ui/hooks';
 import { ScrollToTop } from '@/components/ui/scroll-to-top';
 import { GridIcon, Plus, PenWriting, Trash } from '@/components/ui/icons/nucleo';
 import { LeaseParcelsModal, type LeaseParcelsTarget } from './LeaseParcelsModal';
@@ -122,6 +123,8 @@ export function RentClient({
     const tc = useTranslations('common');
     const { num, unit } = useRentFormat();
     const buildUrl = useTenantApiUrl();
+    const canExport = usePermissions().reports.export;
+    const fanfare = useDownloadFanfare();
     const writeKey = useWriteKey();
     const tenantHref = useTenantHref();
     const triggerUndoToast = useToastWithUndo();
@@ -541,6 +544,19 @@ export function RentClient({
                             >
                                 {t('art70Link')}
                             </a>
+                        ) : null}
+                        {/* What the farm has recorded for its yearly registration (#4110). */}
+                        {canExport ? (
+                            <UpgradeGate feature="PDF_EXPORTS">
+                                <a
+                                    href={buildUrl('/arenda/registration/pdf')}
+                                    onClick={fanfare}
+                                    className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                                    id="rent-registration-link"
+                                >
+                                    {t('registrationLink')}
+                                </a>
+                            </UpgradeGate>
                         ) : null}
                         {/* The owners and heirs register (#3636). */}
                         <a
