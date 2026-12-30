@@ -188,6 +188,15 @@ describe('evaluateLocationSignals — calm/dry weather (no signals)', () => {
         expect(mockDb.agroSignal.createMany).not.toHaveBeenCalled();
     });
 
+    it('claims no spray signal from another day\'s wind', async () => {
+        // Only tomorrow is stored, and it is far too windy.
+        mockDb.weatherObservation.findMany.mockResolvedValue([
+            { obsDate: new Date(Date.UTC(2026, 5, 16)), tempMaxC: 20, tempMinC: 12, tempMeanC: 16, precipMm: 0, windMaxKmh: 45, humidityMean: 55 },
+        ]);
+        const result = await evaluateLocationSignals(ctx, 'loc-1', NOW);
+        expect(result.spray).toEqual({ fired: false, status: 'UNKNOWN' });
+    });
+
     it('returns early (no throw) when the location is missing', async () => {
         mockDb.location.findFirst.mockResolvedValue(null);
         const result = await evaluateLocationSignals(ctx, 'loc-x', NOW);

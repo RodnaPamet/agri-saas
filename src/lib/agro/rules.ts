@@ -22,9 +22,12 @@ export interface SprayWeather {
     precipMm?: number | null;
     /** Mean temperature (°C). */
     tempMeanC?: number | null;
+    /** The day's highest temperature (°C). */
+    tempMaxC?: number | null;
 }
 
-export type SprayWindowStatus = 'GOOD' | 'CAUTION' | 'UNSUITABLE';
+/** UNKNOWN: a reading is missing and nothing that was read rules spraying out. */
+export type SprayWindowStatus = 'GOOD' | 'CAUTION' | 'UNSUITABLE' | 'UNKNOWN';
 
 export interface SprayWindowThresholds {
     /** Above this wind ⇒ CAUTION (drift). */
@@ -33,7 +36,7 @@ export interface SprayWindowThresholds {
     windUnsuitableKmh: number;
     /** Precip at/above this ⇒ UNSUITABLE (wash-off). */
     rainUnsuitableMm: number;
-    /** Temperature outside [min,max] ⇒ UNSUITABLE; within the inner margin ⇒ CAUTION. */
+    /** Mean temperature outside [min,max] ⇒ UNSUITABLE; only the day's highest above max ⇒ CAUTION. */
     tempMinC: number;
     tempMaxC: number;
 }
@@ -43,7 +46,8 @@ export const DEFAULT_SPRAY_THRESHOLDS: SprayWindowThresholds = {
     windUnsuitableKmh: 25,
     rainUnsuitableMm: 2,
     tempMinC: 5,
-    tempMaxC: 28,
+    // Наредба № 12/2023, чл. 8, ал. 2, т. 1 forbids spraying above 25°C in the shade.
+    tempMaxC: 25,
 };
 
 /**
@@ -63,6 +67,7 @@ export type SprayReasonCode =
     | 'windCaution'
     | 'rainUnsuitable'
     | 'tempOutside'
+    | 'incomplete'
     | 'withinLimits';
 
 export interface SprayReason {
@@ -80,8 +85,9 @@ export interface SprayWindowResult {
 
 /**
  * Classify a spray window. UNSUITABLE conditions dominate; otherwise any
- * CAUTION condition downgrades a GOOD window. Missing inputs are simply
- * not evaluated (a partial observation never fabricates a warning).
+ * CAUTION condition downgrades a GOOD window. A missing reading never
+ * fabricates a warning, and never passes for a good one: without all four the
+ * window is UNKNOWN, unless what was read already rules spraying out.
  */
 export function evaluateSprayWindow(
     w: SprayWeather,
@@ -117,7 +123,17 @@ export function evaluateSprayWindow(
             downgrade('UNSUITABLE');
             reasons.push(`Temperature ${w.tempMeanC}°C outside the ${thresholds.tempMinC}–${thresholds.tempMaxC}°C window`);
             reasonCodes.push({ code: 'tempOutside', params: { temp: w.tempMeanC, min: thresholds.tempMinC, max: thresholds.tempMaxC } });
+        } else if (w.tempMaxC != null && w.tempMaxC > thresholds.tempMaxC) {
+            // Fit for spraying early and late, not all day: `computeSprayWindows` has the hours.
+            downgrade('CAUTION');
+            reasons.push(`Temperature reaches ${w.tempMaxC}°C, above the ${thresholds.tempMaxC}°C limit, during the day`);
+            reasonCodes.push({ code: 'tempOutside', params: { temp: w.tempMaxC, min: thresholds.tempMinC, max: thresholds.tempMaxC } });
         }
+    }
+
+    const complete = [w.windMaxKmh, w.precipMm, w.tempMeanC, w.tempMaxC].every((v) => v != null);
+    if (!complete && status !== ('UNSUITABLE' as SprayWindowStatus)) {
+        return { status: 'UNKNOWN', reasons: ['The forecast for the day is incomplete'], reasonCodes: [{ code: 'incomplete', params: {} }] };
     }
 
     if (status === 'GOOD') {

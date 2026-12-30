@@ -178,16 +178,15 @@ export async function evaluateLocationSignals(
             };
         }
 
-        // Today's observation (or the most recent we have) for the spray window.
+        // Today's observation for the spray window; another day's says nothing about today.
         const todayKey = signalDate.toISOString().slice(0, 10);
-        const todays =
-            obs.find((o) => o.obsDate.toISOString().slice(0, 10) === todayKey) ??
-            obs[obs.length - 1];
+        const todays = obs.find((o) => o.obsDate.toISOString().slice(0, 10) === todayKey);
 
-        const sprayInput: SprayWeather = {
+        const sprayInput: SprayWeather = !todays ? {} : {
             windMaxKmh: num(todays.windMaxKmh),
             precipMm: num(todays.precipMm),
             tempMeanC: num(todays.tempMeanC),
+            tempMaxC: num(todays.tempMaxC),
         };
         const spray = evaluateSprayWindow(sprayInput);
 

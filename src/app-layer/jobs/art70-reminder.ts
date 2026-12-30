@@ -26,20 +26,15 @@
  */
 import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
-import { publishFreshNotifications } from '@/app-layer/notifications/publish-fresh';
-import { newRowId, rowsWrittenBy } from '@/app-layer/notifications/rows-written';
-import { queueSweepPushes, type SweptRow } from '@/app-layer/notifications/sweep-push';
+import { tellManagers } from '@/app-layer/notifications/tell-managers';
 import type { RequestContext } from '@/app-layer/types';
 import { getArt70Data, inFarmingYear } from '@/app-layer/usecases/art70';
 import { ART70_DEADLINES, ART71_LAST_DAY, farmingYearLabel, upcomingFarmingYear, type Art70Settlement } from '@/lib/arenda/art70';
 import { dayKeyInTz, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
-import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { isFeatureEnabled } from '@/lib/feature-flags';
-import { translateFor } from '@/lib/i18n/server-messages';
 import { runJob } from '@/lib/observability/job-runner';
 import { logger } from '@/lib/observability/logger';
 import { getPermissionsForRole } from '@/lib/permissions';
-import { RELATED_READ_CAP, warnIfReadCapped } from './per-farm-scan';
 
 const JOB = 'art70-reminder';
 
@@ -197,48 +192,9 @@ interface News {
     said: Record<string, string>;
 }
 
-async function tell(sweep: Parameters<typeof queueSweepPushes>[0], news: News[]): Promise<number> {
-    if (news.length === 0) return 0;
-    const people = await prisma.tenantMembership.findMany({
-        // Never an erased account: its sole-owner row stays ACTIVE.
-        where: { tenantId: { in: [...new Set(news.map((n) => n.tenantId))] }, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] }, user: { pseudonymisedAt: null } },
-        select: { tenantId: true, userId: true, tenant: { select: { slug: true } }, user: { select: { uiLanguage: true } } },
-        take: RELATED_READ_CAP,
-    });
-    warnIfReadCapped(JOB, 'recipients', people.length);
-
-    const recipientOf = new Map<string, SweptRow>();
-    const candidates: Array<Prisma.NotificationCreateManyInput & { id: string; dedupeKey: string }> = [];
-    for (const { tenantId, key, copy, said } of news) {
-        for (const p of people.filter((m) => m.tenantId === tenantId)) {
-            const locale = resolveRecipientLocale(p.user?.uiLanguage ?? null);
-            const dedupeKey = `${key}:${p.userId}`;
-            recipientOf.set(dedupeKey, { tenantId, userId: p.userId, slug: p.tenant.slug, locale });
-            candidates.push({
-                id: newRowId(),
-                tenantId,
-                userId: p.userId,
-                type: 'GENERAL',
-                title: await translateFor(locale, `notifications.art70Reminder.${copy}Title`, said),
-                message: await translateFor(locale, `notifications.art70Reminder.${copy}Body`, said),
-                linkUrl: `/t/${p.tenant.slug}/rent/art70`,
-                dedupeKey,
-            });
-        }
-    }
-
-    const known = await prisma.notification.findMany({
-        where: { dedupeKey: { in: candidates.map((c) => c.dedupeKey) } },
-        select: { dedupeKey: true },
-        take: RELATED_READ_CAP,
-    });
-    const seen = new Set(known.map((n) => n.dedupeKey));
-    const fresh = candidates.filter((c) => !seen.has(c.dedupeKey));
-    if (fresh.length === 0) return 0;
-
-    const { count: notified } = await prisma.notification.createMany({ data: fresh, skipDuplicates: true });
-    await publishFreshNotifications(prisma, 'notify.art70-reminder', fresh.map(({ tenantId, userId, dedupeKey }) => ({ tenantId, userId, dedupeKey })));
-    const written = await rowsWrittenBy(prisma, fresh, notified);
-    await queueSweepPushes(sweep, written.map((row) => recipientOf.get(row.dedupeKey)!));
-    return notified;
-}
+const tell = (sweep: Parameters<typeof tellManagers>[1], news: News[]) => tellManagers(JOB, sweep, news.map(({ copy, ...n }) => ({
+    ...n,
+    title: `notifications.art70Reminder.${copy}Title`,
+    body: `notifications.art70Reminder.${copy}Body`,
+    linkUrl: (slug) => `/t/${slug}/rent/art70`,
+})));

@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { Card } from '@/components/ui/card';
+import type { SprayWindowStatus } from '@/lib/agro/rules';
 import { cn } from '@/lib/cn';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useWarningExplanation } from './useWarningExplanation';
@@ -19,16 +20,18 @@ import type { LocationSmartDefaults } from '@/app-layer/usecases/smart-defaults'
  * available, so an unconfigured tenant never sees empty chrome.
  */
 
-const SPRAY_TONE: Record<'GOOD' | 'CAUTION' | 'UNSUITABLE', string> = {
+const SPRAY_TONE: Record<SprayWindowStatus, string> = {
     GOOD: 'text-content-success',
     CAUTION: 'text-content-warning',
     UNSUITABLE: 'text-content-error',
+    UNKNOWN: 'text-content-muted',
 };
 
-const SPRAY_LABEL_KEY: Record<'GOOD' | 'CAUTION' | 'UNSUITABLE', string> = {
+const SPRAY_LABEL_KEY: Record<SprayWindowStatus, string> = {
     GOOD: 'sprayGood',
     CAUTION: 'sprayCaution',
     UNSUITABLE: 'sprayUnsuitable',
+    UNKNOWN: 'sprayUnknown',
 };
 
 const STAGE_LABEL_KEY: Record<'sow' | 'transplant' | 'harvest', string> = {
@@ -72,9 +75,9 @@ export function SmartDefaultsBanner({ data, locationId }: { data?: LocationSmart
                                 .map((w) => t('sprayWindowRange', { from: formatHour(w.startHour), to: formatHour(w.endHour) }))
                                 .join(', ')}
                         </p>
-                    ) : (
+                    ) : sprayWindow.status !== 'UNKNOWN' ? (
                         <p className="text-xs text-content-muted">{t('sprayNoWindowToday')}</p>
-                    )}
+                    ) : null}
                     {sprayWindow.reasonCodes.length > 0 && (
                         <p className="text-xs text-content-muted">
                             {sprayWindow.reasonCodes

@@ -212,24 +212,21 @@ export async function getLocationClimate(
         const localHour = localNow.getUTCHours();
         const localDate = dayKey(localNow);
 
-        // "Today" = the row on the location-local calendar date; else the latest
-        // row (so the headline still shows). Rows are ascending → last is latest.
-        const todayRow = rows.find((r) => dayKey(r.obsDate) === localDate) ?? rows[rows.length - 1];
+        // "Today" = the row on the location-local calendar date; else the newest
+        // day already past (so the headline still shows). Rows are ascending.
+        const todayRow = rows.filter((r) => dayKey(r.obsDate) <= localDate).at(-1) ?? rows[rows.length - 1];
         const isToday = dayKey(todayRow.obsDate) === localDate;
 
-        const { status, reasonCodes } = evaluateSprayWindow({
+        // Another day's weather says nothing about spraying today.
+        const { status, reasonCodes } = evaluateSprayWindow(isToday ? {
             windMaxKmh: toNumberOrNull(todayRow.windMaxKmh),
             precipMm: toNumberOrNull(todayRow.precipMm),
             tempMeanC: toNumberOrNull(todayRow.tempMeanC),
-        });
-
-        // Only clip to "now" when the row is genuinely today's — a fallback
-        // (no data for today) keeps its morning hours.
-        const windows = computeSprayWindows(
-            parseHourly(todayRow.hourlyJson),
-            DEFAULT_SPRAY_THRESHOLDS,
-            isToday ? { fromHour: localHour } : {},
-        );
+            tempMaxC: toNumberOrNull(todayRow.tempMaxC),
+        } : {});
+        const windows = isToday
+            ? computeSprayWindows(parseHourly(todayRow.hourlyJson), DEFAULT_SPRAY_THRESHOLDS, { fromHour: localHour })
+            : [];
 
         const hasForecast = rows.some((r) => dayKey(r.obsDate) > dayKey(todayRow.obsDate));
 
