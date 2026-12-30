@@ -117,6 +117,24 @@ describe('the premise: plain fetch follows a redirect wherever it is told', () =
     });
 });
 
+describe('fetchPublicUrl names itself', () => {
+    // МЗХ answers 400 to a request without a User-Agent, and `node:https` adds none.
+    it('sends a User-Agent on every hop, and keeps a caller’s own', async () => {
+        const seen: Array<string | undefined> = [];
+        const srv = await start((req, res) => {
+            seen.push(req.headers['user-agent']);
+            if (req.url === '/moved') res.writeHead(302, { Location: '/x' });
+            else res.writeHead(200);
+            res.end();
+        });
+        await fetchPublicUrl(`${srv.url}/moved`, { headers: { Accept: 'text/html' } });
+        await fetchPublicUrl(`${srv.url}/x`, { headers: { 'user-agent': 'Agrent-Audit-Stream/1' } });
+        expect(seen).toEqual([
+            expect.stringMatching(/^Agrent\//), expect.stringMatching(/^Agrent\//), 'Agrent-Audit-Stream/1',
+        ]);
+    });
+});
+
 describe('fetchPublicUrl — per-hop enforcement', () => {
     it('returns a non-redirect response unchanged', async () => {
         const srv = await start((_req, res) => {
