@@ -320,7 +320,7 @@ describeFn('P5.6a — the personal-data export (#1597)', () => {
             await globalPrisma.tenantMembership.create({
                 data: {
                     tenantId: tenant.id, userId: me, role: 'EDITOR',
-                    applicatorCertNo: 'ПРЗ-111', agronomistCertNo: 'АГ-222', agronomistName: 'Иван Агрономов',
+                    applicatorCertNo: 'ПРЗ-111', applicatorCertUntil: new Date('2033-05-10T00:00:00Z'), agronomistCertNo: 'АГ-222', agronomistName: 'Иван Агрономов',
                     entraGateDeniedAt: null,
                 },
             });
@@ -333,7 +333,7 @@ describeFn('P5.6a — the personal-data export (#1597)', () => {
             expect(out.farmMemberships.rows).toEqual([
                 expect.objectContaining({
                     tenantId: tenant.id, farmName: 'Ферма P56', role: 'EDITOR', status: 'ACTIVE',
-                    applicatorCertNo: 'ПРЗ-111', agronomistCertNo: 'АГ-222', agronomistName: 'Иван Агрономов',
+                    applicatorCertNo: 'ПРЗ-111', applicatorCertUntil: new Date('2033-05-10T00:00:00Z'), agronomistCertNo: 'АГ-222', agronomistName: 'Иван Агрономов',
                     entraGateDeniedAt: null,
                 }),
             ]);

@@ -687,6 +687,12 @@
             "serviceDueBody": "The next service date you recorded is close.",
             "serviceOverdueTitle": "Overdue service of {machine}: {date}",
             "serviceOverdueBody": "The service date has passed and there is no new record. If it was done, add it.",
+            "certificateExpiringTitle": "A plant protection certificate expires on {date}",
+            "certificateExpiringBody": "A new one needs a course passed within the year before the application, and an application to ОДБХ (Art. 86 and 88 of the Plant Protection Act). Once renewed, record the new date.",
+            "certificateExpiredTitle": "Expired plant protection certificate: {date}",
+            "certificateExpiredBody": "Without a valid certificate this person may not work with professional-use products (Art. 83 of the Plant Protection Act). If it was renewed, record the new date.",
+            "certificatePushTitle": "Plant protection certificate",
+            "certificatePush": "A certificate for working with plant protection products is about to expire or has expired. See it in Notifications.",
             "machinePushTitle": "Machine inspection or service",
             "machinePush": "A date for one of your machines is close or has passed. See it in Notifications."
         },
@@ -1701,6 +1707,8 @@
             "saveCertificates": "Save certificates",
             "certApplicatorLabel": "Applicator certificate (Art. 84(2))",
             "certApplicatorHint": "Certificate number of the person carrying out the treatment (Art. 83 ЗЗР).",
+            "certUntilLabel": "Valid until",
+            "certUntilHint": "A certificate issued after a course is valid for 10 years (Art. 87(2) ЗЗР). We will remind you 90 days before the date. If yours has no term, leave it empty.",
             "certAgronomistNameLabel": "Agronomist — name (Art. 84(1))",
             "certAgronomistNoLabel": "Agronomist — certificate no."
         },

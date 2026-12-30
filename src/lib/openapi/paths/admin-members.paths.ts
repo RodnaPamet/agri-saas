@@ -156,6 +156,9 @@ const AdminMemberSchema = z
         applicatorCertNo: z.string().nullable().openapi({
             description: 'БАБХ plant-protection applicator certificate. Written by the `certificates` PUT, not by role edits.',
         }),
+        applicatorCertUntil: z.string().datetime().nullable().openapi({
+            description: 'The last day of that certificate, valid for ten years (ЗЗР чл. 87, ал. 2). Null when it has no term or none was filled in.',
+        }),
         agronomistCertNo: z.string().nullable(),
         agronomistName: z.string().nullable(),
         provisionedByOrgId: z.string().nullable().openapi({

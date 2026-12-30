@@ -98,6 +98,11 @@ const SWEEPS = {
         one: { title: 'notifications.expiryReminder.machinePushTitle', body: 'notifications.expiryReminder.machinePush' },
         many: { title: 'notifications.expiryReminder.machinePushTitle', body: 'notifications.expiryReminder.machinePush' },
     },
+    'expiry-certificate': {
+        module: null,
+        one: { title: 'notifications.expiryReminder.certificatePushTitle', body: 'notifications.expiryReminder.certificatePush' },
+        many: { title: 'notifications.expiryReminder.certificatePushTitle', body: 'notifications.expiryReminder.certificatePush' },
+    },
     'contract-delivery': {
         module: 'GRAIN',
         one: {

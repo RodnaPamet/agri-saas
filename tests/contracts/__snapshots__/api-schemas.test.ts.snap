@@ -786,6 +786,14 @@ exports[`API contract — per-schema snapshots schema: AdminMember 1`] = `
       ],
       "description": "БАБХ plant-protection applicator certificate. Written by the \`certificates\` PUT, not by role edits."
     },
+    "applicatorCertUntil": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "The last day of that certificate, valid for ten years (ЗЗР чл. 87, ал. 2). Null when it has no term or none was filled in."
+    },
     "agronomistCertNo": {
       "type": [
         "string",
@@ -865,6 +873,7 @@ exports[`API contract — per-schema snapshots schema: AdminMember 1`] = `
     "invitedBy",
     "deactivatedAt",
     "applicatorCertNo",
+    "applicatorCertUntil",
     "agronomistCertNo",
     "agronomistName",
     "provisionedByOrgId",
@@ -31379,6 +31388,13 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
                   "null"
                 ]
               },
+              "applicatorCertUntil": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
               "agronomistCertNo": {
                 "type": [
                   "string",
@@ -31409,6 +31425,7 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
               "invitedAt",
               "deactivatedAt",
               "applicatorCertNo",
+              "applicatorCertUntil",
               "agronomistCertNo",
               "agronomistName",
               "entraGateDeniedAt"
@@ -42288,6 +42305,13 @@ exports[`API contract — per-schema snapshots schema: UpdateMemberCertificatesR
         "null"
       ],
       "maxLength": 120
+    },
+    "applicatorCertUntil": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 40
     },
     "agronomistCertNo": {
       "type": [
