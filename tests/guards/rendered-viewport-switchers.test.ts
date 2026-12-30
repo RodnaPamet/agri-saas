@@ -94,7 +94,7 @@ const SWITCHERS = [
  * it means, the suites that could not say it are gone. Banked anyway, because
  * the slack check below is what makes this line mean anything.
  */
-const UNSPECIFIED_CEILING = 75;
+const UNSPECIFIED_CEILING = 74;
 
 /** Resolve an import specifier to a file on disk, or null if not ours. */
 function resolveSpec(from: string, spec: string): string | null {

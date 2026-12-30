@@ -277,7 +277,7 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
             where: { userId },
             select: {
                 id: true, tenantId: true, role: true, status: true,
-                applicatorCertNo: true, agronomistName: true, agronomistCertNo: true,
+                applicatorCertNo: true, applicatorCertUntil: true, agronomistName: true, agronomistCertNo: true,
             },
             // guardrail-allow: unbounded — one person's memberships, read once at erasure.
         });
@@ -324,7 +324,7 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
             const f = farm(m.tenantId);
             f.membershipId = m.id;
             f.membershipEnded = nowRemoved.has(m.id);
-            f.certificatesCleared = Boolean(m.applicatorCertNo || m.agronomistName || m.agronomistCertNo);
+            f.certificatesCleared = Boolean(m.applicatorCertNo || m.applicatorCertUntil || m.agronomistName || m.agronomistCertNo);
         }
 
         // A farm this person owned with NO other accountable owner — none
@@ -1057,7 +1057,7 @@ async function clearAndEndMemberships(tx: TxClient, userId: string): Promise<Mem
         where: { userId },
         // `entraGateDeniedAt` too: a fact about this person's access, and
         // the only row that keeps it is a sole owner's emptied one.
-        data: { applicatorCertNo: null, agronomistName: null, agronomistCertNo: null, entraGateDeniedAt: null },
+        data: { applicatorCertNo: null, applicatorCertUntil: null, agronomistName: null, agronomistCertNo: null, entraGateDeniedAt: null },
     });
     const ended = await tx.$executeRaw`
         UPDATE "TenantMembership" tm

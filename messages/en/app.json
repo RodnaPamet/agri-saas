@@ -331,6 +331,7 @@
         "maintVendor": "Performed by",
         "maintDoneOn": "Done on",
         "maintNextDueAt": "Next due (date)",
+        "maintNextDueHint": "The yearly technical inspection is in the month on the sign. A sprayer also has its own check, every three years. We will remind you 30 days before the date.",
         "maintNextDueMeter": "Next due (meter)",
         "maintClose": "Close record",
         "maintCloseConfirm": "Close maintenance record",
@@ -648,6 +649,52 @@
             "changedBody": "The data in Rent no longer matches the application you handed in for {place}. Changes: {count}. Hand in a new application by {date} for them to count for {year}. If you do not, the office takes it that nothing changed.",
             "changedPushTitle": "Art. 70 application",
             "changedPush": "Something changed after the Art. 70 application you handed in. See it in Notifications."
+        },
+        "lawReminder": {
+            "whiteSpotsTitle": "Payment for “white spots”: by about 10 January",
+            "whiteSpotsBody": "If the order for the land blocks for {year} gave you “white spots” (land without a contract), pay for them within three months of its publication. The orders are published by 10 October, so the time usually runs out around 10 January. Left unpaid, the sum is tripled (Art. 37c, para. 7 of the Agricultural Land Act). Check the date with the regional Agriculture directorate.",
+            "whiteSpotsPushTitle": "Payment for “white spots”",
+            "whiteSpotsPush": "The time usually runs out around 10 January. See it in Notifications.",
+            "lateRentTitle": "Unpaid lease rent for {year}",
+            "lateRentBody": "“Rent” has lease contracts with no full payment recorded for {year}. Number: {count}. Unless the contract says otherwise, the rent is due from the beginning of October. When it is over three months late, the owner may cancel the contract (Art. 28, para. 1 of the Agricultural Lease Act). If you have paid, record the payment.",
+            "lateRentPushTitle": "Unpaid lease rent",
+            "lateRentPush": "Some contracts have no full payment recorded. See it in Notifications.",
+            "subsidyStartTitle": "Subsidy applications: from 1 March",
+            "subsidyStartBody": "Applications are usually taken from 1 March to 15 May. The farmer’s yearly registration form is handed in by the end of the same period.",
+            "subsidyStartPushTitle": "Subsidy applications",
+            "subsidyStartPush": "They usually open on 1 March. See the dates in Notifications.",
+            "subsidyEndTitle": "Subsidy applications: by 15 May",
+            "subsidyEndBody": "Applications are usually taken until 15 May. The minister may extend the period, so check the State Fund Agriculture website. The farmer’s yearly registration form is handed in by the end of the same period. If you have done both, there is nothing to do.",
+            "subsidyEndPushTitle": "Subsidy applications",
+            "subsidyEndPush": "They are usually taken until 15 May. See the dates in Notifications.",
+            "insuranceTitle": "Insurance papers: by 15 August",
+            "insuranceBody": "If your application asked for help with the insurance premium, hand in the papers in the SEU system by 15 August: the payment request, the insurance contract, the policy and proof that the whole premium was paid (Art. 8, para. 3 of Ordinance No. 2 of 2025).",
+            "insurancePushTitle": "Help with the insurance premium",
+            "insurancePush": "The papers are due by 15 August. See them in Notifications."
+        },
+        "expiryReminder": {
+            "productExpiringTitle": "Products that expire on {date}",
+            "productExpiringBody": "{products}. They may not be used after that day (Art. 51, item 1 of the Plant Protection Act).",
+            "productExpiredTitle": "Expired products: {date}",
+            "productExpiredBody": "{products}. They may not be used (Art. 51, item 1 of the Plant Protection Act). Set them apart and hand them over for disposal. If they are already gone, correct the stock.",
+            "productPushTitle": "Product expiry",
+            "productPush": "Products in your store are about to expire or have expired. See them in Notifications.",
+            "inspectionDueTitle": "Inspection of {machine} by {date}",
+            "inspectionDueBody": "The next inspection date you recorded is close. After the inspection, add a new record with the new date.",
+            "inspectionOverdueTitle": "Overdue inspection of {machine}: {date}",
+            "inspectionOverdueBody": "The inspection date has passed and there is no new record. If it was done, add it with the new date.",
+            "serviceDueTitle": "Service of {machine} by {date}",
+            "serviceDueBody": "The next service date you recorded is close.",
+            "serviceOverdueTitle": "Overdue service of {machine}: {date}",
+            "serviceOverdueBody": "The service date has passed and there is no new record. If it was done, add it.",
+            "certificateExpiringTitle": "A plant protection certificate expires on {date}",
+            "certificateExpiringBody": "A new one needs a course passed within the year before the application, and an application to ОДБХ (Art. 86 and 88 of the Plant Protection Act). Once renewed, record the new date.",
+            "certificateExpiredTitle": "Expired plant protection certificate: {date}",
+            "certificateExpiredBody": "Without a valid certificate this person may not work with professional-use products (Art. 83 of the Plant Protection Act). If it was renewed, record the new date.",
+            "certificatePushTitle": "Plant protection certificate",
+            "certificatePush": "A certificate for working with plant protection products is about to expire or has expired. See it in Notifications.",
+            "machinePushTitle": "Machine inspection or service",
+            "machinePush": "A date for one of your machines is close or has passed. See it in Notifications."
         },
         "contractDeliveryWindow": {
             "overdueTitle": "Overdue delivery window",
@@ -1660,6 +1707,8 @@
             "saveCertificates": "Save certificates",
             "certApplicatorLabel": "Applicator certificate (Art. 84(2))",
             "certApplicatorHint": "Certificate number of the person carrying out the treatment (Art. 83 ЗЗР).",
+            "certUntilLabel": "Valid until",
+            "certUntilHint": "A certificate issued after a course is valid for 10 years (Art. 87(2) ЗЗР). We will remind you 90 days before the date. If yours has no term, leave it empty.",
             "certAgronomistNameLabel": "Agronomist — name (Art. 84(1))",
             "certAgronomistNoLabel": "Agronomist — certificate no."
         },
@@ -2656,6 +2705,9 @@
             "documentRef": "Contract №",
             "documentRefPlaceholder": "e.g. Contract №123/2024",
             "entryNumber": "Property register №",
+            "noteShortArenda": "The term is shorter than five farming years. A lease (аренда) cannot be for less (Art. 4 of the Agricultural Lease Act). For a shorter term choose rent (наем).",
+            "noteEndsBefore31May": "The contract ends before 31 May {year}. Unless you renew it, this land will not be accepted in the subsidy application for {year} (Art. 41, para. 3 of the Farmers Support Act).",
+            "noteNeedsEntry": "A contract like this is entered in the property register. Fill in the entry number and date below when you have them.",
             "entryNumberHint": "From the registry office. Not the contract number.",
             "entryDate": "Date of entry",
             "officeRegistered": "Registered with the municipal agriculture office",
@@ -2938,6 +2990,8 @@
             "colRent": "Rent",
             "colTerm": "Term",
             "colStatus": "Status",
+            "termShortArenda": "Under 5 farming years",
+            "termEndsBefore31May": "Ends before 31 May",
             "colOffice": "Registered",
             "officeYes": "Yes",
             "statusActive": "Active",
@@ -3016,7 +3070,8 @@
             "spray": {
                 "GOOD": "Good to spray",
                 "CAUTION": "Spray with caution",
-                "UNSUITABLE": "Not suitable to spray"
+                "UNSUITABLE": "Not suitable to spray",
+                "UNKNOWN": "No full forecast for today"
             }
         },
         "offers": {
@@ -4341,6 +4396,7 @@
             "prepare": "Prepare",
             "save": "Save"
         },
+        "floweringNote": "If it is in flower that day ({crops}), spraying is banned, whatever the product (Art. 33(1) of the Beekeeping Act). Mow anything flowering between the rows too.",
         "epordBtn": "Beekeepers (ЕПОРД)",
         "epordHint": "Before spraying, announce it in БАБХ’s ЕПОРД. Beekeepers within 3 km are notified.",
         "searchPlaceholder": "Search entries…",
@@ -6225,6 +6281,10 @@
             "bestSprayWindow": "Best window",
             "sprayWindowRange": "{from}–{to}",
             "sprayNoWindowToday": "No suitable window today",
+            "sprayGood": "Good to spray",
+            "sprayCaution": "Spray with caution",
+            "sprayUnsuitable": "Not suitable to spray",
+            "sprayUnknown": "No full forecast for today",
             "nextCropPlanTask": "Next crop-plan task",
             "diseaseRiskToday": "Disease risk",
             "diseaseHigh": "High",
@@ -6240,7 +6300,8 @@
                 "windCaution": "Wind {wind} km/h — drift caution above {limit} km/h",
                 "rainUnsuitable": "Rain {rain} mm risks wash-off (limit {limit} mm)",
                 "tempOutside": "Temperature {temp}°C outside the {min}–{max}°C window",
-                "withinLimits": "Conditions within spray limits"
+                "withinLimits": "Conditions within spray limits",
+                "incomplete": "Today's forecast is incomplete"
             },
             "diseaseReason": {
                 "noSustainedWarmWet": "No sustained warm-wet period",

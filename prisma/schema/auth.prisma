@@ -525,6 +525,9 @@ model TenantMembership {
   /// admin. The completion snapshot copies these into the INPUT_APPLICATION
   /// LogEntry.conditionsJson so later cert renewals don't rewrite history.
   applicatorCertNo      String?
+  /// Last day of a certificate valid for ten years (ЗЗР чл. 87, ал. 2, т. 2).
+  /// NULL: without a term (чл. 84, ал. 1), or not filled in.
+  applicatorCertUntil   DateTime?
   agronomistCertNo      String?
   agronomistName        String?
   /// Hub-and-spoke (Epic O-1). When non-NULL, this membership was

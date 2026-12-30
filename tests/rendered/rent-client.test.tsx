@@ -211,3 +211,18 @@ it('links «Заявление по чл. 70» only when the server says it is o
     renderClient();
     expect(document.getElementById('rent-art70-link')).toHaveAttribute('href', '/t/acme/rent/art70');
 });
+
+it('says in the row and in the form that аренда is for at least five farming years (#4110)', async () => {
+    const year = new Date().getUTCFullYear();
+    leasesData = { leases: [lease({ startDate: `${year}-10-01`, endDate: `${year + 2}-09-30` })] };
+    renderClient();
+    expect(await screen.findByText('Under 5 farming years')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Иван Петров'));
+    await waitFor(() => expect(document.getElementById('lease-law-notes')).not.toBeNull());
+    const notes = () => document.getElementById('lease-law-notes')!.textContent;
+    expect(notes()).toMatch(/shorter than five farming years.*property register/);
+    // Typing the entry number answers the second; saving was never blocked.
+    fireEvent.change(document.getElementById('lease-entry-number-input')!, { target: { value: '55' } });
+    expect(notes()).not.toContain('property register');
+    expect(screen.getByText('Save').closest('button')).toBeEnabled();
+});

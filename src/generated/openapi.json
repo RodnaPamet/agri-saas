@@ -779,6 +779,14 @@
             ],
             "description": "БАБХ plant-protection applicator certificate. Written by the `certificates` PUT, not by role edits."
           },
+          "applicatorCertUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The last day of that certificate, valid for ten years (ЗЗР чл. 87, ал. 2). Null when it has no term or none was filled in."
+          },
           "agronomistCertNo": {
             "type": [
               "string",
@@ -858,6 +866,7 @@
           "invitedBy",
           "deactivatedAt",
           "applicatorCertNo",
+          "applicatorCertUntil",
           "agronomistCertNo",
           "agronomistName",
           "provisionedByOrgId",
@@ -29806,6 +29815,13 @@
                         "null"
                       ]
                     },
+                    "applicatorCertUntil": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
                     "agronomistCertNo": {
                       "type": [
                         "string",
@@ -29836,6 +29852,7 @@
                     "invitedAt",
                     "deactivatedAt",
                     "applicatorCertNo",
+                    "applicatorCertUntil",
                     "agronomistCertNo",
                     "agronomistName",
                     "entraGateDeniedAt"
@@ -40106,6 +40123,13 @@
               "null"
             ],
             "maxLength": 120
+          },
+          "applicatorCertUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40
           },
           "agronomistCertNo": {
             "type": [

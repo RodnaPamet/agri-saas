@@ -13,6 +13,7 @@
  *   3. confirming the merge modal POSTs `{ parcelIds, name }` to
  *      `.../parcels/merge`.
  */
+import { restoreViewport, setViewport } from './viewport';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as React from 'react';
 import { message, setTestLocale, type TestLocale } from '../helpers/bilingual-intl';
@@ -78,7 +79,7 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
                     locationId: 'loc1',
                     bounds: [0, 0, 1, 1],
                     parcels: [
-                        { id: 'p1', name: 'North', areaHa: 10, geometry: { type: 'Polygon', coordinates: [] } },
+                        { id: 'p1', name: 'North', areaHa: 10, cropType: 'Слънчоглед', geometry: { type: 'Polygon', coordinates: [] } },
                         { id: 'p2', name: 'South', areaHa: 5, geometry: { type: 'Polygon', coordinates: [] } },
                     ],
                 },
@@ -172,6 +173,17 @@ describe('Location detail — merge toolbar', () => {
         // Select a second → Merge appears.
         React.act(() => lastSelectionHandler?.(['p1', 'p2']));
         expect(screen.getByRole('button', { name: 'Merge' })).toBeInTheDocument();
+    });
+
+    it('says what is banned over a selected crop bees go to, while it is selected (#4110)', () => {
+        // The spraying form is beside the map on a computer only.
+        setViewport('desktop');
+        openMapTab();
+        React.act(() => lastSelectionHandler?.(['p2']));
+        expect(screen.queryByTestId('flowering-note')).toBeNull();
+        React.act(() => lastSelectionHandler?.(['p1', 'p2']));
+        expect(screen.getByTestId('flowering-note')).toHaveTextContent('(Слънчоглед), spraying is banned');
+        restoreViewport();
     });
 
     it('merge modal POSTs { parcelIds, name } to .../parcels/merge', async () => {

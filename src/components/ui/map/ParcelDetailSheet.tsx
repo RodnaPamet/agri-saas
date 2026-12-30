@@ -25,6 +25,7 @@ import Link from 'next/link';
 import useSWR from 'swr';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
+import { FloweringNote } from '@/components/agro/FloweringNote';
 import { Input } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
@@ -460,6 +461,7 @@ export function ParcelDetailSheet({
                         />
                     </FormField>
 
+                    {kind !== 'FERTILIZER' && cropValue && <FloweringNote crops={[cropValue]} />}
                     <FormField label={kind === 'FERTILIZER' ? t('parcelSheet.fertilizer') : t('parcelSheet.product')} required>
                         <Input
                             id="parcel-sheet-item-name"

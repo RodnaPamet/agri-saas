@@ -35,6 +35,7 @@ import { Skeleton, SkeletonButton } from '@/components/ui/skeleton';
 import { Modal } from '@/components/ui/modal';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { FormField } from '@/components/ui/form-field';
+import { DatePicker, parseYMD, toYMD, type DateValue } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Combobox, ComboboxOption } from '@/components/ui/combobox';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -80,6 +81,7 @@ interface Member {
     activeSessionCount?: number;
     /** БАБХ farm-record — plant-protection certificates. */
     applicatorCertNo?: string | null;
+    applicatorCertUntil?: string | null;
     agronomistCertNo?: string | null;
     agronomistName?: string | null;
 }
@@ -309,6 +311,7 @@ export default function MembersAdminPage() {
     // БАБХ farm-record — plant-protection certificates modal
     const [certsModalMember, setCertsModalMember] = useState<Member | null>(null);
     const [certApplicator, setCertApplicator] = useState('');
+    const [certUntil, setCertUntil] = useState<DateValue>(null);
     const [certAgronomistName, setCertAgronomistName] = useState('');
     const [certAgronomistNo, setCertAgronomistNo] = useState('');
     const [savingCerts, setSavingCerts] = useState(false);
@@ -595,6 +598,7 @@ export default function MembersAdminPage() {
     const openCertsModal = useCallback((member: Member) => {
         setCertsModalMember(member);
         setCertApplicator(member.applicatorCertNo ?? '');
+        setCertUntil(parseYMD(member.applicatorCertUntil?.slice(0, 10)));
         setCertAgronomistName(member.agronomistName ?? '');
         setCertAgronomistNo(member.agronomistCertNo ?? '');
         setCertsFilled(false);
@@ -641,6 +645,7 @@ export default function MembersAdminPage() {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         applicatorCertNo: certApplicator.trim() || null,
+                        applicatorCertUntil: toYMD(certUntil),
                         agronomistName: certAgronomistName.trim() || null,
                         agronomistCertNo: certAgronomistNo.trim() || null,
                     }),
@@ -659,7 +664,7 @@ export default function MembersAdminPage() {
         } finally {
             setSavingCerts(false);
         }
-    }, [certsModalMember, apiUrl, certApplicator, certAgronomistName, certAgronomistNo, t, fetchMembers]);
+    }, [certsModalMember, apiUrl, certApplicator, certUntil, certAgronomistName, certAgronomistNo, t, fetchMembers]);
 
     /**
      * What is awaiting confirmation (#2209). Two unrelated destructive actions
@@ -1264,6 +1269,9 @@ export default function MembersAdminPage() {
                                 onChange={(e) => setCertApplicator(e.target.value)}
                                 id="cert-applicator-input"
                             />
+                        </FormField>
+                        <FormField label={t('certUntilLabel')} explains={t('certUntilHint')}>
+                            <DatePicker value={certUntil} onChange={setCertUntil} id="cert-until-input" />
                         </FormField>
                         <FormField label={t('certAgronomistNameLabel')}>
                             <Input
