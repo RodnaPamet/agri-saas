@@ -97,7 +97,7 @@ const HELPER = path.join(ROOT, 'tests/helpers/db.ts');
  * If no, add it here.
  */
 const SURVIVES_A_RESET: readonly string[] = [
-    'AiUsageEvent', 'AssetKeySequence', 'AssistantConversation', 'AssistantStageTiming',
+    'AiUsageEvent', 'Art70Filing', 'AssetKeySequence', 'AssistantConversation', 'AssistantStageTiming',
     'AssistantTurn', 'BillingAccount', 'BillingEvent', 'ComplianceSnapshot',
     'Contract', 'CropType', 'CropVariety', 'CropYieldForecast', 'EpordNotice', 'FarmBrand', 'FarmMarker',
     'FarmClaimRegisterEntry', 'FarmIdentityClaim', 'FarmProfile', 'GoogleOAuthState', 'GrainDelivery',

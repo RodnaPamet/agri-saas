@@ -1944,6 +1944,29 @@ model RentProducePrice {
   @@unique([tenantId, seasonYear])
 }
 
+/// «Подадох го»: one «Заявление по чл. 70» as it was handed in, for one землище
+/// and one farming year (#4098; owner, 2026-12-30). чл. 71 ППЗСПЗЗ asks for a
+/// new application when something changes, and this is what it changed from.
+/// The newest row of a year and землище is the one in force.
+///
+/// `propertiesJson` is `Art70FiledProperty[]`: only what the form itself
+/// carries, so no lessor's name and no ЕГН.
+model Art70Filing {
+  id             String   @id @default(cuid())
+  tenantId       String
+  /// The farming year that begins on 1 October of this year.
+  farmingYear    Int
+  ekatte         String
+  /// The day the farmer says it was handed in.
+  filedOn        DateTime @db.Date
+  propertiesJson Json
+  createdAt      DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, farmingYear, createdAt])
+}
+
 enum RentPayoutMethod {
   CASH
   BANK

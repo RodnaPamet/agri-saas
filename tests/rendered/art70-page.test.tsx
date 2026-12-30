@@ -31,13 +31,13 @@ const DATA: Art70Data = {
     farmingYear: YEAR,
     applicant: { name: 'Синт Стопанство', eik: null, street: null, settlement: 'с. Синтово', municipality: 'Синт', oblast: 'Синтска', egnWithheld: false },
     settlements: [
-        { ekatte: '99871', name: 'с. Синтово', landUsePending: false, properties: [
+        { ekatte: '99871', name: 'с. Синтово', landUsePending: false, filed: null, properties: [
             { propertyId: 'p1', cadastralId: '99871.1.1', areaDca: 12.5, landUse: 'Нива', contracts: [contract], gaps: [] },
             { propertyId: 'p2', cadastralId: '99871.1.2', areaDca: null, landUse: 'Пасище', contracts: [{ ...contract, number: null }], gaps: [
                 { reason: 'NO_AREA', lessorName: null }, { reason: 'NO_CONTRACT_NUMBER', lessorName: 'Синт Наемодател' },
             ] },
         ] },
-        { ekatte: '99872', name: null, landUsePending: true, properties: [
+        { ekatte: '99872', name: null, landUsePending: true, filed: null, properties: [
             { propertyId: 'p3', cadastralId: '99872.4.4', areaDca: 7, landUse: null, contracts: [contract], gaps: [] },
         ] },
     ],
@@ -62,7 +62,7 @@ const COPY = readCatalogue('en').ag.art70;
 const fetchMock = jest.fn();
 const realFetch = global.fetch;
 
-const mount = () => render(<TooltipProvider delayDuration={0}><Art70Client /></TooltipProvider>);
+const mount = (canWrite = true) => render(<TooltipProvider delayDuration={0}><Art70Client canWrite={canWrite} /></TooltipProvider>);
 const download = () => document.getElementById('art70-download') as HTMLButtonElement | null;
 const mark = (parcel: string, choice: string) =>
     fireEvent.click(within(screen.getByRole('radiogroup', { name: COPY.choiceFor.replace('{parcel}', parcel) })).getByRole('radio', { name: choice }));
@@ -199,5 +199,91 @@ describe('the download', () => {
         await press();
         expect(screen.getByRole('alert')).toHaveTextContent('It changed.');
         expect(mutate).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('«Подадох го» (#4098)', () => {
+    const FILED: NonNullable<Art70Data['settlements'][number]['filed']> = {
+        filingId: 'f1', filedOn: `${YEAR}-07-05`, changes: [],
+        choices: [{ propertyId: 'p1', choice: 'WISH' }, { propertyId: 'p2', choice: 'NOT_WISH' }],
+    };
+    const withFiled = (filed: typeof FILED) => { served = { ...DATA, settlements: [{ ...DATA.settlements[0], filed }, DATA.settlements[1]] }; };
+    const markFiled = () => document.getElementById('art70-mark-filed') as HTMLButtonElement | null;
+    const card = () => document.getElementById('art70-filed');
+
+    it('waits for every choice, sends them with the day, and reads the page again', async () => {
+        fetchMock.mockResolvedValue({ ok: true, status: 201, headers: new Headers(), json: async () => ({ filingId: 'f1' }), text: async () => '{"filingId":"f1"}' });
+        mount();
+        expect(card()).toBeNull();
+        expect(markFiled()).toBeDisabled();
+        fireEvent.click(document.getElementById('art70-all-wish')!);
+        await act(async () => { fireEvent.click(markFiled()!); });
+        const [url, init] = fetchMock.mock.calls[0];
+        expect(url).toBe('/api/t/acme/arenda/art70/filings');
+        expect(JSON.parse(init.body)).toEqual({
+            farmingYear: YEAR, ekatte: '99871', filedOn: farmToday(),
+            choices: [{ propertyId: 'p1', choice: 'WISH' }, { propertyId: 'p2', choice: 'WISH' }],
+        });
+        expect(mutate).toHaveBeenCalled();
+    });
+
+    it('shows the server\'s reason when it was not marked', async () => {
+        fetchMock.mockResolvedValue({ ok: false, status: 400, headers: new Headers(), json: async () => ({ error: { code: 'ART70_FILED_ON_INVALID', message: 'Not that day.' } }) });
+        mount();
+        fireEvent.click(document.getElementById('art70-all-wish')!);
+        await act(async () => { fireEvent.click(markFiled()!); });
+        expect(document.getElementById('art70-mark')).toHaveTextContent('Not that day.');
+        expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('starts from what was handed in, and says when nothing differs', () => {
+        withFiled(FILED);
+        mount();
+        expect(screen.getAllByRole('radio', { checked: true })).toHaveLength(2);
+        expect(download()).toBeEnabled();
+        expect(card()).toHaveTextContent(COPY.changesNone);
+        expect(card()).toHaveTextContent(COPY.changesOwner);
+        // Their own choice wins over it.
+        mark('99871.1.1', COPY.choiceLeaveOut);
+        mark('99871.1.2', COPY.choiceLeaveOut);
+        expect(download()).toBeDisabled();
+    });
+
+    it('lists what changed since, and until when it counts', () => {
+        withFiled({ ...FILED, changes: [
+            { cadastralId: '99871.1.1', kind: 'AREA', was: '12.5', now: '10' },
+            { cadastralId: '99871.1.2', kind: 'CONTRACT_GONE', was: '12/2024', now: null },
+            { cadastralId: '99871.1.2', kind: 'CONTRACT_NEW', was: null, now: null },
+            { cadastralId: '99871.1.7', kind: 'REMOVED', was: null, now: null },
+        ] });
+        mount();
+        const items = within(card()!).getAllByRole('listitem').map((li) => li.textContent);
+        expect(items[0]).toMatch(/^99871\.1\.1: .*10.*12\.5/);
+        expect(items.slice(1)).toEqual([
+            `99871.1.2: ${COPY.changeContractGone.replace('{number}', '12/2024')}`,
+            `99871.1.2: ${COPY.changeContractNewNoNumber}`,
+            `99871.1.7: ${COPY.changeRemoved}`,
+        ]);
+        // The coming year's 15 August is always ahead; last year's is not.
+        expect(card()).toHaveTextContent(`by 15 August ${YEAR}`);
+        cleanup();
+        withFiled({ ...FILED, changes: null });
+        mount();
+        expect(card()).toHaveTextContent(COPY.changesUnknown);
+    });
+
+    it('takes a mark back, with «Върни», and lets a reader do neither', () => {
+        withFiled(FILED);
+        const first = mount();
+        fireEvent.click(document.getElementById('art70-take-back')!);
+        expect(card()).toBeNull();
+        expect(screen.queryAllByRole('radio', { checked: true })).toHaveLength(0);
+        // Nothing is sent while it can still be undone.
+        expect(fetchMock).not.toHaveBeenCalled();
+        first.unmount();
+        mount(false);
+        expect(card()).toHaveTextContent(COPY.changesNone);
+        expect(document.getElementById('art70-take-back')).toBeNull();
+        expect(markFiled()).toBeNull();
     });
 });

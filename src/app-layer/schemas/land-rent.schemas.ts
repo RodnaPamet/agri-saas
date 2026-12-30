@@ -71,3 +71,10 @@ export const Art70DocumentSchema = z
     .strict();
 
 export type Art70DocumentInput = z.infer<typeof Art70DocumentSchema>;
+
+/** «Подадох го» (#4098): the same choices, and the day they were handed in. */
+export const Art70FilingSchema = Art70DocumentSchema.extend({
+    filedOn: z.iso.date(),
+}).strict();
+
+export type Art70FilingInput = z.infer<typeof Art70FilingSchema>;

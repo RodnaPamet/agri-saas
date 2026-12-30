@@ -622,7 +622,7 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         defaultPayload: {},
     },
     {
-        // Quiet for ten months: it speaks in June and July (#4096).
+        // Speaks in June and July (#4096), and until 15 August when a handed-in application no longer matches (#4098).
         name: 'art70-reminder',
         pattern: '20 7 * * *',    // daily at 07:20 UTC
         description: 'Tell farms with rent contracts about the чл. 70 deadlines: contracts registered by 30 June, application by 31 July',

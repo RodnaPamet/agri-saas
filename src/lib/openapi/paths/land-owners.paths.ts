@@ -15,7 +15,8 @@ import {
     LandPropertyUpdateSchema,
     LeasePropertiesSchema,
 } from '@/app-layer/schemas/land-property.schemas';
-import { Art70DocumentSchema, RentPayoutSchema, RentPriceSchema } from '@/app-layer/schemas/land-rent.schemas';
+import { ART70_CHANGE_KINDS, ART70_CHOICES } from '@/lib/arenda/art70';
+import { Art70DocumentSchema, Art70FilingSchema, RentPayoutSchema, RentPriceSchema } from '@/app-layer/schemas/land-rent.schemas';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
@@ -90,6 +91,21 @@ const Art70DataSchema = z
                     lessorName: z.string().nullable(),
                 })),
             })),
+            filed: z.object({
+                filingId: z.string(),
+                filedOn: z.string().openapi({ example: '2027-07-12' }),
+                choices: z.array(z.object({ propertyId: z.string(), choice: z.enum(ART70_CHOICES) })).openapi({
+                    description: 'What was said then of the имоти still listed. An имот with none was added since.',
+                }),
+                changes: z.array(z.object({
+                    cadastralId: z.string(),
+                    kind: z.enum(ART70_CHANGE_KINDS),
+                    was: z.string().nullable(),
+                    now: z.string().nullable(),
+                })).nullable().openapi({
+                    description: 'What the application would say differently today. `was` and `now` are the area in decares, the land use, or the contract\'s number. Null when `truncated`, because it cannot be told.',
+                }),
+            }).nullable().openapi({ description: 'The last application marked as handed in. A землище with no имоти left is listed because of it.' }),
         })),
         contractsWithoutProperties: z.array(z.object({ leaseId: z.string(), lessorName: z.string(), parcelName: z.string() })).openapi({
             description: 'In force that year but listing no имот from the register, so they are on no application.',
@@ -636,5 +652,32 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
             400: 'INVALID_JSON, INVALID_BODY, ART70_REGISTER_CHANGED (`choices` is not exactly the землище\'s имоти), ART70_NOTHING_CHOSEN (every one is left out).',
         }),
         success: { status: 200, description: 'The PDF.', content: PdfBytes },
+    });
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/arenda/art70/filings',
+        operationId: 'recordArt70Filing',
+        summary: '«Подадох го»: mark the application for one землище as handed in',
+        description:
+            'Keeps what the register says NOW as what was handed in, so `filed.changes` can say what differs later (чл. 71 ППЗСПЗЗ). '
+            + 'A second one for the same year and землище takes the first one\'s place. 404 while the runtime flag `arenda.art70` is off.',
+        tags: ['Leases'],
+        params: TenantParams,
+        body: Art70FilingSchema,
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_JSON, INVALID_BODY, ART70_REGISTER_CHANGED (`choices` is not exactly the землище\'s имоти), ART70_NOTHING_CHOSEN (every one is left out), ART70_FILED_ON_INVALID (in the future, or before 1 October of the year before).',
+        }),
+        success: { status: 201, description: 'Marked.', schema: z.object({ filingId: z.string() }) },
+    });
+    op(registry, {
+        method: 'delete',
+        path: '/api/t/{tenantSlug}/arenda/art70/filings/{filingId}',
+        operationId: 'removeArt70Filing',
+        summary: 'Take back «Подадох го» marked by mistake',
+        description: 'The mark before it, if any, is in force again. 404 while the runtime flag `arenda.art70` is off.',
+        tags: ['Leases'],
+        params: TenantParams.extend({ filingId: z.string() }),
+        extraResponses: codedErrorResponses({ 404: 'ART70_FILING_NOT_FOUND.' }),
+        success: { status: 200, description: 'Taken back.', schema: z.object({ removed: z.literal(true) }) },
     });
 }

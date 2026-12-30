@@ -196,6 +196,7 @@ model Tenant {
   leaseProperties            LeaseProperty[]
   rentProducePrices          RentProducePrice[]
   cropYieldForecasts         CropYieldForecast[]
+  art70Filings               Art70Filing[]
   ownerRentPayouts           OwnerRentPayout[]
   leasePayments              LeasePayment[]
   items                      Item[]

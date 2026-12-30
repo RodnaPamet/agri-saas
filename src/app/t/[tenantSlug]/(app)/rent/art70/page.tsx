@@ -9,5 +9,5 @@ export const dynamic = 'force-dynamic';
 export default async function Art70Page({ params }: { params: Promise<{ tenantSlug: string }> }) {
     const ctx = await getTenantCtx(await params);
     if (!(await isFeatureEnabled('arenda.art70', ctx.userId))) notFound();
-    return <Art70Client />;
+    return <Art70Client canWrite={ctx.permissions.canWrite} />;
 }

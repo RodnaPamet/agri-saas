@@ -58,6 +58,11 @@ const SWEEPS = {
         one: { title: 'notifications.art70Reminder.applicationPushTitle', body: 'notifications.art70Reminder.applicationPush' },
         many: { title: 'notifications.art70Reminder.applicationPushTitle', body: 'notifications.art70Reminder.applicationPush' },
     },
+    'art70-changed': {
+        module: null,
+        one: { title: 'notifications.art70Reminder.changedPushTitle', body: 'notifications.art70Reminder.changedPush' },
+        many: { title: 'notifications.art70Reminder.changedPushTitle', body: 'notifications.art70Reminder.changedPush' },
+    },
     'contract-delivery': {
         module: 'GRAIN',
         one: {

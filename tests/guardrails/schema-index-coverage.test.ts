@@ -576,6 +576,8 @@ const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
         'append-only audit trail — read tenant-scoped and time-ordered via [tenantId, createdAt]; Layers A/B cover it; no curated composite index needed.',
     ComplianceSnapshot:
         'time-series snapshot rows — read tenant-scoped and time-ordered; Layers A/B cover it; no curated composite index needed today.',
+    Art70Filing:
+        'Read whole for one tenant and one farming year, newest first, one row a землище: @@index([tenantId, farmingYear, createdAt]) is that read.',
     CropYieldForecast:
         'Read whole for one tenant and one harvest year, at most one row a crop: the unique [tenantId, harvestYear, commodityCanonical] leads with both.',
     CostEntryAllocationParcel:
