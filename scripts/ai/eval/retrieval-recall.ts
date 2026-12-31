@@ -60,8 +60,11 @@
  * used to choose the prefix and the vector branch, so it is a SECOND
  * DEVELOPMENT SET now (the file keeps its name for the records that cite it).
  * The runner runs each as its own suite. Both are reviewed by the owner
- * (2026-12-18). `retrieval-fresh-holdout.json` (44 questions, 2026-12-24) is
- * the holdout: `advisor-eval.ts` runs it once per decision, never the runner.
+ * (2026-12-18). `retrieval-fresh-holdout.json` (44 questions, 2026-12-24) was the
+ * holdout and is used: it was run on 25 December 2026, for the crop filter.
+ * `retrieval-unseen-holdout.json` (44 questions, 2026-12-31) is the holdout now.
+ * No search has been run over it, and the first decision made on it uses it up:
+ * `advisor-eval.ts` runs it once, never the runner.
  * `retrieval-english.json` holds the English questions. A dataset holding any
  * draft case reports `reviewed: false`, and its figures are labelled
  * UNREVIEWED.
@@ -91,8 +94,10 @@ export const DEFAULT_RETRIEVAL_SUITE = 'retrieval-recall';
 /** The first holdout (2026-12-18, reviewed). Used for two decisions since, so a development set now. */
 export const HOLDOUT_RETRIEVAL_DATASET = 'retrieval-recall-holdout.json';
 export const HOLDOUT_RETRIEVAL_SUITE = 'retrieval-recall-holdout';
-/** The holdout (2026-12-24, draft): measured once per decision. */
+/** The second holdout (2026-12-24, draft). Used on 25 December 2026, for the crop filter. */
 export const FRESH_HOLDOUT_DATASET = 'retrieval-fresh-holdout.json';
+/** The holdout (2026-12-31, draft): no search has been run over it. One decision, then a new one is needed. */
+export const UNSEEN_HOLDOUT_DATASET = 'retrieval-unseen-holdout.json';
 /** English questions with draft reference answers (2026-12-24). */
 export const ENGLISH_DATASET = 'retrieval-english.json';
 

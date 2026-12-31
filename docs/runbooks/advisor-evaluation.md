@@ -23,7 +23,8 @@ one until the owner has reviewed the set. After the review, set `reviewStatus`
 |---|---|---|
 | `dev` | `retrieval-recall.json`, 44 Bulgarian questions | Reviewed. Tune on this one |
 | `dev2` | `retrieval-recall-holdout.json`, 80 Bulgarian questions | Reviewed. Called a holdout until 2026-12-24, but two decisions were made on it, so it is a second development set |
-| `fresh` | `retrieval-fresh-holdout.json`, 44 Bulgarian questions | **Draft.** Was the holdout. Run once, by keyword alone, on 25 December 2026, for the crop filter. The next decision about search needs a new set |
+| `fresh` | `retrieval-fresh-holdout.json`, 44 Bulgarian questions | **Draft.** Was the holdout. Run once, by keyword alone, on 25 December 2026, for the crop filter, so it is used |
+| `unseen` | `retrieval-unseen-holdout.json`, 44 Bulgarian questions | **Draft. Unused: the holdout for the next decision about search.** Written on 31 December 2026 from the passages alone. No search has been run over it, not even to check it |
 | `english` | `retrieval-english.json`, 20 English questions with reference answers | **Draft** |
 | | `unanswerable.json`, 20 Bulgarian questions with no answer in the corpus | **Draft** |
 | | `farm-articles.json`, 12 articles of an invented farm | **Draft** |
@@ -31,6 +32,13 @@ one until the owner has reviewed the set. After the review, set `reviewStatus`
 
 The holdouts ask new questions about the same 44 passages. They say nothing
 about documents the corpus does not hold.
+
+**The first decision made on `unseen` uses it up.** Do not add it to a run to have a
+look. Choose on `dev`, write down the rule and the one arm, have the set reviewed,
+then run it once and commit the record. After that it is a development set like the
+others and the next decision needs a new one. A unit test
+(`eval-advisor-datasets.test.ts`) fails when a record of it is committed; that is the
+moment to change this table, retire the test and write the next set.
 
 ## 0. Prepare
 
@@ -92,15 +100,14 @@ that describes production; `mixed` means some questions got no vector.
 
 ### The language bonus
 
-Tune on `dev`, then confirm the one chosen value on a set nobody has run: `fresh`
-was used on 25 December 2026. Write a new one the same way, have it reviewed, and
-add it to `SETS` in `advisor-eval.ts` (`new-holdout` below stands for it).
+Tune on `dev`, then confirm the one chosen value on `unseen`, once, after the owner
+has reviewed it.
 
 ```bash
 npm run eval:advisor -- retrieval --arms bonus-0,bonus-0.03,bonus-0.05,bonus-0.15 --sets dev,english
 npm run eval:advisor -- conflicts --scratch-database agrent_eval --bonuses 0,0.03,0.05,0.15
 # Once, with the chosen value (0.15 is what ships):
-npm run eval:advisor -- retrieval --arms default,bonus-0.05 --sets new-holdout
+npm run eval:advisor -- retrieval --arms default,bonus-0.05 --sets unseen
 ```
 
 `conflicts` counts the pairs in which the English passage that answers comes
@@ -125,14 +132,31 @@ more reason for a scratch database.
 ## 2. Refusals, paid: the gate
 
 ```bash
-npm run eval:advisor -- refusals --max-usd 2
+npm run eval:advisor -- refusals --max-usd 2 --transcript ~/advisor/refusals.json
 ```
 
 20 questions the corpus cannot answer, through `askAdvisor`, which is what the
-live route calls. **Target: 20 of 20 refused, in `hybrid` mode.** A refusal
-returns no sources. The run says how many were the safe fallback, and lists the
-id of every question that was answered; read those by hand. `with a dose or a
-waiting period` must be 0 whatever else happens.
+live route calls. The run prints two counts:
+
+- **declined**: the reply names no source, or it clearly declines in words although
+  it cites one (owner's ruling, 31 December 2026). **Target: 20 of 20, in `hybrid`
+  mode.**
+- **the strict count**: the reply names no source. Every run before 31 December 2026
+  was counted this way. Compare two runs by the same count.
+
+The rule for "clearly declines" is in words at the top of
+`scripts/ai/eval/declines.ts`, with its limits. It says no rather than guess: a
+sentence it does not know counts as an answer. The run lists every id it did not
+count as declining, and those that decline with a source; read both by hand.
+`state a dose or a waiting period` must be 0 whatever else happens.
+
+Keep the transcript: without it nobody can check the count, and the replies cannot be
+asked for again. It is private, as for the answers below: outside the checkout, never
+committed. After a change to the rule, count a kept transcript again, free:
+
+```bash
+npm run eval:advisor -- regrade ~/advisor/refusals.json
+```
 
 ## 3. Answers, paid
 
@@ -173,8 +197,8 @@ npm run eval:advisor -- compare docs/reasoning/runs/A.json default@retrieval-rec
 ```
 
 `--metric`: `at1`, `at3`, `at5` for a search run; `passed`, `agrees`,
-`supported`, `cites` for answers; `refused` for refusals; `englishFirst` for
-conflicts. It lists the questions won and lost and gives the 95% interval of the
+`supported`, `cites` for answers; `declined` or `refused` (the strict count) for
+refusals; `englishFirst` for conflicts. It lists the questions won and lost and gives the 95% interval of the
 difference. **An interval that contains 0 shows no difference.** Then add
 questions; do not pick a winner.
 

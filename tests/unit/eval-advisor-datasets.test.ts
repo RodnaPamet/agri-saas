@@ -3,6 +3,7 @@
  * one claims about itself is checked against the corpus and the older sets.
  * All of them are drafts until the owner reviews them, and must say so.
  */
+import { readFileSync } from 'fs';
 import { join } from 'path';
 import { GLOBAL_CORPUS } from '../../scripts/rag/corpus';
 import {
@@ -10,13 +11,14 @@ import {
     ENGLISH_DATASET,
     FRESH_HOLDOUT_DATASET,
     HOLDOUT_RETRIEVAL_DATASET,
+    UNSEEN_HOLDOUT_DATASET,
     datasetReviewed,
     loadRetrievalDataset,
     retrievalDatasetProblems,
-    type RetrievalCase,
 } from '../../scripts/ai/eval/retrieval-recall';
 import { hasReferences, referencesReviewed, type GradedCase } from '../../scripts/ai/eval/answer-grading';
 import { loadUnanswerable } from '../../scripts/ai/eval/refusals';
+import { collectSourceFiles } from '../helpers/collect-files';
 import { loadConflictPairs, loadFarmArticles } from '../../scripts/ai/eval/farm-retrieval';
 import { keywordTerms } from '@/app-layer/ai/rag/keyword-terms';
 import { cropsNamedIn } from '@/app-layer/ai/rag/applicability';
@@ -25,6 +27,7 @@ const DATASETS = join(__dirname, '../../scripts/ai/eval/datasets');
 const dev = loadRetrievalDataset(DATASETS, DEFAULT_RETRIEVAL_DATASET);
 const dev2 = loadRetrievalDataset(DATASETS, HOLDOUT_RETRIEVAL_DATASET);
 const fresh = loadRetrievalDataset(DATASETS, FRESH_HOLDOUT_DATASET);
+const unseen = loadRetrievalDataset(DATASETS, UNSEEN_HOLDOUT_DATASET);
 const english = loadRetrievalDataset(DATASETS, ENGLISH_DATASET);
 const unanswerable = loadUnanswerable(DATASETS).cases;
 const { articles } = loadFarmArticles(DATASETS);
@@ -39,28 +42,67 @@ function overlap(a: string, b: string): number {
     return union === 0 ? 0 : [...x].filter((t) => y.has(t)).length / union;
 }
 
-describe('the fresh holdout', () => {
+/** Pairs of questions that share at least half their words, as the holdouts' own copy check counts it. */
+const copies = (asked: ReadonlyArray<{ id: string; question: string }>, older: ReadonlyArray<{ id: string; question: string }>) =>
+    asked.flatMap((f) => older.filter((d) => overlap(f.question, d.question) >= 0.5).map((d) => `${f.id} ~ ${d.id}`));
+
+describe.each([
+    ['fresh', fresh],
+    ['unseen', unseen],
+])('the %s holdout', (_name, holdout) => {
     it('is 44 Bulgarian drafts, two per topic, with correct labels', () => {
-        expect(fresh.cases).toHaveLength(44);
-        expect(retrievalDatasetProblems(fresh)).toEqual([]);
-        expect(datasetReviewed(fresh)).toBe(false);
-        for (const c of fresh.cases) {
+        expect(holdout.cases).toHaveLength(44);
+        expect(retrievalDatasetProblems(holdout)).toEqual([]);
+        expect(datasetReviewed(holdout)).toBe(false);
+        const perTopic = new Map<string, number>();
+        for (const c of holdout.cases) {
             expect(c.language).toBe('bg');
             expect(c.question).toMatch(/[а-я]/);
+            const topic = c.id.replace(/-[a-z]\d+$/, '');
+            perTopic.set(topic, (perTopic.get(topic) ?? 0) + 1);
             // Either language of a passage is a right answer.
             for (const ref of c.relevantRefs) {
                 expect(c.relevantRefs).toContain(ref.replace(/^(bg|en)-/, (_m, l) => (l === 'bg' ? 'en-' : 'bg-')));
             }
         }
+        expect(perTopic.size).toBe(22);
+        expect([...perTopic.values()].every((n) => n === 2)).toBe(true);
     });
 
     it('copies no question of the two sets that choices were made on', () => {
-        const close = fresh.cases.flatMap((f: RetrievalCase) =>
-            [...dev.cases, ...dev2.cases].filter((d) => overlap(f.question, d.question) >= 0.5).map((d) => `${f.id} ~ ${d.id}`),
-        );
-        expect(close).toEqual([]);
+        expect(copies(holdout.cases, [...dev.cases, ...dev2.cases])).toEqual([]);
         const ids = new Set([...dev.cases, ...dev2.cases].map((c) => c.id));
-        expect(fresh.cases.filter((c) => ids.has(c.id))).toEqual([]);
+        expect(holdout.cases.filter((c) => ids.has(c.id))).toEqual([]);
+    });
+});
+
+/**
+ * Nothing here searches with these questions, on purpose: the set is unseen until a
+ * decision about search is made on it. So it is also not in the crop filter's own
+ * test (`rag-applicability.test.ts`) until it has been used.
+ */
+describe('the unseen holdout', () => {
+    const others = [
+        ...fresh.cases,
+        ...unanswerable,
+        ...articles.map((a) => ({ id: a.questionId, question: a.question })),
+        ...pairs,
+    ];
+
+    it('copies no question of any other set, nor one of its own', () => {
+        expect(copies(unseen.cases, others)).toEqual([]);
+        expect(unseen.cases.flatMap((c, i) => copies([c], unseen.cases.slice(i + 1)))).toEqual([]);
+        // The check can fail.
+        expect(copies([{ id: 'x', question: fresh.cases[0].question }], others)).toEqual([`x ~ ${fresh.cases[0].id}`]);
+    });
+
+    it('has no run in the records', () => {
+        const records = collectSourceFiles({ roots: ['docs/reasoning/runs'], extensions: ['.json'] });
+        const naming = (file: string) => records.filter((f) => readFileSync(f, 'utf8').includes(file));
+        // When this fails the set has been used: say so in the runbook, and write a new one.
+        expect(naming(UNSEEN_HOLDOUT_DATASET)).toEqual([]);
+        // The search can find one: the set before this has runs.
+        expect(naming(FRESH_HOLDOUT_DATASET)).not.toEqual([]);
     });
 });
 

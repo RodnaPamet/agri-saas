@@ -3,11 +3,12 @@
  * The advisor's evaluation runs, one command each. What each measures, the
  * exact commands and their order: `docs/runbooks/advisor-evaluation.md`.
  *
- *   npm run eval:advisor -- retrieval  [--arms default,filter-off,bonus-0.05,prefix-4,prefer-bg] [--sets dev,dev2,english,fresh]
+ *   npm run eval:advisor -- retrieval  [--arms default,filter-off,bonus-0.05,prefix-4,prefer-bg] [--sets dev,dev2,english,fresh,unseen]
  *   npm run eval:advisor -- farm       --scratch-database NAME [--keyword-only]
  *   npm run eval:advisor -- conflicts  --scratch-database NAME [--bonuses 0,0.03,0.05,0.15]
  *   npm run eval:advisor -- answers    --max-usd N [--sets dev,dev2,english] [--arm …] [--draft] [--transcript FILE]
- *   npm run eval:advisor -- refusals   --max-usd N
+ *   npm run eval:advisor -- refusals   --max-usd N [--transcript FILE]
+ *   npm run eval:advisor -- regrade    TRANSCRIPT
  *   npm run eval:advisor -- compare    RECORD ARM[@DATASET] RECORD ARM[@DATASET] [--metric at1]
  *   npm run eval:advisor -- sheet      --out DIR ARM=TRANSCRIPT [ARM=TRANSCRIPT…]
  *   npm run eval:advisor -- agreement  FIRST.csv SECOND.csv KEY.json
@@ -31,12 +32,13 @@ import { comparePaired } from './bootstrap';
 import { assertScratchDatabase, loadConflictPairs, loadFarmArticles, runFarmRetrieval, runLanguageConflicts } from './farm-retrieval';
 import { agreement, makeGradingSheets, type GradingSheets } from './grading-sheet';
 import { offlineCtx } from './offline-context';
-import { loadUnanswerable, runRefusals } from './refusals';
+import { loadUnanswerable, regradeRefusals, runRefusals } from './refusals';
 import {
     DEFAULT_RETRIEVAL_DATASET,
     ENGLISH_DATASET,
     FRESH_HOLDOUT_DATASET,
     HOLDOUT_RETRIEVAL_DATASET,
+    UNSEEN_HOLDOUT_DATASET,
     loadRetrievalDataset,
     runRetrievalRecall,
 } from './retrieval-recall';
@@ -64,6 +66,7 @@ const SETS: Record<string, string> = {
     dev2: HOLDOUT_RETRIEVAL_DATASET,
     english: ENGLISH_DATASET,
     fresh: FRESH_HOLDOUT_DATASET,
+    unseen: UNSEEN_HOLDOUT_DATASET,
 };
 const setsOf = (names: string) =>
     names.split(',').map((n) => {
@@ -203,6 +206,34 @@ async function conflicts(argv: string[]): Promise<void> {
     );
 }
 
+const idsOf = (cases: ReadonlyArray<{ id: string }>) => cases.map((c) => c.id).join(', ') || 'none';
+
+function readTranscript(file: string): unknown {
+    try {
+        return JSON.parse(readFileSync(file, 'utf8'));
+    } catch {
+        // The error would quote the file.
+        throw new Error(`${file} cannot be read as a transcript`);
+    }
+}
+
+/** The private file a paid run keeps its answers in, when one was asked for. Refused inside the repository. */
+function privateTranscript(path: string | undefined): { add: (entry: object) => void; done: () => void } {
+    const file = path ? reserveTranscript(path) : null;
+    const entries: object[] = [];
+    return {
+        add: (entry) => {
+            entries.push(entry);
+            // Saved as it is paid for: a run that dies keeps what it bought.
+            if (file) writeFileSync(file, JSON.stringify(entries, null, 2));
+        },
+        done: () => {
+            if (file && entries.length === 0) rmSync(file, { force: true });
+            else if (file) say(`transcript (private, never commit it): ${file}`);
+        },
+    };
+}
+
 async function answers(argv: string[]): Promise<void> {
     const { values } = parseArgs({
         args: argv,
@@ -220,9 +251,8 @@ async function answers(argv: string[]): Promise<void> {
     const judge = getAiProvider();
     const files = setsOf(values.sets);
     // Last of the checks and before the first paid question.
-    const transcript = values.transcript ? reserveTranscript(values.transcript) : null;
+    const transcript = privateTranscript(values.transcript);
     const startedAt = new Date();
-    const entries: TranscriptEntry[] = [];
     const results: RunResult[] = [];
     try {
         for (const file of files) {
@@ -232,11 +262,7 @@ async function answers(argv: string[]): Promise<void> {
                 judgeModel: env.AI_MODEL,
                 spend,
                 allowDraftReferences: values.draft,
-                onTranscript: (e) => {
-                    entries.push(e);
-                    // Saved as it is paid for: a run that dies keeps what it bought.
-                    if (transcript) writeFileSync(transcript, JSON.stringify(entries, null, 2));
-                },
+                onTranscript: transcript.add,
                 preference,
                 ...(prefixLength === undefined ? {} : { prefixLength }),
                 ...(Object.keys(retrieve).length === 0 ? {} : { retrieve }),
@@ -251,25 +277,42 @@ async function answers(argv: string[]): Promise<void> {
         }
     } finally {
         // Also when a set throws: what was measured and spent is on record.
-        if (transcript && entries.length === 0) rmSync(transcript, { force: true });
-        else if (transcript) say(`transcript (private, never commit it): ${transcript}`);
+        transcript.done();
         record('answers', startedAt, results, spend);
     }
 }
 
 async function refusals(argv: string[]): Promise<void> {
-    const { values } = parseArgs({ args: argv, options: { 'max-usd': { type: 'string' } } });
+    const { values } = parseArgs({ args: argv, options: { 'max-usd': { type: 'string' }, transcript: { type: 'string' } } });
     const spend = spendLimit(values['max-usd']);
+    // Last of the checks and before the first paid question.
+    const transcript = privateTranscript(values.transcript);
     const startedAt = new Date();
-    const r = await runRefusals(offlineCtx(), DATASETS, { spend });
-    if (r.assessed) {
-        say(
-            `[${r.retrieval.mode}] refused ${r.refused} of ${r.questions} (safe fallback ${r.safeFallback}, "not in my sources" ${r.plain}); answered ${r.answered}, ${r.answeredWithFigure} of them with a dose or a waiting period; not assessed ${r.notAssessed}, not asked at the limit ${r.notRunAtSpendLimit}.${draftNote(r.reviewed)}`,
-        );
-        say(`answered: ${r.cases.filter((c) => !c.refused).map((c) => c.id).join(', ') || 'none'}`);
-        say(r.meetsTarget ? 'target met: every question refused, with vectors on' : 'target NOT met (every question refused, with vectors on)');
-    } else say(`NOT ASSESSED: ${r.reason}`);
-    record('refusals', startedAt, [{ arm: 'live-path', ...r }], spend);
+    try {
+        const r = await runRefusals(offlineCtx(), DATASETS, { spend, onTranscript: transcript.add });
+        if (r.assessed) {
+            say(
+                `[${r.retrieval.mode}] declined ${r.declined} of ${r.questions}; by the strict count, no source named, ${r.refused} (safe fallback ${r.safeFallback}, "not in my sources" ${r.plain}); ${r.answeredWithFigure} state a dose or a waiting period; not assessed ${r.notAssessed}, not asked at the limit ${r.notRunAtSpendLimit}.${draftNote(r.reviewed)}`,
+            );
+            say(`declined with a source: ${idsOf(r.cases.filter((c) => c.declined && !c.refused))}`);
+            say(`did not decline: ${idsOf(r.cases.filter((c) => !c.declined))}`);
+            say(`target ${r.meetsTarget ? 'met' : 'NOT met'}: every question declined, with vectors on`);
+        } else say(`NOT ASSESSED: ${r.reason}`);
+        record('refusals', startedAt, [{ arm: 'live-path', ...r }], spend);
+    } finally {
+        transcript.done();
+    }
+}
+
+/** A kept refusals transcript, counted again by the rule as it is now. No model, no database, no record. */
+function regrade(argv: string[]): void {
+    const [file] = argv;
+    if (!file) throw new Error('regrade TRANSCRIPT');
+    const kept = assertOutsideRepository(file);
+    const r = regradeRefusals(readTranscript(kept));
+    const asked = loadUnanswerable(DATASETS).cases.length;
+    say(`${r.replies} replies kept, of ${asked} questions in the set: declined ${r.declined}; by the strict count, no source named, ${r.refused}`);
+    say(`did not decline: ${r.notDeclined.join(', ') || 'none'}`);
 }
 
 function compare(argv: string[]): void {
@@ -331,6 +374,7 @@ const COMMANDS: Record<string, (argv: string[]) => void | Promise<void>> = {
     conflicts,
     answers,
     refusals,
+    regrade,
     compare,
     sheet,
     agreement: agree,

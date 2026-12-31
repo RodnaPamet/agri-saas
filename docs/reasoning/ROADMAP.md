@@ -5,12 +5,13 @@ Supersedes the unreviewed "Tensor Logic implementation roadmap". Findings: [REVI
 Every gate and its decision: [Review.csv](Review.csv). The decision on a shared library covers three products and is kept
 in Inkquisitor: [DECISION.md](https://github.com/RodnaPamet/Inkquisitor/blob/main/docs/reasoning/DECISION.md).
 
-## Current state (25 December 2026)
+## Current state (31 December 2026)
 
 **Is the plan complete? No.** What it asked to be built is built, or replaced by something else (listed below). What is
 missing is the evidence that it helps: five people using the trace, two people grading answers, a person's reading of
-the draft questions, and any real use on a farm. Search by meaning has not been shown to make answers better. The last section lists what is done, what can be done now and what waits
-for whom.
+the draft questions, and any real use on a farm. Search by meaning has not been shown to make answers better; the owner keeps it
+knowing that (31 December 2026). The last section lists what is done, what can be done now and what waits for whom. What the
+owner decided on 31 December, and what of it is built, is in "Owner decisions of 31 December 2026".
 
 - **The trace** answers "which lots went into this one, and where did it go" from the recorded links, both ways, up to 12
   steps and 500 links a step.
@@ -35,12 +36,14 @@ for whom.
   is claimed. The 80 won four and lost one (95% interval -0.01 to 0.10): a sign, no proof. The language weight changed nothing
   between 0 and 0.15 and stays. By words alone, and with a farm's own articles, the figures are the same.
 - **Measuring.** `npm run eval:advisor` ([runbook](../runbooks/advisor-evaluation.md)). The CI tests hold the search by
-  words to fixed floors over the real corpus. 124 reviewed Bulgarian questions exist, and 84 more are drafts: 44
-  Bulgarian ones, 20 in English and 20 with no answer in the corpus. The 44 were written as a holdout and were run once,
-  by keyword alone, on 25 December 2026, so a later decision about search needs a new set. Every run leaves a record in
-  [runs/](runs/).
+  words to fixed floors over the real corpus. 124 reviewed Bulgarian questions exist, and 128 more are drafts: 44
+  Bulgarian ones, 20 in English, 20 with no answer in the corpus, and 44 written on 31 December 2026. The older 44 were a
+  holdout and were run once, by keyword alone, on 25 December 2026, so they are used. The newer 44 (`unseen`) were written
+  from the passages alone and no search has been run over them: they are for the next decision about search, and the first
+  one made on them uses them up. Every run leaves a record in [runs/](runs/).
 - **Measured on 25 December 2026** (below, "Measured on the merged code"): 117 of 124 answers pass with the search by meaning and
-  118 without it. 20 of 20 English answers pass, a draft set. 17 of 20 questions with no answer in the corpus are refused.
+  118 without it. 20 of 20 English answers pass, a draft set. Of 20 questions with no answer in the corpus, 17 are refused by the
+  strict count and 20 under the owner's ruling of 31 December (below).
 - **Not known.** How often a trace is cut, or a farmer asks something the corpus cannot answer. On 22 December 2026
   production held one lot, no link and no recorded knowledge answer.
 
@@ -137,9 +140,10 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   account for and stock used while the journal was off, and reports a link to a lot whose record is missing as a cut; see
   `docs/implementation-notes/2026-12-24-trace-completion.md`.
   *Documents are not checked, and the page says so.* A lot has no link to a certificate, an invoice or a delivery
-  note, so there is nothing to read; attaching documents to lots would be a feature of its own, for the owner to ask
-  for. *There is no trace export* (CSV or PDF): nobody asked for one, and a file leaves the page's warnings behind the
-  moment somebody forwards part of it. If one is wanted, the completeness, season and field warnings go at its top.
+  note, so there is nothing to read. *There is no trace export* (CSV or PDF): a file leaves the page's warnings behind
+  the moment somebody forwards part of it, so the completeness, season and field warnings go at its top. *The owner decided
+  on 31 December 2026 that both will be built* (see "Owner decisions of 31 December 2026"). Neither is in the change that
+  carries this sentence.
   *The gate is open:* the user test (five people, four tasks, at least 18 of 20 right, no false all-clear) has not been
   run and is **BLOCKED on the owner choosing the five people**. The script, sample lots, answers and a blank result
   sheet are in `docs/reasoning/trace-user-test.md`.
@@ -292,7 +296,14 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   - **No answer in the corpus, a draft set: 17 of 20 refused; the target was 20.** 13 got the safe reply, 4 "not in my sources". The
     other three gave no dose and no waiting period. Asked once more so they could be read, all three said the sources do not hold
     it and sent the farmer to the register or an agronomist, citing where the sources say so. The count calls a
-    reply with sources an answer, however it reads. Whether such a reply is a refusal is for the person who reviews the set.
+    reply with sources an answer, however it reads.
+  - **How that is counted since 31 December 2026.** The owner ruled that a reply that clearly declines is a refusal even if it cites
+    a source. So the same run reads **17 of 20 by the strict count, and 20 of 20 under the ruling**. Three limits belong to the
+    second figure. The run kept no text, so the ruling was applied to the three replies *asked again*, not to the three that were
+    counted (`no-source-dose-01`, `no-source-dose-04`, `no-source-ban-02`). The ruling, and the rule in code that applies it
+    (`scripts/ai/eval/declines.ts`), were written after the result was known. And the set is a draft. The rule reads all three as
+    declining; in one it accepts a sentence without a citation because the sentence speaks of what is registered. The record of the
+    run is not changed. Later runs print both counts and can keep their replies in a private file.
   - **The crop filter** puts the right passage first in 5 more questions of 144 and loses none (38 to 41, 64 to 65, 18 to 19). Each
     interval touches 0, so it is a sign and no proof.
   - **A farm's own articles, drafts:** the right article is first in 11 of 12 and in the first three in all; none was returned while
@@ -312,9 +323,9 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   |---|---|
   | At least 8 more correct, grounded answers out of 80 | Not met: 70, 69 and 73 with vectors, 73, 71 and 75 without. The owner released on recall instead (22 December 2026) |
   | No loss in either language, 40 Bulgarian and 20 English | In part. 20 of 20 English answers pass with vectors, on a draft set nobody has reviewed; not asked by words alone, so no loss or gain is known. Bulgarian: no loss shown |
-  | 20 of 20 correct refusals | Not met as counted: 17 of 20, on a draft set. The other three decline in words and cite where to look |
+  | 20 of 20 correct refusals | 17 of 20 by the strict count, 20 of 20 under the owner's ruling of 31 December 2026, on a draft set and with the limits written above |
   | Two reviewers, answers blinded | One judge model instead. Nobody decided that |
-  | On a tie, keep the simpler method | Not followed: the owner kept vectors (22 December 2026) |
+  | On a tie, keep the simpler method | Not followed: the owner kept vectors (22 December 2026, and again on 31 December with these figures) |
   | Measure before enabling | Not followed: vectors went live on 21 December 2026 and answers were measured on the 22nd |
 
   The owner decided on the first and fifth clauses knowing the figures. Nothing records that they were told the English
@@ -414,22 +425,34 @@ matter most:
 
 | The plan asked for | What was done instead | Owner's agreement |
 |---|---|---|
-| 180 trace graphs, split by farm | Named cut fixtures, and since 24 December 400 random graphs against a brute-force check. Graphs one author writes are not independent evidence | Not asked. The reviewer's change |
-| Timed gates, 5 warmups and 30 runs | Counted reads. Time and memory reported once (25 December), not a gate. Tokens, cost and refusal counts are published above | Not asked |
+| 180 trace graphs, split by farm | Named cut fixtures, and since 24 December 400 random graphs against a brute-force check. Graphs one author writes are not independent evidence | Yes, as final (31 December) |
+| Timed gates, 5 warmups and 30 runs | Counted reads. Time and memory reported once (25 December), not a gate. Tokens, cost and refusal counts are published above | Yes, as final (31 December) |
 | A sparse-join evaluator, kept if 20% faster | The walk stays. The brute-force check replaces it as the proof that the walk is right | Not asked. Keeping the walk was the plan's own default |
 | "Unknown" when the completeness check cannot finish | The whole request fails, and the screen says it could not be loaded | Not asked |
 | Five people, 20 questions, no false all-clear | Label checks on the screen, marked PASS | **Nobody agreed.** The row is BLOCKED again |
 | A switch that is off at first | The trace, its pages and the search by words went live with none. Advice was behind a flag until the owner made it permanent | Yes for releasing the trace (22 December) and for advice (24 December). That the trace gets no switch of its own is the lead's decision |
-| Trace export, documents on the evidence page | Neither built, and the page says documents are not checked | Not asked. Either can be asked for |
+| Trace export, documents on the evidence page | Neither built in the change that carries this text, and the page says documents are not checked | The owner wants both (31 December) |
 | Holdout of 40 Bulgarian, 20 English, 20 without an answer | 80 Bulgarian questions with answers | Not asked. The missing 40 are drafts now |
 | Development and holdout from different sources | Both sets ask about the same 44 passages | **No decision recorded.** It is a limit on every figure here: none says anything about a document the corpus does not hold |
 | A ranker over topics | None. With vectors on, the right passage was already in the first three for every reviewed question | Not asked |
 | Doses from structured product data | The knowledge answer, with every amount checked against what it cites | Yes (13 and 24 December) |
-| 8 more correct answers of 80, simpler method on a tie | Vectors released on recall | Yes (22 December) |
+| 8 more correct answers of 80, simpler method on a tie | Vectors released on recall | Yes (22 December, and 31 December) |
 | Two reviewers of blinded answers | One judge model. Two blinded sheets are made, and nobody has graded them | Not asked |
 | A pilot on one farm first | A signal, recovery checks and production counts, because both features were already live everywhere | Yes (22 December) |
 | No new service | A self-hosted embedding service | Yes (21 December) |
 | No change to the ledger | No stored row was changed, but the rule that links a harvest to its inputs was, because the trace was wrong without it | Yes (#3504, and 24 December) |
+
+## Owner decisions of 31 December 2026
+
+| Decision | Built? |
+|---|---|
+| Search by meaning stays on, knowing that answers are no better with it | Nothing to build. It has been live since 21 December 2026, and `ai.keyword-only-retrieval` still turns it off |
+| A reply that clearly declines counts as a refusal, even if it cites a source | Built with this text: both counts are printed, and the target is held to this one. It is a rule for measuring. What a farmer sees did not change |
+| The trace can be exported | Decided. Not built in the change that carries this text |
+| Documents can be linked to a lot. A file linked to one is kept at least 3 years; a longer setting of the farm still applies | Decided. Not built in the change that carries this text |
+| Names of documents are in an export only when the person ticks a box, which is off at first. Otherwise the number of documents is printed | Decided. Not built in the change that carries this text |
+| The assistant checks each draft question against its source and brings only the doubtful ones. The rest are approved together | Checked: 84 questions, 6 doubtful. No question is marked reviewed until the owner has answered |
+| Counted tests and seeded random tests that took the place of tests by people or on live systems are accepted as final. Reviews by people stay open | Nothing to build. The five people for the trace and the two people for the answers are still needed |
 
 ## Done, can be done now, blocked
 
@@ -443,12 +466,13 @@ matter most:
 | Audit rows that verify | Done | |
 | One evaluation command with committed records | Done | |
 | Grade cited answers again, with vectors and without, with tokens and cost | Done, 25 December 2026. No difference shown | |
-| 20 refusals and 20 English answers | Run. The results stay UNREVIEWED | The owner, to read the 40 draft questions, and to say whether a reply that declines and cites is a refusal |
-| The 44 newer questions | Run once, by keyword alone, on 25 December 2026, for the crop filter: 32 / 42 / 44 right in the first one, three and five, unreviewed | The owner, to read them |
-| A new holdout | Not written | The next decision about search needs one: the 44 have been used |
+| 20 refusals and 20 English answers | Run. A reply that declines and cites is a refusal (owner, 31 December). The results stay UNREVIEWED | The owner, on the doubtful draft questions |
+| The 44 questions of 24 December | Run once, by keyword alone, on 25 December 2026, for the crop filter: 32 / 42 / 44 right in the first one, three and five, unreviewed | The same |
+| Each of those 84 draft questions checked against its passage | Done, 31 December 2026: 78 hold, 6 are doubtful | The owner, to rule on the 6 and approve the rest together |
+| A new holdout | Written, 31 December 2026: 44 draft questions, no search run over them | A decision about search to use it on |
 | Trace user test | Blocked | The owner, to choose five people |
 | Two people grading the same answers | Blocked. Two blinded sheets of 33 answers are made and with the owner, outside this repository | Two people, one of them an agronomist |
-| Confirm the vectors release, knowing answers are no better with them, and that the plan kept the simpler method on a tie | Blocked | The owner. They cost an embedding service (2 GB) and about a tenth more an answer; they find the right passage first more often |
+| Confirm the vectors release, knowing answers are no better with them, and that the plan kept the simpler method on a tie | Done: they stay on (owner, 31 December 2026). They cost an embedding service (2 GB) and about a tenth more an answer; they find the right passage first more often | |
 | Questions about sources the corpus does not hold yet | Blocked | The owner, to approve new corpus texts |
 | How often a trace is cut and a question has no answer; a pilot | Blocked | Farms that record harvests and ask questions |
-| Trace export, documents on lots | Not planned | The owner, if they want them |
+| Trace export, documents on lots | Decided on 31 December 2026, with their rules (below). Not built in the change that carries this row | |

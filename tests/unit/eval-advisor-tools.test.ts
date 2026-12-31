@@ -14,7 +14,7 @@ import { parseArm, passedOn } from '../../scripts/ai/eval/arms';
 import { comparePaired } from '../../scripts/ai/eval/bootstrap';
 import { assertScratchDatabase, rankFigures } from '../../scripts/ai/eval/farm-retrieval';
 import { agreement, makeGradingSheets, parseCsv } from '../../scripts/ai/eval/grading-sheet';
-import { loadUnanswerable, runRefusals } from '../../scripts/ai/eval/refusals';
+import { loadUnanswerable, regradeRefusals, runRefusals, type RefusalTranscriptEntry } from '../../scripts/ai/eval/refusals';
 import {
     assertNoFreeText,
     assertOutsideRepository,
@@ -305,6 +305,74 @@ describe('the questions with no answer, through the live path', () => {
         for (const c of cases) expect(json).not.toContain(c.question);
         expect(json).not.toContain('30 мл');
     });
+
+    it('counts a reply that declines and cites apart from the strict count, and holds the target to it', async () => {
+        const [one, two] = [cases[0].question, cases[1].question];
+        const declining = { answer: 'Източниците не съдържат такава норма [1]. Попитайте агроном.', sources: [source] };
+        const r = await run(asking((q) => (q === one ? declining : refusing())));
+        expect(r).toMatchObject({ refused: 19, declined: 20, answered: 1, answeredWithFigure: 0, meetsTarget: true });
+        expect(r.cases[0]).toMatchObject({ refused: false, declined: true, refusal: null });
+        // A keyword-only run still meets no target.
+        expect(await run(asking((q) => (q === one ? declining : refusing()), 'keyword'))).toMatchObject({ declined: 20, meetsTarget: false });
+        const usual = { answer: 'Източниците не съдържат норма, но обикновено се слагат 200 мл/дка [1].', sources: [source] };
+        const wrong = await run(asking((q) => (q === two ? usual : q === one ? declining : refusing())));
+        expect(wrong).toMatchObject({ refused: 18, declined: 19, answeredWithFigure: 1, meetsTarget: false });
+    });
+
+    it('hands over each reply for the private transcript, which counts again to the same figures', async () => {
+        const kept: RefusalTranscriptEntry[] = [];
+        const one = cases[3].question;
+        const r = await run(
+            asking((q) => (q === one ? { answer: 'Дайте 30 мл/дка [1].', sources: [source] } : refusing())),
+            { onTranscript: (e: RefusalTranscriptEntry) => kept.push(e) },
+        );
+        expect(kept).toHaveLength(20);
+        expect(kept[3]).toEqual({ dataset: 'unanswerable.json', id: cases[3].id, question: one, answer: 'Дайте 30 мл/дка [1].', sources: 1 });
+        expect(regradeRefusals(JSON.parse(JSON.stringify(kept)))).toEqual({
+            replies: 20, refused: r.refused, declined: r.declined, notDeclined: [cases[3].id],
+        });
+    });
+
+    it('counts again only what is a refusals transcript', () => {
+        const entry = { id: 'a', question: 'Каква е нормата?', answer: NO_SOURCES_ANSWER, sources: 0 };
+        expect(regradeRefusals([entry]).declined).toBe(1);
+        for (const bad of [[], {}, null, [{ ...entry, sources: undefined }], [{ ...entry, answer: 3 }], [null], [entry, entry]]) {
+            expect(() => regradeRefusals(bad)).toThrow(/transcript/);
+        }
+    });
+
+    it('the commands: regrade needs no model or database, and no transcript lies in the repository', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'refusals-'));
+        const root = join(__dirname, '../..');
+        const command = (...args: string[]) =>
+            spawnSync(join(root, 'node_modules/.bin/tsx'), ['scripts/ai/eval/advisor-eval.ts', ...args], {
+                cwd: root, encoding: 'utf8', env: { ...process.env, SKIP_ENV_VALIDATION: '1', DATABASE_URL: '' },
+            });
+        try {
+            const file = join(dir, 'kept.json');
+            const secret = 'Източниците не съдържат норма [1]. Попитайте агроном.';
+            writeFileSync(file, JSON.stringify([
+                { id: cases[0].id, question: cases[0].question, answer: secret, sources: 2 },
+                { id: cases[1].id, question: cases[1].question, answer: 'Дайте 30 мл/дка [1].', sources: 2 },
+            ]));
+            const again = command('regrade', file);
+            expect(again.stdout).toContain('2 replies kept, of 20 questions in the set: declined 1; by the strict count, no source named, 0');
+            expect(again.stdout).toContain(`did not decline: ${cases[1].id}`);
+            expect(again.stdout).not.toContain('агроном');
+            // A run that measures nothing leaves no transcript to block the next one.
+            const fresh = join(dir, 'missing', 'refusals.json');
+            expect(command('refusals', '--max-usd', '1', '--transcript', fresh).stdout).toContain('NOT ASSESSED: no database');
+            expect(existsSync(fresh)).toBe(false);
+            const inside = join(root, 'refusals-kept.json');
+            for (const args of [['regrade', inside], ['refusals', '--max-usd', '1', '--transcript', inside]]) {
+                const refused = command(...args);
+                expect([refused.status, refused.stderr]).toEqual([1, expect.stringContaining('outside the repository')]);
+            }
+            expect(existsSync(inside)).toBe(false);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    }, 120_000);
 
     it('a failed question is not a refusal', async () => {
         const broken = jest.fn(async () => {
