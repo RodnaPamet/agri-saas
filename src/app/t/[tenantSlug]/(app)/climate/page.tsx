@@ -41,6 +41,7 @@ export default async function ClimatePage({
             climate={climate}
             meteobotStationUrl={meteobotStationUrl}
             canConfigure={canConfigure}
+            canWrite={ctx.permissions.canWrite}
         />
     );
 }

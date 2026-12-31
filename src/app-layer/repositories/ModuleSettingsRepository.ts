@@ -43,6 +43,15 @@ export class ModuleSettingsRepository {
         });
     }
 
+    /** Whether the sprayer reduces drift (#4120). ALL modules on the create branch, for the reason above. */
+    static async setSprayer(db: PrismaTx, ctx: RequestContext, sprayerReducesDrift: boolean) {
+        return db.tenantModuleSettings.upsert({
+            where: { tenantId: ctx.tenantId },
+            create: { tenantId: ctx.tenantId, enabledModules: [...ALL_MODULES], sprayerReducesDrift },
+            update: { sprayerReducesDrift },
+        });
+    }
+
     /** Dictation and the AI voice (#3902). ALL modules on the create branch, for the reason above. */
     static async setVoice(
         db: PrismaTx,

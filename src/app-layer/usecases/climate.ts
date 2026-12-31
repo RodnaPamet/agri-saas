@@ -14,10 +14,10 @@
 import { RequestContext } from '../types';
 import { runInTenantContext } from '@/lib/db-context';
 import { assertCanRead } from '../policies/common';
+import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
 import {
-    evaluateSprayWindow,
-    computeSprayWindows,
-    DEFAULT_SPRAY_THRESHOLDS,
+    evaluateSprayDay,
+    sprayThresholdsFor,
     type SprayWindowStatus,
     type SprayReason,
     type SprayHour,
@@ -51,6 +51,8 @@ export interface ClimateSprayWindow {
     obsDate: string;
     /** Suitable time ranges today (location-local, passed hours clipped). */
     windows: SprayWindow[];
+    /** The farm's answer, which sets the wind limit (#4120). Null: not answered. */
+    sprayerReducesDrift: boolean | null;
 }
 
 /** The full climate view for one location. */
@@ -218,15 +220,13 @@ export async function getLocationClimate(
         const isToday = dayKey(todayRow.obsDate) === localDate;
 
         // Another day's weather says nothing about spraying today.
-        const { status, reasonCodes } = evaluateSprayWindow(isToday ? {
+        const sprayerReducesDrift = (await ModuleSettingsRepository.get(db, ctx))?.sprayerReducesDrift ?? null;
+        const { status, reasonCodes, windows } = evaluateSprayDay(isToday ? {
             windMaxKmh: toNumberOrNull(todayRow.windMaxKmh),
             precipMm: toNumberOrNull(todayRow.precipMm),
             tempMeanC: toNumberOrNull(todayRow.tempMeanC),
             tempMaxC: toNumberOrNull(todayRow.tempMaxC),
-        } : {});
-        const windows = isToday
-            ? computeSprayWindows(parseHourly(todayRow.hourlyJson), DEFAULT_SPRAY_THRESHOLDS, { fromHour: localHour })
-            : [];
+        } : {}, isToday ? parseHourly(todayRow.hourlyJson) : [], sprayThresholdsFor(sprayerReducesDrift), localHour);
 
         const hasForecast = rows.some((r) => dayKey(r.obsDate) > dayKey(todayRow.obsDate));
 
@@ -239,6 +239,7 @@ export async function getLocationClimate(
                 reasonCodes,
                 obsDate: todayRow.obsDate.toISOString(),
                 windows,
+                sprayerReducesDrift,
             },
             hasForecast,
         };

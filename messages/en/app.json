@@ -3033,6 +3033,16 @@
             "catWebinar": "Webinar",
             "catSubsidy": "Subsidy deadline"
         },
+        "sprayer": {
+            "question": "Does your sprayer reduce drift, for example with anti-drift nozzles?",
+            "yes": "Yes",
+            "no": "No",
+            "change": "Change",
+            "failed": "It was not saved. Try again.",
+            "unanswered": "These are the hours with wind up to 7.2 km/h, allowed for any sprayer. With equipment that reduces drift, up to 18 km/h is allowed.",
+            "reduces": "Sprayer that reduces drift: wind up to 18 km/h allowed.",
+            "doesNot": "Sprayer without drift reduction: wind up to 7.2 km/h allowed."
+        },
         "climate": {
             "title": "Climate",
             "description": "Weather for your fields — current conditions, forecast and today's spray window.",
@@ -3069,7 +3079,7 @@
             "saveFailed": "Could not save the station URL.",
             "spray": {
                 "GOOD": "Good to spray",
-                "CAUTION": "Spray with caution",
+                "CAUTION": "Only in the hours shown",
                 "UNSUITABLE": "Not suitable to spray",
                 "UNKNOWN": "No full forecast for today"
             }
@@ -4396,6 +4406,7 @@
             "prepare": "Prepare",
             "save": "Save"
         },
+        "insecticideHoursNote": "If the product is an insecticide: between 10:00 and sunset ({sunset}) it may be sprayed only when no registered apiary and no public area lies within 3 km (Ordinance No. 13/2016, Art. 4).",
         "floweringNote": "If it is in flower that day ({crops}), spraying is banned, whatever the product (Art. 33(1) of the Beekeeping Act). Mow anything flowering between the rows too.",
         "epordBtn": "Beekeepers (ЕПОРД)",
         "epordHint": "Before spraying, announce it in БАБХ’s ЕПОРД. Beekeepers within 3 km are notified.",
@@ -6282,7 +6293,7 @@
             "sprayWindowRange": "{from}–{to}",
             "sprayNoWindowToday": "No suitable window today",
             "sprayGood": "Good to spray",
-            "sprayCaution": "Spray with caution",
+            "sprayCaution": "Only in the hours shown",
             "sprayUnsuitable": "Not suitable to spray",
             "sprayUnknown": "No full forecast for today",
             "nextCropPlanTask": "Next crop-plan task",
@@ -6296,8 +6307,8 @@
             "explainRateLimited": "You asked for many explanations in a short time. Try again in a minute.",
             "explainTimeout": "The explanation took too long. Try again in a little while.",
             "sprayReason": {
-                "windUnsuitable": "Wind {wind} km/h exceeds the {limit} km/h drift limit",
-                "windCaution": "Wind {wind} km/h — drift caution above {limit} km/h",
+                "windUnsuitable": "Wind reaches {wind} km/h. Above {limit} km/h spraying is banned",
+                "windCaution": "Wind reaches {wind} km/h. Above {limit} km/h only equipment that reduces drift may be used",
                 "rainUnsuitable": "Rain {rain} mm risks wash-off (limit {limit} mm)",
                 "tempOutside": "Temperature {temp}°C outside the {min}–{max}°C window",
                 "withinLimits": "Conditions within spray limits",

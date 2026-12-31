@@ -12234,6 +12234,21 @@ exports[`API contract — per-schema snapshots schema: EpordNoticePreview 1`] = 
         ]
       }
     },
+    "insecticideHours": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "sunset": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sunset"
+      ],
+      "description": "Not null when part of the time lies between 10:00 and \`sunset\` («16:58», the farm's clock). Insecticides may then be sprayed from the ground only when no registered apiary and no public area lies within 3 km (Наредба № 13/2016, чл. 4). Agrent knows neither, nor whether a product is an insecticide: say the rule, block nothing."
+    },
     "epordUrl": {
       "type": "string"
     }
@@ -12246,6 +12261,7 @@ exports[`API contract — per-schema snapshots schema: EpordNoticePreview 1`] = 
     "outsideBlocks",
     "blocksUnavailable",
     "products",
+    "insecticideHours",
     "epordUrl"
   ]
 }"
@@ -22361,6 +22377,13 @@ exports[`API contract — per-schema snapshots schema: LocationSmartDefaults 1`]
           "type": "array",
           "items": {},
           "description": "Suitable time ranges REMAINING today (past hours dropped or clipped). Empty means none left today, which the daily \`status\` alone does not say."
+        },
+        "sprayerReducesDrift": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "The farm's answer (\`PUT /climate/sprayer\`): the hours allow 18 km/h of wind with true, and 7.2 otherwise. Null: not answered."
         }
       },
       "required": [
@@ -22368,7 +22391,8 @@ exports[`API contract — per-schema snapshots schema: LocationSmartDefaults 1`]
         "reasons",
         "reasonCodes",
         "obsDate",
-        "windows"
+        "windows",
+        "sprayerReducesDrift"
       ]
     },
     "diseaseRisk": {

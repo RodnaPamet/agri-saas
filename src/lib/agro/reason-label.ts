@@ -22,6 +22,7 @@
  * namespace would be the same sentence twice — and the two would drift, which
  * is the whole reason this repo keeps one catalogue per string.
  */
+import { formatDecimal } from '@/lib/number-format';
 import { translateFor } from '@/lib/i18n/server-messages';
 import type { Locale } from '@/lib/i18n/locales';
 
@@ -32,6 +33,11 @@ const SPRAY_NS = 'locations.smart.sprayReason';
 const DISEASE_NS = 'locations.smart.diseaseReason';
 const SOIL_NS = 'locations.smart.soilReason';
 const FROST_NS = 'locations.smart.frostReason';
+
+/** Its figures as the language writes them: «7,2 км/ч». */
+export function writtenParams(reason: SprayReason, locale: Locale): Record<string, string> {
+    return Object.fromEntries(Object.entries(reason.params).map(([name, value]) => [name, formatDecimal(value, locale, 1)]));
+}
 
 /**
  * One reason, rendered. Falls back to `null` rather than to the key: this
@@ -45,7 +51,7 @@ export async function renderSprayReason(
 ): Promise<string | null> {
     if (!reason) return null;
     const key = `${SPRAY_NS}.${reason.code}`;
-    const out = await translateFor(locale, key, reason.params);
+    const out = await translateFor(locale, key, writtenParams(reason, locale));
     return out === key ? null : out;
 }
 

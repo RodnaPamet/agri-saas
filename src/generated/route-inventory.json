@@ -1920,6 +1920,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/climate/sprayer",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/costs/machinery",
       "status": "live",
       "documented": true

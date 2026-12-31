@@ -46,3 +46,6 @@ export const MeteobotSchema = z.object({
 });
 
 export type MeteobotSchemaInput = z.infer<typeof MeteobotSchema>;
+
+/** Whether the farm's sprayer reduces drift — `PUT /t/{slug}/climate/sprayer` (#4120). */
+export const SprayerSchema = z.object({ reducesDrift: z.boolean() }).strip();

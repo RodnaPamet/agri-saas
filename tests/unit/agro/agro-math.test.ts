@@ -9,6 +9,8 @@ import {
     evaluateDiseaseRisk,
     computeSprayWindows,
     DEFAULT_SPRAY_THRESHOLDS,
+    evaluateSprayDay,
+    sprayThresholdsFor,
     type SprayHour,
 } from '@/lib/agro/rules';
 
@@ -51,13 +53,13 @@ describe('accumulateGdd', () => {
 
 describe('evaluateSprayWindow', () => {
     it('GOOD when all within limits', () => {
-        const r = evaluateSprayWindow({ windMaxKmh: 8, precipMm: 0, tempMeanC: 18, tempMaxC: 23 });
+        const r = evaluateSprayWindow({ windMaxKmh: 7, precipMm: 0, tempMeanC: 18, tempMaxC: 23 });
         expect(r.status).toBe('GOOD');
     });
     it('CAUTION on moderate wind', () => {
         const r = evaluateSprayWindow({ windMaxKmh: 18, precipMm: 0, tempMeanC: 18, tempMaxC: 23 });
         expect(r.status).toBe('CAUTION');
-        expect(r.reasons.join(' ')).toMatch(/Wind 18/);
+        expect(r.reasons.join(' ')).toMatch(/Wind reaches 18 km/);
     });
     it('UNSUITABLE on high wind (dominates caution)', () => {
         const r = evaluateSprayWindow({ windMaxKmh: 30, precipMm: 0, tempMeanC: 18 });
@@ -81,7 +83,7 @@ describe('evaluateSprayWindow', () => {
         expect(hot.reasonCodes).toEqual([{ code: 'tempOutside', params: { temp: 29, min: 5, max: 25 } }]);
     });
     it('a missing reading is neither a warning nor a good window', () => {
-        const good = { windMaxKmh: 8, precipMm: 0, tempMeanC: 18, tempMaxC: 23 };
+        const good = { windMaxKmh: 7, precipMm: 0, tempMeanC: 18, tempMaxC: 23 };
         for (const missing of Object.keys(good)) {
             expect(evaluateSprayWindow({ ...good, [missing]: null })).toMatchObject({ status: 'UNKNOWN', reasonCodes: [{ code: 'incomplete' }] });
         }
@@ -97,14 +99,14 @@ describe('evaluateSprayWindow', () => {
 
 describe('computeSprayWindows', () => {
     // A good (suitable) hour: calm, dry, temperate.
-    const good = (hour: number): SprayHour => ({ hour, windKmh: 8, precipMm: 0, tempC: 18 });
+    const good = (hour: number): SprayHour => ({ hour, windKmh: 7, precipMm: 0, tempC: 18 });
     // A bad hour and the three ways an hour turns unsuitable.
     const windy = (hour: number): SprayHour => ({ hour, windKmh: 20, precipMm: 0, tempC: 18 });
     const wet = (hour: number): SprayHour => ({ hour, windKmh: 8, precipMm: 0.5, tempC: 18 });
     const cold = (hour: number): SprayHour => ({ hour, windKmh: 8, precipMm: 0, tempC: 2 });
 
     it('ends a window where the air passes 25°C', () => {
-        const hours = [[7, 19], [8, 23], [9, 25], [10, 25.1], [11, 27], [19, 26], [20, 24]].map(([hour, tempC]) => ({ hour, windKmh: 8, precipMm: 0, tempC }));
+        const hours = [[7, 19], [8, 23], [9, 25], [10, 25.1], [11, 27], [19, 26], [20, 24]].map(([hour, tempC]) => ({ hour, windKmh: 7, precipMm: 0, tempC }));
         expect(computeSprayWindows(hours)).toEqual([{ startHour: 7, endHour: 10 }, { startHour: 20, endHour: 21 }]);
     });
     it('merges consecutive suitable hours into one exclusive-end window', () => {
@@ -168,7 +170,7 @@ describe('computeSprayWindows', () => {
     });
 
     it('respects custom thresholds', () => {
-        // At windCautionKmh 6, an 8 km/h hour is no longer suitable.
+        // At windCautionKmh 6, a 7 km/h hour is no longer suitable.
         const w = computeSprayWindows([good(6), good(7)], { ...DEFAULT_SPRAY_THRESHOLDS, windCautionKmh: 6 });
         expect(w).toEqual([]);
     });
@@ -202,4 +204,39 @@ describe('evaluateDiseaseRisk', () => {
         const coldWet = (date: string) => ({ date, precipMm: 2, tempMeanC: 4 });
         expect(evaluateDiseaseRisk([coldWet('d1'), coldWet('d2'), coldWet('d3')]).level).toBe('LOW');
     });
+});
+
+/** Наредба № 12/2023, чл. 8 and Наредба № 13/2016, чл. 2: 2 m/s, or 5 m/s with equipment that reduces drift (#4120). */
+describe('the wind the law allows, by what the sprayer does', () => {
+    const day = (windMaxKmh: number) => ({ windMaxKmh, precipMm: 0, tempMeanC: 18, tempMaxC: 23 });
+    const hoursOf = (wind: (hour: number) => number): SprayHour[] => Array.from({ length: 24 }, (_, hour) => ({ hour, windKmh: wind(hour), precipMm: 0, tempC: 18 }));
+
+    it.each([[true, 18, 18.1], [false, 7.2, 7.3], [null, 7.2, 7.3]])('reducesDrift %p: up to %p km/h, and not %p', (reducesDrift, allowed, over) => {
+        const t = sprayThresholdsFor(reducesDrift);
+        expect([allowed, over].map((w) => computeSprayWindows([{ hour: 6, windKmh: w, precipMm: 0, tempC: 18 }], t).length)).toEqual([1, 0]);
+        expect([allowed, over].map((w) => evaluateSprayWindow(day(w), t).status)).toEqual(['GOOD', 'CAUTION']);
+    });
+
+    it('above 18 km/h it says the ban, whatever the sprayer', () => {
+        for (const reducesDrift of [true, false, null]) {
+            expect(evaluateSprayWindow(day(20), sprayThresholdsFor(reducesDrift)).reasonCodes).toEqual([{ code: 'windUnsuitable', params: { wind: 20, limit: 18 } }]);
+        }
+        expect(evaluateSprayWindow(day(12), sprayThresholdsFor(null)).reasonCodes).toEqual([{ code: 'windCaution', params: { wind: 12, limit: 7.2 } }]);
+    });
+
+    it('a day with no hour within the limit is unsuitable, and one with some says which', () => {
+        const t = sprayThresholdsFor(false);
+        expect(evaluateSprayDay(day(20), hoursOf(() => 12), t, 0)).toMatchObject({ status: 'UNSUITABLE', windows: [] });
+        expect(evaluateSprayDay(day(20), hoursOf((h) => (h < 9 && h > 5 ? 5 : 20)), t, 0)).toMatchObject({ status: 'CAUTION', windows: [{ startHour: 6, endHour: 9 }] });
+        // They have passed: the day was fit in part, and nothing is left of it.
+        expect(evaluateSprayDay(day(20), hoursOf((h) => (h < 9 && h > 5 ? 5 : 20)), t, 12)).toMatchObject({ status: 'CAUTION', windows: [] });
+        // Hours that were not all read rule nothing out.
+        expect(evaluateSprayDay(day(12), [], t, 0).status).toBe('CAUTION');
+    });
+});
+
+it('what rules the day out is said first: a push has room for one reason', () => {
+    const r = evaluateSprayWindow({ windMaxKmh: 9, precipMm: 6, tempMeanC: 18, tempMaxC: 23 });
+    expect(r).toMatchObject({ status: 'UNSUITABLE', reasonCodes: [{ code: 'rainUnsuitable' }, { code: 'windCaution' }] });
+    expect(r.reasons[0]).toMatch(/^Rain/);
 });

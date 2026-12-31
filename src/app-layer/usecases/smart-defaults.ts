@@ -11,9 +11,8 @@ import { runInTenantContext } from '@/lib/db-context';
 import { assertCanRead } from '../policies/common';
 import {
     evaluateDiseaseRisk,
-    evaluateSprayWindow,
-    computeSprayWindows,
-    DEFAULT_SPRAY_THRESHOLDS,
+    evaluateSprayDay,
+    sprayThresholdsFor,
     DISEASE_LOOKBACK_DAYS,
     type DiseaseReason,
     type DiseaseRiskLevel,
@@ -59,6 +58,8 @@ export interface SmartSprayWindow {
      * still carry the tone + the CAUTION explanation.
      */
     windows: SprayWindow[];
+    /** The farm's answer, which sets the wind limit (#4120). Null: not answered. */
+    sprayerReducesDrift: boolean | null;
 }
 
 /** Leaf-disease pressure over the recent days, as the notification judges it. */
@@ -300,15 +301,13 @@ export async function loadTodaysWarnings(db: Db, tenantId: string, locationId: s
     const todayRow = rows.find((r) => dayKey(r.obsDate) <= localDate) ?? rows[0];
     const isToday = dayKey(todayRow.obsDate) === localDate;
 
-    const { status, reasons, reasonCodes } = evaluateSprayWindow(isToday ? {
+    const sprayerReducesDrift = (await db.tenantModuleSettings.findUnique({ where: { tenantId }, select: { sprayerReducesDrift: true } }))?.sprayerReducesDrift ?? null;
+    const { status, reasons, reasonCodes, windows } = evaluateSprayDay(isToday ? {
         windMaxKmh: toNumberOrNull(todayRow.windMaxKmh),
         precipMm: toNumberOrNull(todayRow.precipMm),
         tempMeanC: toNumberOrNull(todayRow.tempMeanC),
         tempMaxC: toNumberOrNull(todayRow.tempMaxC),
-    } : {});
-    const windows = isToday
-        ? computeSprayWindows(parseHourly(todayRow.hourlyJson), DEFAULT_SPRAY_THRESHOLDS, { fromHour: localHour })
-        : [];
+    } : {}, isToday ? parseHourly(todayRow.hourlyJson) : [], sprayThresholdsFor(sprayerReducesDrift), localHour);
 
     const since = now.getTime() - DISEASE_LOOKBACK_DAYS * 86_400_000;
     const days = [...rows].reverse().map((r) => ({
@@ -321,7 +320,7 @@ export async function loadTodaysWarnings(db: Db, tenantId: string, locationId: s
     const recent = days.filter((d) => new Date(d.date).getTime() >= since);
 
     return {
-        sprayWindow: { status, reasons, reasonCodes, obsDate: todayRow.obsDate.toISOString(), windows },
+        sprayWindow: { status, reasons, reasonCodes, obsDate: todayRow.obsDate.toISOString(), windows, sprayerReducesDrift },
         diseaseRisk: recent.length > 0 ? evaluateDiseaseRisk(recent) : null,
         days,
         diseaseDays: recent,

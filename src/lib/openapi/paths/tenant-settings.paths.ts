@@ -80,7 +80,7 @@ import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
 import { CalendarQuerySchema } from '@/app-layer/schemas/calendar.schemas';
-import { MeteobotSchema } from '@/app-layer/schemas/climate.schemas';
+import { MeteobotSchema, SprayerSchema } from '@/app-layer/schemas/climate.schemas';
 import { UpdateNotificationSettingsSchema } from '@/app-layer/schemas/notification-settings.schemas';
 import {
     PushRegistrationSchema,
@@ -384,6 +384,20 @@ export function registerTenantSettingsPaths(registry: OpenAPIRegistry): void {
                     + 'accepts can still be refused at this step.',
             },
         },
+    });
+
+    op(registry, {
+        method: 'put',
+        path: '/api/t/{tenantSlug}/climate/sprayer',
+        operationId: 'setSprayer',
+        summary: "Whether the farm's sprayer reduces drift",
+        description:
+            'The law allows ground spraying in wind up to 5 m/s with equipment that reduces drift and up to 2 m/s without '
+            + '(Наредба № 12/2023, чл. 8). The spraying hours follow this answer; until it is given they use the lower limit.',
+        tags: TAGS,
+        params: TenantParams,
+        body: SprayerSchema,
+        success: { status: 200, description: 'Recorded.', schema: z.object({ reducesDrift: z.boolean() }) },
     });
 
     // ── Sample data ──────────────────────────────────────────────────

@@ -30,9 +30,9 @@ export interface SprayWeather {
 export type SprayWindowStatus = 'GOOD' | 'CAUTION' | 'UNSUITABLE' | 'UNKNOWN';
 
 export interface SprayWindowThresholds {
-    /** Above this wind ⇒ CAUTION (drift). */
+    /** Above this wind the farm's own sprayer may not spray ⇒ those hours are out, and the day is CAUTION. */
     windCautionKmh: number;
-    /** Above this wind ⇒ UNSUITABLE. */
+    /** A day that reaches this wind ⇒ UNSUITABLE as a whole. */
     windUnsuitableKmh: number;
     /** Precip at/above this ⇒ UNSUITABLE (wash-off). */
     rainUnsuitableMm: number;
@@ -41,14 +41,27 @@ export interface SprayWindowThresholds {
     tempMaxC: number;
 }
 
+/**
+ * The wind the law allows for spraying from the ground: 2 m/s, and 5 m/s with
+ * equipment that reduces drift. Above that it is banned (Наредба № 12/2023, чл. 8,
+ * ал. 1, т. 1 and ал. 2, т. 2; Наредба № 13/2016, чл. 2).
+ */
+export const LEGAL_WIND_KMH = { anySprayer: 7.2, reducingDrift: 18 } as const;
+
+/** Those of a farm that has not said what its sprayer does: the strict limit. */
 export const DEFAULT_SPRAY_THRESHOLDS: SprayWindowThresholds = {
-    windCautionKmh: 15,
+    windCautionKmh: LEGAL_WIND_KMH.anySprayer,
     windUnsuitableKmh: 25,
     rainUnsuitableMm: 2,
     tempMinC: 5,
     // Наредба № 12/2023, чл. 8, ал. 2, т. 1 forbids spraying above 25°C in the shade.
     tempMaxC: 25,
 };
+
+/** `reducesDrift` null: not answered, which is no permission. */
+export function sprayThresholdsFor(reducesDrift: boolean | null | undefined): SprayWindowThresholds {
+    return { ...DEFAULT_SPRAY_THRESHOLDS, windCautionKmh: reducesDrift === true ? LEGAL_WIND_KMH.reducingDrift : LEGAL_WIND_KMH.anySprayer };
+}
 
 /**
  * Structured, i18n-ready spray-window reason. The English `reasons[]` above
@@ -93,8 +106,7 @@ export function evaluateSprayWindow(
     w: SprayWeather,
     thresholds: SprayWindowThresholds = DEFAULT_SPRAY_THRESHOLDS,
 ): SprayWindowResult {
-    const reasons: string[] = [];
-    const reasonCodes: SprayReason[] = [];
+    const found: { decides: boolean; text: string; reason: SprayReason }[] = [];
     let status: SprayWindowStatus = 'GOOD';
 
     const downgrade = (to: SprayWindowStatus) => {
@@ -105,29 +117,28 @@ export function evaluateSprayWindow(
     if (w.windMaxKmh != null) {
         if (w.windMaxKmh >= thresholds.windUnsuitableKmh) {
             downgrade('UNSUITABLE');
-            reasons.push(`Wind ${w.windMaxKmh} km/h exceeds the ${thresholds.windUnsuitableKmh} km/h drift limit`);
-            reasonCodes.push({ code: 'windUnsuitable', params: { wind: w.windMaxKmh, limit: thresholds.windUnsuitableKmh } });
-        } else if (w.windMaxKmh >= thresholds.windCautionKmh) {
+        } else if (w.windMaxKmh > thresholds.windCautionKmh) {
             downgrade('CAUTION');
-            reasons.push(`Wind ${w.windMaxKmh} km/h — drift caution above ${thresholds.windCautionKmh} km/h`);
-            reasonCodes.push({ code: 'windCaution', params: { wind: w.windMaxKmh, limit: thresholds.windCautionKmh } });
+        }
+        const decides = w.windMaxKmh >= thresholds.windUnsuitableKmh;
+        if (w.windMaxKmh > LEGAL_WIND_KMH.reducingDrift) {
+            found.push({ decides, text: `Wind reaches ${w.windMaxKmh} km/h; above ${LEGAL_WIND_KMH.reducingDrift} km/h spraying is banned by law`, reason: { code: 'windUnsuitable', params: { wind: w.windMaxKmh, limit: LEGAL_WIND_KMH.reducingDrift } } });
+        } else if (w.windMaxKmh > thresholds.windCautionKmh) {
+            found.push({ decides, text: `Wind reaches ${w.windMaxKmh} km/h; above ${thresholds.windCautionKmh} km/h the law requires equipment that reduces drift`, reason: { code: 'windCaution', params: { wind: w.windMaxKmh, limit: thresholds.windCautionKmh } } });
         }
     }
     if (w.precipMm != null && w.precipMm >= thresholds.rainUnsuitableMm) {
         downgrade('UNSUITABLE');
-        reasons.push(`Rain ${w.precipMm} mm risks wash-off (limit ${thresholds.rainUnsuitableMm} mm)`);
-        reasonCodes.push({ code: 'rainUnsuitable', params: { rain: w.precipMm, limit: thresholds.rainUnsuitableMm } });
+        found.push({ decides: true, text: `Rain ${w.precipMm} mm risks wash-off (limit ${thresholds.rainUnsuitableMm} mm)`, reason: { code: 'rainUnsuitable', params: { rain: w.precipMm, limit: thresholds.rainUnsuitableMm } } });
     }
     if (w.tempMeanC != null) {
         if (w.tempMeanC < thresholds.tempMinC || w.tempMeanC > thresholds.tempMaxC) {
             downgrade('UNSUITABLE');
-            reasons.push(`Temperature ${w.tempMeanC}°C outside the ${thresholds.tempMinC}–${thresholds.tempMaxC}°C window`);
-            reasonCodes.push({ code: 'tempOutside', params: { temp: w.tempMeanC, min: thresholds.tempMinC, max: thresholds.tempMaxC } });
+            found.push({ decides: true, text: `Temperature ${w.tempMeanC}°C outside the ${thresholds.tempMinC}–${thresholds.tempMaxC}°C window`, reason: { code: 'tempOutside', params: { temp: w.tempMeanC, min: thresholds.tempMinC, max: thresholds.tempMaxC } } });
         } else if (w.tempMaxC != null && w.tempMaxC > thresholds.tempMaxC) {
             // Fit for spraying early and late, not all day: `computeSprayWindows` has the hours.
             downgrade('CAUTION');
-            reasons.push(`Temperature reaches ${w.tempMaxC}°C, above the ${thresholds.tempMaxC}°C limit, during the day`);
-            reasonCodes.push({ code: 'tempOutside', params: { temp: w.tempMaxC, min: thresholds.tempMinC, max: thresholds.tempMaxC } });
+            found.push({ decides: false, text: `Temperature reaches ${w.tempMaxC}°C, above the ${thresholds.tempMaxC}°C limit, during the day`, reason: { code: 'tempOutside', params: { temp: w.tempMaxC, min: thresholds.tempMinC, max: thresholds.tempMaxC } } });
         }
     }
 
@@ -137,10 +148,11 @@ export function evaluateSprayWindow(
     }
 
     if (status === 'GOOD') {
-        reasons.push('Conditions within spray limits');
-        reasonCodes.push({ code: 'withinLimits', params: {} });
+        found.push({ decides: true, text: 'Conditions within spray limits', reason: { code: 'withinLimits', params: {} } });
     }
-    return { status, reasons, reasonCodes };
+    // What rules the day out comes first: a push has room for one reason.
+    found.sort((a, b) => Number(b.decides) - Number(a.decides));
+    return { status, reasons: found.map((r) => r.text), reasonCodes: found.map((r) => r.reason) };
 }
 
 // ─── Hourly spray window ─────────────────────────────────────────────
@@ -173,14 +185,14 @@ export interface ComputeSprayWindowsOptions {
 const DRY_PRECIP_MM = 0.2;
 
 /**
- * A single hour is SUITABLE for spraying when wind is below the drift-caution
- * limit AND the hour is effectively dry AND the temperature sits inside the
+ * A single hour is SUITABLE for spraying when the wind is within the limit for
+ * the farm's sprayer AND the hour is effectively dry AND the temperature sits inside the
  * spray band. A missing input is treated as unsuitable — a partial hour never
  * fabricates a spray window.
  */
 function isHourSuitable(h: SprayHour, t: SprayWindowThresholds): boolean {
     return (
-        h.windKmh != null && h.windKmh < t.windCautionKmh &&
+        h.windKmh != null && h.windKmh <= t.windCautionKmh &&
         h.precipMm != null && h.precipMm < DRY_PRECIP_MM &&
         h.tempC != null && h.tempC >= t.tempMinC && h.tempC <= t.tempMaxC
     );
@@ -230,6 +242,27 @@ export function computeSprayWindows(
     return windows
         .filter((w) => w.endHour > fromHour)
         .map((w) => (w.startHour < fromHour ? { startHour: fromHour, endHour: w.endHour } : w));
+}
+
+/**
+ * Today for one field: the verdict and the hours left. A day that is fit only for
+ * a part of it, with no such part in a whole day of hours, is unsuitable: «only in
+ * these hours» with no hours under it would read as a maybe.
+ */
+export function evaluateSprayDay(
+    day: SprayWeather,
+    hours: SprayHour[],
+    thresholds: SprayWindowThresholds,
+    fromHour: number,
+): SprayWindowResult & { windows: SprayWindow[] } {
+    const verdict = evaluateSprayWindow(day, thresholds);
+    // 23: the day the clocks go forward.
+    const none = hours.length >= 23 && computeSprayWindows(hours, thresholds).length === 0;
+    return {
+        ...verdict,
+        status: verdict.status === 'CAUTION' && none ? 'UNSUITABLE' : verdict.status,
+        windows: computeSprayWindows(hours, thresholds, { fromHour }),
+    };
 }
 
 // ─── Disease risk ────────────────────────────────────────────────────

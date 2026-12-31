@@ -2994,6 +2994,19 @@
       ]
     },
     {
+      "key": "map.sprayer",
+      "title": "Пръскачка и вятър",
+      "words": [
+        "пръскачката ми намалява отнасянето",
+        "имам антидрифтови дюзи"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/climate",
+      "covers": [
+        "PUT /api/t/[tenantSlug]/climate/sprayer"
+      ]
+    },
+    {
       "key": "map.warning-explain",
       "title": "Обясни предупреждението за блока",
       "words": [

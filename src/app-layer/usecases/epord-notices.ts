@@ -24,6 +24,7 @@ import { codedBadRequest, codedClientError, codedNotFound } from '@/lib/errors/t
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { logger } from '@/lib/observability/logger';
 import { epordParcelsSql, epordPiecesSql } from '@/lib/db/geo';
+import { outsideInsecticideHours, type InsecticideHours } from '@/lib/regulatory/insecticide-hours';
 import { fetchOrthoBlocks, type OrthoBlock } from './ortho-imagery';
 import {
     EPORD_URL,
@@ -78,6 +79,8 @@ export interface EpordNoticePreview {
     /** МЗХ did not answer for some of the parcels: the blocks are not all of them, and the notice cannot be kept. */
     blocksUnavailable: boolean;
     products: EpordProduct[];
+    /** Part of the time is outside the hours for insecticides, which the farmer is told; null when none is (#4120). */
+    insecticideHours: InsecticideHours | null;
     epordUrl: string;
 }
 
@@ -116,6 +119,8 @@ interface ParcelRow {
 
 /** Around a parcel's box, so a ФБ whose edge runs along the field is fetched too. */
 const BBOX_PAD_DEG = 0.0005;
+/** For fields with no outline. Sunset is within half an hour of it across the country. */
+const MID_BULGARIA = { lat: 42.7, lon: 25.5 };
 
 function windowView(startAt: Date, now: Date): EpordWindowView {
     const w = epordWindow(startAt, now);
@@ -230,6 +235,10 @@ export async function previewEpordNotice(
         outsideBlocks,
         blocksUnavailable,
         products,
+        // Sunset differs by minutes within a farm: one field's will do.
+        insecticideHours: endAt > startAt
+            ? outsideInsecticideHours(startAt, endAt, placed[0] ? { lat: Number(placed[0].south), lon: Number(placed[0].west) } : MID_BULGARIA)
+            : null,
         epordUrl: EPORD_URL,
     };
 }
