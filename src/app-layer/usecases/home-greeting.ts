@@ -16,7 +16,8 @@
 import { RequestContext } from '../types';
 import { runInTenantContext } from '@/lib/db-context';
 import { assertCanRead } from '../policies/common';
-import { evaluateSprayWindow } from '@/lib/agro/rules';
+import { evaluateSprayWindow, sprayThresholdsFor } from '@/lib/agro/rules';
+import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
 import { listMyFarmTasks } from './farm-task';
 
 export interface HomeGreeting {
@@ -105,13 +106,14 @@ export async function getHomeGreeting(ctx: RequestContext): Promise<HomeGreeting
         const fieldsWithWeather = todays.length;
         let fieldsGoodToSpray = 0;
         const goodWinds: number[] = [];
+        const thresholds = sprayThresholdsFor((await ModuleSettingsRepository.get(db, ctx))?.sprayerReducesDrift);
         for (const obs of todays) {
             const result = evaluateSprayWindow({
                 windMaxKmh: toNum(obs.windMaxKmh),
                 precipMm: toNum(obs.precipMm),
                 tempMeanC: toNum(obs.tempMeanC),
                 tempMaxC: toNum(obs.tempMaxC),
-            });
+            }, thresholds);
             if (result.status === 'GOOD') {
                 fieldsGoodToSpray++;
                 const wind = toNum(obs.windMaxKmh);

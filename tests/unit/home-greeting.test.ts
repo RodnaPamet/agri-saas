@@ -6,6 +6,7 @@
 import type { RequestContext } from '@/app-layer/types';
 
 const db = {
+    tenantModuleSettings: { findUnique: jest.fn() },
     location: { findMany: jest.fn() },
     weatherObservation: { findMany: jest.fn() },
 };
@@ -32,7 +33,7 @@ const ctx = {
 // A spray-GOOD reading (all within DEFAULT_SPRAY_THRESHOLDS), UNSUITABLE
 // reading (wind over the drift limit), and a CAUTION reading.
 const day = (days: number) => { const d = new Date(todayAt(0)); d.setUTCDate(d.getUTCDate() + days); return d; };
-const GOOD = { obsDate: day(0), utcOffsetSeconds: 0, tempMeanC: 18, tempMaxC: 23, precipMm: 0, windMaxKmh: 8 };
+const GOOD = { obsDate: day(0), utcOffsetSeconds: 0, tempMeanC: 18, tempMaxC: 23, precipMm: 0, windMaxKmh: 7 };
 const UNSUITABLE = { ...GOOD, windMaxKmh: 40 };
 
 /** Build a today-UTC Date with the given hour. */
@@ -99,28 +100,28 @@ describe('getHomeGreeting', () => {
     it('representativeWindKmh is the rounded median wind among GOOD fields', async () => {
         db.location.findMany.mockResolvedValue([{ id: 'L1' }, { id: 'L2' }, { id: 'L3' }]);
         db.weatherObservation.findMany.mockResolvedValue([
-            { locationId: 'L1', ...GOOD, windMaxKmh: 4 },
-            { locationId: 'L2', ...GOOD, windMaxKmh: 10 },
-            { locationId: 'L3', ...GOOD, windMaxKmh: 13 },
+            { locationId: 'L1', ...GOOD, windMaxKmh: 2 },
+            { locationId: 'L2', ...GOOD, windMaxKmh: 5 },
+            { locationId: 'L3', ...GOOD, windMaxKmh: 7 },
         ]);
 
         const res = await getHomeGreeting(ctx);
 
         expect(res.fieldsGoodToSpray).toBe(3);
         // median of [4, 10, 13] → 10
-        expect(res.representativeWindKmh).toBe(10);
+        expect(res.representativeWindKmh).toBe(5);
     });
 
     it('handles Prisma Decimal-shaped values via toNumber()', async () => {
         const dec = (n: number) => ({ toNumber: () => n });
         db.location.findMany.mockResolvedValue([{ id: 'L1' }]);
         db.weatherObservation.findMany.mockResolvedValue([
-            { locationId: 'L1', ...GOOD, tempMeanC: dec(18), tempMaxC: dec(23), precipMm: dec(0), windMaxKmh: dec(9) },
+            { locationId: 'L1', ...GOOD, tempMeanC: dec(18), tempMaxC: dec(23), precipMm: dec(0), windMaxKmh: dec(7) },
         ]);
 
         const res = await getHomeGreeting(ctx);
         expect(res.fieldsGoodToSpray).toBe(1);
-        expect(res.representativeWindKmh).toBe(9);
+        expect(res.representativeWindKmh).toBe(7);
     });
 
     it('counts tasks due today (UTC window), ignoring other days + null dueAt', async () => {
@@ -161,5 +162,13 @@ describe('getHomeGreeting', () => {
         expect(res.fieldsWithWeather).toBe(0);
         expect(res.fieldsGoodToSpray).toBe(0);
         expect(res.representativeWindKmh).toBeNull();
+    });
+
+    it('counts by what the farm said of its sprayer (#4120)', async () => {
+        db.location.findMany.mockResolvedValue([{ id: 'L1' }]);
+        db.weatherObservation.findMany.mockResolvedValue([{ locationId: 'L1', ...GOOD, windMaxKmh: 15 }]);
+        expect((await getHomeGreeting(ctx)).fieldsGoodToSpray).toBe(0);
+        db.tenantModuleSettings.findUnique.mockResolvedValueOnce({ sprayerReducesDrift: true });
+        expect((await getHomeGreeting(ctx)).fieldsGoodToSpray).toBe(1);
     });
 });

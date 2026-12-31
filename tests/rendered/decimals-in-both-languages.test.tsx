@@ -80,6 +80,7 @@ describe.each(LANGUAGES)('in %s', (locale, written) => {
                 } as unknown as React.ComponentProps<typeof ClimateClient>['climate']}
                 meteobotStationUrl={null}
                 canConfigure={false}
+                canWrite={false}
             />,
         );
         expect(getByText(written('2.5'))).toBeInTheDocument();

@@ -561,6 +561,9 @@ const LocationSmartDefaults = z
                         'Suitable time ranges REMAINING today (past hours dropped or clipped). ' +
                         'Empty means none left today, which the daily `status` alone does not say.',
                 }),
+                sprayerReducesDrift: z.boolean().nullable().openapi({
+                    description: 'The farm\'s answer (`PUT /climate/sprayer`): the hours allow 18 km/h of wind with true, and 7.2 otherwise. Null: not answered.',
+                }),
             })
             .nullable(),
         diseaseRisk: z

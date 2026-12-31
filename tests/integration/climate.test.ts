@@ -12,6 +12,7 @@ import { randomUUID } from 'crypto';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { hashForLookup } from '@/lib/security/encryption';
 import { makeRequestContext } from '../helpers/make-context';
+import { setSprayerReducesDrift } from '@/app-layer/usecases/modules';
 import { listWeatherLocations, getLocationClimate } from '@/app-layer/usecases/climate';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
@@ -117,5 +118,21 @@ describeFn('climate read usecase', () => {
     test('a foreign / missing location returns null', async () => {
         const c = await getLocationClimate(ctx(), 'nonexistent-id', { now: NOW });
         expect(c).toBeNull();
+    });
+
+    it('the hours follow what the farm said of its sprayer, and stay strict until it does (#4120)', async () => {
+        const at = async () => (await getLocationClimate(ctx(), locationId, { now: NOW }))!.sprayWindow!;
+        await prisma.weatherObservation.updateMany({
+            where: { tenantId: TENANT_ID, locationId, obsDate: dayUTC('2026-06-15') },
+            data: { hourlyJson: [6, 7, 8, 9].map((hour) => ({ hour, windKmh: hour < 8 ? 5 : 15, precipMm: 0, tempC: 18 })) },
+        });
+        expect(await at()).toMatchObject({ sprayerReducesDrift: null, windows: [{ startHour: 6, endHour: 8 }] });
+        await setSprayerReducesDrift(ctx(), true);
+        expect(await at()).toMatchObject({ sprayerReducesDrift: true, status: 'GOOD', windows: [{ startHour: 6, endHour: 10 }] });
+        await setSprayerReducesDrift(ctx(), false);
+        expect(await at()).toMatchObject({ sprayerReducesDrift: false, status: 'CAUTION', windows: [{ startHour: 6, endHour: 8 }] });
+        // Saying it switches no module off for a farm that never chose any.
+        expect((await prisma.tenantModuleSettings.findUniqueOrThrow({ where: { tenantId: TENANT_ID } })).enabledModules.length).toBeGreaterThan(5);
+        await expect(setSprayerReducesDrift(makeRequestContext('READER', { userId: ownerId, tenantId: TENANT_ID }), true)).rejects.toMatchObject({ status: 403 });
     });
 });

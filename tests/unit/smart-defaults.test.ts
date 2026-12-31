@@ -6,6 +6,7 @@
 import { makeRequestContext } from '../helpers/make-context';
 
 const db = {
+    tenantModuleSettings: { findUnique: jest.fn() },
     parcel: { findMany: jest.fn() },
     operationParcel: { findMany: jest.fn() },
     weatherObservation: { findMany: jest.fn() },
@@ -65,9 +66,9 @@ describe('getLocationSmartDefaults', () => {
                 tempMaxC: dec(22),
                 utcOffsetSeconds: 7200,
                 hourlyJson: [
-                    { hour: 6, windKmh: 8, precipMm: 0, tempC: 17 },
-                    { hour: 7, windKmh: 9, precipMm: 0, tempC: 18 },
-                    { hour: 8, windKmh: 10, precipMm: 0, tempC: 19 },
+                    { hour: 6, windKmh: 5, precipMm: 0, tempC: 17 },
+                    { hour: 7, windKmh: 6, precipMm: 0, tempC: 18 },
+                    { hour: 8, windKmh: 7, precipMm: 0, tempC: 19 },
                     { hour: 9, windKmh: 22, precipMm: 0, tempC: 20 },
                 ],
             },

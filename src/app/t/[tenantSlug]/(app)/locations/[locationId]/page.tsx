@@ -33,7 +33,7 @@ import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { DatePicker, type DateValue } from '@/components/ui/date-picker';
 import { toYMD } from '@/components/ui/date-picker/date-utils';
-import { usePermissions, useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
+import { usePermissions, useTenantApiUrl, useTenantHref, useTenantContext } from '@/lib/tenant-context-provider';
 import { apiPost, apiPatch, apiDelete, ApiClientError, apiPut } from '@/lib/api-client';
 import { Popover } from '@/components/ui/popover';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -367,6 +367,7 @@ function LocationDetailBody() {
     const opsQ = useTenantSWR<OperationItem[]>(tab === 'operations' ? `/locations/${locationId}/operations` : null);
     // Recall + weather + crop-plan suggestions for this field (editable;
     // powers the spray-window/next-task banner + the wizard prefills).
+    const { permissions } = useTenantContext();
     const smartQ = useTenantSWR<LocationSmartDefaults>(`/locations/${locationId}/smart-defaults`);
     // Proximity clusters for the locator. Fetched wherever it can actually
     // be on screen — above the parcels table on Overview, or holding the
@@ -924,7 +925,7 @@ function LocationDetailBody() {
             <SeuExportDialog open={showSeuExport} setOpen={setShowSeuExport} locationId={locationId} />
             {tab === 'overview' && (
                 <div className="space-y-default">
-                    <SmartDefaultsBanner data={smartQ.data} locationId={locationId} />
+                    <SmartDefaultsBanner data={smartQ.data} locationId={locationId} canWrite={permissions.canWrite} onSprayerSaved={() => void smartQ.mutate()} />
                     {/* Compact info row below the tabs — just the two headline
                         figures (parcel count + total area). */}
                     <dl className="grid grid-cols-2 gap-default text-sm">
@@ -1031,7 +1032,7 @@ function LocationDetailBody() {
 
             {tab === 'map' && (
                 <div className="space-y-default">
-                    <SmartDefaultsBanner data={smartQ.data} locationId={locationId} />
+                    <SmartDefaultsBanner data={smartQ.data} locationId={locationId} canWrite={permissions.canWrite} onSprayerSaved={() => void smartQ.mutate()} />
                     <div className="flex flex-wrap items-center gap-compact">
                         {/* Satellite index overlays (GEE) — the toggle row +
                             the shared inspection date sit together as one

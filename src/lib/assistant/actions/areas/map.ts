@@ -365,6 +365,14 @@ export const MAP_ACTIONS: readonly AssistantAction[] = [
         covers: ['PUT /api/t/[tenantSlug]/climate/meteobot'],
     },
     {
+        key: 'map.sprayer',
+        title: 'Пръскачка и вятър',
+        words: ['пръскачката ми намалява отнасянето', 'имам антидрифтови дюзи'],
+        way: 'SCREEN',
+        web: '/t/[tenantSlug]/climate',
+        covers: ['PUT /api/t/[tenantSlug]/climate/sprayer'],
+    },
+    {
         key: 'map.sensor-add',
         title: 'Добави датчик',
         words: ['свържи сензор', 'нов датчик за влага'],

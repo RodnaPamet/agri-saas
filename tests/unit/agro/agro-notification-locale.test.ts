@@ -97,7 +97,7 @@ describe('agro notifications are written in the recipient language', () => {
     });
 
     it('uses the WITH-DETAIL body when a detail is supplied, and interpolates it', async () => {
-        const detail = 'Вятър 25 км/ч надвишава границата за отнасяне от 20 км/ч';
+        const detail = 'Вятърът стига 25 км/ч. Над 18 км/ч пръскането е забранено';
         const row = await rowFor('SPRAY_WINDOW_WARNING', { detail });
         expect(row.message).toBe(`Условията днес в Хасково 3 са неподходящи за пръскане — ${detail}`);
     });
@@ -209,13 +209,19 @@ describe('the keys NOT in AGRO_COPY_KEYS also resolve (#3077)', () => {
 
 describe('a reason renders as a sentence a person can read', () => {
     it('renders a spray reason with its params, per locale', async () => {
-        const reason = { code: 'windUnsuitable', params: { wind: 25, limit: 20 } } as const;
+        const reason = { code: 'windUnsuitable', params: { wind: 25, limit: 18 } } as const;
         await expect(renderSprayReason('bg', reason)).resolves.toBe(
-            'Вятър 25 км/ч надвишава границата за отнасяне от 20 км/ч',
+            'Вятърът стига 25 км/ч. Над 18 км/ч пръскането е забранено',
         );
         await expect(renderSprayReason('en', reason)).resolves.toBe(
-            'Wind 25 km/h exceeds the 20 km/h drift limit',
+            'Wind reaches 25 km/h. Above 18 km/h spraying is banned',
         );
+    });
+
+    it('writes 7.2 as the language does', async () => {
+        const reason = { code: 'windCaution', params: { wind: 12, limit: 7.2 } } as const;
+        await expect(renderSprayReason('bg', reason)).resolves.toContain('Над 7,2 км/ч');
+        await expect(renderSprayReason('en', reason)).resolves.toContain('Above 7.2 km/h');
     });
 
     it('renders a disease reason with its count AFTER a label (no ICU available)', async () => {

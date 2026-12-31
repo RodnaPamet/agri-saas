@@ -156,6 +156,7 @@ describe('SmartDefaultsBanner — «Обясни» (#3773)', () => {
         reasons: [],
         reasonCodes: [],
         windows: [],
+        sprayerReducesDrift: null,
     });
     const disease = (level: SmartDiseaseRisk['level']): SmartDiseaseRisk => ({
         level,

@@ -29,6 +29,7 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
+import { SprayerSetting } from '@/components/agro/SprayerSetting';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import {
     TimeSeriesChart,
@@ -52,6 +53,8 @@ export interface ClimateClientProps {
     climate: LocationClimate | null;
     meteobotStationUrl: string | null;
     canConfigure: boolean;
+    /** May say what the farm's sprayer does. */
+    canWrite: boolean;
 }
 
 const SPRAY_TONE: Record<SprayWindowStatus, 'success' | 'warning' | 'error' | 'neutral'> = {
@@ -209,6 +212,7 @@ export function ClimateClient({
     climate,
     meteobotStationUrl,
     canConfigure,
+    canWrite,
 }: ClimateClientProps) {
     const t = useTranslations('ag.climate');
     const { formatDecimal, formatFixed } = useNumberFormat();
@@ -320,6 +324,7 @@ export function ClimateClient({
                                         ) : (
                                             <p className="text-sm text-content-muted">{t(spray.status === 'UNKNOWN' ? 'spray.UNKNOWN' : 'sprayNone')}</p>
                                         )}
+                                        <SprayerSetting reducesDrift={spray.sprayerReducesDrift} canWrite={canWrite} onSaved={() => router.refresh()} />
                                     </div>
                                 )}
                             </Card>

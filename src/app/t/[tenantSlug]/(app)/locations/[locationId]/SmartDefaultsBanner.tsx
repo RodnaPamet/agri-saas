@@ -1,10 +1,12 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
+import { SprayerSetting } from '@/components/agro/SprayerSetting';
 import { Card } from '@/components/ui/card';
 import type { SprayWindowStatus } from '@/lib/agro/rules';
 import { cn } from '@/lib/cn';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useNumberFormat } from '@/lib/i18n/use-number-format';
 import { useWarningExplanation } from './useWarningExplanation';
 import type { LocationSmartDefaults } from '@/app-layer/usecases/smart-defaults';
 
@@ -45,8 +47,15 @@ function formatHour(hour: number): string {
     return `${String(hour).padStart(2, '0')}:00`;
 }
 
-export function SmartDefaultsBanner({ data, locationId }: { data?: LocationSmartDefaults | null; locationId: string }) {
+export function SmartDefaultsBanner({ data, locationId, canWrite = false, onSprayerSaved }: {
+    data?: LocationSmartDefaults | null;
+    locationId: string;
+    /** May answer what the farm's sprayer does; `onSprayerSaved` reads the hours again. */
+    canWrite?: boolean;
+    onSprayerSaved?: () => void;
+}) {
     const { formatDate } = useDateFormat();
+    const { formatDecimal } = useNumberFormat();
     const t = useTranslations('locations.smart');
     const explanation = useWarningExplanation(locationId);
     const sprayWindow = data?.sprayWindow ?? null;
@@ -81,10 +90,11 @@ export function SmartDefaultsBanner({ data, locationId }: { data?: LocationSmart
                     {sprayWindow.reasonCodes.length > 0 && (
                         <p className="text-xs text-content-muted">
                             {sprayWindow.reasonCodes
-                                .map((r) => t(`sprayReason.${r.code}`, r.params))
+                                .map((r) => t(`sprayReason.${r.code}`, Object.fromEntries(Object.entries(r.params).map(([name, value]) => [name, formatDecimal(value, 1)]))))
                                 .join(' · ')}
                         </p>
                     )}
+                    <SprayerSetting reducesDrift={sprayWindow.sprayerReducesDrift ?? null} canWrite={canWrite && onSprayerSaved !== undefined} onSaved={() => onSprayerSaved?.()} />
                     {warnings.SPRAY_WINDOW && explanation.button('SPRAY_WINDOW', warnings.SPRAY_WINDOW)}
                 </div>
             )}

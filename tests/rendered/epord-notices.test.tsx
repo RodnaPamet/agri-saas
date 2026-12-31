@@ -137,6 +137,17 @@ describe('preparing a notice', () => {
         return user;
     }
 
+    it('says the rule for insecticides outside their hours, and blocks nothing (#4120)', async () => {
+        apiPost.mockReset().mockResolvedValueOnce(preview({ insecticideHours: { sunset: '16:52' } })).mockResolvedValueOnce(preview({ insecticideHours: null }));
+        const user = await prepare();
+        expect(screen.getByTestId('insecticide-note')).toHaveTextContent('between 10:00 and sunset (16:52)');
+        expect(document.getElementById('epord-submit')).toBeEnabled();
+        await user.click(screen.getByRole('button', { name: COPY.back }));
+        await user.click(document.getElementById('epord-submit')!);
+        await waitFor(() => expect(document.getElementById('epord-preview')).not.toBeNull());
+        expect(screen.queryByTestId('insecticide-note')).toBeNull();
+    });
+
     it('says what is banned when a crop bees go to is in flower, and nothing of wheat (#4110)', async () => {
         apiPost.mockReset()
             .mockResolvedValueOnce(preview({ blocks: [{ ...NOTICE.blocks[0], crops: ['Рапица', 'Wheat'] }, { ...NOTICE.blocks[0], blockId: '00000-13-2', crops: ['Рапица'] }] }))

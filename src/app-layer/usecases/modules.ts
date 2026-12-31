@@ -1,6 +1,6 @@
 import { RequestContext } from '../types';
 import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
-import { assertCanRead, assertCanAdmin } from '../policies/common';
+import { assertCanRead, assertCanAdmin, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { codedForbidden, forbidden, badRequest } from '@/lib/errors/types';
 import { isAllowedMeteobotUrl } from '@/lib/security/meteobot';
@@ -104,6 +104,22 @@ export async function setMeteobotStationUrl(ctx: RequestContext, url: string | n
             },
         });
         return { meteobotStationUrl: row.meteobotStationUrl };
+    });
+}
+
+/** Whether the farm's sprayer reduces drift (#4120), said by anybody who may write in it. */
+export async function setSprayerReducesDrift(ctx: RequestContext, reducesDrift: boolean) {
+    assertCanWrite(ctx);
+    return runInTenantContext(ctx, async (db) => {
+        const row = await ModuleSettingsRepository.setSprayer(db, ctx, reducesDrift);
+        await logEvent(db, ctx, {
+            action: 'TENANT_MODULES_UPDATED',
+            entityType: 'TenantModuleSettings',
+            entityId: row.id,
+            details: `Sprayer reduces drift: ${reducesDrift ? 'yes' : 'no'}`,
+            detailsJson: { category: 'entity_lifecycle', entityName: 'TenantModuleSettings', operation: 'updated', summary: 'Sprayer setting updated' },
+        });
+        return { reducesDrift };
     });
 }
 
