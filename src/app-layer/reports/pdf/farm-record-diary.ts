@@ -20,6 +20,7 @@
  * helpers in this file (`drawRuledTable`, cover primitives).
  */
 import type { RequestContext } from '@/app-layer/types';
+import { farmDayRange } from '@/lib/calendar-day-key';
 import { recordingStoredObjects, reserveTenantStorage } from '@/lib/upload/storage-quota';
 import { assertCanExport, assertCanRead } from '@/app-layer/policies/common';
 import { codedNotFound } from '@/lib/errors/types';
@@ -1249,6 +1250,16 @@ export class DiaryUnreadable extends Error {
     }
 }
 
+const A_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The first and the last moment of a period. A day alone is the farm's whole day:
+ * read as an instant, «2026-12-31» is its first moment, and everything done on it
+ * was left out of the diary (#4121).
+ */
+const periodStart = (from: string): Date => (A_DAY.test(from) ? farmDayRange(from).start : new Date(from));
+const periodEnd = (to: string): Date => (A_DAY.test(to) ? new Date(farmDayRange(to).end.getTime() - 1) : new Date(to));
+
 export async function gatherFarmRecord(
     ctx: RequestContext,
     scope: FarmRecordScope,
@@ -1268,8 +1279,8 @@ export async function gatherFarmRecord(
     // that scope. `toD` is load-bearing beyond the line filter: it also picks
     // which planting each field sheet is about ("current by the end of the
     // reported period"), and for one treatment that is its own day.
-    let fromD = from != null ? new Date(from) : new Date(0);
-    let toD = to != null ? new Date(to) : new Date(0);
+    let fromD = from != null ? periodStart(from) : new Date(0);
+    let toD = to != null ? periodEnd(to) : new Date(0);
 
     return runInTenantContext(ctx, async (db) => {
         // A treatment spans blocks, so there is no ONE block to head the
@@ -1904,8 +1915,9 @@ export async function gatherFarmRecord(
             // Days, not the raw inputs: a treatment-scoped document's period is
             // derived above rather than passed in, and the header must print what
             // the document actually covers.
-            from: fromD.toISOString().slice(0, 10),
-            to: toD.toISOString().slice(0, 10),
+            // The days as asked for; a treatment's own day is known only here.
+            from: (from ?? fromD.toISOString()).slice(0, 10),
+            to: (to ?? toD.toISOString()).slice(0, 10),
             profile,
             sprayLines,
             fertilizeLines,
@@ -2065,7 +2077,7 @@ export async function generateSeasonDiaryPdf(
             where: {
                 tenantId: ctx.tenantId,
                 status: 'DONE',
-                completedAt: { gte: season.startDate, lte: season.endDate },
+                completedAt: { gte: periodStart(f), lte: periodEnd(t) },
             },
             select: { taskId: true },
         });

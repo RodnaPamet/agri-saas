@@ -264,6 +264,43 @@ describeFn('ДНЕВНИК quarantine period: the line first, the product as fal
  * a second block (so spanning blocks is exercised), and an untreated parcel
  * (so "a strip per TREATED parcel" is not satisfied by listing them all).
  */
+/** A period is whole days on the farm's clock, its last one too (#4121). */
+describeFn('ДНЕВНИК of a period: its first and its last day', () => {
+    // In Sofia 10 May 2027 is from 9 May 21:00 to 10 May 21:00 UTC.
+    const at: Record<string, string> = {
+        'the evening before': '2027-05-09T20:59:00Z', 'just after midnight': '2027-05-09T21:01:00Z',
+        'the afternoon': '2027-05-10T14:00:00Z', 'just before midnight': '2027-05-10T20:59:00Z', 'the next day': '2027-05-10T21:01:00Z',
+    };
+    let blockId = '';
+
+    beforeAll(async () => {
+        if (!DB_AVAILABLE) return;
+        blockId = (await prisma.location.create({ data: { tenantId: TENANT_ID, name: `Последен ден ${TAG}` } })).id;
+        const task = await prisma.task.create({
+            data: { tenantId: TENANT_ID, title: 'Пръскане', type: 'FIELD_OPERATION', operationType: 'SPRAY', createdByUserId: ownerId },
+        });
+        await prisma.taskLink.create({ data: { tenantId: TENANT_ID, taskId: task.id, entityType: 'LOCATION', entityId: blockId } });
+        for (const [name, completedAt] of Object.entries(at)) {
+            const parcel = await prisma.parcel.create({ data: { tenantId: TENANT_ID, locationId: blockId, name, areaHa: 1, cropType: 'Wheat' } });
+            await prisma.operationParcel.create({
+                data: { tenantId: TENANT_ID, taskId: task.id, parcelId: parcel.id, status: 'DONE', completedAt: new Date(completedAt), targetNote: name },
+            });
+        }
+    });
+
+    it('holds everything done on it, and nothing of the days beside it', async () => {
+        const notes = async (from: string, to: string) => (await gatherFarmRecordData(ctx(), blockId, from, to)).sprayLines.map((l) => l.targetNote).sort();
+        const thatDay = ['just after midnight', 'just before midnight', 'the afternoon'];
+        expect(await notes('2027-05-10', '2027-05-10')).toEqual(thatDay);
+        expect(await notes('2027-01-01', '2027-05-10')).toEqual([...thatDay, 'the evening before'].sort());
+        expect(await notes('2027-05-10', '2027-12-31')).toEqual([...thatDay, 'the next day'].sort());
+    });
+
+    it('prints the days that were asked for', async () => {
+        expect(await gatherFarmRecordData(ctx(), blockId, '2027-05-10', '2027-05-11')).toMatchObject({ from: '2027-05-10', to: '2027-05-11' });
+    });
+});
+
 describeFn('ДНЕВНИК scoped to one treatment', () => {
     const T = `tscope-${randomUUID().slice(0, 8)}`;
     const DAY = '2026-05-12';
