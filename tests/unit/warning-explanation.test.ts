@@ -140,7 +140,7 @@ describe('the hours still suitable for spraying (#3787 screening)', () => {
     afterAll(() => jest.useRealTimers());
     const calmMidday = Array.from({ length: 24 }, (_, hour) => ({
         hour,
-        windKmh: hour >= 11 && hour < 16 ? 8 : 30,
+        windKmh: hour >= 11 && hour < 16 ? 5 : 30,
         precipMm: 0,
         tempC: 18,
     }));
@@ -253,7 +253,7 @@ describe('the recheck of 63ec90d8', () => {
         afterAll(() => jest.useRealTimers());
         it.each(['от 20:00 до 24:00', 'от 20:00 до 00:00', 'от 20:00 до полунощ'])('is named by «%s»', async (said) => {
             const rows = weather(14);
-            const evening = Array.from({ length: 24 }, (_, hour) => ({ hour, windKmh: hour >= 20 ? 8 : 30, precipMm: 0, tempC: 18 }));
+            const evening = Array.from({ length: 24 }, (_, hour) => ({ hour, windKmh: hour >= 20 ? 5 : 30, precipMm: 0, tempC: 18 }));
             rows[0] = { ...rows[0], hourlyJson: evening as never };
             db.weatherObservation.findMany.mockResolvedValue(rows);
             model.mockResolvedValue({ text: '', parsed: { ...GOOD, explanation: `${GOOD.explanation} По-добре ${said}.` } });
