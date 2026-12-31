@@ -109,6 +109,7 @@ const READ_USECASES: ReadonlySet<string> = new Set([
     'modules#assertModuleEnabled', // a gate; counts the visit on a metric
     'modules#isModuleAvailable',
     'parcel#listParcelPlaceOptions',
+    'parcel#listTenantCropTotals',
     'parcel-lease#listTenantLeases',
     'parcel-risk#HISTORY_DEFAULT_DAYS', // constants
     'parcel-risk#HISTORY_MAX_DAYS',

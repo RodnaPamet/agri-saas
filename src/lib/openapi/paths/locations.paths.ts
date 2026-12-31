@@ -306,6 +306,10 @@ const ParcelCropTotal = z
             description:
                 'Total area in HECTARES, summed over those parcels. Null when none of them has a measured area — distinct from 0, which means measured and empty. Convert to дка for display; the server stores hectares.',
         }),
+        growthStages: z.array(z.string()).openapi({
+            description:
+                'The crop\'s growth stages in order, each as the ДНЕВНИК stores it in `phenophase`: «Братене (BBCH 21–29)». Offer them under the crop. A person may also write a stage of their own.',
+        }),
     })
     .openapi('ParcelCropTotal', { description: 'One crop a farm grows, with its parcel count and area.' });
 

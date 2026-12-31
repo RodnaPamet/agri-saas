@@ -131,6 +131,8 @@ export interface ToolLoopResult {
      */
     readonly open: ScreenTarget | null;
     readonly choices: readonly ScreenTarget[];
+    /** What the person may answer to the last question a form asks (#4123). */
+    readonly replies: readonly string[];
     readonly truncatedAny: boolean;
     /** Any tool reported its own result INCOMPLETE — #2639. */
     readonly partialAny: boolean;
@@ -228,6 +230,7 @@ export async function runToolLoop(
     const documents = new Map<string, DocumentOffer>();
     let open: ScreenTarget | null = null;
     let choices: readonly ScreenTarget[] = [];
+    let replies: readonly string[] = [];
     /** The reads that answered, in the model's order: `pageOfAnswer`. */
     const answeredReads: AiToolCall[] = [];
     /** What the waiting-period rule answered this turn. */
@@ -376,6 +379,8 @@ export async function runToolLoop(
                     proposals.push({ id: randomUUID(), ...proposal });
                 }
             }
+            // Of the last form asked for: one that is ready has no question left.
+            if (outcome.replies !== undefined) replies = outcome.replies;
             for (const offer of outcome.documents ?? []) documents.set(JSON.stringify(offer), offer);
             // A page the person asked for is not given up for one the model suggests.
             const onlySuggested = outcome.open?.mode === 'tap' && open?.mode === 'now';
@@ -513,6 +518,7 @@ export async function runToolLoop(
         documents: [...documents.values()].slice(0, MAX_DOCUMENTS),
         open,
         choices,
+        replies: deps.access.replies ? replies : [],
         truncatedAny,
         partialAny,
         halt,

@@ -80,6 +80,7 @@ import {
     openableProposals,
     offersFiles,
     opensSeveralForms,
+    showsReplies,
 } from '@/app-layer/ai/assistant/openable-proposals';
 import { openRecordOf } from '@/app-layer/ai/assistant/open-record';
 import { renderPageContext } from '@/app-layer/ai/assistant/screen-context';
@@ -217,6 +218,7 @@ export const POST = withApiErrorHandling(
         const pageForms = pageFormsFor(ctx, openablePageForms(req.headers.get(OPENABLE_PROPOSALS_HEADER)));
         const severalForms = opensSeveralForms(req.headers.get(OPENABLE_PROPOSALS_HEADER));
         const files = offersFiles(req.headers.get(OPENABLE_PROPOSALS_HEADER));
+        const replies = showsReplies(req.headers.get(OPENABLE_PROPOSALS_HEADER));
         // And whether it can open a screen we name — #3897.
         const opens = screenClient(req.headers.get(OPENABLE_SCREENS_HEADER)) ?? undefined;
         const screens = opens ? screensToName(ctx) : undefined;
@@ -355,7 +357,7 @@ export const POST = withApiErrorHandling(
                         const loop = await runToolLoop(
                             {
                                 ctx,
-                                access: { farmData, proposals, changes, messages, pageForms, openRecord, severalForms, files, screens, opens },
+                                access: { farmData, proposals, changes, messages, pageForms, openRecord, severalForms, files, replies, screens, opens },
                                 send,
                                 complete: (messages, tools) =>
                                     completeWithRouting(ctx, 'copilot-chat', {
@@ -436,6 +438,7 @@ export const POST = withApiErrorHandling(
                             severalDocuments: files,
                             open: loop.open,
                             choices: loop.choices,
+                            replies: loop.replies,
                         });
                         // The halt comes AFTER the answer, because it says the
                         // answer above is incomplete — and only when the

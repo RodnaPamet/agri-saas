@@ -11,6 +11,7 @@ jest.mock('@/app-layer/usecases/usual-dose', () => ({ unusualDose: (...a: unknow
 jest.mock('@/app-layer/usecases/parcel', () => ({
     ...(jest.requireActual('@/app-layer/usecases/parcel') as object),
     listParcelPlaceOptions: (...a: unknown[]) => listParcelPlaceOptions(...a),
+    listTenantCropTotals: async () => [{ cropType: 'Canola' }, { cropType: 'Wheat' }, { cropType: 'Лимец' }],
 }));
 jest.mock('@/app-layer/usecases/modules', () => ({
     ...(jest.requireActual('@/app-layer/usecases/modules') as object),
@@ -180,7 +181,7 @@ describe('propose_treatment asks until the record is complete', () => {
     it('a complete record is proposed WHOLE, with the parcels the server resolved', async () => {
         const out = await runTool(ctx, 'propose_treatment', JSON.stringify({
             kind: 'SPRAY', productName: 'Децис', doseValue: 0.05, doseUnit: 'л/дка',
-            occurredOn: '2026-11-16', targetNote: 'листни въшки', crop: 'пшеница',
+            occurredOn: '2026-11-16', targetNote: 'листни въшки', crop: 'пшеница', phenophaseUnknown: true,
         }), FULL_TOOL_ACCESS);
         expect(out.ok).toBe(true);
         expect(out.proposal).toEqual({
@@ -197,10 +198,67 @@ describe('propose_treatment asks until the record is complete', () => {
         expect(assertModuleEnabled).toHaveBeenCalledWith(ctx, 'JOURNAL');
     });
 
+    // Owner, 2026-12-31 (#4123).
+    describe('the crop, and then its growth stage', () => {
+        const said = { kind: 'SPRAY', productName: 'Децис', doseValue: 0.05, doseUnit: 'л/дка', occurredOn: '2026-11-16', targetNote: 'въшки' };
+        const BUTTONS = { ...FULL_TOOL_ACCESS, replies: true };
+        const call = async (args: object, access: object = BUTTONS) => {
+            const out = await runTool(ctx, 'propose_treatment', JSON.stringify(args), access as never);
+            return { out, body: JSON.parse(out.content) };
+        };
+
+        it('with no field said, it asks for the crop and offers the farm\'s own', async () => {
+            const { out, body } = await call(said);
+            expect(body.missing).toEqual([expect.stringMatching(/^crop, and where it is/)]);
+            expect(out.replies).toEqual(['Рапица', 'Пшеница', 'Лимец']);
+            expect(body.offer.how).toContain('buttons');
+        });
+
+        it('with everything else said, it asks for the stage and offers those of the crop', async () => {
+            const { out, body } = await call({ ...said, blockName: 'Север' });
+            expect(out.proposal).toBeNull();
+            expect(body).toMatchObject({ prepared: false, growthStageToAsk: { crop: 'Пшеница' } });
+            expect(out.replies).toContain('Братене (BBCH 21–29)');
+            expect(out.replies?.at(-1)).toBe('Не знам');
+            // Not before: one question at a time.
+            const early = await call({ ...said, doseValue: undefined, blockName: 'Север' });
+            expect(early.body).not.toHaveProperty('growthStageToAsk');
+            expect(early.out.replies).toEqual([]);
+        });
+
+        it('an app without the buttons has them in the question', async () => {
+            expect((await call({ ...said, blockName: 'Север' }, FULL_TOOL_ACCESS)).body.offer.how).toContain('List these');
+        });
+
+        it('the stage goes in the form as it is written there, or not at all', async () => {
+            const chosen = await call({ ...said, blockName: 'Север', phenophase: 'братене' });
+            expect(chosen.out.proposal?.draft).toMatchObject({ phenophase: 'Братене (BBCH 21–29)' });
+            expect(chosen.out.replies).toEqual([]);
+            const unknown = await call({ ...said, blockName: 'Север', phenophaseUnknown: true });
+            expect(unknown.out.proposal?.draft).not.toHaveProperty('phenophase');
+            expect(unknown.out.proposal?.draft).not.toHaveProperty('phenophaseUnknown');
+        });
+
+        it('a sowing has no stage', async () => {
+            const { body } = await call({ ...said, kind: 'SEED', targetNote: undefined, blockName: 'Север' });
+            expect(body).not.toHaveProperty('growthStageToAsk');
+        });
+
+        it('a crop beside a field is that part of it, not the crop everywhere', async () => {
+            listParcelPlaceOptions.mockResolvedValue([...FARM, P('p6', 'Парцел 6', 'Юг', { cropType: 'Wheat' })]);
+            const mixed = await call({ ...said, blockName: 'Юг' });
+            expect(mixed.out.replies).toEqual(['Рапица', 'Пшеница']);
+            const narrowed = await call({ ...said, blockName: 'Юг', crop: 'пшеница', phenophase: 'братене' });
+            expect((narrowed.out.proposal?.draft as { chosenParcels: { id: string }[] }).chosenParcels.map((p) => p.id)).toEqual(['p6']);
+            const none = await call({ ...said, blockName: 'Север', crop: 'рапица' });
+            expect(none.body.unresolved).toEqual([{ said: 'рапица', candidates: ['Wheat'] }]);
+        });
+    });
+
     it('a spray whose pest was not said is still prepared, and the answer is told so', async () => {
         const said = {
             kind: 'SPRAY', productName: 'Децис', doseValue: 0.05, doseUnit: 'л/дка',
-            occurredOn: '2026-11-16', crop: 'пшеница',
+            occurredOn: '2026-11-16', crop: 'пшеница', phenophaseUnknown: true,
         };
         const out = await runTool(ctx, 'propose_treatment', JSON.stringify(said), FULL_TOOL_ACCESS);
         expect(out.proposal?.draft).not.toHaveProperty('targetNote');
@@ -216,7 +274,7 @@ describe('propose_treatment asks until the record is complete', () => {
 
     it('a dose far from the farm\'s usual one is asked about, and prepared once the person says it is right (#3901)', async () => {
         const said = {
-            kind: 'SPRAY', productName: 'Децис', doseValue: 200, doseUnit: 'мл/дка', occurredOn: '2026-11-16', crop: 'пшеница',
+            kind: 'SPRAY', productName: 'Децис', doseValue: 200, doseUnit: 'мл/дка', occurredOn: '2026-11-16', crop: 'пшеница', phenophaseUnknown: true,
         };
         unusualDose.mockResolvedValue({ usual: '20 мл/дка', on: '2026-05-03' });
         const asked = await runTool(ctx, 'propose_treatment', JSON.stringify(said), FULL_TOOL_ACCESS);
@@ -234,7 +292,7 @@ describe('propose_treatment asks until the record is complete', () => {
     });
 
     it('what does not agree with the register is said beside the prepared form, and stops nothing (#4037)', async () => {
-        const said = { kind: 'SPRAY', productName: 'Децис', doseValue: 90, doseUnit: 'мл/дка', occurredOn: '2026-11-16', crop: 'пшеница' };
+        const said = { kind: 'SPRAY', productName: 'Децис', doseValue: 90, doseUnit: 'мл/дка', occurredOn: '2026-11-16', crop: 'пшеница', phenophaseUnknown: true };
         const agreed = await runTool(ctx, 'propose_treatment', JSON.stringify(said), FULL_TOOL_ACCESS);
         expect(JSON.parse(agreed.content)).not.toHaveProperty('registerWarnings');
         expect(checkSprayInRegister).toHaveBeenCalledWith(ctx, { product: 'Децис', crop: 'Wheat', dose: 90, unit: 'мл/дка' });

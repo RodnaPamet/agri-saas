@@ -239,6 +239,13 @@ export type AssistantStreamEvent =
           /** The places to choose between when several records matched. Buttons. */
           readonly choices?: readonly ScreenTarget[];
           /**
+           * Answers to the question this one asks (#4123): the crops of the farm,
+           * or the growth stages of the crop. Buttons; a tap sends the words as
+           * the person's next question. Only for an app that names `replies` in
+           * `X-Agrent-Proposals`.
+           */
+          readonly replies?: readonly string[];
+          /**
            * Supplier promotions, as a DISTINCT block the client renders apart
            * from the answer text — #2665, owner ruling 2026-11-05 ("marked as
            * a promotion and kept separate from its advice").

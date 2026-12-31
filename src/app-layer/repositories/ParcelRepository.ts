@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { stageLabelsOf } from '@/lib/agro/growth-stages';
 import { PrismaTx } from '@/lib/db-context';
 import { RequestContext } from '../types';
 import {
@@ -79,6 +80,8 @@ export interface ParcelCropTotal {
     parcelCount: number;
     /** Hectares, summed. Null when no parcel of this crop has a measured area. */
     areaHaTotal: number | null;
+    /** The crop's stages to choose from, as they are stored: «Братене (BBCH 21–29)» (#4123). */
+    growthStages: string[];
 }
 
 /**
@@ -706,6 +709,7 @@ export class ParcelRepository {
             // survive JSON.
             parcelCount: Number(r.parcelCount),
             areaHaTotal: r.areaHaTotal == null ? null : Number(r.areaHaTotal),
+            growthStages: stageLabelsOf(r.cropType),
         }));
     }
 

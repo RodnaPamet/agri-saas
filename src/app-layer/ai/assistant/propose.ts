@@ -605,6 +605,8 @@ export const ProposeTreatmentToolArgs = ProposeTreatmentArgs.extend({
     crop: z.string().min(1).max(60).optional(),
     /** The dose unit as said, «л/дка». The form matches it to its catalogue. */
     doseUnit: z.string().min(1).max(20).optional(),
+    /** The person was asked for the growth stage and does not know it (#4123). */
+    phenophaseUnknown: z.literal(true).optional(),
     /** The person was asked about a dose far from the farm's usual one, and it is right. */
     doseConfirmed: z.literal(true).optional(),
 }).strict();
@@ -717,7 +719,7 @@ export interface TreatmentDraftView {
 export function missingTreatmentItems(draft: TreatmentDraftView): string[] {
     const missing: string[] = [];
     if (!draft.kind) missing.push('kind (spray, fertilise or sow)');
-    if (!draft.chosenParcels?.length) missing.push('field (a block name, a parcel or cadastral number, or a crop)');
+    if (!draft.chosenParcels?.length) missing.push('crop, and where it is (a block name, a parcel or cadastral number, or all of that crop)');
     if (draft.kind === 'FERTILIZE' ? !draft.fertilizerName : !draft.productName) {
         missing.push(draft.kind === 'FERTILIZE' ? 'fertiliser name' : draft.kind === 'SEED' ? 'seed variety' : 'product name');
     }

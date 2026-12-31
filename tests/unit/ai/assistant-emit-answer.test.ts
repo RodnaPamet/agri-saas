@@ -230,7 +230,9 @@ describe('emitAnswer carries the screen to open (#3897)', () => {
     });
 
     it('nothing to open leaves both off the event', async () => {
-        const { event } = await answered({ open: null, choices: [] });
+        const { event } = await answered({ open: null, choices: [], replies: [] });
+        expect(event).not.toHaveProperty('replies');
+        expect((await answered({ replies: ['Пшеница'] })).event).toMatchObject({ replies: ['Пшеница'] });
         expect(event).not.toHaveProperty('open');
         expect(event).not.toHaveProperty('choices');
     });

@@ -121,11 +121,11 @@ async function pick(field: string, option: RegExp) {
 }
 async function fillAndSave() {
     await u().click(screen.getByRole('button', { name: 'New diary entry' }));
+    await pick('Crop', /Пшеница/);
     await pick('Product', /Тест Препарат/);
     fireEvent.change(screen.getByLabelText(/Application dose/), { target: { value: '2' } });
     await pick('Unit', /л\/ха/);
     await u().click(screen.getByRole('button', { name: 'Next' }));
-    await pick('Crop', /Пшеница/);
     await u().click((await screen.findAllByRole('checkbox'))[0]);
     await u().click(screen.getByRole('button', { name: 'Next' }));
     // Up to here nothing was recorded and nothing was uploaded.

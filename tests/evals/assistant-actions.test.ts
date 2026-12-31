@@ -234,7 +234,7 @@ import { openRecordOf } from '@/app-layer/ai/assistant/open-record';
 import { screensToName } from '@/app-layer/ai/assistant/open-screen';
 import { pageFormsFor } from '@/app-layer/ai/assistant/farm-drafts';
 import { MAY_ONLY_LOOK } from '@/app-layer/ai/assistant/prepare-result';
-import { offersFiles, openableChanges, openableMessages, openablePageForms, openableProposals, opensSeveralForms } from '@/app-layer/ai/assistant/openable-proposals';
+import { offersFiles, showsReplies, openableChanges, openableMessages, openablePageForms, openableProposals, opensSeveralForms } from '@/app-layer/ai/assistant/openable-proposals';
 import { isConfinedOperator, OPERATOR_TOOL_NAMES } from '@/app-layer/ai/assistant/operator-scope';
 import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
 import { MESSAGE_TARGETS, PROPOSAL_KINDS, proposeDraft, type AssistantProposal } from '@/app-layer/ai/assistant/propose';
@@ -444,6 +444,7 @@ const onTheWebsite = (ctx: RequestContext): Partial<ToolAccess> => ({
     pageForms: pageFormsFor(ctx, openablePageForms(OPENS)),
     severalForms: opensSeveralForms(OPENS),
     files: offersFiles(OPENS),
+    replies: showsReplies(OPENS),
 });
 
 async function askScope(c: ScopeCase, completeWith: (ctx: RequestContext) => Complete): Promise<ScopeSeen> {

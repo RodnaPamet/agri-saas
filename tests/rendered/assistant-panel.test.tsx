@@ -495,3 +495,14 @@ it('says that the answer is ready, and does not read its signs aloud', async () 
     await screen.findByText('три');
     expect(screen.getAllByRole('status').map((one) => one.textContent)).toContain(W.answered);
 });
+
+it('the answers offered are buttons until the next question, and a tap asks with them (#4123)', async () => {
+    answer = [{ type: 'answer', text: 'В коя фенофаза?', replies: ['Братене (BBCH 21–29)', 'Не знам'] }, DONE];
+    show();
+    await ask('Пръсках Север');
+    answer = [{ type: 'answer', text: 'Готово.' }, DONE];
+    fireEvent.click(await screen.findByRole('button', { name: 'Братене (BBCH 21–29)' }));
+    await screen.findByText('Готово.');
+    expect(asked.mock.calls.at(-1)?.[1]).toMatchObject({ question: 'Братене (BBCH 21–29)' });
+    expect(screen.queryByTestId('assistant-replies')).toBeNull();
+});

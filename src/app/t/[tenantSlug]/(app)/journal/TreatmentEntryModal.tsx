@@ -9,8 +9,8 @@
  * landed, the same control recorded a treatment on a phone and a free-form
  * note on the web.
  *
- * Step 1 is the treatment. Step 2 is where it happened: a crop picker, then
- * that crop's parcels across EVERY block, as a list beside a map with the
+ * Step 1 is the treatment, its crop and the crop's growth stage (#4123). Step 2 is
+ * where it happened: that crop's parcels across EVERY block, as a list beside a map with the
  * selection shared both ways.
  *
  * ## One modal, two steps
@@ -101,6 +101,7 @@ import { FilledByAssistant } from '@/components/ai/filled-by-assistant';
 import type { DailyValues } from '@/lib/assistant/daily-forms';
 import { useFillOnce } from '@/lib/hooks/use-form-start';
 import { sameProductName } from '@/lib/inventory/similar-products';
+import { cropLabel } from '@/lib/agriculture/crop-options';
 
 type Kind = 'SPRAY' | 'FERTILIZE';
 
@@ -108,6 +109,8 @@ interface CropTotal {
     cropType: string;
     parcelCount: number;
     areaHaTotal: number;
+    /** «Братене (BBCH 21–29)», as stored. Absent from a list this device kept before #4123. */
+    growthStages?: string[];
 }
 
 interface ByCropParcel {
@@ -194,6 +197,8 @@ interface Draft {
     newProduct: RegisterProduct | null;
     doseValue: string;
     doseUnitId: string | null;
+    /** The crop's growth stage: one of its list, or the person's own words. */
+    phenophase: string;
     targetNote: string;
     applicationTechnique: string;
     quarantinePeriodDays: string;
@@ -206,6 +211,7 @@ const EMPTY_DRAFT: Draft = {
     newProduct: null,
     doseValue: '',
     doseUnitId: null,
+    phenophase: '',
     targetNote: '',
     applicationTechnique: '',
     quarantinePeriodDays: '',
@@ -242,6 +248,9 @@ function emptyDraft(): Draft {
 }
 
 
+/** The option that opens a field for a stage which is not in the list. */
+const OWN_STAGE = 'own';
+
 type Said = DailyValues<'treatment'>;
 
 const kindSaid = (said: Said) =>
@@ -255,6 +264,7 @@ function parcelsOfOneCrop(said: Said) {
 
 export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, start = null, photoUrl = null }: Props) {
     const t = useTranslations('journal.treatmentForm');
+    const tCrops = useTranslations('crops');
     const { formatDecimal } = useNumberFormat();
     const apiUrl = useTenantApiUrl();
 
@@ -262,6 +272,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
     const [draft, setDraft] = useState<Draft>(emptyDraft);
     const [crop, setCrop] = useState<string | null>(null);
     const [selected, setSelected] = useState<string[]>([]);
+    const [ownStage, setOwnStage] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -327,6 +338,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
                 kind: kindSaid(said),
                 occurredOn: said.occurredOn ?? d.occurredOn,
                 doseValue: said.doseValue === undefined ? '' : String(said.doseValue),
+                phenophase: said.phenophase ?? '',
                 targetNote: said.targetNote ?? '',
                 applicationTechnique: said.applicationTechnique ?? '',
                 quarantinePeriodDays:
@@ -348,7 +360,6 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
                 [
                     product ? undefined : name,
                     unit ? undefined : heard,
-                    said.phenophase,
                     said.pppRegistrationNo,
                     ...(parcelsOfOneCrop(said).length > 0 ? [] : (said.chosenParcels ?? []).map((p) => p.label)),
                     kindSaid(said) === 'SPRAY' && !said.targetNote ? t('targetNote') : undefined,
@@ -362,15 +373,15 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
         [unitList],
     );
 
-    // ── Step 2 reference data ───────────────────────────────────────────
-    const { data: cropData } = useTenantSWR<{ crops?: CropTotal[] }>(
-        // `>= 2`, not `=== 2`: step 3 reviews these parcels, and a key that
-        // went null on the way there would blank the thing being reviewed.
-        open && step >= 2 ? '/parcels/by-crop' : null,
-    );
+    // ── The crop: step 1 (#4123), and its parcels for step 2 ────────────
+    const { data: cropData } = useTenantSWR<{ crops?: CropTotal[] }>(open ? '/parcels/by-crop' : null);
     const { data: parcelData, isLoading: parcelsLoading } = useTenantSWR<{
         parcels?: ByCropParcel[];
-    }>(open && step >= 2 && crop ? `/parcels/by-crop?crop=${encodeURIComponent(crop)}` : null);
+    }>(
+        // `>= 2`, not `=== 2`: step 3 reviews these parcels, and a key that
+        // went null on the way there would blank the thing being reviewed.
+        open && step >= 2 && crop ? `/parcels/by-crop?crop=${encodeURIComponent(crop)}` : null,
+    );
 
     const cropOptions: ComboboxOption[] = useMemo(
         () =>
@@ -379,10 +390,20 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
                 // The count and area come from the server; the sentence is
                 // composed here, because server-authored copy is what
                 // `no-server-authored-user-copy` ratchets down.
-                label: t('cropOption', { crop: c.cropType, count: c.parcelCount }),
+                label: t('cropOption', { crop: cropLabel(tCrops, c.cropType), count: c.parcelCount }),
             })),
-        [cropData, t],
+        [cropData, t, tCrops],
     );
+    const stagesOf = useCallback(
+        (of: string | null) => cropData?.crops?.find((c) => c.cropType === of)?.growthStages ?? [],
+        [cropData],
+    );
+    const stages = stagesOf(crop);
+    const writesStage = ownStage || (draft.phenophase !== '' && !stages.includes(draft.phenophase));
+    const stageOptions: ComboboxOption[] = [
+        ...stages.map((stage) => ({ value: stage, label: stage })),
+        { value: OWN_STAGE, label: t('phenophaseOwn') },
+    ];
 
     const parcels = useMemo(() => parcelData?.parcels ?? [], [parcelData]);
     const mapParcels: MapParcel[] = useMemo(
@@ -422,7 +443,10 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
     const chooseCrop = useCallback((next: string | null) => {
         setCrop(next);
         setSelected([]);
-    }, []);
+        // A stage chosen for the crop that was, is not this one's.
+        const [before, now] = [stagesOf(crop), stagesOf(next)];
+        setDraft((d) => (before.includes(d.phenophase) && !now.includes(d.phenophase) ? { ...d, phenophase: '' } : d));
+    }, [crop, stagesOf]);
 
     /**
      * Closing resets everything, so the next open is clean.
@@ -439,6 +463,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
         setDraft(emptyDraft());
         setCrop(null);
         setSelected([]);
+        setOwnStage(false);
         setError(null);
         setLeft([]);
         setOpen(false);
@@ -446,10 +471,12 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
 
     const dirty =
         JSON.stringify({ ...draft, occurredOn: '' }) !== JSON.stringify(EMPTY_DRAFT) ||
+        crop !== null ||
         selected.length > 0;
 
     const step1Complete =
         draft.occurredOn !== '' &&
+        crop !== null &&
         // The ДНЕВНИК needs the period of a product the farm records for the first time.
         (draft.productItemId !== null || (draft.newProduct !== null && draft.quarantinePeriodDays.trim() !== '')) &&
         draft.doseValue.trim() !== '' &&
@@ -490,6 +517,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
             ...(draft.newProduct ? { productName: draft.newProduct.name, pppRegistrationNo: draft.newProduct.number } : {}),
             doseValue: Number(draft.doseValue),
             doseUnitId: draft.doseUnitId,
+            ...(draft.phenophase.trim() ? { phenophase: draft.phenophase.trim() } : {}),
             ...(draft.targetNote.trim() ? { targetNote: draft.targetNote.trim() } : {}),
             ...(draft.applicationTechnique.trim()
                 ? { applicationTechnique: draft.applicationTechnique.trim() }
@@ -529,6 +557,8 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
             { key: 'kind', label: t('kind'), value: t(`kind_${draft.kind}`) },
             { key: 'occurredOn', label: t('occurredOn'), value: draft.occurredOn },
         ];
+        if (crop) rows.push({ key: 'crop', label: t('crop'), value: cropLabel(tCrops, crop) });
+        if (payload.phenophase) rows.push({ key: 'phenophase', label: t('phenophase'), value: payload.phenophase });
         if (productName) rows.push({ key: 'product', label: t('product'), value: productName });
         rows.push({
             key: 'dose',
@@ -537,7 +567,6 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
             // form and read by an inspector, not as two unrelated fields.
             value: [formatDecimal(payload.doseValue, 4), unitSymbol].filter(Boolean).join(' '),
         });
-        if (crop) rows.push({ key: 'crop', label: t('crop'), value: crop });
         if (payload.targetNote) {
             rows.push({ key: 'targetNote', label: t('targetNote'), value: payload.targetNote });
         }
@@ -556,7 +585,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
             });
         }
         return rows;
-    }, [draft, crop, payload, productName, unitOptions, t, formatDecimal]);
+    }, [draft, crop, payload, productName, unitOptions, t, tCrops, formatDecimal]);
 
     /**
      * The parcels under review, in the order the body sends them.
@@ -824,6 +853,51 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
                             />
                         </FormField>
 
+                        <FormField label={t('crop')} required>
+                            <Combobox
+                                selected={cropOptions.find((o) => o.value === crop) ?? null}
+                                setSelected={(o) => chooseCrop(o?.value ?? null)}
+                                options={cropOptions}
+                                placeholder={t('cropPlaceholder')}
+                                searchPlaceholder={t('cropSearch')}
+                                id="treatment-crop"
+                            />
+                        </FormField>
+
+                        <FormField label={t('phenophase')}>
+                            <Combobox
+                                selected={
+                                    writesStage
+                                        ? stageOptions[stageOptions.length - 1]
+                                        : (stageOptions.find((o) => o.value === draft.phenophase) ?? null)
+                                }
+                                setSelected={(o) => {
+                                    const own = o?.value === OWN_STAGE;
+                                    setOwnStage(own);
+                                    set('phenophase', own ? '' : (o?.value ?? ''));
+                                }}
+                                options={stageOptions}
+                                placeholder={t(crop ? 'phenophasePlaceholder' : 'phenophaseCropFirst')}
+                                disabled={crop === null}
+                                searchPlaceholder={t('phenophaseSearch')}
+                                id="treatment-phenophase"
+                            />
+                        </FormField>
+                        {crop && writesStage ? (
+                            <FormField label={t('phenophaseWrite')}>
+                                <Input
+                                    id="treatment-phenophase-own"
+                                    maxLength={64}
+                                    value={draft.phenophase}
+                                    onChange={(e) => {
+                                        // Emptied, it stays open: the person is still writing.
+                                        setOwnStage(true);
+                                        set('phenophase', e.target.value);
+                                    }}
+                                />
+                            </FormField>
+                        ) : null}
+
                         <FormField
                             label={t('product')}
                             required
@@ -896,16 +970,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
                     </div>
                 ) : step === 2 ? (
                     <div className="space-y-default">
-                        <FormField label={t('crop')} required>
-                            <Combobox
-                                selected={cropOptions.find((o) => o.value === crop) ?? null}
-                                setSelected={(o) => chooseCrop(o?.value ?? null)}
-                                options={cropOptions}
-                                placeholder={t('cropPlaceholder')}
-                                searchPlaceholder={t('cropSearch')}
-                                id="treatment-crop"
-                            />
-                        </FormField>
+                        {crop ? <p className="font-medium">{cropOptions.find((o) => o.value === crop)?.label ?? cropLabel(tCrops, crop)}</p> : null}
 
                         {crop ? (
                             <div className="grid gap-default lg:grid-cols-2">

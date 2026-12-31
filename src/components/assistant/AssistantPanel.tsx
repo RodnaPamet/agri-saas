@@ -258,6 +258,8 @@ export function AssistantPanel({ farmSlug, open, onClose, memory = false }: Assi
                             go(page);
                         })
                     }
+                    // Only the question asked last still waits for an answer.
+                    onReply={turn === turns[turns.length - 1] && !asking && reopened?.otherFarm === undefined ? (words) => void send(words) : undefined}
                 />
             ))}
         </Conversation>
