@@ -1348,9 +1348,9 @@ person, tenant access needs an explicit grant.
   is the one rule, and `termsPendingWhere` its `where` for the acceptance
   write. It lists RETIRED versions, not accepted ones, so a version a build
   does not know passes: a rollback holds nobody and cannot overwrite a newer
-  acceptance. Empty today; moving `TERMS_VERSION` for a meaning change
-  retires every earlier version in the same diff, and that move ships with
-  the switch to «Агрент ООД» (launch step 0).
+  acceptance. Moving `TERMS_VERSION` for a meaning change retires every
+  earlier version in the same diff; `2026-12-31-draft`, the first Terms with
+  «Агрент ООД», retired both drafts before it (launch step 0).
 - **Minimum age is 18, by DECLARATION (OD33, owner ruling 2026-12-21;
   supersedes OD20's 16+).** «Потвърждавам, че съм навършил 18 години» is a
   required checkbox (`AgeDeclarationCheckbox`, one key:
