@@ -135,7 +135,8 @@ describe('updateEvidenceRetention', () => {
             }) as never),
         );
         await updateEvidenceRetention(makeRequestContext('EDITOR'), 'e1', {
-            retentionUntil: '2026-12-31T00:00:00Z',
+            // Far ahead: a day already past is a shorter keeping, which only an admin may set.
+            retentionUntil: '2099-12-31T00:00:00Z',
         });
         expect(mockLog).toHaveBeenCalledWith(
             expect.anything(),
