@@ -4,6 +4,8 @@
  * is NOT ASSESSED, never a score.
  */
 import { createHash } from 'crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 import {
     answerLanguage,
@@ -352,7 +354,11 @@ describe('runAnswerGrading', () => {
     });
 
     it('grades draft references only when asked to, and marks the report unreviewed', async () => {
+        // The shipped set is reviewed, so its drafts are made here.
         const english = loadRetrievalDataset(DATASETS, ENGLISH_DATASET);
+        const dir = mkdtempSync(join(tmpdir(), 'draft-references-'));
+        const cases = english.cases.map((c) => ({ ...c, reviewStatus: 'draft', referenceStatus: 'draft' }));
+        writeFileSync(join(dir, ENGLISH_DATASET), JSON.stringify({ ...english, cases }));
         const base = {
             file: ENGLISH_DATASET, judge: judgeSaying({ agrees: true, supported: true }), readChunks, databaseUrl: 'postgres://x',
             answer: jest.fn(async (_c: unknown, _q: string, o: AskKnowledgeBaseOptions) => {
@@ -360,11 +366,12 @@ describe('runAnswerGrading', () => {
                 return { answer: 'Stage 39 [1].', sources: [{ id: 'c0', source: 's', sourceType: 'EXTERNAL', text: 't', language: 'en', score: 1 }] };
             }) as never,
         };
-        expect(await runAnswerGrading(ctx, DATASETS, base)).toMatchObject({ assessed: false, reviewed: false });
+        expect(await runAnswerGrading(ctx, dir, base)).toMatchObject({ assessed: false, reviewed: false });
         const entries: TranscriptEntry[] = [];
-        const r = await runAnswerGrading(ctx, DATASETS, {
+        const r = await runAnswerGrading(ctx, dir, {
             ...base, allowDraftReferences: true, preference: 'route', onTranscript: (e) => entries.push(e),
         });
+        rmSync(dir, { recursive: true, force: true });
         expect(r).toMatchObject({ assessed: true, reviewed: false, figures: { graded: 20, otherLanguage: 0 } });
         // The live route passes no language.
         for (const call of (base.answer as unknown as jest.Mock).mock.calls) expect(call[2]).not.toHaveProperty('language');

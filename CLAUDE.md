@@ -1643,7 +1643,9 @@ report names the branch each question really took; a run that mixed branches has
 no delta (`compare` says so and prints none), and a half-embedded corpus is NOT ASSESSED. Answer grading never reads
 the response cache, and judges an answer against the passages it CITES. The
 80-question set is a second development set: decisions were made on it. So is the
-44-question `fresh` set since 2026-12-25; the next search decision needs a new one. A set
+44-question `fresh` set since 2026-12-25. The `unseen` set (44, 2026-12-31) is for the next
+search decision and is used up by it: never run it to have a look. Only it,
+the farm articles and the conflict pairs are still drafts. A set
 marked draft prints UNREVIEWED and decides nothing until the owner reviews it.
 
 **Every knowledge answer goes through the safety guard, and no flag turns it

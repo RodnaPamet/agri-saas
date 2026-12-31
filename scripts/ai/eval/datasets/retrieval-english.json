@@ -1,9 +1,9 @@
 {
     "version": 1,
     "coversCorpus": false,
-    "description": "20 English questions over the shared corpus, one per topic (all but satellite-gndvi and satellite-evi), each with a draft reference answer. Run them twice: with the Bulgarian preference the product applies to every question, and with an English preference. Written 2026-12-24; a draft until the owner reviews it, so its figures are printed UNREVIEWED.",
-    "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-    "reviewStatus": "draft",
+    "description": "20 English questions over the shared corpus, one per topic (all but satellite-gndvi and satellite-evi), each with a reference answer. Run them twice: with the Bulgarian preference the product applies to every question, and with an English preference. Written 2026-12-24.",
+    "labelledBy": "assistant, 2026-12-24",
+    "reviewStatus": "reviewed: each question checked by the assistant against its source, then approved by the owner (2026-12-31). Of 84 in the three sets approved that day, six were brought to the owner one by one and the rest approved together. One of the six is here: barley-bbch-en01 accepts the barley harvest passages too. The reference answers were approved with the questions. The runs before 31 December 2026 were made on the draft, before that change.",
     "cases": [
         {
             "id": "wheat-bbch-en01",
@@ -13,10 +13,12 @@
                 "bg-wheat-bbch",
                 "en-wheat-bbch"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "Stage 39, the end of stem elongation.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "wheat-scouting-en01",
@@ -26,10 +28,12 @@
                 "bg-wheat-scouting",
                 "en-wheat-scouting"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "Around 5 per stem or ear on average, while the population is still rising. Below that, natural enemies usually keep them in check.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "wheat-cultural-en01",
@@ -39,10 +43,12 @@
                 "bg-wheat-cultural",
                 "en-wheat-cultural"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "No more than two years running. After that, rotate with legumes, sunflower or a row crop, which lowers root rot and leaf disease carried on residue.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "wheat-harvest-en01",
@@ -52,10 +58,12 @@
                 "bg-wheat-harvest",
                 "en-wheat-harvest"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "About 12 to 14 percent. Wetter grain has to be dried before it can be stored safely.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "barley-bbch-en01",
@@ -63,12 +71,16 @@
             "language": "en",
             "relevantRefs": [
                 "bg-barley-bbch",
-                "en-barley-bbch"
+                "en-barley-bbch",
+                "bg-barley-harvest",
+                "en-barley-harvest"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "Yes, usually one to two weeks earlier under similar conditions.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "barley-scouting-en01",
@@ -78,10 +90,12 @@
                 "bg-barley-scouting",
                 "en-barley-scouting"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "Net blotch. It gets worse from tillering onward in warm, humid weather, so check the lower leaves regularly.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "barley-cultural-en01",
@@ -91,10 +105,12 @@
                 "bg-barley-cultural",
                 "en-barley-cultural"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "Too much nitrogen late in the season spoils the grain quality for malting through its protein content. The rate and timing are set with an agronomist from a soil test.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "barley-harvest-en01",
@@ -104,10 +120,12 @@
                 "bg-barley-harvest",
                 "en-barley-harvest"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "The ripe ear is brittle and sheds its grain easily, so waiting costs more grain than it does in wheat.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "maize-bbch-en01",
@@ -117,10 +135,12 @@
                 "bg-maize-bbch",
                 "en-maize-bbch"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "Yes, pollen shed from the tassel usually comes before most of the silks. The two need to overlap for the kernels to set.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "maize-scouting-en01",
@@ -130,10 +150,12 @@
                 "bg-maize-scouting",
                 "en-maize-scouting"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "Around 5 to 10 percent of plants with fresh whorl damage in the early growth stages. Check the crop at least twice a week then.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "maize-cultural-en01",
@@ -143,10 +165,12 @@
                 "bg-maize-cultural",
                 "en-maize-cultural"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "Around flowering. A moisture deficit then sharply reduces how many kernels set.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "maize-harvest-en01",
@@ -158,10 +182,12 @@
                 "bg-maize-bbch",
                 "en-maize-bbch"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "It is the black layer and marks physiological maturity, BBCH 87. The kernel no longer gains dry matter but still has to dry down.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "sunflower-bbch-en01",
@@ -171,10 +197,12 @@
                 "bg-sunflower-bbch",
                 "en-sunflower-bbch"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "At BBCH 65, when the florets in the centre of the disc are flowering, not only the ray florets around the rim.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "sunflower-scouting-en01",
@@ -184,10 +212,12 @@
                 "bg-sunflower-scouting",
                 "en-sunflower-scouting"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "Rarely. Stunted, pale, thickened young plants are usually pulled out rather than treated.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "sunflower-cultural-en01",
@@ -197,10 +227,12 @@
                 "bg-sunflower-cultural",
                 "en-sunflower-cultural"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "At least 4 to 5 years, because broomrape and downy mildew build up in the soil when it returns sooner.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "sunflower-harvest-en01",
@@ -212,10 +244,12 @@
                 "bg-sunflower-bbch",
                 "en-sunflower-bbch"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "Brown. It goes from green through yellow to brown, and brown across the whole field means it is time to harvest.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "register-check-en01",
@@ -225,10 +259,12 @@
                 "bg-babh-register-check",
                 "en-babh-register-check"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "The crops and pests or diseases it is authorised for, the authorised rate, the waiting period before harvest and the waiting period before going back into the treated area.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "satellite-ndvi-en01",
@@ -238,10 +274,12 @@
                 "bg-satellite-ndvi",
                 "en-satellite-ndvi"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "Bare soil, gaps in the stand, or stressed and dying plants. They are the weak spots worth walking.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "satellite-ndmi-en01",
@@ -251,10 +289,12 @@
                 "bg-satellite-ndmi",
                 "en-satellite-ndmi"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "NDMI, which tracks the water content of the canopy.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         },
         {
             "id": "satellite-ndre-en01",
@@ -264,10 +304,12 @@
                 "bg-satellite-ndre",
                 "en-satellite-ndre"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft",
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31",
             "referenceAnswer": "NDRE. It follows chlorophyll, a good sign of nitrogen status, and still shows differences in a thick canopy where NDVI is saturated.",
-            "referenceStatus": "draft"
+            "referenceStatus": "reviewed",
+            "referenceReviewedOn": "2026-12-31"
         }
     ]
 }

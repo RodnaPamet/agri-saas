@@ -7,8 +7,8 @@
  * passage or an error message (`assertNoFreeText`).
  */
 import { execFileSync } from 'child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'fs';
-import { dirname, join, relative, resolve } from 'path';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'path';
 import { embeddingBackendConfigured, embeddingCacheIdentity } from '@/app-layer/ai/provider';
 import { env } from '@/env';
 
@@ -118,12 +118,25 @@ export function modeOf(r: RunResult): string | null {
     return ((r.mode ?? (r.retrieval as { mode?: unknown } | undefined)?.mode) as string | undefined) ?? null;
 }
 
+/** The path with every link followed, for a file that may not exist yet. */
+function whereItLands(path: string): string {
+    if (lstatSync(path, { throwIfNoEntry: false })) {
+        try {
+            return realpathSync(path);
+        } catch {
+            throw new Error(`${path} is a link that leads nowhere: name the file itself`);
+        }
+    }
+    const up = dirname(path);
+    return up === path ? path : join(whereItLands(up), basename(path));
+}
+
 /** Answers are kept out of git: a private file must sit outside the checkout. */
 export function assertOutsideRepository(path: string): string {
-    const root = git(['rev-parse', '--show-toplevel']);
     const full = resolve(path);
-    const rel = relative(root, full);
-    if (rel === '' || !rel.startsWith('..')) {
+    const rel = relative(realpathSync(git(['rev-parse', '--show-toplevel'])), whereItLands(full));
+    // «..kept.json» is a name, not the way out.
+    if (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`)) {
         throw new Error('this file holds answers and must be written outside the repository');
     }
     return full;

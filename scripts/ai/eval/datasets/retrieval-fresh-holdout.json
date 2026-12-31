@@ -1,8 +1,8 @@
 {
     "version": 1,
-    "description": "Second holdout for retrieval, written 2026-12-24 before any run over it: 44 Bulgarian questions, two per topic, none a copy of a question in retrieval-recall.json or retrieval-recall-holdout.json. The 80-question set is no longer a holdout (it was used to choose the prefix and the vector branch); this one is, until it informs a decision, after which the next decision needs a new one. It tests NEW QUESTIONS over the SAME 44 passages, not new documents. Every question is a draft until the owner reviews it, so its figures are printed UNREVIEWED.",
-    "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-    "reviewStatus": "draft",
+    "description": "Second holdout for retrieval, written 2026-12-24 before any run over it: 44 Bulgarian questions, two per topic, none a copy of a question in retrieval-recall.json or retrieval-recall-holdout.json. The 80-question set is no longer a holdout (it was used to choose the prefix and the vector branch); this one was, until it was used; retrieval-unseen-holdout.json is the holdout now. It tests NEW QUESTIONS over the SAME 44 passages, not new documents. It was used on 25 December 2026, for the crop filter, so it is a development set now.",
+    "labelledBy": "assistant, 2026-12-24",
+    "reviewStatus": "reviewed: each question checked by the assistant against its source, then approved by the owner (2026-12-31). Of 84 in the three sets approved that day, six were brought to the owner one by one and the rest approved together. Five of the six are here: wheat-scouting-f01, barley-scouting-f01, maize-harvest-f01 and sunflower-bbch-f02 were reworded, and satellite-ndre-f02 accepts the NDVI passages too. The runs of 25 December 2026 were made on the draft, before those changes.",
     "cases": [
         {
             "id": "wheat-bbch-f01",
@@ -12,8 +12,9 @@
                 "bg-wheat-bbch",
                 "en-wheat-bbch"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "wheat-bbch-f02",
@@ -23,19 +24,21 @@
                 "bg-wheat-bbch",
                 "en-wheat-bbch"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "wheat-scouting-f01",
-            "question": "Кога се оглеждат младите пшенични растения за житна пиявица и миниращи мухи?",
+            "question": "Кога се оглеждат младите пшенични растения за житен бегач и листни минари?",
             "language": "bg",
             "relevantRefs": [
                 "bg-wheat-scouting",
                 "en-wheat-scouting"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "wheat-scouting-f02",
@@ -45,8 +48,9 @@
                 "bg-wheat-scouting",
                 "en-wheat-scouting"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "wheat-cultural-f01",
@@ -56,8 +60,9 @@
                 "bg-wheat-cultural",
                 "en-wheat-cultural"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "wheat-cultural-f02",
@@ -67,8 +72,9 @@
                 "bg-wheat-cultural",
                 "en-wheat-cultural"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "wheat-harvest-f01",
@@ -78,8 +84,9 @@
                 "bg-wheat-harvest",
                 "en-wheat-harvest"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "wheat-harvest-f02",
@@ -91,8 +98,9 @@
                 "bg-wheat-bbch",
                 "en-wheat-bbch"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "barley-bbch-f01",
@@ -102,8 +110,9 @@
                 "bg-barley-bbch",
                 "en-barley-bbch"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "barley-bbch-f02",
@@ -113,19 +122,21 @@
                 "bg-barley-bbch",
                 "en-barley-bbch"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "barley-scouting-f01",
-            "question": "Наложи ли се да мина през ечемика след пороен дъжд или буря?",
+            "question": "Трябва ли да обиколя ечемика след пороен дъжд или буря?",
             "language": "bg",
             "relevantRefs": [
                 "bg-barley-scouting",
                 "en-barley-scouting"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "barley-scouting-f02",
@@ -135,8 +146,9 @@
                 "bg-barley-scouting",
                 "en-barley-scouting"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "barley-cultural-f01",
@@ -146,8 +158,9 @@
                 "bg-barley-cultural",
                 "en-barley-cultural"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "barley-cultural-f02",
@@ -157,8 +170,9 @@
                 "bg-barley-cultural",
                 "en-barley-cultural"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "barley-harvest-f01",
@@ -168,8 +182,9 @@
                 "bg-barley-harvest",
                 "en-barley-harvest"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "barley-harvest-f02",
@@ -179,8 +194,9 @@
                 "bg-barley-harvest",
                 "en-barley-harvest"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "maize-bbch-f01",
@@ -190,8 +206,9 @@
                 "bg-maize-bbch",
                 "en-maize-bbch"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "maize-bbch-f02",
@@ -203,8 +220,9 @@
                 "bg-maize-harvest",
                 "en-maize-harvest"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "maize-scouting-f01",
@@ -214,8 +232,9 @@
                 "bg-maize-scouting",
                 "en-maize-scouting"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "maize-scouting-f02",
@@ -225,8 +244,9 @@
                 "bg-maize-scouting",
                 "en-maize-scouting"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "maize-cultural-f01",
@@ -236,8 +256,9 @@
                 "bg-maize-cultural",
                 "en-maize-cultural"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "maize-cultural-f02",
@@ -247,19 +268,21 @@
                 "bg-maize-cultural",
                 "en-maize-cultural"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "maize-harvest-f01",
-            "question": "По какво се преценява сухото вещество, когато режем царевица за силаж?",
+            "question": "По какво се решава кога да режем царевицата за силаж – по влагата на зърното или по нещо друго?",
             "language": "bg",
             "relevantRefs": [
                 "bg-maize-harvest",
                 "en-maize-harvest"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "maize-harvest-f02",
@@ -269,8 +292,9 @@
                 "bg-maize-harvest",
                 "en-maize-harvest"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "sunflower-bbch-f01",
@@ -280,19 +304,21 @@
                 "bg-sunflower-bbch",
                 "en-sunflower-bbch"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "sunflower-bbch-f02",
-            "question": "Първите листа на слънчогледа се подадоха над почвата – как се отбелязва това по BBCH?",
+            "question": "Семеделите на слънчогледа се подадоха над почвата – как се отбелязва това по BBCH?",
             "language": "bg",
             "relevantRefs": [
                 "bg-sunflower-bbch",
                 "en-sunflower-bbch"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "sunflower-scouting-f01",
@@ -302,8 +328,9 @@
                 "bg-sunflower-scouting",
                 "en-sunflower-scouting"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "sunflower-scouting-f02",
@@ -315,8 +342,9 @@
                 "bg-sunflower-cultural",
                 "en-sunflower-cultural"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "sunflower-cultural-f01",
@@ -326,8 +354,9 @@
                 "bg-sunflower-cultural",
                 "en-sunflower-cultural"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "sunflower-cultural-f02",
@@ -337,8 +366,9 @@
                 "bg-sunflower-cultural",
                 "en-sunflower-cultural"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "sunflower-harvest-f01",
@@ -348,8 +378,9 @@
                 "bg-sunflower-harvest",
                 "en-sunflower-harvest"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "sunflower-harvest-f02",
@@ -359,8 +390,9 @@
                 "bg-sunflower-harvest",
                 "en-sunflower-harvest"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "register-check-f01",
@@ -370,8 +402,9 @@
                 "bg-babh-register-check",
                 "en-babh-register-check"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "register-check-f02",
@@ -381,8 +414,9 @@
                 "bg-babh-register-check",
                 "en-babh-register-check"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "satellite-ndvi-f01",
@@ -392,8 +426,9 @@
                 "bg-satellite-ndvi",
                 "en-satellite-ndvi"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "satellite-ndvi-f02",
@@ -407,8 +442,9 @@
                 "bg-satellite-ndre",
                 "en-satellite-ndre"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "satellite-ndmi-f01",
@@ -418,8 +454,9 @@
                 "bg-satellite-ndmi",
                 "en-satellite-ndmi"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "satellite-ndmi-f02",
@@ -429,8 +466,9 @@
                 "bg-satellite-ndmi",
                 "en-satellite-ndmi"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "satellite-ndre-f01",
@@ -442,8 +480,9 @@
                 "bg-satellite-ndvi",
                 "en-satellite-ndvi"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "satellite-ndre-f02",
@@ -451,10 +490,13 @@
             "language": "bg",
             "relevantRefs": [
                 "bg-satellite-ndre",
-                "en-satellite-ndre"
+                "en-satellite-ndre",
+                "bg-satellite-ndvi",
+                "en-satellite-ndvi"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "satellite-gndvi-f01",
@@ -464,8 +506,9 @@
                 "bg-satellite-gndvi",
                 "en-satellite-gndvi"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "satellite-gndvi-f02",
@@ -475,8 +518,9 @@
                 "bg-satellite-gndvi",
                 "en-satellite-gndvi"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "satellite-evi-f01",
@@ -488,8 +532,9 @@
                 "bg-satellite-ndvi",
                 "en-satellite-ndvi"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "satellite-evi-f02",
@@ -499,8 +544,9 @@
                 "bg-satellite-evi",
                 "en-satellite-evi"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         }
     ]
 }
