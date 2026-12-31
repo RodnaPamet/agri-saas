@@ -22,6 +22,7 @@
  * namespace would be the same sentence twice — and the two would drift, which
  * is the whole reason this repo keeps one catalogue per string.
  */
+import { formatDecimal } from '@/lib/number-format';
 import { translateFor } from '@/lib/i18n/server-messages';
 import type { Locale } from '@/lib/i18n/locales';
 
