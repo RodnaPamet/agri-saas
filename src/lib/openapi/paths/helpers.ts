@@ -404,7 +404,7 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'prescribed destination would be unreachable for one of the two clients ' +
                 '(#1490). What both clients CAN do is distinguish this from ' +
                 '`PLAN_LIMIT_EXCEEDED` and say which happened.\n\n' +
-                'Five billing and capability codes are described here for the same reason ' +
+                'Six billing and capability codes are described here for the same reason ' +
                 'and with the same caveat: each is confined to the routes that reach one ' +
                 'gate, those gates sit below many operations, and an exhaustive ' +
                 'per-operation list would be wrong by omission. Each carries `params` so a ' +
@@ -415,6 +415,11 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'a permission shortfall: nothing failed and no role lifts it. The remedy is ' +
                 'a higher plan or deleting something, and this description names no ' +
                 'destination for the same reason `PAST_DUE_RESTRICTED` does not.\n' +
+                '- `PLAN_REQUIRED` — the farm\'s plan does not include this FEATURE. No params. ' +
+                'Reachable on every route that renders a PDF of a report, a rent document or a ' +
+                'lot trace, and never for a farm with no billing account. Unlike the code above ' +
+                'nothing was counted, so deleting something changes nothing. Where the same ' +
+                'route also answers a CSV, the CSV does not need the plan.\n' +
                 '- `AI_BUDGET_EXCEEDED` — the tenant has spent its monthly AI token budget. ' +
                 'Params: `plan`, `limit`, `used`, and `reason: unverified_farm` when what ' +
                 'was spent is the smaller allowance of a farm that is not verified: ' +
@@ -446,15 +451,15 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 '- `BILLING_UNAVAILABLE` — this deployment runs self-hosted and exposes no ' +
                 'in-app checkout at all. Params: `mode`. Nothing the client or the user can ' +
                 'do lifts it; do not offer a retry or a plan picker.\n\n' +
-                '  TWO of the five are TRANSLATED by the server (#1677) — ' +
-                '`MODULE_DISABLED` and `BILLING_UNAVAILABLE` — so their `message` is ' +
+                '  THREE of the six are TRANSLATED by the server (#1677) — ' +
+                '`PLAN_REQUIRED`, `MODULE_DISABLED` and `BILLING_UNAVAILABLE` — so their `message` is ' +
                 'renderable to a user. The other three still carry an English ' +
                 'developer-facing sentence: their Bulgarian needs ICU plural agreement, ' +
                 'which the server-side renderer does not yet do, and shipping copy that ' +
                 'interpolated a wire identifier (`exchange_listing`, `deep`, `FREE`) into ' +
                 'a farmer\'s screen would have been worse than the English. They are ' +
                 'tracked on #1677 (closed).\n\n' +
-                '  All five carried a legacy `lower_snake:` prefix at the start of ' +
+                '  All but `PLAN_REQUIRED` carried a legacy `lower_snake:` prefix at the start of ' +
                 '`message` until #1677; that prefix is GONE for all of them. If you are ' +
                 'reading a cached copy of this spec and your client matches on ' +
                 '`plan_limit_exceeded:` or a sibling, switch to `code` — the prefix was ' +

@@ -151,6 +151,17 @@ describeFn('what it says', () => {
         for (const page of pages) expect(flat(page)).toContain(flat('НЕПЪЛНО ПРОСЛЕДЯВАНЕ.'));
     });
 
+    it('a lot code with an emoji where the file’s name is cut', async () => {
+        const id = `${farm.slug}-emoji`;
+        const lotCode = `${'Л'.repeat(79)}🌾ОЩЕ`;
+        await prisma.inventoryLot.create({ data: { id, tenantId: farm.tenantId, itemId: farm.produceItemId, unitId: farm.unitKgId, lotCode, quantityOnHand: 5 } });
+        for (const format of ['csv', 'pdf']) {
+            const file = await call(id, `?format=${format}`);
+            expect(file.status).toBe(200);
+            expect(file.name).toMatch(new RegExp(`^trace-Л{79}🌾-\\d{4}-\\d{2}-\\d{2}\\.${format}$`, 'u'));
+        }
+    });
+
     it('from the input lot down, the harvest and the blend are both in the file', async () => {
         const { text } = await call(inputLotId, '?format=csv');
         expect(text).toContain(`РЕКОЛТА-${farm.slug}`);

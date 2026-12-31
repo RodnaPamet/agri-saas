@@ -5866,7 +5866,7 @@
         "traceEarlyNotChecked": "Unknown: the server did not say whether a harvest in the lot was made inside a waiting period.",
         "traceNoneListed": "No lot is listed. This does not mean that there is none.",
         "traceMoreAtEnd": "{count} more are listed at the end of this file.",
-        "traceFileCut": "This file lists {shown} of {total} lots. The CSV file has all of them.",
+        "traceFileCut": "This file lists {shown} of the {total} lots that were read. The CSV file lists every lot that was read.",
         "traceFileWarnings": "Warnings",
         "traceFileMade": "Made on {date}",
         "traceFilePage": "page {page} of {pages}",

@@ -53,11 +53,14 @@ exports. It is in the reader's language.
 - **Documents.** A lot has no documents yet, so both files say that documents were
   not checked. `documentsStatement()` is the one place that changes when it has.
 - **No audit row.** The other report files write none. Only the copy to a Drive does.
-- **The ruled table of the official diary had two defects** that a long table
-  shows: a page it added had larger margins than the first, so the last row on a
-  page put each of its cells on a page of its own; and the first row after a page
-  break was drawn in bold over the next one. Both are corrected in the shared
-  function, so long diaries print correctly too.
+- **The ruled table of the official diary drew the first row after a page break in
+  bold**, wider than it was measured, so it could run over the next row. The shared
+  function now sets the regular face again, so long diaries print correctly too.
+- **A page the table adds keeps the margins it started on.** This is for the trace
+  alone, whose margins are smaller than pdfkit's own. The diary's pages have
+  pdfkit's own margins, so it never had this fault.
+- **The small notes under the diary's tables printed over the last row** when a
+  middle cell of it was taller than its last one. They now start below the table.
 - **`EntitlementError` is an `AppError`.** The error mapper answers with a status
   and a code only for those, so every route that asks for a plan answered 500.
   Its code, `PLAN_REQUIRED`, has a sentence in both languages.

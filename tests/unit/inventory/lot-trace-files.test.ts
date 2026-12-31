@@ -77,7 +77,7 @@ describe('the PDF', () => {
 
     it('is incomplete when the file leaves lots out, though every link was followed', async () => {
         const pages = await pdf(traceFixture({ descendants: lots(TRACE_PDF_LOTS + 1) }));
-        expect(flat(pages[0])).toContain(flat(`Този файл изброява ${TRACE_PDF_LOTS + 2} от ${TRACE_PDF_LOTS + 3} партиди. Всички са в CSV файла.`));
+        expect(flat(pages[0])).toContain(flat(`Този файл изброява ${TRACE_PDF_LOTS + 2} от ${TRACE_PDF_LOTS + 3} прочетени партиди. CSV файлът изброява всички прочетени.`));
         for (const text of pages) expect(flat(text)).toContain(flat('НЕПЪЛНО ПРОСЛЕДЯВАНЕ. Не е прочетено докрай: партидите в този файл.'));
     });
 

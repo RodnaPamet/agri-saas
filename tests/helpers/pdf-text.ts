@@ -31,25 +31,37 @@ function glyphMap(cmap: string): Map<number, string> {
     return map;
 }
 
-export async function pdfPageTexts(file: Uint8Array): Promise<string[]> {
+/** One drawn piece of text. `top` is how far down the page its baseline is, in points. */
+export interface PdfTextRun { text: string; font: string; top: number }
+
+export async function pdfTextRuns(file: Uint8Array): Promise<PdfTextRun[][]> {
     const pdf = await PDFDocument.load(file);
     return pdf.getPages().map(({ node }) => {
-        const fonts = new Map<string, Map<number, string>>();
+        const fonts = new Map<string, { name: string; map: Map<number, string> }>();
         const dict = node.Resources()?.lookupMaybe(PDFName.of('Font'), PDFDict);
         for (const [name, ref] of dict?.entries() ?? []) {
             const font = pdf.context.lookup(ref, PDFDict);
-            fonts.set(name.asString().slice(1), glyphMap(inflate(pdf.context.lookup(font.get(PDFName.of('ToUnicode'))))));
+            fonts.set(name.asString().slice(1), {
+                name: String(font.get(PDFName.of('BaseFont'))),
+                map: glyphMap(inflate(pdf.context.lookup(font.get(PDFName.of('ToUnicode'))))),
+            });
         }
         const contents = node.Contents();
         const streams = contents instanceof PDFArray ? contents.asArray().map((ref) => pdf.context.lookup(ref)) : [contents];
-        let font = new Map<number, string>();
-        const lines: string[] = [];
-        for (const m of streams.map(inflate).join('\n').matchAll(/\/(\w+)\s+[\d.]+\s+Tf|\[([^\]]*)\]\s*TJ/g)) {
-            if (m[1]) font = fonts.get(m[1]) ?? new Map();
-            else lines.push([...m[2].matchAll(/<(\w+)>/g)].map(([, run]) => (run.match(/.{4}/g) ?? []).map((g) => font.get(hex(g)) ?? '\uFFFD').join('')).join(''));
+        let font = { name: '', map: new Map<number, string>() };
+        let top = 0;
+        const runs: PdfTextRun[] = [];
+        for (const m of streams.map(inflate).join('\n').matchAll(/\/(\w+)\s+[\d.]+\s+Tf|\[([^\]]*)\]\s*TJ|([-\d.]+)\s+Tm/g)) {
+            if (m[1]) font = fonts.get(m[1]) ?? { name: '', map: new Map() };
+            else if (m[3]) top = node.MediaBox().asRectangle().height - Number(m[3]);
+            else runs.push({ font: font.name, top, text: [...m[2].matchAll(/<(\w+)>/g)].map(([, run]) => (run.match(/.{4}/g) ?? []).map((g) => font.map.get(hex(g)) ?? '\uFFFD').join('')).join('') });
         }
-        return lines.join('\n');
+        return runs;
     });
+}
+
+export async function pdfPageTexts(file: Uint8Array): Promise<string[]> {
+    return (await pdfTextRuns(file)).map((runs) => runs.map((run) => run.text).join('\n'));
 }
 
 /** Without any white space: where a line wrapped is the layout's business. */

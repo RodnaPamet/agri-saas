@@ -31,7 +31,8 @@ type Ctx = { params: Promise<{ tenantSlug: string; lotId: string }> };
 const Query = z.object({ format: z.enum(['pdf', 'csv']) });
 
 function fileName({ lotCode, state }: LotTraceReport, format: string): string {
-    const code = lotCode.replace(/[\\/]/g, '-').slice(0, 80);
+    // By character, not by code unit: half of an emoji cannot be sent in a header.
+    const code = [...lotCode.replace(/[\\/]/g, '-')].slice(0, 80).join('');
     return `trace-${code}-${farmToday()}${state === 'followed' ? '' : '-incomplete'}.${format}`;
 }
 

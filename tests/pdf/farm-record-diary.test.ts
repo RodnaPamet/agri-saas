@@ -27,6 +27,7 @@ import {
     isRegisterEmpty,
     type ObservationData,
 } from '@/app-layer/reports/pdf/farm-record-diary';
+import { flat, pdfTextRuns } from '../helpers/pdf-text';
 
 function collect(doc: PDFKit.PDFDocument): Promise<Buffer> {
     return new Promise((resolve, reject) => {
@@ -722,5 +723,51 @@ describe('isRegisterEmpty (#2183)', () => {
         expect(isRegisterEmpty(bare({ sprayLines: [SPRAY[0]] }))).toBe(false);
         expect(isRegisterEmpty(bare({ fertilizeLines: FERT }))).toBe(false);
         expect(isRegisterEmpty(bare({ observations: OBS }))).toBe(false);
+    });
+});
+
+describe('a table longer than a page', () => {
+    async function runs(over: Partial<FarmRecordData>) {
+        const doc = createPdfDocument({ tenantName: 'Северна нива', reportTitle: 'Дневник', generatedAt: new Date(0).toISOString(), fontFamily: 'unicode' });
+        renderFarmRecordDiary(doc, { ...fixture(PROFILE), sprayLines: [], fertilizeLines: [], ...over }, BG_LABELS);
+        return pdfTextRuns(await collect(doc));
+    }
+
+    test('prints every row in the regular face, the first one after a page break too', async () => {
+        const pages = await runs({
+            sprayLines: Array.from({ length: 80 }, (_, i) => ({ ...SPRAY[0], productName: `Препарат-${i}`, completedAt: new Date('2026-05-10T08:00:00Z') })),
+        });
+        const isBold = (font: string) => /bold/i.test(font);
+        const sheets = pages.filter((page) => page.some((r) => r.text.startsWith('Препарат-')));
+        expect(sheets.length).toBeGreaterThan(2);
+        for (const sheet of sheets) {
+            // The header is the control: the bold face is told apart from the regular one.
+            expect(sheet.some((r) => isBold(r.font))).toBe(true);
+            expect(sheet.filter((r) => /^Препарат-|^10\.05\.2026/.test(r.text) && isBold(r.font))).toEqual([]);
+        }
+        expect(sheets.flat().filter((r) => r.text.startsWith('Препарат-'))).toHaveLength(80);
+    });
+
+    // The last row is tall in its middle and empty at its end, so the place where the
+    // last cell's text ended is inside the row.
+    const long = 'Кафява ръжда по горните листа, установена при прегледа на полето';
+    const observations = (n: number): ObservationData[] => Array.from({ length: n }, () => (
+        { occurredAt: new Date('2026-05-10T08:00:00Z'), phenophase: null, disease: long, pest: null, derived: true }
+    ));
+
+    test.each([
+        ['scouting', BG_LABELS.derivedNote, (n: number) => ({ observations: observations(n) })],
+        ['spraying', BG_LABELS.correctedNote, (n: number) => ({ sprayLines: Array.from({ length: n }, () => ({ ...SPRAY[0], targetNote: long, corrected: true })) })],
+        ['fertilising', BG_LABELS.correctedNote, (n: number) => ({ fertilizeLines: Array.from({ length: n }, () => ({ ...FERT[0], productName: long.repeat(3), corrected: true })) })],
+    ])('the note under the %s table is below its last row, wherever the page ends', async (_, note, data) => {
+        for (let n = 1; n <= 30; n++) {
+            const withNote = (await runs(data(n))).filter((page) => flat(page.map((r) => r.text).join('')).includes(flat(note)));
+            expect(withNote).toHaveLength(1);
+            const [page] = withNote;
+            const first = page.findIndex((r) => note.startsWith(r.text) && r.text.length > 20);
+            const table = page.slice(0, first).filter((r) => r.text.trim());
+            expect(first).toBeGreaterThanOrEqual(0);
+            expect(page[first].top).toBeGreaterThan(Math.max(0, ...table.map((r) => r.top)) + 5);
+        }
     });
 });

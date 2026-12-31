@@ -775,9 +775,10 @@ export function drawRuledTable(
             doc.addPage({
                 size: 'A4',
                 layout: isLandscape ? 'landscape' : 'portrait',
-                // The page this table started on. pdfkit's own default is larger, so
-                // the last lines of a row fell below ITS text area and each opened a
-                // page of its own.
+                // The page this table started on. The diary's pages have pdfkit's own
+                // margins, which an added page gets anyway. A caller with smaller ones
+                // would get a page whose text area ends above the last row, and each
+                // cell of that row would open a page of its own.
                 margins: { ...m },
             });
             y = drawHeaderRow(m.top);
@@ -801,6 +802,25 @@ export function drawRuledTable(
     for (let i = 0; i < blankRows; i++) drawCells(headers.map(() => ''), 16);
 
     return y;
+}
+
+/**
+ * A small note under a table that ends at `tableBottom`. `doc.y` is not that
+ * place: it is where the LAST cell's text ended, inside a row that a longer cell
+ * made taller, so a note written there printed over the row.
+ */
+function drawTableNote(doc: PDFKit.PDFDocument, note: string, tableBottom: number): void {
+    const { margins, width, height } = doc.page;
+    const layout = width > height ? 'landscape' : 'portrait';
+    const options = { width: width - margins.left - margins.right };
+    let y = tableBottom + 4;
+    doc.font(UNICODE_FONT).fontSize(7);
+    if (y + doc.heightOfString(note, options) > height - margins.bottom) {
+        doc.addPage({ size: 'A4', layout, margins: { ...margins } });
+        y = margins.top;
+    }
+    doc.fillColor(MUTED).text(note, margins.left, y, options);
+    doc.fillColor(INK);
 }
 
 /**
@@ -991,7 +1011,7 @@ export function renderFarmRecordDiary(
         const obsRows = withPlace(data, buildObservationRows(data.observations), data.observations);
         const obsHeaders = data.wholeFarm ? [...L.obsCols, L.placeCol] : L.obsCols;
         const obsCols: RuledColumn[] = obsHeaders.map(() => ({ weight: 1 }));
-        drawRuledTable(
+        const obsBottom = drawRuledTable(
             doc,
             obsHeaderBottom + 6,
             obsHeaders,
@@ -1005,11 +1025,8 @@ export function renderFarmRecordDiary(
         // otherwise have no way to tell. Only printed when at least one row is
         // actually derived.
         if (data.observations.some((o) => o.derived)) {
-            doc.fontSize(7).fillColor(MUTED).text(L.derivedNote, doc.page.margins.left, doc.y + 4, {
-                width: doc.page.width - doc.page.margins.left - doc.page.margins.right,
-            });
-            doc.fillColor(INK);
-    }
+            drawTableNote(doc, L.derivedNote, obsBottom);
+        }
     }
 
     // ── LANDSCAPE: chemical treatments (the core) ───────────────────
@@ -1044,7 +1061,7 @@ export function renderFarmRecordDiary(
             buildChemFieldHeaderRow(group.field, p.settlement),
         );
         const chemRows = buildChemicalRows(group.lines);
-        drawRuledTable(
+        const chemBottom = drawRuledTable(
             doc,
             headerBottom + 6,
             L.chemCols,
@@ -1057,12 +1074,7 @@ export function renderFarmRecordDiary(
         // register is filed per field, so a note under a sheet whose own rows
         // are all untouched would point at nothing on the page.
         if (group.lines.some((l) => l.corrected)) {
-            doc.fontSize(7)
-                .fillColor(MUTED)
-                .text(L.correctedNote, doc.page.margins.left, doc.y + 4, {
-                    width: doc.page.width - doc.page.margins.left - doc.page.margins.right,
-                });
-            doc.fillColor(INK);
+            drawTableNote(doc, L.correctedNote, chemBottom);
         }
     }
 
@@ -1083,7 +1095,7 @@ export function renderFarmRecordDiary(
             { weight: 1.4, align: 'right' },
             ...(data.wholeFarm ? [{ weight: 2 }] : []),
         ];
-        drawRuledTable(
+        const fertBottom = drawRuledTable(
             doc,
             doc.y + 8,
             data.wholeFarm ? [...L.fertCols, L.placeCol] : L.fertCols,
@@ -1095,12 +1107,7 @@ export function renderFarmRecordDiary(
         // Same disclosure for торене. One table for the whole document here,
         // not one per field, so the condition is the document's lines.
         if (data.fertilizeLines.some((l) => l.corrected)) {
-            doc.fontSize(7)
-                .fillColor(MUTED)
-                .text(L.correctedNote, doc.page.margins.left, doc.y + 4, {
-                    width: doc.page.width - doc.page.margins.left - doc.page.margins.right,
-                });
-            doc.fillColor(INK);
+            drawTableNote(doc, L.correctedNote, fertBottom);
         }
     }
 
