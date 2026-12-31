@@ -577,7 +577,8 @@ const ROOT = path.resolve(__dirname, '../..');
 // 385 → 386: `login-passkey-another-device` — the login page asks the browser
 // for the code another device scans.
 // 386 → 387: `parcel-sheet-flowering`, the note about a crop in flower on a phone.
-const RENDERED_TEST_FLOOR = 388;
+// 388 → 389: the farm's sprayer, asked beside the spraying hours (#4120).
+const RENDERED_TEST_FLOOR = 389;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
