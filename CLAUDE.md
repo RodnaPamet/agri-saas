@@ -1348,9 +1348,9 @@ person, tenant access needs an explicit grant.
   is the one rule, and `termsPendingWhere` its `where` for the acceptance
   write. It lists RETIRED versions, not accepted ones, so a version a build
   does not know passes: a rollback holds nobody and cannot overwrite a newer
-  acceptance. Empty today; moving `TERMS_VERSION` for a meaning change
-  retires every earlier version in the same diff, and that move ships with
-  the switch to «Агрент ООД» (launch step 0).
+  acceptance. Moving `TERMS_VERSION` for a meaning change retires every
+  earlier version in the same diff; `2026-12-31-draft`, the first Terms with
+  «Агрент ООД», retired both drafts before it (launch step 0).
 - **Minimum age is 18, by DECLARATION (OD33, owner ruling 2026-12-21;
   supersedes OD20's 16+).** «Потвърждавам, че съм навършил 18 години» is a
   required checkbox (`AgeDeclarationCheckbox`, one key:
@@ -1643,7 +1643,9 @@ report names the branch each question really took; a run that mixed branches has
 no delta (`compare` says so and prints none), and a half-embedded corpus is NOT ASSESSED. Answer grading never reads
 the response cache, and judges an answer against the passages it CITES. The
 80-question set is a second development set: decisions were made on it. So is the
-44-question `fresh` set since 2026-12-25; the next search decision needs a new one. A set
+44-question `fresh` set since 2026-12-25. The `unseen` set (44, 2026-12-31) is for the next
+search decision and is used up by it: never run it to have a look. Only it,
+the farm articles and the conflict pairs are still drafts. A set
 marked draft prints UNREVIEWED and decides nothing until the owner reviews it.
 
 **Every knowledge answer goes through the safety guard, and no flag turns it

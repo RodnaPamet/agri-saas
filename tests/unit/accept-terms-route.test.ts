@@ -43,7 +43,7 @@ jest.mock('@/lib/prisma', () => ({
 import { NextRequest } from 'next/server';
 
 import { POST } from '@/app/api/auth/accept-terms/route';
-import { TERMS_VERSION, termsPendingWhere } from '@/lib/legal/terms';
+import { RETIRED_TERMS_VERSIONS, TERMS_VERSION, termsPendingWhere } from '@/lib/legal/terms';
 
 function post(body: unknown): Promise<Response> {
     const req = new NextRequest('http://localhost/api/auth/accept-terms', {
@@ -137,9 +137,13 @@ describe('it is idempotent and does not re-stamp', () => {
         const args = mockUpdateMany.mock.calls[0][0];
         expect(args.where).toEqual({ id: 'user-1', ...termsPendingWhere() });
         expect(args.where.OR).toContainEqual({ acceptedTermsAt: null });
-        // Nothing is retired today, so the acceptance replaces only a missing
-        // one: a version this build does not know is never overwritten.
-        expect(args.where.OR).toEqual([{ acceptedTermsAt: null }]);
+        // It replaces a missing one or a retired one, and never the current
+        // one or a version this build does not know.
+        expect(args.where.OR).toEqual([
+            { acceptedTermsAt: null },
+            { acceptedTermsVersion: { in: [...RETIRED_TERMS_VERSIONS] } },
+            { acceptedTermsVersion: null },
+        ]);
     });
 
     it('a replay that matches no row still returns 200', async () => {

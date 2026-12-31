@@ -8,7 +8,7 @@
 
 | | |
 |---|---|
-| **Controller** | **«Агрент ООД»**, ЕИК [ЕИК — registration in progress] (owner ruling 2026-12-21, OD35) — the controller for every feature in scope. The live `/privacy` still names the previous entity from `PRIVACY_CONTROLLER_NAME` until registration completes; see [`after-registration.md`](after-registration.md) |
+| **Controller** | **«Агрент ООД»**, ЕИК 209091722 (owner ruling 2026-12-21, OD35) — the controller for every feature in scope. The live `/privacy` names the controller from `PRIVACY_CONTROLLER_NAME`; see [`after-registration.md`](after-registration.md) |
 | **Moderator / DSA contact point** | the managing director / owner of Агрент ООД, alone (OD35) |
 | **DPO** | none appointed (OD31). Requests go to the privacy contact role on `/privacy` (`PRIVACY_CONTACT_EMAIL`). Lawyer to confirm Art 37 does not require one |
 | **Assessor** | ____ |

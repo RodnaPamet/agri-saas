@@ -232,7 +232,7 @@ const WHEAT_SCOUTING_EN =
     'Field scouting and intervention thresholds for wheat. ' +
     'Cereal aphids (e.g. Sitobion avenae) during stem elongation–heading–flowering: a widely cited IPM threshold is an average of around 5 aphids per stem/ear while the population is rising — below that density, natural enemies (ladybirds, lacewings, parasitoid wasps) usually hold the population in check on their own. Check 20–30 stems at random across several points in the field, not just the headland. ' +
     'Brown rust and powdery mildew: inspect the flag leaf and flag-1 leaf for early lesions from stem elongation onward; a rising percentage of affected flag-leaf area is a signal to scout more often, since that leaf contributes most to grain fill. ' +
-    'Cereal leaf beetle and leaf miners: inspect young plants in autumn and early spring; uneven emergence or broken rows is an early indicator. ' +
+    'Cereal ground beetle and leaf miners: inspect young plants in autumn and early spring; uneven emergence or broken rows is an early indicator. ' +
     'Whatever treatment decision follows once a threshold is reached, the product used must be registered for that purpose in Bulgaria — check the official БАБХ register before any treatment.';
 
 const WHEAT_CULTURAL_BG =
