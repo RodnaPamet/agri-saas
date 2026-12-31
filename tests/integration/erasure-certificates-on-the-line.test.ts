@@ -25,7 +25,7 @@ import { eraseDue } from '../helpers/erase-due';
 const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 const T = `ecl-${randomUUID().slice(0, 8)}`;
-// The farm's year, not the server's: the register's days are Bulgarian ones.
+// The diary's year is the farm's: it turns in Sofia, two hours before UTC.
 const YEAR = farmToday().slice(0, 4);
 const FROM = `${YEAR}-01-01`;
 const TO = `${YEAR}-12-31`;
