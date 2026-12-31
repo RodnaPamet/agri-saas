@@ -39,8 +39,13 @@
  * were asked about the new clause by the age declaration's own hold,
  * `auth.age-confirmation`. Since #3846 a bump DOES re-hold, through
  * `RETIRED_TERMS_VERSIONS` below.
+ *
+ * `2026-12-21-draft` → `2026-12-31-draft`: the terms are with «Агрент ООД»,
+ * registered on 30 December 2026 (OD35, launch step 0). Who a person is agreeing
+ * with is the meaning of an agreement, so both drafts are retired and everybody
+ * is asked once.
  */
-export const TERMS_VERSION = '2026-12-21-draft';
+export const TERMS_VERSION = '2026-12-31-draft';
 
 /**
  * The versions whose acceptance no longer counts (#3846).
@@ -50,11 +55,7 @@ export const TERMS_VERSION = '2026-12-21-draft';
  * terms changed. That is what the Terms promise («ще Ви попитаме»), and it
  * was not true until #3846: nothing compared the stored version.
  *
- * ── why a list of RETIRED versions, and why it is empty today ──
- *
- * Every acceptance in production today is `2026-10-07-draft` (counted
- * 2026-12-23), and the next version is the one naming «Агрент ООД», due at
- * the national launch. Retiring nothing now means nobody is asked twice.
+ * ── why a list of RETIRED versions ──
  *
  * It names what is retired rather than what is accepted so that a ROLLBACK is
  * harmless. After a move, people hold the new version; if the code is then
@@ -70,10 +71,10 @@ export const TERMS_VERSION = '2026-12-21-draft';
  * `TERMS_VERSION` itself must never be listed —
  * `tests/unit/terms-version-pending.test.ts` holds that, because listing it
  * would hold everybody for ever, including the person who just accepted.
- * The move is a launch precondition (`docs/runbooks/launch.md` step 0), made
- * together with the switch to «Агрент ООД».
+ * The first move, to «Агрент ООД», is a launch precondition
+ * (`docs/runbooks/launch.md` step 0).
  */
-export const RETIRED_TERMS_VERSIONS: readonly string[] = [];
+export const RETIRED_TERMS_VERSIONS: readonly string[] = ['2026-10-07-draft', '2026-12-21-draft'];
 
 /**
  * The first version ever served. An acceptance stored with NO version is read

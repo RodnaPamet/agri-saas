@@ -37,13 +37,11 @@ describe('isTermsPending', () => {
         );
     });
 
-    it('nothing is retired yet, so nobody is asked before the launch version', () => {
-        // Every production acceptance is 2026-10-07-draft (2026-12-23). The
-        // launch version (naming «Агрент ООД») is the next move; until then
-        // nobody is re-asked, so nobody is asked twice.
-        expect(RETIRED_TERMS_VERSIONS).toEqual([]);
+    it('both versions from before «Агрент ООД» are asked again, as a change', () => {
         for (const v of ['2026-10-07-draft', '2026-12-21-draft']) {
-            expect(isTermsPending({ acceptedTermsAt: at, acceptedTermsVersion: v })).toBe(false);
+            const row = { acceptedTermsAt: at, acceptedTermsVersion: v };
+            expect(isTermsPending(row)).toBe(true);
+            expect(isTermsChange(row)).toBe(true);
         }
     });
 });

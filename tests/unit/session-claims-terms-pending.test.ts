@@ -74,9 +74,9 @@ const made: string[] = [];
 
 async function makeUser(
     acceptedTermsAt: Date | null,
-    // The version every writer stores beside the time; `undefined` leaves it
+    // The version every writer stores beside the time; `null` leaves it
     // NULL, the shape no writer produces (#3846 reads it as the first version).
-    acceptedTermsVersion: string | null | undefined = acceptedTermsAt ? TERMS_VERSION : null,
+    acceptedTermsVersion: string | null = acceptedTermsAt ? TERMS_VERSION : null,
 ): Promise<string> {
     const email = `terms-claim-${randomUUID()}@example.test`;
     const user = await prisma.user.create({
@@ -86,7 +86,7 @@ async function makeUser(
             email,
             emailHash: hashForLookup(email),
             acceptedTermsAt,
-            acceptedTermsVersion: acceptedTermsVersion ?? null,
+            acceptedTermsVersion,
             accessGrantedAt: new Date(),
         },
         select: { id: true },
@@ -213,15 +213,17 @@ describe('§3 a RETIRED version holds again, once (#3846)', () => {
     const claimsFor = (userId: string) =>
         buildSessionClaims({ userId, tenantId: null, mfa: 'inherit-satisfied', userSessionId: 'sess-v' });
 
-    it('today nothing is retired: every acceptance on record passes', async () => {
-        // Every production acceptance is 2026-10-07-draft (2026-12-23). The
-        // next version names «Агрент ООД»; holding anybody now would ask them
-        // twice.
-        for (const v of ['2026-10-07-draft', TERMS_VERSION, '2099-01-01-unknown']) {
+    it('an acceptance from before «Агрент ООД» is held; the current and an unknown version pass', async () => {
+        for (const [v, held] of [
+            ['2026-10-07-draft', true],
+            ['2026-12-21-draft', true],
+            [TERMS_VERSION, false],
+            ['2099-01-01-unknown', false],
+        ] as const) {
             const userId = await makeUser(new Date('2026-01-01T00:00:00Z'), v);
-            expect((await claimsFor(userId))?.termsPending).toBe(false);
+            expect((await claimsFor(userId))?.termsPending).toBe(held);
         }
-        const unversioned = await makeUser(new Date('2026-01-01T00:00:00Z'), undefined);
+        const unversioned = await makeUser(new Date('2026-01-01T00:00:00Z'), null);
         expect((await claimsFor(unversioned))?.termsPending).toBe(
             RETIRED_TERMS_VERSIONS.includes(FIRST_TERMS_VERSION),
         );
@@ -236,7 +238,7 @@ describe('§3 a RETIRED version holds again, once (#3846)', () => {
             never: await makeUser(null),
             current: await makeUser(new Date('2026-01-01T00:00:00Z'), '2027-01-15-agrent'),
             unknown: await makeUser(new Date('2026-01-01T00:00:00Z'), '2099-01-01-unknown'),
-            unversioned: await makeUser(new Date('2026-01-01T00:00:00Z'), undefined),
+            unversioned: await makeUser(new Date('2026-01-01T00:00:00Z'), null),
         };
         const ids = Object.values(rows);
         const matched = await prisma.user.findMany({

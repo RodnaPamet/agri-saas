@@ -30,8 +30,7 @@ jest.mock('next/navigation', () => ({
     },
 }));
 jest.mock('@/app/account/security/HeldAccountExits', () => ({ HeldAccountExits: () => null }));
-// Nothing is retired today (`RETIRED_TERMS_VERSIONS` is empty), so the page
-// is exercised as it will be after the launch move: the first draft retired.
+// Its own list, so the page's test does not move with the real one.
 jest.mock('@/lib/legal/terms', () => {
     const actual = jest.requireActual('@/lib/legal/terms');
     return {

@@ -24,7 +24,7 @@ jest.mock('@/lib/prisma', () => ({
     __esModule: true,
     default: { user: { findUnique: (...a: unknown[]) => mockFindUnique(...a) } },
 }));
-// Nothing is retired today, so the first draft is retired here, as after the launch move.
+// Its own list, so this test does not move with the real one.
 jest.mock('@/lib/legal/terms', () => {
     const actual = jest.requireActual('@/lib/legal/terms');
     return { ...actual, isTermsChange: (row: unknown) => actual.isTermsChange(row, ['2026-10-07-draft']) };
