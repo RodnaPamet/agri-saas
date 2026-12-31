@@ -94,11 +94,11 @@ export const DEFAULT_RETRIEVAL_SUITE = 'retrieval-recall';
 /** The first holdout (2026-12-18, reviewed). Used for two decisions since, so a development set now. */
 export const HOLDOUT_RETRIEVAL_DATASET = 'retrieval-recall-holdout.json';
 export const HOLDOUT_RETRIEVAL_SUITE = 'retrieval-recall-holdout';
-/** The second holdout (2026-12-24, draft). Used on 25 December 2026, for the crop filter. */
+/** The second holdout (2026-12-24, reviewed 2026-12-31). Used on 25 December 2026, for the crop filter. */
 export const FRESH_HOLDOUT_DATASET = 'retrieval-fresh-holdout.json';
 /** The holdout (2026-12-31, draft): no search has been run over it. One decision, then a new one is needed. */
 export const UNSEEN_HOLDOUT_DATASET = 'retrieval-unseen-holdout.json';
-/** English questions with draft reference answers (2026-12-24). */
+/** English questions with reference answers (2026-12-24, reviewed 2026-12-31). */
 export const ENGLISH_DATASET = 'retrieval-english.json';
 
 export interface RetrievalCase {

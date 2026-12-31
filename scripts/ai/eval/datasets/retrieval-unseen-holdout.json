@@ -1,6 +1,6 @@
 {
     "version": 1,
-    "description": "Third holdout for retrieval, written 2026-12-31: 44 Bulgarian questions, two per topic, worded as a farmer types (short searches, spoken forms, missing capitals and stops, a Latin name). Written from the passages alone: no search was run over any of them, while writing or since. None is a copy of a question in the older sets. Every older set has informed a decision; this one has informed none, and the first decision made on it uses it up. It tests NEW QUESTIONS over the SAME 44 passages, not new documents. Every question is a draft until the owner reviews it, so its figures are printed UNREVIEWED.",
+    "description": "Third holdout for retrieval, written 2026-12-31: 44 Bulgarian questions, two per topic, worded as a farmer types (short searches, spoken forms, missing capitals and stops, a Latin name). Written from the passages alone: no search was run over any of them, while writing or since. None is a copy of a question in the older sets. Every older set has informed a decision; this one has informed none, and the first decision made on it uses it up. It tests NEW QUESTIONS over the SAME 44 passages, not new documents. Every question is a draft until the owner reviews it, so its figures are printed UNREVIEWED. An independent reading of the drafts on the same day, before any run, replaced satellite-evi-n02 and register-check-n01 and added the NDVI passages to satellite-evi-n01.",
     "labelledBy": "assistant draft, 2026-12-31, not reviewed",
     "reviewStatus": "draft",
     "cases": [
@@ -360,7 +360,7 @@
         },
         {
             "id": "register-check-n01",
-            "question": "Мога ли да питам агроном, вместо да ровя из регистъра?",
+            "question": "Кой поддържа списъка с разрешените препарати у нас?",
             "language": "bg",
             "relevantRefs": [
                 "bg-babh-register-check",
@@ -474,14 +474,16 @@
             "language": "bg",
             "relevantRefs": [
                 "bg-satellite-evi",
-                "en-satellite-evi"
+                "en-satellite-evi",
+                "bg-satellite-ndvi",
+                "en-satellite-ndvi"
             ],
             "labelledBy": "assistant draft, 2026-12-31, not reviewed",
             "reviewStatus": "draft"
         },
         {
             "id": "satellite-evi-n02",
-            "question": "Тюркоазено на EVI картата лошо ли е?",
+            "question": "Може ли EVI да е под нулата?",
             "language": "bg",
             "relevantRefs": [
                 "bg-satellite-evi",

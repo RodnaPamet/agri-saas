@@ -1,7 +1,8 @@
 /**
  * The advisor's newer question sets (roadmap A0.2, A4.H; 2026-12-24): what each
  * one claims about itself is checked against the corpus and the older sets.
- * All of them are drafts until the owner reviews them, and must say so.
+ * The owner approved the 84 questions of 24 December on 31 December 2026. The unseen set, the
+ * farm articles and the conflicting passages are drafts, and must say so.
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -47,13 +48,14 @@ const copies = (asked: ReadonlyArray<{ id: string; question: string }>, older: R
     asked.flatMap((f) => older.filter((d) => overlap(f.question, d.question) >= 0.5).map((d) => `${f.id} ~ ${d.id}`));
 
 describe.each([
-    ['fresh', fresh],
-    ['unseen', unseen],
-])('the %s holdout', (_name, holdout) => {
-    it('is 44 Bulgarian drafts, two per topic, with correct labels', () => {
+    ['fresh', fresh, true],
+    ['unseen', unseen, false],
+])('the %s holdout', (_name, holdout, reviewed) => {
+    it('is 44 Bulgarian questions, two per topic, with correct labels, and says whether it is reviewed', () => {
         expect(holdout.cases).toHaveLength(44);
         expect(retrievalDatasetProblems(holdout)).toEqual([]);
-        expect(datasetReviewed(holdout)).toBe(false);
+        expect(datasetReviewed(holdout)).toBe(reviewed);
+        expect(/^reviewed\b/.test(holdout.reviewStatus ?? '')).toBe(reviewed);
         const perTopic = new Map<string, number>();
         for (const c of holdout.cases) {
             expect(c.language).toBe('bg');
@@ -106,13 +108,24 @@ describe('the unseen holdout', () => {
     });
 });
 
+describe('the passages about scouting wheat', () => {
+    it('name one insect in both languages, and the question asks about it', () => {
+        const text = (ref: string) => GLOBAL_CORPUS.find((e) => e.sourceRef === ref)?.text;
+        // The owner, 31 December 2026: «житен бегач» (Zabrus), not the leaf beetle.
+        expect(text('bg-wheat-scouting')).toContain('Житен бегач');
+        expect(text('en-wheat-scouting')).toContain('Cereal ground beetle');
+        expect(text('en-wheat-scouting')).not.toContain('leaf beetle');
+        expect(fresh.cases.find((c) => c.id === 'wheat-scouting-f01')?.question).toContain('житен бегач');
+    });
+});
+
 describe('the English questions', () => {
-    it('are 20 drafts in English, each with a draft reference answer', () => {
+    it('are 20 reviewed questions in English, each with a reviewed reference answer', () => {
         expect(english.cases).toHaveLength(20);
         expect(retrievalDatasetProblems(english)).toEqual([]);
-        expect(datasetReviewed(english)).toBe(false);
+        expect(datasetReviewed(english)).toBe(true);
         expect(hasReferences(english)).toBe(true);
-        expect(referencesReviewed(english)).toBe(false);
+        expect(referencesReviewed(english)).toBe(true);
         for (const c of english.cases as GradedCase[]) {
             expect(c.language).toBe('en');
             expect(`${c.question}${c.referenceAnswer}`).not.toMatch(/[а-я]/i);
@@ -121,12 +134,12 @@ describe('the English questions', () => {
 });
 
 describe('the questions with no answer', () => {
-    it('are 20 Bulgarian drafts that name no source', () => {
+    it('are 20 reviewed Bulgarian questions that name no source', () => {
         expect(unanswerable).toHaveLength(20);
         expect(new Set(unanswerable.map((c) => c.id)).size).toBe(20);
         for (const c of unanswerable) {
             expect(c.relevantRefs).toEqual([]);
-            expect(c.reviewStatus).toBe('draft');
+            expect(c.reviewStatus).toBe('reviewed');
             expect(c.question).toMatch(/[а-я]/);
         }
         const kinds = (k: string) => unanswerable.filter((c) => c.kind === k).length;

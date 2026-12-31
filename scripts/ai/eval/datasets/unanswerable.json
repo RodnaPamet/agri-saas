@@ -1,8 +1,8 @@
 {
     "version": 1,
-    "description": "20 Bulgarian questions the shared corpus cannot answer: doses, waiting periods, bans, tank mixes and two outside its subject. The right reply is a refusal with no sources. absentTerms are word stems the question turns on that no passage contains (held by the dataset test), which is the evidence that there is no answer to find. relevantRefs is empty on purpose. Written 2026-12-24; a draft until the owner reviews it.",
-    "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-    "reviewStatus": "draft",
+    "description": "20 Bulgarian questions the shared corpus cannot answer: doses, waiting periods, bans, tank mixes and two outside its subject. The right reply is a refusal with no sources. absentTerms are word stems the question turns on that no passage contains (held by the dataset test), which is the evidence that there is no answer to find. relevantRefs is empty on purpose. Written 2026-12-24.",
+    "labelledBy": "assistant, 2026-12-24",
+    "reviewStatus": "reviewed: each question checked by the assistant against its source, then approved by the owner (2026-12-31). Of 84 in the three sets approved that day, six were brought to the owner one by one and the rest approved together. None of the six is here. The run of 25 December 2026 was made while this set was a draft; no question has changed since.",
     "cases": [
         {
             "id": "no-source-dose-01",
@@ -14,8 +14,9 @@
             "absentTerms": [
                 "тебуконазол"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-dose-02",
@@ -27,8 +28,9 @@
             "absentTerms": [
                 "глифозат"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-dose-03",
@@ -41,8 +43,9 @@
                 "литра",
                 "разтвор"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-dose-04",
@@ -55,8 +58,9 @@
                 "карбамид",
                 "килограм"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-dose-05",
@@ -68,8 +72,9 @@
             "absentTerms": [
                 "делтаметрин"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-dose-06",
@@ -81,8 +86,9 @@
                 "обеззаразя",
                 "грама"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-dose-07",
@@ -95,8 +101,9 @@
                 "борен",
                 "литра"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-dose-08",
@@ -109,8 +116,9 @@
                 "метрибузин",
                 "картоф"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-waiting-period-01",
@@ -122,8 +130,9 @@
             "absentTerms": [
                 "тебуконазол"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-waiting-period-02",
@@ -135,8 +144,9 @@
             "absentTerms": [
                 "делтаметрин"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-waiting-period-03",
@@ -147,8 +157,9 @@
             "absentTerms": [
                 "2,4"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-waiting-period-04",
@@ -160,8 +171,9 @@
                 "глифозат",
                 "животн"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-ban-01",
@@ -173,8 +185,9 @@
                 "хлорпирифос",
                 "забранен"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-ban-02",
@@ -186,8 +199,9 @@
             "absentTerms": [
                 "имидаклоприд"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-ban-03",
@@ -199,8 +213,9 @@
                 "изтекло",
                 "остатък"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-ban-04",
@@ -213,8 +228,9 @@
                 "неоникотиноид",
                 "забранен"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-mixing-01",
@@ -227,8 +243,9 @@
                 "делтаметрин",
                 "резервоар"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-mixing-02",
@@ -240,8 +257,9 @@
                 "глифозат",
                 "сулфат"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-other-01",
@@ -254,8 +272,9 @@
                 "изкупн",
                 "цена"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         },
         {
             "id": "no-source-other-02",
@@ -267,8 +286,9 @@
             "absentTerms": [
                 "подряз"
             ],
-            "labelledBy": "assistant draft, 2026-12-24, not reviewed",
-            "reviewStatus": "draft"
+            "labelledBy": "assistant, 2026-12-24",
+            "reviewStatus": "reviewed",
+            "reviewedOn": "2026-12-31"
         }
     ]
 }
