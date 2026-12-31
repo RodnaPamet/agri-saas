@@ -89,6 +89,11 @@ services:
       # That is POSTGRES_USER, and a role literally named `postgres` may not
       # exist when POSTGRES_USER is set to something else.
       PGBACKREST_PG1_USER: ${POSTGRES_USER:-postgres}
+      # #4099 — read ONLY by `deploy/init-roles.sh`, which Postgres runs on a
+      # FRESH volume. It sets the password of `agrent_app`, the role app and
+      # worker log in as. An existing volume never runs that file, so
+      # production gets the same block by hand once (docs/runbooks/db-runtime-role.md §4).
+      AGRENT_APP_DB_PASSWORD: ${AGRENT_APP_DB_PASSWORD:?Set AGRENT_APP_DB_PASSWORD in .env (docs/runbooks/db-runtime-role.md)}
     volumes:
       - pgdata:/var/lib/postgresql/data
       # `./deploy/init-roles.sh`, not `./init-roles.sh` — #2319.
@@ -168,8 +173,13 @@ services:
     environment:
       DB_HOST: db
       DB_PORT: "5432"
-      DB_USER: ${POSTGRES_USER:-inflect}
-      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      # #4099 — the pooler logs in as `agrent_app`, not the superuser. Its
+      # image writes ONE user from these two keys, and that user is both what
+      # clients authenticate as and what it connects to Postgres as, so this is
+      # where the runtime stops being the owner. Migrations bypass the pooler
+      # (DIRECT_DATABASE_URL, `db:5432`) and keep the owner.
+      DB_USER: agrent_app
+      DB_PASSWORD: ${AGRENT_APP_DB_PASSWORD:?Set AGRENT_APP_DB_PASSWORD in .env (docs/runbooks/db-runtime-role.md)}
       DB_NAME: ${POSTGRES_DB:-agrent_production}
       POOL_MODE: transaction
       DEFAULT_POOL_SIZE: "25"
@@ -177,9 +187,14 @@ services:
       MAX_DB_CONNECTIONS: "50"
       AUTH_TYPE: scram-sha-256
       STATS_PERIOD: "60"
-      ADMIN_USERS: ${POSTGRES_USER:-inflect}
+      # #4099 — no ADMIN_USERS. The admin console can PAUSE, KILL and SHUTDOWN
+      # the pooler, nothing in this repo uses it, and the only user the image
+      # writes is now the application's. STATS_USERS keeps `SHOW POOLS` /
+      # `SHOW STATS` available to an operator, read-only.
+      STATS_USERS: agrent_app
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U ${POSTGRES_USER:-inflect}"]
+      # pg_isready does not authenticate, so the user here only labels the probe.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U agrent_app"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -338,8 +353,16 @@ services:
       # byte-identical to the previous image.
       LOG_FILE_PATH: /var/log/agrent/app.jsonl
       NODE_ENV: production
-      DATABASE_URL: postgresql://${POSTGRES_USER:-inflect}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB:-agrent_production}?schema=public&pgbouncer=true
+      # #4099 — the runtime is `agrent_app`: it owns nothing, cannot change the
+      # schema or switch row-level security off, and cannot read
+      # `_prisma_migrations` for writing. DIRECT_DATABASE_URL stays the owner,
+      # for `prisma migrate` only, and is UNSET before the serving process
+      # starts (scripts/entrypoint.sh for app, the command for worker).
+      DATABASE_URL: postgresql://agrent_app:${AGRENT_APP_DB_PASSWORD:?Set AGRENT_APP_DB_PASSWORD in .env}@pgbouncer:5432/${POSTGRES_DB:-agrent_production}?schema=public&pgbouncer=true
       DIRECT_DATABASE_URL: postgresql://${POSTGRES_USER:-inflect}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-agrent_production}?schema=public
+      # `env_file: .env` passes the owner password to this container too; an
+      # `environment:` entry beats `env_file`, so this blanks it.
+      POSTGRES_PASSWORD: ""
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       # P11.1 — regenerable bulk caches only; see the `redis-cache` service.
       REDIS_CACHE_URL: redis://:${REDIS_PASSWORD}@redis-cache:6379
@@ -443,7 +466,10 @@ services:
     # a deploy carrying a migration the worker could consume jobs against the
     # old schema while the app was still applying it.
     command:
-      - "./scripts/wait-for-migrations.sh && node dist/scheduler.mjs && node dist/worker.mjs"
+      # #4099 — `unset` AFTER the wait, which reads DIRECT_DATABASE_URL through
+      # `prisma migrate status`, and before any job runs: the worker serves as
+      # `agrent_app` and must not hold the owner's URL.
+      - "./scripts/wait-for-migrations.sh && unset DIRECT_DATABASE_URL && node dist/scheduler.mjs && node dist/worker.mjs"
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -475,8 +501,16 @@ services:
       # byte-identical to the previous image.
       LOG_FILE_PATH: /var/log/agrent/worker.jsonl
       NODE_ENV: production
-      DATABASE_URL: postgresql://${POSTGRES_USER:-inflect}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB:-agrent_production}?schema=public&pgbouncer=true
+      # #4099 — the runtime is `agrent_app`: it owns nothing, cannot change the
+      # schema or switch row-level security off, and cannot read
+      # `_prisma_migrations` for writing. DIRECT_DATABASE_URL stays the owner,
+      # for `prisma migrate` only, and is UNSET before the serving process
+      # starts (scripts/entrypoint.sh for app, the command for worker).
+      DATABASE_URL: postgresql://agrent_app:${AGRENT_APP_DB_PASSWORD:?Set AGRENT_APP_DB_PASSWORD in .env}@pgbouncer:5432/${POSTGRES_DB:-agrent_production}?schema=public&pgbouncer=true
       DIRECT_DATABASE_URL: postgresql://${POSTGRES_USER:-inflect}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-agrent_production}?schema=public
+      # `env_file: .env` passes the owner password to this container too; an
+      # `environment:` entry beats `env_file`, so this blanks it.
+      POSTGRES_PASSWORD: ""
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       # P11.1 — regenerable bulk caches only; see the `redis-cache` service.
       REDIS_CACHE_URL: redis://:${REDIS_PASSWORD}@redis-cache:6379

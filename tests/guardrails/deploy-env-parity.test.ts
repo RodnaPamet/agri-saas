@@ -139,6 +139,7 @@ describe('deploy/env.prod.example parity with src/env.ts', () => {
             POSTGRES_DB: 'consumed by the postgres CONTAINER via docker-compose, never by the app',
             POSTGRES_USER: 'consumed by the postgres CONTAINER via docker-compose, never by the app',
             POSTGRES_PASSWORD: 'consumed by the postgres CONTAINER via docker-compose, never by the app',
+            AGRENT_APP_DB_PASSWORD: 'consumed by docker-compose to build the runtime DATABASE_URL and by deploy/init-roles.sh, never read by the app as itself (#4099)',
             REDIS_PASSWORD: 'consumed by the redis CONTAINER (--requirepass) via docker-compose, never by the app',
             AUTH_CREDENTIALS_UI_HIDDEN:
                 'read as a RAW process.env in lib/auth/password-accounts.ts, deliberately — it is a request-time toggle an operator flips without a rebuild, which routing it through the validated env surface would prevent. no-fallbacks.test.ts records that choice.',

@@ -1,9 +1,15 @@
 # Runbook — a runtime database role that is not the superuser
 
-**Status: rehearsed on a disposable database on 2026-12-24, not applied.** §3
-records the result; its step 4 needs a production dump and is still open. No
-compose, script or migration change exists for it yet. Do not combine it with
-another structural change.
+**Status: rehearsed on a disposable database on 2026-12-24; the deployment
+change is in the repository (#4099) but not applied on the VM.** §3 records the
+rehearsal; its step 4 needs a production dump and is still open. §4 lists what
+the change holds and the order on the VM. Do not combine it with another
+structural change.
+
+**Do not run `deploy/apply.sh` from a checkout holding this change until §4's
+steps on the VM are done.** Compose refuses to start without
+`AGRENT_APP_DB_PASSWORD`, which is the intended stop, and the role must exist
+with that password before app, worker and pgbouncer are recreated.
 
 ## 1. What is true today, and what this changes
 
@@ -109,7 +115,34 @@ raster. Only firing the schedule could find this.
 
 ## 4. The change, once rehearsed
 
-One pull request, holding:
+Landed in #4099. Decided there, where this list left it open:
+
+- pgbouncer has **no `ADMIN_USERS`** any more. Its image writes one user, now
+  the application's, and the admin console can pause and shut the pooler down;
+  nothing in this repository uses it. `STATS_USERS: agrent_app` keeps the
+  read-only `SHOW POOLS` / `SHOW STATS`. The healthcheck names `agrent_app`;
+  `pg_isready` does not authenticate, so the name is only a label.
+- `deploy/init-roles.sh` creates the role on a FRESH volume, password through
+  psql's `\getenv`. It does not narrow `_prisma_migrations`, which does not
+  exist yet at that point; the REVOKE below does, on any volume.
+- `scripts/machine-listener.ts` is not deployed in the compose file, so it was
+  not changed.
+
+On the VM, once, before the apply (an existing volume never runs the init
+script). As the owner, on `db:5432`, with the password typed into a `\password`
+prompt rather than a command:
+
+```sql
+-- the same block as deploy/init-roles.sh, then:
+\password agrent_app
+REVOKE ALL ON TABLE "_prisma_migrations" FROM agrent_app;
+GRANT SELECT ON TABLE "_prisma_migrations" TO agrent_app;
+```
+
+Then add `AGRENT_APP_DB_PASSWORD` to `/opt/agrent/.env` (backed up first) with
+the same value.
+
+The change holds:
 
 - a guarded, repeatable role and grant block for a fresh volume
   (`deploy/init-roles.sh`). An existing volume never runs that file, so
