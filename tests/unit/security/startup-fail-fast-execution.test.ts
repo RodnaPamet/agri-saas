@@ -372,6 +372,10 @@ function composeConfig(rel: string, withKey: boolean): { status: number | null; 
         ...process.env,
         POSTGRES_PASSWORD: 'test-only',
         REDIS_PASSWORD: 'test-only',
+        // Required by the db, pgbouncer, app and worker services since the
+        // runtime moved off the owner role (#4099). Supplied so the only
+        // variable this check withholds is the one it is about.
+        AGRENT_APP_DB_PASSWORD: 'test-only',
     };
     if (withKey) env.DATA_ENCRYPTION_KEY = GOOD_KEY;
     else delete env.DATA_ENCRYPTION_KEY;

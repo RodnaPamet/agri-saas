@@ -23,7 +23,8 @@ rules that keep the architecture durable.
 | Postgres role | Used by | RLS behaviour |
 |---|---|---|
 | `postgres` (superuser) | Migrations, seeds, admin scripts, NextAuth auth lookups, webhook ingest, cross-tenant sweeps | Admitted by the `superuser_bypass` policy (`current_setting('role') != 'app_user'`). Sees everything. |
-| `app_user` (NOLOGIN, granted to postgres) | **All normal request handlers + per-tenant jobs** via `runInTenantContext` | `superuser_bypass` does not match. `tenant_isolation` enforces `"tenantId" = current_setting('app.tenant_id')`. Sees only own-tenant rows. |
+| `agrent_app` (LOGIN, not a superuser, no RLS bypass; #4099) | The runtime login of `app`, `worker` and pgbouncer on the production VM, once `docs/runbooks/db-runtime-role.md` §4 is applied | Not `app_user`, so admitted by `superuser_bypass` outside a tenant transaction, exactly like the owner. Cannot change the schema, turn RLS off, or write `_prisma_migrations`. Becomes `app_user` inside `runInTenantContext`. |
+| `app_user` (NOLOGIN, granted to postgres and agrent_app) | **All normal request handlers + per-tenant jobs** via `runInTenantContext` | `superuser_bypass` does not match. `tenant_isolation` enforces `"tenantId" = current_setting('app.tenant_id')`. Sees only own-tenant rows. |
 
 `FORCE ROW LEVEL SECURITY` is enabled on every tenant-scoped table so
 policies apply to the table owner (postgres) too — which is precisely

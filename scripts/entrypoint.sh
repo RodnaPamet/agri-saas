@@ -39,6 +39,12 @@ echo "→ Applying database migrations..."
 ./node_modules/.bin/prisma migrate deploy --schema=./prisma/schema
 echo "✓ Migrations applied"
 
+# #4099 — the owner's URL is for the line above only. The server logs in as
+# `agrent_app` through DATABASE_URL, so nothing it runs needs the owner, and a
+# fault in it must not find the owner's password in its own environment.
+# `exec` below replaces this shell, so the server starts without the variable.
+unset DIRECT_DATABASE_URL
+
 # ── 2. Create upload directory if missing ──
 FILE_DIR="${FILE_STORAGE_ROOT:-/data/uploads}"
 mkdir -p "$FILE_DIR" 2>/dev/null || true

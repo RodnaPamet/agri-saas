@@ -4097,9 +4097,11 @@ on**: the `role` GUC does NOT change inside a `SECURITY DEFINER` function
 (measured — `current_user` becomes the definer, role GUC stays `app_user`), so
 `superuser_bypass`'s `current_setting('role') != 'app_user'` never applies and
 the write crosses RLS purely on the definer's `rolsuper`/`rolbypassrls`. The
-test role is `super=true bypassrls=true`; production's app role is a superuser
-too. So the mechanism depends on the app running as a superuser and breaks
-SILENTLY when that is hardened — leaving a stranger able to send without limit.
+test role is `super=true bypassrls=true`; production's app role was a superuser
+too, and #4099 moves it to `agrent_app`, which is not. So the mechanism depends
+on the app running as a superuser and breaks SILENTLY when that is hardened —
+leaving a stranger able to send without limit. No such trigger shipped: no
+function in `public` is `SECURITY DEFINER` (db-runtime-role runbook §2).
 
 Do not reach for a `SECURITY DEFINER` trigger to cross an RLS boundary in this
 repo. The bypass predicate reads a GUC the function does not change, so what
