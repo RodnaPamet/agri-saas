@@ -1412,7 +1412,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             'the column exists for, so moving it on every replay would destroy the only thing ' +
             'it is good for.\n\n' +
             'The 18+ declaration (OD33) rides along: `ageConfirmed` must be literally `true`, ' +
-            'or the call is `400 age_not_confirmed` and NOTHING is recorded. This is where an ' +
+            'or the call is `400 age_not_confirmed` and NOTHING is recorded. When the field is absent, which only an app ' +
+            'from before 2026-12-21 does, the refusal is `{ error: { code, message } }` with a sentence that says to update. This is where an ' +
             'account made by a provider sign-in (Google, Apple, Entra) declares, so it is ' +
             'required whatever the `auth.age-confirmation` flag says. Recorded as ' +
             '`User.ageConfirmedAt`, on its own no-re-stamp predicate.\n\n' +
