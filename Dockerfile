@@ -209,7 +209,13 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # One apt-class dependency at IMAGE BUILD time rather than per run — the
 # distinction #3001 is open about for CI's per-job PGDG fetch. Alpine's `apk`
 # rather than Debian's `apt`, so it is not the same index that outage hit.
-RUN apk upgrade --no-cache && apk add --no-cache openssl poppler-utils
+#
+# The builder reuses this step's saved result for as long as its text is the same,
+# so a package patched since then is not in the image. When the scan names one that
+# Alpine has fixed, write today's date here: the step runs again.
+# 2026-12-31: sqlite-libs, CVE-2026-154739 and CVE-2026-154740.
+ARG OS_PACKAGES_OF="2026-12-31"
+RUN echo "packages of ${OS_PACKAGES_OF}" && apk upgrade --no-cache && apk add --no-cache openssl poppler-utils
 
 # Non-root user
 RUN addgroup --system --gid 1001 nodejs && \
