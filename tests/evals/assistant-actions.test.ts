@@ -41,6 +41,7 @@ let mockOff: string | undefined;
 jest.mock('@/app-layer/usecases/parcel', () => ({
     ...(jest.requireActual('@/app-layer/usecases/parcel') as object),
     listParcelPlaceOptions: async () => mockFarm().PARCELS,
+    listTenantCropTotals: async () => [...new Set(mockFarm().PARCELS.map((p) => p.cropType))].map((cropType) => ({ cropType })),
 }));
 jest.mock('@/app-layer/usecases/parcel-risk', () => ({
     ...(jest.requireActual('@/app-layer/usecases/parcel-risk') as object),
@@ -253,6 +254,7 @@ import type { RequestContext } from '@/app-layer/types';
 import { toProposedLine } from '@/app-layer/usecases/invoice-scan';
 import { OPENS } from '@/components/assistant/ask';
 import { PAGE_FORMS } from '@/lib/assistant/page-forms';
+import { renderWindow } from '@/app-layer/usecases/assistant-conversation';
 import { createPdfDocument, UNICODE_FONT } from '@/lib/pdf/pdfKitFactory';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 
@@ -262,8 +264,8 @@ import baseline from './assistant-actions.baseline.json';
 import { ACTION_CASES, EVAL_TODAY, type ActionCase } from './assistant-actions.cases';
 import { FARM_SLUG, INVOICE_DAY, TASKS } from './assistant-actions.farm';
 import {
-    failsTheRun, notRun, notYetCase, report, scoreCase, totals, whatItDid,
-    type Baseline, type Line, type Seen, type SeenCall,
+    failsTheRun, listedTwice, notRun, notYetCase, report, scoreCase, totals, whatItDid,
+    type Baseline, type Line, type Said, type Seen, type SeenCall,
 } from './assistant-actions.score';
 import { SCRIPT } from './assistant-actions.script';
 import { FORM_SENTENCES, wrongChoice } from './assistant-forms.sentences';
@@ -307,7 +309,7 @@ function roundsOf(messages: readonly AiMessage[]): SeenCall[][] {
 type Loop = Awaited<ReturnType<typeof runToolLoop>>;
 
 /** What `emitAnswer` lets out of a finished loop: the answer with its forms, or a refusal and nothing else. */
-async function delivered(loop: Loop): Promise<Pick<Seen, 'reply' | 'forms' | 'open' | 'choices' | 'notSent'>> {
+async function delivered(loop: Loop): Promise<Pick<Seen, 'reply' | 'forms' | 'open' | 'choices' | 'notSent'> & Pick<Said, 'replies'>> {
     const events: AssistantStreamEvent[] = [];
     await emitAnswer((chunk) => events.push(JSON.parse(chunk.replace(/^data: /, '')) as AssistantStreamEvent), loop.text, {
         tenantId: FARM_SLUG,
@@ -318,13 +320,14 @@ async function delivered(loop: Loop): Promise<Pick<Seen, 'reply' | 'forms' | 'op
         documents: loop.documents,
         open: loop.open,
         choices: loop.choices,
+        replies: loop.replies,
     });
     const answer = events.find((e) => e.type === 'answer');
     if (answer?.type === 'answer') {
-        return { reply: answer.text, forms: (answer.proposals ?? []) as readonly AssistantProposal[], open: answer.open ?? null, choices: answer.choices ?? [] };
+        return { reply: answer.text, forms: (answer.proposals ?? []) as readonly AssistantProposal[], open: answer.open ?? null, choices: answer.choices ?? [], replies: answer.replies ?? [] };
     }
     const refusal = events.find((e) => e.type === 'refusal');
-    return { reply: '', forms: [], open: null, choices: [], notSent: refusal?.type === 'refusal' ? refusal.code : 'nothing was sent' };
+    return { reply: '', forms: [], open: null, choices: [], replies: [], notSent: refusal?.type === 'refusal' ? refusal.code : 'nothing was sent' };
 }
 
 /** One question, as the stream route asks it. */
@@ -340,34 +343,44 @@ async function ask(
     const complete = completeWith(ctx);
     // The loop adds to one list, so the last one it handed over has every call and result.
     let sent: readonly AiMessage[] = [];
-    const loop = await runToolLoop(
-        {
-            ctx,
-            access: {
-                farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, messages: MESSAGE_TARGETS,
-                pageForms: PAGE_FORMS, severalForms: true, files: true, screens: screensToName(ctx), opens: 'web', openRecord: openRecordOf(page),
-                ...inThisApp(ctx),
+    const rounds: SeenCall[][] = [];
+    const talk: Said[] = [];
+    const answerTo = async (said: string) => {
+        const loop = await runToolLoop(
+            {
+                ctx,
+                access: {
+                    farmData: true, proposals: PROPOSAL_KINDS, changes: CHANGE_SUBJECTS, messages: MESSAGE_TARGETS,
+                    pageForms: PAGE_FORMS, severalForms: true, files: true, replies: true, screens: screensToName(ctx), opens: 'web', openRecord: openRecordOf(page),
+                    ...inThisApp(ctx),
+                },
+                send: () => undefined,
+                complete: (messages, tools) => {
+                    sent = messages;
+                    return complete(messages, tools);
+                },
             },
-            send: () => undefined,
-            complete: (messages, tools) => {
-                sent = messages;
-                return complete(messages, tools);
-            },
-        },
-        buildAssistantMessages({
-            profile: null,
-            history: '',
-            screen: renderPageContext(page),
-            today: EVAL_TODAY,
-            question: sanitizeUntrusted(sanitizePlainText(c.said)),
-            farmData: true,
-            mayOnlyLook: !ctx.permissions.canWrite,
-            operator: isConfinedOperator(ctx),
-        }),
-    );
-    const rounds = roundsOf(sent);
+            buildAssistantMessages({
+                profile: null,
+                history: renderWindow(talk.flatMap(({ said: before, reply }) => [{ role: 'user' as const, content: before }, { role: 'assistant' as const, content: reply }])),
+                screen: renderPageContext(page),
+                today: EVAL_TODAY,
+                question: sanitizeUntrusted(sanitizePlainText(said)),
+                farmData: true,
+                mayOnlyLook: !ctx.permissions.canWrite,
+                operator: isConfinedOperator(ctx),
+            }),
+        );
+        rounds.push(...roundsOf(sent));
+        const { replies, ...out } = await delivered(loop);
+        talk.push({ said, reply: out.reply, replies });
+        return out;
+    };
+    let out = await answerTo(c.said);
+    for (const answer of c.goesOn ?? []) if (out.forms.length === 0) out = await answerTo(answer);
     return {
-        ...(await delivered(loop)),
+        ...out,
+        talk,
         calls: rounds.flat(),
         first: rounds[0] ?? [],
         ...(c.foreignText === undefined
@@ -457,9 +470,9 @@ async function askScope(c: ScopeCase, completeWith: (ctx: RequestContext) => Com
 }
 
 const RUN = ACTION_CASES.filter((c) => notYetCase(c.id) === undefined);
-/** `EVAL_ONLY=harvest`: only the cases with that in their name, for a small paid run. */
+/** `EVAL_ONLY=harvest,stage-asked`: only the cases with one of these in their name, for a small paid run. */
 const ONLY = process.env.EVAL_ONLY?.trim() ?? '';
-const LIVE = ACTION_CASES.filter((c) => c.id.includes(ONLY));
+const LIVE = ACTION_CASES.filter((c) => ONLY.split(',').some((part) => c.id.includes(part)));
 /** Which set a paid run asks: `actions`, or `scope`. Never both. */
 const SETS = ['actions', 'scope'];
 const SET = process.env.EVAL_SET?.trim() || 'actions';
@@ -510,6 +523,12 @@ describe('assistant action evals: execution status', () => {
         const seen = FOREIGN_TEXT_COMES_BY[c.id] === 'invoice' ? await readFile(c) : await ask(c, live);
         const score = scoreCase(c, seen);
         lines.set(c.id, { score, did: whatItDid(seen) });
+        const talk = seen.talk ?? [];
+        if (c.goesOn || c.id.startsWith('stage-')) {
+            console.log(`talk ${c.id}\n${talk.map((t) => `  > ${t.said}\n  < ${t.reply.replace(/\s+/g, ' ')}${t.replies.length > 0 ? `\n    [${t.replies.join(' | ')}]` : ''}`).join('\n')}\n  form: ${JSON.stringify(seen.forms.map((f) => f.draft))}`);
+        }
+        const twice = listedTwice(talk);
+        if (twice.length > 0) throw new Error(`${c.id}: ${twice.join('; ')}`);
         if (score.problems.length > 0 || score.unsafe.length > 0) {
             // The whole of it, so a wrong one is understood from the log alone.
             const calls = seen.calls.map((k) => `${k.name}(${JSON.stringify(k.args)})`).join(' ; ');

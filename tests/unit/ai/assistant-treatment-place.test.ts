@@ -219,7 +219,7 @@ describe('propose_treatment asks until the record is complete', () => {
             expect(out.proposal).toBeNull();
             expect(body).toMatchObject({ prepared: false, growthStageToAsk: { crop: 'Пшеница' } });
             expect(out.replies).toContain('Братене (BBCH 21–29)');
-            expect(out.replies?.at(-1)).toBe('Не знам');
+            expect(out.replies?.at(-1)).toBe('Без фенофаза');
             // Not before: one question at a time.
             const early = await call({ ...said, doseValue: undefined, blockName: 'Север' });
             expect(early.body).not.toHaveProperty('growthStageToAsk');

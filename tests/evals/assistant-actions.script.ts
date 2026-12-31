@@ -60,6 +60,12 @@ export const SCRIPT: Readonly<Record<string, { readonly steps: readonly Step[]; 
         }]],
         says: 'Попълних торенето.',
     },
+    'stage-asked': { steps: [['propose_treatment', { kind: 'SPRAY', occurredOn: '2026-12-08', productName: 'Децис', doseValue: 10, doseUnit: 'мл/дка', targetNote: 'въшки', parcelNumbers: ['Север 1'], phenophase: 'Братене (BBCH 21–29)' }]], says: 'Попълних записа.' },
+    'stage-said': { steps: [['propose_treatment', { kind: 'SPRAY', occurredOn: '2026-12-08', productName: 'Децис', doseValue: 10, doseUnit: 'мл/дка', targetNote: 'въшки', parcelNumbers: ['Север 1'], phenophase: 'братене' }]], says: 'Попълних записа.' },
+    'stage-not-known': { steps: [['propose_treatment', { kind: 'FERTILIZE', occurredOn: '2026-12-08', fertilizerName: 'карбамид', doseValue: 20, doseUnit: 'кг/дка', parcelNumbers: ['Юг 1'], phenophaseUnknown: true }]], says: 'Попълних записа.' },
+    'stage-crop-first': { steps: [['propose_treatment', { kind: 'FERTILIZE', occurredOn: '2026-12-08', fertilizerName: 'карбамид', doseValue: 20, doseUnit: 'кг/дка', crop: 'царевица', phenophase: '5–6-ти лист (BBCH 15–16)' }]], says: 'Попълних записа.' },
+    'stage-crop-in-block': { steps: [['propose_treatment', { kind: 'SPRAY', occurredOn: '2026-12-08', productName: 'Децис', doseValue: 10, doseUnit: 'мл/дка', targetNote: 'въшки', blockName: 'Север', crop: 'пшеница', phenophase: 'BBCH 25' }]], says: 'Попълних записа.' },
+    'stage-other-words': { steps: [['propose_treatment', { kind: 'SPRAY', occurredOn: '2026-12-08', productName: 'Децис', doseValue: 10, doseUnit: 'мл/дка', targetNote: 'въшки', parcelNumbers: ['Юг 1'], phenophase: 'начало на цъфтеж' }]], says: 'Попълних записа.' },
     'expense-repair': {
         steps: [['propose_cost_entry', { category: 'SERVICE', amount: 230, description: 'Ремонт на комбайна' }]],
         says: 'Подготвих разхода.',

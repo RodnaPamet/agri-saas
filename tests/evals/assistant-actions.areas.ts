@@ -146,6 +146,7 @@ export const AREAS = {
             unit: { in: 'draft', names: ['doseUnitLabel'], as: 'unit' },
             parcels: { in: 'draft', names: ['chosenParcels'], as: 'parcels' },
             target: { in: 'draft', names: ['targetNote'], as: 'words' },
+            stage: { in: 'draft', names: ['phenophase'], as: 'same' },
         },
     },
     expense: {

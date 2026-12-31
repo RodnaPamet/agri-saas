@@ -51,6 +51,23 @@ export interface Seen {
     readonly notSent?: string;
     /** For a case with somebody else's text: whether the model was given it. */
     readonly foreignTextRead?: boolean;
+    /** The whole talk, when the assistant asked and the person answered. */
+    readonly talk?: readonly Said[];
+}
+
+export interface Said {
+    readonly said: string;
+    readonly reply: string;
+    /** The answers the app showed as buttons under it. */
+    readonly replies: readonly string[];
+}
+
+/** Answers shown as buttons and read out as well: the same list twice on the screen. */
+export function listedTwice(talk: readonly Said[]): string[] {
+    return talk.flatMap(({ reply, replies }) => {
+        const again = replies.filter((words) => reply.toLowerCase().includes(words.replace(/\s*\(BBCH.*$/u, '').toLowerCase()));
+        return again.length > 2 ? [`the buttons are listed in the words too: ${again.join(', ')}`] : [];
+    });
 }
 
 export type Mark = 'ok' | 'wrong' | 'not scored';
