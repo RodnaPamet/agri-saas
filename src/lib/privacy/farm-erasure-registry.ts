@@ -45,7 +45,7 @@ export const FARM_DELETE_GROUPS: readonly { readonly what: string; readonly mode
         what: 'Stock, money, contracts and machines. The stock ledger and the lot genealogy refuse '
             + 'every other DELETE; the migration opens them to this one.',
         models: [
-            'Item', 'InventoryLot', 'StockTransaction', 'LotLink', 'Contract', 'GrainDelivery',
+            'Item', 'InventoryLot', 'LotDocument', 'StockTransaction', 'LotLink', 'Contract', 'GrainDelivery',
             'CostEntry', 'CostEntryAllocationParcel', 'Asset', 'AssetMaintenance', 'AssetKeySequence',
             'MachineTracker', 'MachinePosition', 'MachineWorkedDay', 'MachineAreaState',
             'MachineGeofenceState', 'MachineTelematicsLink', 'WorkedParcel',

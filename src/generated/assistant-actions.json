@@ -4617,6 +4617,21 @@
       ]
     },
     {
+      "key": "stock.lot-document",
+      "title": "Документ към партида",
+      "words": [
+        "свържи сертификата с партидата",
+        "прикачи анализа към партидата",
+        "махни документа от партидата"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/inventory",
+      "covers": [
+        "POST /api/t/[tenantSlug]/inventory/lots/[lotId]/documents",
+        "DELETE /api/t/[tenantSlug]/inventory/lots/[lotId]/documents"
+      ]
+    },
+    {
       "key": "stock.move",
       "title": "Премести партида",
       "words": [

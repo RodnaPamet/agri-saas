@@ -4,7 +4,10 @@
  */
 import type { TraceLotResult } from '@/lib/inventory/trace-contract';
 import {
+    documentsStatements,
     gapStatements,
+    headWords,
+    inWords,
     listNotes,
     readingOf,
     shareWords,
@@ -42,6 +45,7 @@ describe('three states', () => {
         ['FIELDS', { fieldsTruncated: true }, 'traceFieldsCut'],
         ['USES', { unharvestedUsesTruncated: true }, 'traceUnharvestedIntro'],
         ['EARLY', { earlyHarvestsTruncated: true }, 'traceEarlyIntro'],
+        ['DOCUMENTS', { documentsTruncated: true }, 'traceDocumentsCut'],
     ] as const)('cut: %s %j', (part, over, key) => {
         const trace = traceFixture(over as Partial<TraceLotResult>);
         expect(readingOf(trace)).toEqual({ state: 'cut', cut: [part], unknown: [] });
@@ -53,6 +57,7 @@ describe('three states', () => {
         [['FIELDS'], 'fieldsTruncated', ['traceFieldsUnknown']],
         [['USES'], 'unharvestedUses', ['traceUnharvestedUnknown']],
         [['EARLY'], 'earlyHarvests', ['traceEarlyNotChecked']],
+        [['DOCUMENTS'], 'documents', ['traceDocumentsUnknown']],
     ] as const)('unknown, never followed: %j', (parts, field, keys) => {
         const trace = without(field);
         expect(readingOf(trace)).toEqual({ state: 'unknown', cut: [], unknown: parts });
@@ -74,10 +79,9 @@ describe('the statements', () => {
         expect(tones.slice(2)).not.toContain('warning');
     });
 
-    it('names each reason of a cut, and says documents are not checked', () => {
+    it('names each reason of a cut', () => {
         const all = said(traceFixture({ completeness: { upstream: cutBy('MISSING_LOT', 'DERIVATION', 'WIDTH', 'DEPTH'), downstream: COMPLETE } }));
         expect(all[0].also).toEqual(['traceCutDepth', 'traceCutWidth', 'traceCutDerivation', 'traceCutMissingLot']);
-        expect(all.map((s) => s.key)).toContain('traceDocumentsNotChecked');
     });
 
     it('counts what a limit leaves out, and never when nothing is', () => {
@@ -95,6 +99,77 @@ describe('the statements', () => {
         const harvest = (i: number) => traceFixture.seed({ id: `h${i}`, lotCode: `H${i}`, harvestFieldRecorded: false });
         const trace = traceFixture({ ancestors: [1, 2, 3].map(harvest) });
         expect(said(trace, { max: 2 })[0]).toMatchObject({ key: 'traceHarvestWithoutField', params: { codes: 'H1, H2' }, more: 1 });
+    });
+});
+
+describe('the linked files', () => {
+    const { file } = traceFixture;
+    const papers = (over: Partial<TraceLotResult>, more = {}) => documentsStatements(traceFixture(over), { ...wording, ...more });
+
+    it('says «none» only when the list was read whole and is empty', () => {
+        expect(papers({}).map((s) => s.key)).toEqual(['traceDocumentsNone']);
+        const silent: Partial<TraceLotResult>[] = [
+            { documents: undefined }, { documents: undefined, documentsWithheld: true }, { documentsTruncated: true },
+            { documents: [file('root', null, '2026-12-01T00:00:00Z')] },
+        ];
+        for (const over of silent) {
+            const said = papers(over);
+            expect(said.map((s) => s.key)).not.toContain('traceDocumentsNone');
+            expect(said[0].tone).toBe('warning');
+        }
+    });
+
+    it('a role that may not see them is told that, and it is not an incomplete trace', () => {
+        const trace = traceFixture({ documents: undefined, documentsTruncated: undefined, documentsWithheld: true });
+        expect(papers(trace).map((s) => s.key)).toEqual(['traceDocumentsWithheld']);
+        expect(readingOf(trace).state).toBe('followed');
+        expect(warnings(trace)).toEqual(['traceDocumentsWithheld']);
+    });
+
+    it('counts them for each lot, and names them only when asked', () => {
+        const documents = [file('root', 'Анализ.pdf'), file('seed', 'Сертификат.pdf'), file('root', 'Договор Иванов.pdf')];
+        const lines = (more = {}) => papers({ documents }, more)[0].items!.map((item) => inWords(item, say));
+        expect(lines()).toEqual(['traceDocumentsCount|РЕКОЛТА-26|2', 'traceDocumentsCount|СЕМЕ-1|1']);
+        expect(lines({ documentNames: true })).toEqual(['traceDocumentsOfLot|РЕКОЛТА-26|Анализ.pdf; Договор Иванов.pdf', 'traceDocumentsOfLot|СЕМЕ-1|Сертификат.pdf']);
+        expect(JSON.stringify(papers({ documents }))).not.toContain('Иванов');
+    });
+
+    it('says how many were deleted and of which lots, before those that are left', () => {
+        const documents = [file('root', 'a'), file('root', null, '2026-12-01T00:00:00Z'), file('seed', 'b', '2026-12-01T00:00:00Z')];
+        const [gone, left] = papers({ documents }, { documentNames: true });
+        expect(gone).toMatchObject({ key: 'traceDocumentsDeleted', tone: 'warning', params: { count: '2' } });
+        expect(gone.items!.map((i) => i.params)).toEqual([{ code: 'РЕКОЛТА-26', count: '1' }, { code: 'СЕМЕ-1', count: '1' }]);
+        expect(left.items).toHaveLength(1);
+        expect(papers({ documents: [file('root', 'a'), file('seed', 'b')] }, { max: 1 })[0]).toMatchObject({ more: 1 });
+    });
+
+    it('counts one deleted file of three lots once, and still once for each lot', () => {
+        const gone = '2026-12-01T00:00:00Z';
+        const [said] = papers({ documents: ['root', 'seed', 'blend'].map((lot) => file(lot, 'one.pdf', gone)) });
+        expect(said.params).toEqual({ count: '1' });
+        expect(said.items!.map((i) => i.params!.count)).toEqual(['1', '1', '1']);
+    });
+
+    it('says «at least» for every count of a cut list, and that names may be missing', () => {
+        const documents = [file('root', 'a.pdf'), file('root', 'b.pdf'), file('seed', 'c.pdf', '2026-12-01T00:00:00Z')];
+        const lines = (over: object, more = {}) => papers({ documents, ...over }, more)
+            .flatMap((s) => [headWords(s, say), ...(s.items ?? []).map((item) => inWords(item, say))]);
+        expect(lines({ documentsTruncated: true })).toEqual([
+            'traceDocumentsDeleted|traceAtLeast|1', 'traceDocumentsDeletedCount|СЕМЕ-1|traceAtLeast|1', 'traceDocumentsCut',
+            'traceDocumentsLinked|traceAtLeast|2', 'traceDocumentsCount|РЕКОЛТА-26|traceAtLeast|2',
+        ]);
+        expect(lines({ documentsTruncated: true }, { documentNames: true })).toContain('traceDocumentsOfLot|РЕКОЛТА-26|a.pdf; b.pdf; traceMaybeMore');
+        expect(lines({}).join()).not.toContain('traceAtLeast');
+    });
+
+    it('a file that cannot be opened is said to be so, and is not one of those that can', () => {
+        const documents = [file('root', 'ok.pdf'), file('root', 'bad.pdf', null, 'INFECTED'), file('seed', 'new.pdf', null, 'UNCHECKED')];
+        const said = papers({ documents }, { documentNames: true });
+        expect(said.map((s) => [s.key, s.tone, s.items!.map((i) => i.names)])).toEqual([
+            ['traceDocumentsInfected', 'warning', [['bad.pdf']]], ['traceDocumentsUnchecked', 'warning', [['new.pdf']]],
+            ['traceDocumentsLinked', 'plain', [['ok.pdf']]],
+        ]);
+        expect(papers({ documents: documents.slice(1, 2) }).map((s) => s.key)).toEqual(['traceDocumentsInfected']);
     });
 });
 

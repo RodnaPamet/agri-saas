@@ -919,6 +919,7 @@ export const TENANT_SCOPED_PERSONAL_DATA: readonly TenantScopedEntry[] = [
     farmRecord('KnowledgeArticle', ['deletedByUserId', 'ownerUserId']),
     farmRecord('Location', ['createdByUserId', 'deletedByUserId', 'ownerUserId']),
     farmRecord('LogEntry', ['createdByUserId', 'deletedByUserId']),
+    farmRecord('LotDocument', ['createdByUserId']),
     farmRecord('LotLink', ['actorUserId']),
     farmRecord('OperationParcel', ['completedByUserId']),
     farmRecord('Parcel', ['deletedByUserId']),

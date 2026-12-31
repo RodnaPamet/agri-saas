@@ -5,6 +5,13 @@
 export type Retention = 'P3M' | 'P6M' | 'P1Y' | 'P2Y' | 'P5Y' | 'NONE';
 export const RETENTIONS: readonly Retention[] = ['P3M', 'P6M', 'P1Y', 'P2Y', 'P5Y', 'NONE'];
 
+export interface HeldByLots {
+    readonly lots: readonly { readonly id: string; readonly lotCode: string }[];
+    /** There are more than are named. */
+    readonly truncated: boolean;
+    readonly unnamed: 'MODULE_OFF' | 'NOT_IN_PLAN' | 'NO_ACCESS' | null;
+}
+
 export interface DocumentRow {
     readonly id: string;
     /** Null once a person deleted it. */
@@ -19,6 +26,10 @@ export interface DocumentRow {
     readonly purgeReason: 'EXPIRED' | 'DELETED' | null;
     readonly purgedBy: { readonly id: string; readonly name: string | null } | null;
     readonly mayDelete: boolean;
+    /** The day until which a lot keeps it from being deleted. Absent from an older server. */
+    readonly heldForLotUntil?: string | null;
+    /** The lots it has to come off first, or why they are not named. */
+    readonly heldByLots?: HeldByLots | null;
     /** `OFF`, `PENDING`, `COPIED` or `FAILED`. */
     readonly drive: { readonly state: string };
 }
@@ -61,9 +72,13 @@ export const RETENTION_MONTHS: Readonly<Record<Retention, number | null>> = {
  * The day a document uploaded today would be deleted with no copy left
  * anywhere, or null when that cannot happen (owner, 2026-10-30: said before
  * the upload).
+ *
+ * `atLeast` is how many months it is kept whatever the farm's own term: a file
+ * uploaded for a lot is linked to it at once, and that keeps it three years.
  */
-export function lostOn(settings: DocumentSettings, today: Date): Date | null {
-    const months = RETENTION_MONTHS[settings.retention];
+export function lostOn(settings: DocumentSettings, today: Date, atLeast = 0): Date | null {
+    const term = RETENTION_MONTHS[settings.retention];
+    const months = term === null ? null : Math.max(term, atLeast);
     if (months === null || (settings.driveSync && settings.google.connected)) return null;
     const day = new Date(Date.UTC(today.getFullYear(), today.getMonth() + months, 1));
     // 31 August and three months is the last day of November.

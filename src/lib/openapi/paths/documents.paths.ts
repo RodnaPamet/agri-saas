@@ -53,7 +53,7 @@ const FarmDocumentRowSchema = z
         expiresOn: z.string().nullable().openapi({
             format: 'date',
             description:
-                'The expiry as a calendar DAY KEY (`YYYY-MM-DD`), or null for «Без срок». A day key rather than a timestamp because the concept is a calendar date: lexicographic order is calendar order, and there is no timezone for a reader to get wrong. Computed in Europe/Sofia and fixed at upload from the retention period in force then, so a later settings change never moves it. Named `expiresOn`, not `expiresAt`, because `uploadedAt` and `purgedAt` beside it are INSTANTS and this is a day — one `…At` meaning something different is an exception every client has to remember.',
+                'The expiry as a calendar DAY KEY (`YYYY-MM-DD`), or null for «Без срок». A day key rather than a timestamp because the concept is a calendar date: lexicographic order is calendar order, and there is no timezone for a reader to get wrong. Computed in Europe/Sofia and fixed at upload from the retention period in force then, so a later settings change never moves it. One thing does, and only later: linking the document to a lot, which is kept for at least three years. Named `expiresOn`, not `expiresAt`, because `uploadedAt` and `purgedAt` beside it are INSTANTS and this is a day — one `…At` meaning something different is an exception every client has to remember.',
         }),
         retention: z.enum(['P3M', 'P6M', 'P1Y', 'P2Y', 'P5Y', 'NONE']).openapi({
             description:
@@ -73,8 +73,24 @@ const FarmDocumentRowSchema = z
         }),
         mayDelete: z.boolean().openapi({
             description:
-                'Whether THIS caller may delete this document — the uploader, or an administrator. Computed per row and per caller, because a role flag cannot express "may delete their own".',
+                'Whether THIS caller may delete this document — the uploader, or an administrator, unless a lot holds it (`heldForLotUntil`). Computed per row and per caller, because a role flag cannot express "may delete their own".',
         }),
+        heldForLotUntil: z.string().nullable().openapi({
+            format: 'date',
+            description:
+                'The day until which a link to an inventory lot keeps this file from being deleted, or null. While it is set `mayDelete` is false for everybody: say why, and that it has to be removed from every lot in `heldByLots` first. Absent from servers that predate it.',
+        }),
+        heldByLots: z
+            .object({
+                lots: z.array(z.object({ id: z.string(), lotCode: z.string() })),
+                truncated: z.boolean().openapi({ description: 'There are more lots than are named.' }),
+                unnamed: z.enum(['MODULE_OFF', 'NOT_IN_PLAN', 'NO_ACCESS']).nullable().openapi({
+                    description:
+                        'Why `lots` is empty. `MODULE_OFF`: the farm’s inventory module has to be turned on to open the lot. `NOT_IN_PLAN`: the plan leaves the module out. `NO_ACCESS`: the caller may not see the stock; say only that a lot holds the file.',
+                }),
+            })
+            .nullable()
+            .openapi({ description: 'The lots that hold the file, the newest link first, at most 5. It can be deleted once it is removed from every one. Null when nothing holds it. Absent from servers that predate it.' }),
         drive: z
             .object({
                 state: z.enum(['OFF', 'PENDING', 'COPIED', 'FAILED']).openapi({
@@ -254,7 +270,7 @@ export function registerDocumentPaths(registry: OpenAPIRegistry): void {
         operationId: 'deleteFarmDocument',
         summary: 'Delete a document',
         description:
-            'The uploader or an administrator, matching `mayDelete` on the row; anyone else gets 403 `DOCUMENT_DELETE_NOT_ALLOWED`, which a client will normally only see from a STALE list. The bytes go; the ROW SURVIVES as a tombstone carrying `purgeReason: DELETED`, `purgedBy` and `purgedAt`, with the title dropped — the title is KEPT on an expiry, because that is the platform acting on a policy rather than a person asking. Idempotent: a second call on an existing tombstone does not move `purgedAt`, because that timestamp is what an audit dates from. Any Google Drive copy STAYS — it lives in the farm’s own Drive and this product does not reach back into it.',
+            'The uploader or an administrator, matching `mayDelete` on the row; anyone else gets 403 `DOCUMENT_DELETE_NOT_ALLOWED`, which a client will normally only see from a STALE list. A file linked to a lot is refused to everybody with 409 `DOCUMENT_HELD_BY_LOT` for three years from the link: `params.until` is the day, `params.reason` picks the sentence (`named`, `more`, `moduleOff`, `notInPlan`, `unnamed`), and `details.heldByLots` is the row’s own `heldByLots`. It has to be removed from every lot that holds it first. The bytes go; the ROW SURVIVES as a tombstone carrying `purgeReason: DELETED`, `purgedBy` and `purgedAt`, with the title dropped — the title is KEPT on an expiry, because that is the platform acting on a policy rather than a person asking. Idempotent: a second call on an existing tombstone does not move `purgedAt`, because that timestamp is what an audit dates from. Any Google Drive copy STAYS — it lives in the farm’s own Drive and this product does not reach back into it.',
         tags: ['Documents'],
         params: DocumentParams,
         success: {
@@ -262,5 +278,6 @@ export function registerDocumentPaths(registry: OpenAPIRegistry): void {
             description: 'Deleted; the tombstone remains in the list.',
             schema: z.object({ ok: z.boolean() }).openapi('FarmDocumentDeleteResult'),
         },
+        extraResponses: codedErrorResponses({ 409: '`DOCUMENT_HELD_BY_LOT` — linked to a lot and kept until `params.until`. `details.heldByLots` names the lots.' }),
     });
 }

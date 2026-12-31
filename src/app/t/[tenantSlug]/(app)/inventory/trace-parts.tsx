@@ -10,7 +10,9 @@ import { cn } from '@/lib/cn';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import type { TraceLotResult } from '@/lib/inventory/trace-contract';
 import {
+    documentsStatements,
     gapStatements,
+    headWords,
     inWords,
     linkWords,
     traceStatements,
@@ -49,7 +51,7 @@ function Statement({ statement: s, idPrefix }: { statement: TraceStatement; idPr
     }
     return (
         <div role={role} id={`${idPrefix}-${s.id}`} className={cn('space-y-tight text-sm', TONE[s.tone])}>
-            <p>{say(s.key)}</p>
+            <p>{headWords(s, say)}</p>
             <ul className="list-disc space-y-tight pl-5">
                 {s.items.map((item) => <li key={item.id}>{inWords(item, say)}</li>)}
                 {more && <li>{more}</li>}
@@ -64,19 +66,20 @@ export function TraceStatements({ trace, idPrefix }: { trace: TraceLotResult; id
     const say = useTraceSay();
     const { formatDate } = useDateFormat();
     const statements = useMemo(
-        () => traceStatements(trace, { formatDate, lotNotFound: say('traceLotNotFound') }),
+        () => traceStatements(trace, { formatDate, lotNotFound: say('traceLotNotFound'), documentNames: true }),
         [trace, formatDate, say],
     );
     return <>{statements.map((s) => <Statement key={s.id} statement={s} idPrefix={idPrefix} />)}</>;
 }
 
 /**
- * What the lot lists cannot show, for the lot window. `max` keeps the window
+ * What the lot lists cannot show, and the linked files, for the lot window. `max` keeps the window
  * short; what it leaves out is counted, never dropped in silence.
  */
 export function TraceUseGaps({ trace, idPrefix, max }: { trace: TraceLotResult; idPrefix: string; max?: number }) {
     const say = useTraceSay();
     const { formatDate } = useDateFormat();
-    const statements = gapStatements(trace, { formatDate, lotNotFound: say('traceLotNotFound'), max });
+    const wording = { formatDate, lotNotFound: say('traceLotNotFound'), max, documentNames: true };
+    const statements = [...gapStatements(trace, wording), ...documentsStatements(trace, wording)];
     return <>{statements.map((s) => <Statement key={s.id} statement={s} idPrefix={idPrefix} />)}</>;
 }

@@ -12,7 +12,7 @@
  * shape of the query and nothing about its verdict.
  */
 const tx = {
-    farmDocument: { update: jest.fn() },
+    farmDocument: { updateMany: jest.fn() },
     fileRecord: { update: jest.fn() },
 };
 const db = {
@@ -52,6 +52,7 @@ beforeEach(() => {
     jest.clearAllMocks();
     db.$transaction.mockImplementation(async (fn: (t: unknown) => unknown) => fn(tx));
     db.farmDocument.findMany.mockResolvedValue([]);
+    tx.farmDocument.updateMany.mockResolvedValue({ count: 1 });
 });
 
 describe('what the sweep selects', () => {
@@ -95,7 +96,7 @@ describe('the EXPIRED tombstone', () => {
         db.farmDocument.findMany.mockResolvedValue([doc()]);
         await runDocumentRetentionSweep({ today: TODAY });
 
-        const data = tx.farmDocument.update.mock.calls[0][0].data;
+        const data = tx.farmDocument.updateMany.mock.calls[0][0].data;
         expect(data.purgeReason).toBe('EXPIRED');
         expect(data.purgedAt).toBeInstanceOf(Date);
         expect(data.purgedByUserId).toBeNull();
@@ -159,7 +160,7 @@ describe('the in-flight Drive copy is deferred, and counted', () => {
     it('skips a PENDING copy without purging or deleting anything', async () => {
         db.farmDocument.findMany.mockResolvedValue([doc({ driveState: 'PENDING' })]);
         const { result } = await runDocumentRetentionSweep({ today: TODAY });
-        expect(tx.farmDocument.update).not.toHaveBeenCalled();
+        expect(tx.farmDocument.updateMany).not.toHaveBeenCalled();
         expect(del).not.toHaveBeenCalled();
         expect(result.details).toMatchObject({ deferredForDriveCopy: 1 });
     });
@@ -177,7 +178,7 @@ describe('the in-flight Drive copy is deferred, and counted', () => {
     it('never writes driveState — that column is step 4’s', async () => {
         db.farmDocument.findMany.mockResolvedValue([doc({ driveState: 'FAILED' })]);
         await runDocumentRetentionSweep({ today: TODAY });
-        expect(tx.farmDocument.update.mock.calls[0][0].data).not.toHaveProperty('driveState');
+        expect(tx.farmDocument.updateMany.mock.calls[0][0].data).not.toHaveProperty('driveState');
     });
 
     it('WARNS on a deferral, because the expected count is zero', async () => {

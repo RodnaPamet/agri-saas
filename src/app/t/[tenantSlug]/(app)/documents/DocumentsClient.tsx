@@ -15,14 +15,15 @@ import { useToast } from '@/components/ui/hooks';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { createColumns } from '@/components/ui/table';
 import { TableTitleCell } from '@/components/ui/table-title-cell';
-import { apiDelete, apiPost, ApiClientError, parseApiError } from '@/lib/api-client';
+import { apiDelete, apiPost, ApiClientError } from '@/lib/api-client';
 import { takeFile, WAITING_FILE_EVENT } from '@/lib/assistant/waiting-file';
-import { parseContentDispositionFilename } from '@/lib/http/content-disposition';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { formatBytesIn } from '@/lib/spatial/refusal-copy';
 import { DocumentSettingsCard } from './DocumentSettingsCard';
 import { documentStatus, type DocumentList, type DocumentRow, type DocumentSettings } from './document-row';
+import { downloadDocument } from './download-document';
+import { HeldForLot } from './HeldForLot';
 import { UploadDocumentModal } from './UploadDocumentModal';
 
 /** A copy to Drive is made within two minutes of being asked for. */
@@ -80,19 +81,8 @@ export function DocumentsClient({
         async (row: DocumentRow) => {
             setBusy(row.id);
             try {
-                const res = await fetch(`/api/t/${tenantSlug}/documents/${row.id}/content`);
-                if (!res.ok) {
-                    toast.error((await parseApiError(res)).message ?? t('failed'));
-                    return;
-                }
-                const url = URL.createObjectURL(await res.blob());
-                const link = document.createElement('a');
-                link.href = url;
-                link.download = parseContentDispositionFilename(res.headers.get('Content-Disposition')) ?? row.name ?? 'document';
-                document.body.appendChild(link);
-                link.click();
-                link.remove();
-                URL.revokeObjectURL(url);
+                const refused = await downloadDocument(tenantSlug, row.id, row.name);
+                if (refused !== null) toast.error(refused || t('failed'));
             } catch {
                 toast.error(t('failed'));
             } finally {
@@ -140,6 +130,9 @@ export function DocumentsClient({
                                 })}
                                 {row.original.purgedAt === null && row.original.drive.state !== 'OFF' && (
                                     <span className="block text-content-muted">{t(`drive.${row.original.drive.state}`)}</span>
+                                )}
+                                {row.original.heldForLotUntil && (
+                                    <HeldForLot farmSlug={tenantSlug} until={row.original.heldForLotUntil} held={row.original.heldByLots} />
                                 )}
                             </span>
                         );
@@ -203,7 +196,7 @@ export function DocumentsClient({
                     meta: { mobileCard: { slot: 'actions' } },
                 },
             ]),
-        [t, formatDate, locale, busy, download, copyAgain, current.mayEdit],
+        [t, formatDate, locale, busy, download, copyAgain, current.mayEdit, tenantSlug],
     );
 
     return (
@@ -269,6 +262,8 @@ export function DocumentsClient({
                         refresh();
                     } catch (error) {
                         toast.error(said(error));
+                        // An old list offered it. The fresh row says what holds the file.
+                        refresh();
                     }
                 }}
             />

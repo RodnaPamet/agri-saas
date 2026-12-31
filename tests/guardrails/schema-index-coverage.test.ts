@@ -285,6 +285,13 @@ const LIST_QUERY_INDEXES: readonly CompositeIndex[] = [
         justification:
             "listFarmDocuments is the whole library read: `WHERE tenantId = ? ORDER BY createdAt DESC`, capped at DOCUMENT_PAGE_SIZE + 1. `createdAt` is the sort key, so it leads the non-tenant half. Tombstones are deliberately NOT filtered out — a purged row is the only record the document existed — so there is no status predicate for the index to carry, and `@@index([tenantId, purgedAt])` beside it serves the retention sweep rather than this list.",
     },
+    // ── LotDocument (files linked to a lot) ─────────────────────────
+    {
+        model: 'LotDocument',
+        fields: ['tenantId', 'lotId', 'createdAt'],
+        justification:
+            'listLotDocuments reads one lot\'s links, newest first, capped at 101; readTraceDocuments reads `lotId IN (…)` for every lot of a trace, the traced one on its own first, capped at 501. `[tenantId, documentId, createdAt]` beside it serves the newest link of each row in the library list and before a deletion.',
+    },
     // ── CostEntry (the /grain/costs entry surface) ──────────────────
     {
         model: 'CostEntry',

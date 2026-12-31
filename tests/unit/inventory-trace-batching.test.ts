@@ -12,7 +12,10 @@
 import { makeRequestContext } from '../helpers/make-context';
 
 // Invoke the runInTenantContext callback with a minimal fake db.
-const fakeDb = { parcel: { findMany: jest.fn().mockResolvedValue([]) } };
+const fakeDb = {
+    parcel: { findMany: jest.fn().mockResolvedValue([]) },
+    lotDocument: { findMany: jest.fn().mockResolvedValue([]) },
+};
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: (_ctx: unknown, fn: (db: unknown) => unknown) => fn(fakeDb),
 }));
@@ -45,6 +48,7 @@ function lot(id: string) {
 beforeEach(() => {
     jest.clearAllMocks();
     fakeDb.parcel.findMany.mockResolvedValue([]);
+    fakeDb.lotDocument.findMany.mockResolvedValue([]);
     // getLotsByIds returns a lot per requested id (root check + final fetch).
     getLotsByIds.mockImplementation((_db: unknown, _ctx: unknown, ids: string[]) => ids.map(lot));
     findConsumptionFields.mockResolvedValue({ pairs: [], truncated: false });

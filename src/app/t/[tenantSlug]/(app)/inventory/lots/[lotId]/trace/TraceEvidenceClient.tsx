@@ -10,6 +10,7 @@ import { EntityDetailLayout } from '@/components/layout/EntityDetailLayout';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { Heading } from '@/components/ui/typography';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { useDownloadFanfare } from '@/components/ui/hooks';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { MetaStrip } from '@/components/ui/meta-strip';
@@ -68,7 +69,7 @@ export function TraceEvidenceClient({ tenantSlug, lotId }: { tenantSlug: string;
                     {trace.root.withdrawnAt && <StatusBadge variant="warning">{t('traceWithdrawnLabel')}</StatusBadge>}
                 </span>
             }
-            actions={<TraceFiles lotId={trace.root.id} />}
+            actions={<TraceFiles lotId={trace.root.id} hasDocuments={(trace.documents?.length ?? 0) > 0} />}
             meta={
                 <MetaStrip
                     items={[
@@ -87,14 +88,26 @@ export function TraceEvidenceClient({ tenantSlug, lotId }: { tenantSlug: string;
 }
 
 /** The trace as a file. Shown to whoever may take the farm's data out; the server asks again. */
-function TraceFiles({ lotId }: { lotId: string }) {
+function TraceFiles({ lotId, hasDocuments }: { lotId: string; hasDocuments: boolean }) {
     const t = useTranslations('inventory');
     const buildUrl = useTenantApiUrl();
     const fanfare = useDownloadFanfare();
+    // Off every time the page opens: the names go out only when somebody says so now.
+    const [names, setNames] = useState(false);
     if (!usePermissions().reports.export) return null;
-    const file = (format: 'pdf' | 'csv') => buildUrl(`/inventory/lots/${encodeURIComponent(lotId)}/trace/export?format=${format}`);
+    const file = (format: 'pdf' | 'csv') =>
+        buildUrl(`/inventory/lots/${encodeURIComponent(lotId)}/trace/export?format=${format}${names ? '&documents=names' : ''}`);
     return (
         <div id="trace-files" className="flex flex-wrap items-center gap-tight">
+            {hasDocuments && (
+                <div className="w-full text-sm">
+                    <label className="flex w-fit items-center gap-tight text-content-default pointer-coarse:min-h-11">
+                        <Checkbox id="trace-export-names" checked={names} onCheckedChange={(v) => setNames(v === true)} aria-describedby="trace-export-names-hint" />
+                        {t('traceExportNames')}
+                    </label>
+                    <p id="trace-export-names-hint" className="text-content-muted">{t('traceExportNamesHint')}</p>
+                </div>
+            )}
             <UpgradeGate feature="PDF_EXPORTS">
                 <a href={file('pdf')} onClick={fanfare} id="trace-export-pdf" className={buttonVariants({ variant: 'secondary', size: 'sm' })}>
                     {t('traceExportPdf')}
