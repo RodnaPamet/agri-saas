@@ -4737,6 +4737,20 @@
       "covers": []
     },
     {
+      "key": "stock.trace-file",
+      "title": "Проследяване на партида във файл",
+      "words": [
+        "свали проследяването на партидата",
+        "проследяването в PDF за проверка",
+        "разпечатай проследяването"
+      ],
+      "way": "SCREEN",
+      "web": "/t/[tenantSlug]/inventory/lots/[lotId]/trace",
+      "covers": [
+        "GET /api/t/[tenantSlug]/inventory/lots/[lotId]/trace/export"
+      ]
+    },
+    {
       "key": "tasks.assign",
       "title": "Възложи задача",
       "words": [

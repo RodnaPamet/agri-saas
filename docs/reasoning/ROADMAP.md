@@ -144,10 +144,14 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   account for and stock used while the journal was off, and reports a link to a lot whose record is missing as a cut; see
   `docs/implementation-notes/2026-12-24-trace-completion.md`.
   *Documents are not checked, and the page says so.* A lot has no link to a certificate, an invoice or a delivery
-  note, so there is nothing to read. *There is no trace export* (CSV or PDF): a file leaves the page's warnings behind
-  the moment somebody forwards part of it, so the completeness, season and field warnings go at its top. *The owner decided
-  on 31 December 2026 that both will be built* (see "Owner decisions of 31 December 2026"). Neither is in the change that
-  carries this sentence.
+  note, so there is nothing to read. The owner decided on 31 December 2026 that this will be built (see "Owner decisions
+  of 31 December 2026"). It is not built yet.
+  *A trace can be taken out as a PDF or a CSV* since 31 December 2026 (owner decision). The page, the lot modal and both
+  files print the same statements, from one module, `src/lib/inventory/trace-statements.ts`. The warnings come first. How
+  much was read is at the foot of every PDF page and in the first column of every CSV row, and a file from a trace that
+  was not read to its end has `-incomplete` in its name. The PDF lists at most 1,000 lots in each direction and says so
+  when there are more; the CSV lists every lot that was read. Both say that documents were not checked
+  (`docs/implementation-notes/2026-12-31-lot-trace-export.md`).
   *The gate is open:* the user test (five people, four tasks, at least 18 of 20 right, no false all-clear) has not been
   run and is **BLOCKED on the owner choosing the five people**. The script, sample lots, answers and a blank result
   sheet are in `docs/reasoning/trace-user-test.md`.
@@ -348,7 +352,7 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
 
   | Feature | Decision | Its switch |
   |---|---|---|
-  | Trace (A1′ completeness, A2 witnesses, A3 evidence view) | Released | None of its own. Its only targeted rollback is a revert. A cut is now logged (`lot trace cut`) and counted. |
+  | Trace (A1′ completeness, A2 witnesses, A3 evidence view, and the export since 31 December) | Released | None of its own. Its only targeted rollback is a revert. A cut is now logged (`lot trace cut`) and counted. |
   | Advisor routing | Released, permanent since 2026-12-24 | None: the flag was retired (owner), because turning it off removed the disclaimer and the fallback rather than the answers. A revert. |
   | Vectors in retrieval | Released on recall, the original answer gate not met | `ai.keyword-only-retrieval` (new, within 30 s) |
 
@@ -441,7 +445,7 @@ matter most:
 | "Unknown" when the completeness check cannot finish | The whole request fails, and the screen says it could not be loaded | Not asked |
 | Five people, 20 questions, no false all-clear | Label checks on the screen, marked PASS | **Nobody agreed.** The row is BLOCKED again |
 | A switch that is off at first | The trace, its pages and the search by words went live with none. Advice was behind a flag until the owner made it permanent | Yes for releasing the trace (22 December) and for advice (24 December). That the trace gets no switch of its own is the lead's decision |
-| Trace export, documents on the evidence page | Neither built in the change that carries this text, and the page says documents are not checked | The owner wants both (31 December) |
+| Trace export, documents on the evidence page | The export is built. Documents are not, and the page and both files say they are not checked | The owner wants both (31 December) |
 | Holdout of 40 Bulgarian, 20 English, 20 without an answer | 80 Bulgarian questions with answers | Not asked. The missing 40 exist since 24 December, and the owner approved them on 31 December |
 | Development and holdout from different sources | Both sets ask about the same 44 passages | **No decision recorded.** It is a limit on every figure here: none says anything about a document the corpus does not hold |
 | A ranker over topics | None. With vectors on, the right passage was already in the first three for every reviewed question | Not asked |
@@ -458,9 +462,9 @@ matter most:
 |---|---|
 | Search by meaning stays on, knowing that answers are no better with it | Nothing to build. It has been live since 21 December 2026, and `ai.keyword-only-retrieval` still turns it off |
 | A reply that clearly declines counts as a refusal, even if it cites a source | Built with this text: both counts are printed, and the target is held to this one. It is a rule for measuring. What a farmer sees did not change |
-| The trace can be exported | Decided. Not built in the change that carries this text |
-| Documents can be linked to a lot. A file linked to one is kept at least 3 years; a longer setting of the farm still applies | Decided. Not built in the change that carries this text |
-| Names of documents are in an export only when the person ticks a box, which is off at first. Otherwise the number of documents is printed | Decided. Not built in the change that carries this text |
+| The trace can be exported | Built, 31 December 2026, as a PDF and a CSV |
+| Documents can be linked to a lot. A file linked to one is kept at least 3 years; a longer setting of the farm still applies | Decided. Not built yet |
+| Names of documents are in an export only when the person ticks a box, which is off at first. Otherwise the number of documents is printed | Decided. Not built yet: the files say documents were not checked |
 | The assistant checks each draft question against its source and brings only the doubtful ones. The rest are approved together | Done. 84 questions checked, 6 brought to the owner: 4 reworded, 2 given more right passages. The other 78 approved together. All 84 are marked reviewed. The 12 invented farm articles and the 6 conflicting pairs were not among them and stay drafts |
 | Counted tests and seeded random tests that took the place of tests by people or on live systems are accepted as final. Reviews by people stay open | Nothing to build. The five people for the trace and the two people for the answers are still needed |
 
@@ -486,4 +490,5 @@ matter most:
 | Confirm the vectors release, knowing answers are no better with them, and that the plan kept the simpler method on a tie | Done: they stay on (owner, 31 December 2026). They cost an embedding service (2 GB) and about a tenth more an answer; they find the right passage first more often | |
 | Questions about sources the corpus does not hold yet | Blocked | The owner, to approve new corpus texts |
 | How often a trace is cut and a question has no answer; a pilot | Blocked | Farms that record harvests and ask questions |
-| Trace export, documents on lots | Decided on 31 December 2026, with their rules (above). Not built in the change that carries this row | |
+| Trace export, PDF and CSV | Built and reviewed, 31 December 2026 | |
+| Documents on lots | Decided on 31 December 2026, with their rules (above). Not built yet | |

@@ -10,11 +10,13 @@ import { EntityDetailLayout } from '@/components/layout/EntityDetailLayout';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { Heading } from '@/components/ui/typography';
 import { Button } from '@/components/ui/button';
+import { useDownloadFanfare } from '@/components/ui/hooks';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { MetaStrip } from '@/components/ui/meta-strip';
-import { harvestsWithoutField } from '@/lib/inventory/trace-gaps';
+import { buttonVariants } from '@/components/ui/button-variants';
+import { UpgradeGate } from '@/components/UpgradeGate';
+import { usePermissions, useTenantApiUrl } from '@/lib/tenant-context-provider';
 import {
-    shareText,
     lotCodesOf,
     otherLinksByLot,
     seasonDoubtOf,
@@ -24,9 +26,8 @@ import {
     type TraceLotNode,
     type TraceLotResult,
 } from '@/lib/inventory/trace-contract';
-import { TraceUseGaps, useLinkLabel } from '../../../trace-parts';
-
-type Direction = 'upstream' | 'downstream';
+import { DOUBT_LABEL, listNotes, shareWords, type TraceDirection } from '@/lib/inventory/trace-statements';
+import { TraceStatements, useLinkLabel, useTraceSay } from '../../../trace-parts';
 
 export function TraceEvidenceClient({ tenantSlug, lotId }: { tenantSlug: string; lotId: string }) {
     const t = useTranslations('inventory');
@@ -67,6 +68,7 @@ export function TraceEvidenceClient({ tenantSlug, lotId }: { tenantSlug: string;
                     {trace.root.withdrawnAt && <StatusBadge variant="warning">{t('traceWithdrawnLabel')}</StatusBadge>}
                 </span>
             }
+            actions={<TraceFiles lotId={trace.root.id} />}
             meta={
                 <MetaStrip
                     items={[
@@ -84,6 +86,27 @@ export function TraceEvidenceClient({ tenantSlug, lotId }: { tenantSlug: string;
     );
 }
 
+/** The trace as a file. Shown to whoever may take the farm's data out; the server asks again. */
+function TraceFiles({ lotId }: { lotId: string }) {
+    const t = useTranslations('inventory');
+    const buildUrl = useTenantApiUrl();
+    const fanfare = useDownloadFanfare();
+    if (!usePermissions().reports.export) return null;
+    const file = (format: 'pdf' | 'csv') => buildUrl(`/inventory/lots/${encodeURIComponent(lotId)}/trace/export?format=${format}`);
+    return (
+        <div id="trace-files" className="flex flex-wrap items-center gap-tight">
+            <UpgradeGate feature="PDF_EXPORTS">
+                <a href={file('pdf')} onClick={fanfare} id="trace-export-pdf" className={buttonVariants({ variant: 'secondary', size: 'sm' })}>
+                    {t('traceExportPdf')}
+                </a>
+            </UpgradeGate>
+            <a href={file('csv')} id="trace-export-csv" className={buttonVariants({ variant: 'secondary', size: 'sm' })}>
+                {t('traceExportCsv')}
+            </a>
+        </div>
+    );
+}
+
 /**
  * The evidence itself, given a trace. Separate from the fetch so the labels
  * are what a test drives: each one is a statement about how much of the
@@ -95,59 +118,12 @@ export function TraceEvidenceBody({ trace, tenantSlug }: { trace: TraceLotResult
     // ids resolve to codes without another read.
     const codeById = useMemo(() => lotCodesOf(trace), [trace]);
     const otherLinks = useMemo(() => otherLinksByLot(trace), [trace]);
-    // Every link on the page, on a path or listed beside a lot: each label shown is explained.
-    const links = [
-        ...[...trace.ancestors, ...trace.descendants].flatMap((n) => n.witness?.steps ?? []),
-        ...(trace.edges ?? []),
-    ];
-    const doubts = new Set(links.map(seasonDoubtOf));
-    const originsSaid = links.some((l) => l.type === 'DERIVATION' && l.origin);
-    const fieldless = harvestsWithoutField(trace);
-    const anyWitness = [...trace.ancestors, ...trace.descendants].some((n) => (n.witness?.steps.length ?? 0) > 0);
 
     return (
         <div className="space-y-section">
             <section aria-labelledby="trace-evidence-completeness" className="space-y-tight">
                 <Heading level={2} id="trace-evidence-completeness">{t('traceEvidenceCompleteness')}</Heading>
-                <ul className="space-y-tight text-sm">
-                    <CompletenessStatement direction="upstream" completeness={trace.completeness?.upstream} />
-                    <CompletenessStatement direction="downstream" completeness={trace.completeness?.downstream} />
-                </ul>
-                {fieldless.length > 0 && (
-                    <p role="note" id="trace-harvest-without-field" className="text-sm text-content-warning">
-                        {t('traceHarvestWithoutField', { codes: fieldless.join(', ') })}
-                    </p>
-                )}
-                {trace.fieldsTruncated && (
-                    <p role="note" id="trace-fields-cut" className="text-sm text-content-warning">
-                        {t('traceFieldsCut')}
-                    </p>
-                )}
-                <TraceUseGaps trace={trace} idPrefix="trace" />
-                <p id="trace-links-explained" className="text-sm text-content-muted">{t('traceLinksExplain')}</p>
-                {originsSaid && (
-                    <p id="trace-origin-explained" className="text-sm text-content-muted">{t('traceOriginExplain')}</p>
-                )}
-                <p id="trace-documents-not-checked" className="text-sm text-content-muted">{t('traceDocumentsNotChecked')}</p>
-                <p id="trace-share-explained" className="text-sm text-content-muted">{t('traceShareExplain')}</p>
-                {anyWitness && (
-                    <p id="trace-witness-one-path" className="text-sm text-content-muted">{t('traceWitnessOnePath')}</p>
-                )}
-                {doubts.has('NO_EARLIER_HARVEST') && (
-                    <p id="trace-no-earlier-harvest-explained" className="text-sm text-content-muted">
-                        {t('traceNoEarlierHarvestExplain')}
-                    </p>
-                )}
-                {doubts.has('OUTSIDE_SEASON') && (
-                    <p id="trace-outside-season-explained" className="text-sm text-content-muted">
-                        {t('traceOutsideSeasonExplain')}
-                    </p>
-                )}
-                {doubts.has('NOT_BOUNDED') && (
-                    <p id="trace-not-season-bounded-explained" className="text-sm text-content-muted">
-                        {t('traceNotSeasonBoundedExplain')}
-                    </p>
-                )}
+                <TraceStatements trace={trace} idPrefix="trace" />
             </section>
             <TraceTable
                 direction="upstream"
@@ -179,15 +155,10 @@ function fieldNames(node: TraceLotNode): string {
 
 /** Why a link is in doubt, on the link itself. Wraps: on a phone card one line ran past the card's edge. */
 function SeasonDoubtBadge({ doubt }: { doubt: SeasonDoubt }) {
-    const t = useTranslations('inventory');
-    const labels: Record<SeasonDoubt, string> = {
-        NO_EARLIER_HARVEST: t('traceNoEarlierHarvestLabel'),
-        OUTSIDE_SEASON: t('traceOutsideSeasonLabel'),
-        NOT_BOUNDED: t('traceNotSeasonBoundedLabel'),
-    };
+    const say = useTraceSay();
     return (
         <StatusBadge variant="warning" className="whitespace-normal text-left">
-            {labels[doubt]}
+            {say(DOUBT_LABEL[doubt])}
         </StatusBadge>
     );
 }
@@ -204,48 +175,6 @@ function LotTraceLink({ tenantSlug, lotId, code }: { tenantSlug: string; lotId: 
     );
 }
 
-/**
- * One direction's completeness, in words. Three states, never two: an absent
- * field (an older server) is UNKNOWN and says so, because reading it as
- * complete is the failure a recall cannot afford. COMPLETE claims only that the
- * recorded links were followed, never that every input was recorded.
- */
-function CompletenessStatement({
-    direction,
-    completeness,
-}: {
-    direction: Direction;
-    completeness: TraceDirectionCompleteness | undefined;
-}) {
-    const t = useTranslations('inventory');
-    const up = direction === 'upstream';
-    let text: string;
-    let tone: string;
-    if (!completeness) {
-        text = up ? t('traceStatusUpstreamUnknown') : t('traceStatusDownstreamUnknown');
-        tone = 'text-content-warning';
-    } else if (completeness.status === 'TRUNCATED') {
-        text = [
-            up ? t('traceStatusUpstreamCut') : t('traceStatusDownstreamCut'),
-            completeness.reasons.includes('DEPTH') ? t('traceCutDepth') : null,
-            completeness.reasons.includes('WIDTH') ? t('traceCutWidth') : null,
-            completeness.reasons.includes('DERIVATION') ? t('traceCutDerivation') : null,
-            completeness.reasons.includes('MISSING_LOT') ? t('traceCutMissingLot') : null,
-        ]
-            .filter(Boolean)
-            .join(' ');
-        tone = 'text-content-warning';
-    } else {
-        text = up ? t('traceStatusUpstreamComplete') : t('traceStatusDownstreamComplete');
-        tone = 'text-content-default';
-    }
-    return (
-        <li id={`trace-status-${direction}`} className={tone}>
-            {text}
-        </li>
-    );
-}
-
 function TraceTable({
     direction,
     title,
@@ -256,7 +185,7 @@ function TraceTable({
     rootId,
     tenantSlug,
 }: {
-    direction: Direction;
+    direction: TraceDirection;
     title: string;
     nodes: TraceLotNode[];
     completeness: TraceDirectionCompleteness | undefined;
@@ -351,13 +280,13 @@ function TraceTable({
             ]),
         [t, linkLabel, codeById, otherLinks, rootId, tenantSlug, direction],
     );
-    const cut = completeness?.status === 'TRUNCATED';
+    const notes = listNotes(completeness);
     return (
         <section aria-labelledby={`trace-${direction}-heading`} className="space-y-default">
             <Heading level={2} id={`trace-${direction}-heading`}>{title}</Heading>
-            {cut && (
+            {notes.cut && (
                 <p role="note" id={`trace-${direction}-not-reached`} className="text-sm text-content-warning">
-                    {t('traceNotReached')}
+                    {t(notes.cut)}
                 </p>
             )}
             {/* Never windowed: a windowed row is one 44 px line, and the paths and
@@ -369,27 +298,23 @@ function TraceTable({
                 data={nodes}
                 columns={columns}
                 getRowId={(n) => n.id}
-                emptyState={<p className="text-sm text-content-subtle">{t('groupNone')}</p>}
+                emptyState={
+                    <p id={`trace-${direction}-empty`} className="text-sm text-content-subtle">{t(notes.empty)}</p>
+                }
             />
         </section>
     );
 }
 
 /** How much, over every path, and what of the lot that is still here. */
-function ShareCell({ node, direction }: { node: TraceLotNode; direction: Direction }) {
-    const t = useTranslations('inventory');
-    const locale = useLocale();
-    if (!node.amount) return <span className="text-sm text-content-muted">—</span>;
-    const { share, overHarvest, atLeast } = node.amount;
-    const text = shareText(share, locale);
-    if (share === null || text === null) return <span className="text-sm text-content-warning">{t('traceShareUnknown')}</span>;
-    const held = direction === 'downstream' && node.quantityOnHand > 0
-        ? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(share * node.quantityOnHand) : null;
+function ShareCell({ node, direction }: { node: TraceLotNode; direction: TraceDirection }) {
+    const say = useTraceSay();
+    const { text, unknown, notes } = shareWords(node, direction, useLocale(), say);
+    if (unknown) return <span className="text-sm text-content-warning">{text}</span>;
     return (
         <span className="text-sm">
-            <span className="font-medium text-content-emphasis">{atLeast ? t('traceShareAtLeast', { share: text }) : text}</span>
-            {overHarvest && <span className="block text-content-muted">{t('traceShareGrownWith')}</span>}
-            {held !== null && <span className="block text-content-muted">{t('traceShareOnHand', { amount: held, unit: node.unitSymbol })}</span>}
+            <span className="font-medium text-content-emphasis">{text}</span>
+            {notes.map((note) => <span key={note} className="block text-content-muted">{note}</span>)}
         </span>
     );
 }

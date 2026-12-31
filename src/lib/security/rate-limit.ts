@@ -657,6 +657,15 @@ export const TERMINAL_EXPORT_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * A lot trace as a file: 60 per HOUR per person. A wide trace is thousands of
+ * lots, walked and drawn again each time; a recall takes a file a lot.
+ */
+export const LOT_TRACE_EXPORT_LIMIT: RateLimitConfig = {
+    maxAttempts: 60,
+    windowMs: 60 * 60 * 1000,
+};
+
+/**
  * SCIM provisioning: 300/min per bearer, 600/min per IP.
  *
  * `/api/scim/` is in `PUBLIC_PATH_PREFIXES`, so these requests are NOT

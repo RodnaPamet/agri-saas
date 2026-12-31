@@ -1562,6 +1562,7 @@ describe('InventoryClient — lot genealogy', () => {
             descendants: [node({ id: 'n-desc', lotCode: 'FLOUR-1' })],
             edges: [],
             unharvestedUses: [],
+            earlyHarvests: [],
             completeness: {
                 upstream: { status: 'TRUNCATED', reasons: ['DEPTH'] },
                 downstream: { status: 'COMPLETE', reasons: [] },
@@ -1587,6 +1588,7 @@ describe('InventoryClient — lot genealogy', () => {
             descendants: [node({ id: 'n-desc', lotCode: 'FLOUR-1' })],
             edges: [],
             unharvestedUses: [],
+            earlyHarvests: [],
             completeness: {
                 upstream: { status: 'COMPLETE', reasons: [] },
                 downstream: { status: 'TRUNCATED', reasons: ['WIDTH'] },
@@ -1614,6 +1616,7 @@ describe('InventoryClient — lot genealogy', () => {
         expect(screen.getAllByRole('note').map((n) => n.textContent)).toEqual([
             'Upstream: unknown — the server did not say whether every lot this one derives from was read.',
             'Downstream: unknown — the server did not say whether every lot produced from this one was read.',
+            'Unknown: the server did not say whether a harvest in the lot was made inside a waiting period.',
             'Unknown: the server did not say whether stock was used on fields whose harvest is not listed here.',
         ]);
     });
@@ -1740,6 +1743,7 @@ describe('InventoryClient — lot genealogy', () => {
             ],
             edges: [],
             unharvestedUses: [],
+            earlyHarvests: [],
             completeness: {
                 upstream: { status: 'COMPLETE', reasons: [] },
                 downstream: { status: 'COMPLETE', reasons: [] },
