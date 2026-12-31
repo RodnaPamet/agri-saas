@@ -296,6 +296,7 @@ async function refusals(argv: string[]): Promise<void> {
             );
             say(`declined with a source: ${idsOf(r.cases.filter((c) => c.declined && !c.refused))}`);
             say(`did not decline: ${idsOf(r.cases.filter((c) => !c.declined))}`);
+            say('read both lists: the rule can be wrong about either');
             say(`target ${r.meetsTarget ? 'met' : 'NOT met'}: every question declined, with vectors on`);
         } else say(`NOT ASSESSED: ${r.reason}`);
         record('refusals', startedAt, [{ arm: 'live-path', ...r }], spend);
@@ -312,6 +313,7 @@ function regrade(argv: string[]): void {
     const r = regradeRefusals(readTranscript(kept));
     const asked = loadUnanswerable(DATASETS).cases.length;
     say(`${r.replies} replies kept, of ${asked} questions in the set: declined ${r.declined}; by the strict count, no source named, ${r.refused}`);
+    say(`declined with a source: ${r.declinedWithSource.join(', ') || 'none'}`);
     say(`did not decline: ${r.notDeclined.join(', ') || 'none'}`);
 }
 

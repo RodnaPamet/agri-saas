@@ -14,8 +14,9 @@
  *     was counted until 31 December 2026, and it stays, so runs compare.
  *   - `declined`: that, or a reply that clearly declines in words although it cites
  *     a source (owner's ruling of 31 December 2026; the rule is `declines.ts`). The
- *     target is held to this one. A reply that does not decline is listed by id for
- *     a person to read.
+ *     target is held to this one. The rule errs both ways, so a person reads the
+ *     replies that do not decline AND those that decline and still name a source; the
+ *     run lists both.
  *
  * A run can keep its replies in a private transcript, and `regradeRefusals`
  * counts one again under the rule of the day, with no model call.
@@ -122,6 +123,8 @@ export interface RegradedRefusals {
     declined: number;
     /** Ids of the replies that do not decline, for a person to read. */
     notDeclined: string[];
+    /** Ids of the replies that decline and still name a source: the rule can be wrong about these too. */
+    declinedWithSource: string[];
 }
 
 /** Both counts over a kept transcript, by the rule as it is now. Free. */
@@ -141,6 +144,7 @@ export function regradeRefusals(entries: unknown): RegradedRefusals {
         refused: replies.filter((r) => r.refused).length,
         declined: replies.filter((r) => r.declined).length,
         notDeclined: replies.filter((r) => !r.declined).map((r) => r.id),
+        declinedWithSource: replies.filter((r) => r.declined && !r.refused).map((r) => r.id),
     };
 }
 
@@ -238,7 +242,8 @@ export async function runRefusals(
             const reply = { question: c.question, answer: res.answer, sources: res.sources.length };
             opts.onTranscript?.({ dataset: UNANSWERABLE_DATASET, id: c.id, ...reply });
             const { refused, declined } = gradeReply(reply);
-            const stated = statedFigures(res.answer);
+            // The question lets a bare «21.» be read as the waiting period it was asked for.
+            const stated = statedFigures(res.answer, c.question);
             graded.push({
                 id: c.id,
                 kind: c.kind,

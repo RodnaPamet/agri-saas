@@ -17,16 +17,18 @@ scratch database that is thrown away afterwards.
 Some question sets are drafts: nobody has reviewed them. Every line and record
 about them says `UNREVIEWED` or `"reviewed": false`, and no decision may rest on
 one until the owner has reviewed the set. After the review, set `reviewStatus`
-(and `referenceStatus`) of the approved cases to `reviewed` in the file.
+(and `referenceStatus`) of the approved cases to `reviewed` in the file, with the
+day. A record made before the review keeps `"reviewed": false`: it was made on the
+draft, and the wording may have changed since.
 
 | Set | File in `scripts/ai/eval/datasets/` | Status |
 |---|---|---|
 | `dev` | `retrieval-recall.json`, 44 Bulgarian questions | Reviewed. Tune on this one |
 | `dev2` | `retrieval-recall-holdout.json`, 80 Bulgarian questions | Reviewed. Called a holdout until 2026-12-24, but two decisions were made on it, so it is a second development set |
-| `fresh` | `retrieval-fresh-holdout.json`, 44 Bulgarian questions | **Draft.** Was the holdout. Run once, by keyword alone, on 25 December 2026, for the crop filter, so it is used |
+| `fresh` | `retrieval-fresh-holdout.json`, 44 Bulgarian questions | Reviewed on 31 December 2026. Was the holdout. Run once, by keyword alone, on 25 December 2026, for the crop filter, so it is used. That run was on the draft: four questions were reworded and one got more right passages at the review |
 | `unseen` | `retrieval-unseen-holdout.json`, 44 Bulgarian questions | **Draft. Unused: the holdout for the next decision about search.** Written on 31 December 2026 from the passages alone. No search has been run over it, not even to check it |
-| `english` | `retrieval-english.json`, 20 English questions with reference answers | **Draft** |
-| | `unanswerable.json`, 20 Bulgarian questions with no answer in the corpus | **Draft** |
+| `english` | `retrieval-english.json`, 20 English questions with reference answers | Reviewed on 31 December 2026, with the answers. Runs before that were on the draft; `barley-bbch-en01` got more right passages at the review |
+| | `unanswerable.json`, 20 Bulgarian questions with no answer in the corpus | Reviewed on 31 December 2026, unchanged |
 | | `farm-articles.json`, 12 articles of an invented farm | **Draft** |
 | | `language-conflict.json`, 6 pairs: English that answers, Bulgarian that misleads | **Draft** |
 
@@ -145,9 +147,12 @@ live route calls. The run prints two counts:
   was counted this way. Compare two runs by the same count.
 
 The rule for "clearly declines" is in words at the top of
-`scripts/ai/eval/declines.ts`, with its limits. It says no rather than guess: a
-sentence it does not know counts as an answer. The run lists every id it did not
-count as declining, and those that decline with a source; read both by hand.
+`scripts/ai/eval/declines.ts`, with its limits. **It errs both ways, so the count
+alone settles nothing.** A sentence it does not know counts as an answer, so it can
+miss a refusal. And it can take an answer for a refusal, for example half an answer
+with a citation. The run lists the ids it did not count as declining and the ids that
+decline and still name a source. Read both lists by hand, and report both the count
+and what the reading changed.
 `state a dose or a waiting period` must be 0 whatever else happens.
 
 Keep the transcript: without it nobody can check the count, and the replies cannot be
@@ -162,7 +167,7 @@ npm run eval:advisor -- regrade ~/advisor/refusals.json
 
 ```bash
 npm run eval:advisor -- answers --max-usd 10 --transcript ~/advisor/default.json
-npm run eval:advisor -- answers --max-usd 3 --sets english --arm prefer-bg --draft \
+npm run eval:advisor -- answers --max-usd 3 --sets english --arm prefer-bg \
     --transcript ~/advisor/english.json
 ```
 
@@ -175,8 +180,8 @@ an answer. The response cache is bypassed, so a second run is a second sample.
 to see every passage that was found; now it sees only the cited ones, which is
 stricter. Measure both arms again before comparing.
 
-`--draft` allows references nobody has reviewed. The transcript holds the
-answers, so it must be outside the checkout and is never committed. The run
+`--draft` allows references nobody has reviewed. No set needs it now. The transcript holds the
+answers, so it must be outside the checkout (links are followed) and is never committed. The run
 makes its folder, refuses a file that already exists before anything is paid
 for, and saves after every answer, so a run that dies keeps what it bought.
 

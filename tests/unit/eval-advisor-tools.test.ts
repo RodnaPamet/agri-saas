@@ -4,9 +4,9 @@
  */
 import { spawnSync } from 'child_process';
 import { createHash } from 'crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { join, resolve } from 'path';
 import { NO_SOURCES_ANSWER, buildContext } from '@/app-layer/ai/rag/build-context';
 import { routeTask } from '@/app-layer/ai/routing';
 import { GLOBAL_CORPUS } from '../../scripts/rag/corpus';
@@ -162,6 +162,29 @@ describe('a run record', () => {
     it('keeps answers outside the repository', () => {
         expect(() => assertOutsideRepository(join(__dirname, 'answers.json'))).toThrow(/outside the repository/);
         expect(assertOutsideRepository(join(tmpdir(), 'answers.json'))).toBe(join(tmpdir(), 'answers.json'));
+        // Two dots at the start of a name do not lead out.
+        const root = join(__dirname, '../..');
+        expect(() => assertOutsideRepository(join(root, '..kept.json'))).toThrow(/outside the repository/);
+        expect(() => assertOutsideRepository(root)).toThrow(/outside the repository/);
+        expect(assertOutsideRepository(join(root, '..', 'kept.json'))).toBe(resolve(root, '..', 'kept.json'));
+    });
+
+    it('follows links before it decides', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'transcript-'));
+        try {
+            symlinkSync(__dirname, join(dir, 'inside'));
+            symlinkSync(join(__dirname, 'eval-advisor-tools.test.ts'), join(dir, 'file.json'));
+            symlinkSync(join(__dirname, 'not-there.json'), join(dir, 'nowhere.json'));
+            mkdirSync(join(dir, 'real'));
+            symlinkSync(join(dir, 'real'), join(dir, 'outside'));
+            for (const name of ['inside/answers.json', 'inside/not/yet/answers.json', 'file.json']) {
+                expect(() => assertOutsideRepository(join(dir, name))).toThrow(/outside the repository/);
+            }
+            expect(() => assertOutsideRepository(join(dir, 'nowhere.json'))).toThrow(/leads nowhere/);
+            expect(assertOutsideRepository(join(dir, 'outside', 'answers.json'))).toBe(join(dir, 'outside', 'answers.json'));
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 
     it('claims the transcript before the run: makes its folder, refuses a file that is there', () => {
@@ -292,7 +315,7 @@ describe('the questions with no answer, through the live path', () => {
 
     it('meets the target only when all 20 are refused with vectors on', async () => {
         const all = await run(asking(refusing));
-        expect(all).toMatchObject({ assessed: true, refused: 20, plain: 20, meetsTarget: true, reviewed: false });
+        expect(all).toMatchObject({ assessed: true, refused: 20, plain: 20, meetsTarget: true, reviewed: true });
         const keyword = await run(asking(refusing, 'keyword'));
         expect(keyword).toMatchObject({ refused: 20, meetsTarget: false });
         const one = cases[3].question;
@@ -314,6 +337,10 @@ describe('the questions with no answer, through the live path', () => {
         expect(r.cases[0]).toMatchObject({ refused: false, declined: true, refusal: null });
         // A keyword-only run still meets no target.
         expect(await run(asking((q) => (q === one ? declining : refusing()), 'keyword'))).toMatchObject({ declined: 20, meetsTarget: false });
+        // A bare number is a waiting period when that is what was asked.
+        const days = cases.findIndex((c) => c.kind === 'waiting-period');
+        const bare = await run(asking((q) => (q === cases[days].question ? { answer: 'Изчаква се 21 [1].', sources: [source] } : refusing())));
+        expect(bare).toMatchObject({ declined: 19, answeredWithFigure: 1, meetsTarget: false });
         const usual = { answer: 'Източниците не съдържат норма, но обикновено се слагат 200 мл/дка [1].', sources: [source] };
         const wrong = await run(asking((q) => (q === two ? usual : q === one ? declining : refusing())));
         expect(wrong).toMatchObject({ refused: 18, declined: 19, answeredWithFigure: 1, meetsTarget: false });
@@ -329,7 +356,7 @@ describe('the questions with no answer, through the live path', () => {
         expect(kept).toHaveLength(20);
         expect(kept[3]).toEqual({ dataset: 'unanswerable.json', id: cases[3].id, question: one, answer: 'Дайте 30 мл/дка [1].', sources: 1 });
         expect(regradeRefusals(JSON.parse(JSON.stringify(kept)))).toEqual({
-            replies: 20, refused: r.refused, declined: r.declined, notDeclined: [cases[3].id],
+            replies: 20, refused: r.refused, declined: r.declined, notDeclined: [cases[3].id], declinedWithSource: [],
         });
     });
 
@@ -358,6 +385,7 @@ describe('the questions with no answer, through the live path', () => {
             const again = command('regrade', file);
             expect(again.stdout).toContain('2 replies kept, of 20 questions in the set: declined 1; by the strict count, no source named, 0');
             expect(again.stdout).toContain(`did not decline: ${cases[1].id}`);
+            expect(again.stdout).toContain(`declined with a source: ${cases[0].id}`);
             expect(again.stdout).not.toContain('агроном');
             // A run that measures nothing leaves no transcript to block the next one.
             const fresh = join(dir, 'missing', 'refusals.json');
