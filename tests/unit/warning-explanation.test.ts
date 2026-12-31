@@ -7,6 +7,7 @@ const db = {
     location: { findFirst: jest.fn() },
     parcel: { findMany: jest.fn() },
     weatherObservation: { findMany: jest.fn() },
+    tenantModuleSettings: { findUnique: jest.fn() },
 };
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: (_ctx: unknown, fn: (d: typeof db) => unknown) => fn(db),
