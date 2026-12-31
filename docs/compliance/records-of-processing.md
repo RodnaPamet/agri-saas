@@ -10,22 +10,21 @@
 
 | | |
 |---|---|
-| Name | **«Агрент ООД»** (Agrent OOD) — owner ruling 2026-12-21 (OD35); registration in progress |
-| ЕИК | [ЕИК — registration in progress] |
-| Registered address | [Registered address — registration in progress] |
-| ДДС number | [VAT no. — registration in progress] |
+| Name | **«Агрент ООД»** (Agrent OOD) — owner ruling 2026-12-21 (OD35), registered on 30 December 2026 |
+| ЕИК | 209091722 |
+| Registered address | shown on the live `/privacy` page; deliberately not kept in this public repository (`deploy/env.prod.example`) |
+| ДДС number | BG209091722 — not to be used yet: VIES answered "not valid" on 2026-12-31. The company number exists from registration; the ДДС registration is separate (НАП) |
 | Contact for data protection | the privacy contact role on `/privacy` (`PRIVACY_CONTACT_EMAIL`) |
 | DSA single point of contact | the managing director / owner of Агрент ООД (OD35), via `/dsa-contact` (`DSA_CONTACT_EMAIL`) |
 | Moderator | the same role, alone (OD35) |
 | DPO | none appointed (OD31); data-protection requests go to the privacy contact above |
 | Representative (Art 27) | not applicable — Агрент ООД is established in Bulgaria |
 
-**What `/privacy` shows today is NOT this table.** The live page names the
-controller from `PRIVACY_CONTROLLER_NAME` / `_ADDRESS` / `_PHONE`, which still
-name the previous entity («Инфлект» ЕООД). They are deliberately unchanged
-until Агрент ООД is registered; the switch, and the fields to fill, are in
-[`after-registration.md`](after-registration.md). The national launch waits on
-it (OD39).
+The live `/privacy` page names the controller from `PRIVACY_CONTROLLER_NAME` /
+`_ADDRESS` / `_PHONE` on the server, not from this table. They move from the
+previous entity («Инфлект» ЕООД) to Агрент ООД together with the Terms version;
+the steps are in [`after-registration.md`](after-registration.md). The national
+launch waits on it (OD39).
 
 ## Where the categories come from
 

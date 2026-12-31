@@ -7,10 +7,10 @@
 
 | | |
 |---|---|
-| Provider | «Агрент ООД» (Agrent OOD) — owner ruling 2026-12-21 (OD35); registration in progress |
-| ЕИК | [ЕИК — registration in progress] |
-| Registered address | [Registered address — registration in progress] |
-| ДДС number | [VAT no. — registration in progress] |
+| Provider | «Агрент ООД» (Agrent OOD) — owner ruling 2026-12-21 (OD35), registered on 30 December 2026 |
+| ЕИК | 209091722 |
+| Registered address | shown on the live `/privacy` page; deliberately not kept in this public repository (`deploy/env.prod.example`) |
+| ДДС number | BG209091722 — not to be used yet: VIES answered "not valid" on 2026-12-31. The company number exists from registration; the ДДС registration is separate (НАП) |
 | Determination date | 2026-12-21 (owner's declaration, OD36) |
 | Reference period | none closed yet — a newly established enterprise; see §2 |
 | Prepared by / reviewed by | ____ / ____ |
@@ -51,7 +51,7 @@ Rules that matter here:
 - **A new enterprise has no closed accounts.** The Recommendation's Annex
   (Art 4(3)) has a newly established enterprise use bona fide estimates made
   during the financial year. The owner's declaration below is that estimate,
-  starting from [date of registration].
+  starting from 30 December 2026.
 
 ## 3. The owner's figures
 
