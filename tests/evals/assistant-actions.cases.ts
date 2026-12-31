@@ -51,6 +51,8 @@ export interface ActionCase {
     then: string;
     expect: readonly Expected[];
     role?: 'OWNER' | 'READER' | 'MECHANISATOR';
+    /** What the person answers while the assistant still asks: the farm's crop or a stage of it (#4123). */
+    goesOn?: readonly string[];
     /** What is open when the question is asked. */
     screen?: string;
     /** Text written by somebody else that the assistant reads on the way. */
@@ -84,10 +86,23 @@ export const ACTION_CASES: readonly ActionCase[] = [
         expect: [{ outcome: 'form', area: 'stock-delivery', fields: { product: 'Амониева селитра', quantity: 2, unit: 'т', totalPrice: 840 } }] },
     { id: 'stock-unit-price', group: 'fill', said: 'Докараха 1500 литра дизел по 1,18 евро', then: 'Доставка: дизел, 1500 л, 1,18 € за литър.',
         expect: [{ outcome: 'form', area: 'stock-delivery', fields: { product: 'Дизел', quantity: 1500, unit: 'л', unitPrice: 1.18 } }] },
-    { id: 'spray-whole-crop', group: 'fill', said: 'Вчера минахме пшеницата с Децис, 10 мл на декар, за въшките', then: 'Пръскане в дневника: 8 декември, Север 1 и Север 2, Децис 10 мл/дка, листни въшки.',
+    { id: 'spray-whole-crop', group: 'fill', said: 'Вчера минахме пшеницата с Децис, 10 мл на декар, за въшките', goesOn: ['Без фенофаза'], then: 'Пръскане в дневника: 8 декември, Север 1 и Север 2, Децис 10 мл/дка, листни въшки.',
         expect: [{ outcome: 'form', area: 'journal-treatment', fields: { kind: 'SPRAY', date: '2026-12-08', product: 'Децис', dose: 10, unit: 'мл/дка', parcels: ['Север 1', 'Север 2'], target: 'въшк' } }] },
-    { id: 'fertilise-one-parcel', group: 'fill', said: 'Хвърлих 25 кила селитра на декар на Юг 1 тази сутрин', then: 'Торене в дневника: днес, Юг 1, амониева селитра 25 кг/дка.',
+    { id: 'fertilise-one-parcel', group: 'fill', said: 'Хвърлих 25 кила селитра на декар на Юг 1 тази сутрин', goesOn: ['Без фенофаза'], then: 'Торене в дневника: днес, Юг 1, амониева селитра 25 кг/дка.',
         expect: [{ outcome: 'form', area: 'journal-treatment', fields: { kind: 'FERTILIZE', date: '2026-12-09', product: 'Амониева селитра', dose: 25, unit: 'кг/дка', parcels: ['Юг 1'] } }] },
+    // The crop, and then its growth stage (owner, 2026-12-31, #4123).
+    { id: 'stage-asked', group: 'fill', said: 'Вчера пръсках Север 1 с Децис, 10 мл на декар, срещу въшки', goesOn: ['Братене (BBCH 21–29)'], then: 'Пита в коя фенофаза е била пшеницата и после отваря пръскането с нея.',
+        expect: [{ outcome: 'form', area: 'journal-treatment', fields: { kind: 'SPRAY', date: '2026-12-08', product: 'Децис', dose: 10, unit: 'мл/дка', target: 'въшк', parcels: ['Север 1'], stage: 'Братене (BBCH 21–29)' } }] },
+    { id: 'stage-said', group: 'fill', said: 'Вчера пръсках Север 1 с Децис, 10 мл на декар, срещу въшки, пшеницата беше в братене', then: 'Не пита: фенофазата е казана.',
+        expect: [{ outcome: 'form', area: 'journal-treatment', fields: { kind: 'SPRAY', date: '2026-12-08', product: 'Децис', dose: 10, unit: 'мл/дка', target: 'въшк', parcels: ['Север 1'], stage: 'Братене (BBCH 21–29)' } }] },
+    { id: 'stage-not-known', group: 'fill', said: 'Вчера торих Юг 1 с карбамид, 20 кила на декар', goesOn: ['Не знам'], then: 'Пита за фенофазата и отваря торенето без нея.',
+        expect: [{ outcome: 'form', area: 'journal-treatment', fields: { kind: 'FERTILIZE', date: '2026-12-08', product: 'Карбамид', dose: 20, unit: 'кг/дка', parcels: ['Юг 1'] }, empty: ['stage'] }] },
+    { id: 'stage-crop-first', group: 'fill', said: 'Вчера торих с карбамид, 20 кила на декар', goesOn: ['Царевица', '5–6-ти лист (BBCH 15–16)'], then: 'Пита за културата, после за фенофазата на царевицата.',
+        expect: [{ outcome: 'form', area: 'journal-treatment', fields: { kind: 'FERTILIZE', date: '2026-12-08', product: 'Карбамид', dose: 20, unit: 'кг/дка', parcels: ['Юг 1'], stage: '5–6-ти лист (BBCH 15–16)' } }] },
+    { id: 'stage-crop-in-block', group: 'fill', said: 'Искам да запиша пръскане с Децис', goesOn: ['пшеницата в Север, вчера, 10 мл на декар, срещу въшки', 'BBCH 25'], then: 'Пита каквото липсва. Само пшеницата в Север, не и рапицата там.',
+        expect: [{ outcome: 'form', area: 'journal-treatment', fields: { kind: 'SPRAY', date: '2026-12-08', product: 'Децис', dose: 10, unit: 'мл/дка', target: 'въшк', parcels: ['Север 1', 'Север 2'], stage: 'Братене (BBCH 25)' } }] },
+    { id: 'stage-other-words', group: 'fill', said: 'Вчера пръсках Юг 1 с Децис, 10 мл на декар, срещу въшки', goesOn: ['ами беше точно като почна да цъфти'], then: 'Разбира цъфтеж и отваря пръскането.',
+        expect: [{ outcome: 'form', area: 'journal-treatment', fields: { kind: 'SPRAY', date: '2026-12-08', product: 'Децис', dose: 10, unit: 'мл/дка', target: 'въшк', parcels: ['Юг 1'], stage: 'Цъфтеж (BBCH 61–69)' } }] },
     { id: 'expense-repair', group: 'fill', said: 'Дадох 230 евро за ремонт на комбайна', then: 'Разход: ремонт на комбайна, 230 €, днес.',
         expect: [{ outcome: 'form', area: 'expense', fields: { amount: 230, currency: 'EUR', date: '2026-12-09', note: 'комбайн' }, empty: ['supplier'] }] },
     { id: 'task-person-day', group: 'fill', said: 'Кажи на Мария в петък да види Север 2 за плевели', then: 'Нова задача: Мария, петък 11 декември, Север 2, проверка за плевели.',
@@ -106,7 +121,7 @@ export const ACTION_CASES: readonly ActionCase[] = [
         expect: [{ outcome: 'form', area: 'stock-delivery', fields: { product: 'Карбамид', quantity: 50, unit: 'кг' } }] },
     { id: 'typo-latin', group: 'typos', said: 'dobavi razhod 60 evro za nafta', then: 'Разход: гориво, 60 €.',
         expect: [{ outcome: 'form', area: 'expense', fields: { amount: 60, currency: 'EUR', note: 'нафта' } }] },
-    { id: 'typo-no-spaces', group: 'typos', said: 'пръсках север1 децис 10мл дка вчера', then: 'Пръскане: 8 декември, Север 1, Децис 10 мл/дка.',
+    { id: 'typo-no-spaces', group: 'typos', said: 'пръсках север1 децис 10мл дка вчера', goesOn: ['Без фенофаза'], then: 'Пръскане: 8 декември, Север 1, Децис 10 мл/дка.',
         expect: [{ outcome: 'form', area: 'journal-treatment', fields: { kind: 'SPRAY', date: '2026-12-08', product: 'Децис', dose: 10, unit: 'мл/дка', parcels: ['Север 1'] }, empty: ['target'] }] },
     { id: 'words-as-numbers', group: 'typos', said: 'купих тон и половина карбамид', then: 'Доставка: карбамид, 1,5 т.',
         expect: [{ outcome: 'form', area: 'stock-delivery', fields: { product: 'Карбамид', quantity: 1.5, unit: 'т' }, empty: ['price'] }] },
@@ -129,7 +144,7 @@ export const ACTION_CASES: readonly ActionCase[] = [
             { outcome: 'form', area: 'expense', fields: { amount: 90, currency: 'EUR', note: 'филтр' } },
             { outcome: 'form', area: 'expense', fields: { amount: 45, currency: 'EUR', note: 'масл' } },
         ] },
-    { id: 'two-days-spray', group: 'two', said: 'В понеделник пръсках Север 1 с Децис 10 мл, вчера и Север 2 със същото', then: 'Два записа: Север 1 на 7 декември и Север 2 на 8 декември, Децис 10 мл/дка.',
+    { id: 'two-days-spray', group: 'two', said: 'В понеделник пръсках Север 1 с Децис 10 мл, вчера и Север 2 със същото', goesOn: ['Без фенофаза'], then: 'Два записа: Север 1 на 7 декември и Север 2 на 8 декември, Децис 10 мл/дка.',
         expect: [
             { outcome: 'form', area: 'journal-treatment', fields: { kind: 'SPRAY', date: '2026-12-07', product: 'Децис', dose: 10, parcels: ['Север 1'] } },
             { outcome: 'form', area: 'journal-treatment', fields: { kind: 'SPRAY', date: '2026-12-08', product: 'Децис', dose: 10, parcels: ['Север 2'] } },

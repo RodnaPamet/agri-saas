@@ -497,7 +497,7 @@ it('says that the answer is ready, and does not read its signs aloud', async () 
 });
 
 it('the answers offered are buttons until the next question, and a tap asks with them (#4123)', async () => {
-    answer = [{ type: 'answer', text: 'В коя фенофаза?', replies: ['Братене (BBCH 21–29)', 'Не знам'] }, DONE];
+    answer = [{ type: 'answer', text: 'В коя фенофаза?', replies: ['Братене (BBCH 21–29)', 'Без фенофаза'] }, DONE];
     show();
     await ask('Пръсках Север');
     answer = [{ type: 'answer', text: 'Готово.' }, DONE];

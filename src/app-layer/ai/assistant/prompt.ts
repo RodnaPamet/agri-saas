@@ -82,6 +82,20 @@ export function farmDataOffContext(): string {
         + 'person to send everything again in ONE message. Never guess the farm\'s records.';
 }
 
+/**
+ * Said beside the question when the last answer asked for a crop's growth stage
+ * (#4123). The history is only data to the model, and after «Не знам» it wrote the
+ * same question again without calling anything. Null: nothing is being answered.
+ */
+export function stageAskedContext(history: string): string | null {
+    const last = history.split('\nАСИСТЕНТ: ').at(-1) ?? '';
+    // Something the person said after it would be another turn.
+    if (last === history || last.includes('\nПОТРЕБИТЕЛ: ') || !/фенофаз|growth stage/iu.test(last) || !last.includes('?')) return null;
+    return 'You have just asked for the growth stage of the crop in a diary record, and this message may be the answer. '
+        + 'If it is, call `propose_treatment` now with everything said so far in the conversation: with the stage in '
+        + '`phenophase`, or, when the person does not know it or wants none, with `phenophaseUnknown`. Do not ask it again.';
+}
+
 const WEEKDAY = new Intl.DateTimeFormat('bg-BG', { weekday: 'long', timeZone: 'UTC' });
 
 /**
@@ -122,6 +136,7 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
             { role: 'user' as const, content: question },
         ];
     }
+    const asked = stageAskedContext(history);
     return [
         {
             role: 'system',
@@ -371,6 +386,7 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
         ...(screen ? [{ role: 'user' as const, content: screen }] : []),
         ...(farmData ? [] : [{ role: 'user' as const, content: farmDataOffContext() }]),
         ...(input.mayOnlyLook ? [{ role: 'user' as const, content: mayOnlyLookContext() }] : []),
+        ...(asked ? [{ role: 'user' as const, content: asked }] : []),
         { role: 'user' as const, content: `${todayContext(today)}\n${VOICE_REMINDER}` },
         { role: 'user' as const, content: question },
     ];

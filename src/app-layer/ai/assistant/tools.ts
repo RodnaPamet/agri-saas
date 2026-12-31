@@ -931,8 +931,11 @@ async function saidTask(
     return taskName === undefined ? { task: null, unresolved: [] } : resolveOpenTask(ctx, taskName);
 }
 
-/** The answer for somebody who did not look: the form then opens without the stage. */
-const STAGE_NOT_KNOWN = 'Не знам';
+/**
+ * The answer for somebody who did not look: the form then opens without the stage.
+ * It says what to do: after a bare «Не знам» the model asked the same again.
+ */
+const STAGE_NOT_KNOWN = 'Без фенофаза';
 /** More buttons than this under one question are not read. */
 const MAX_ANSWERS = 16;
 
@@ -2352,8 +2355,10 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 'PREPARE a ДНЕВНИК treatment record — spraying, fertilising or sowing — for the '
                 + 'person to confirm. Writes NOTHING: when the record is COMPLETE it returns a draft the '
                 + 'app opens in the real form, filled, which the person checks and saves; saving shows '
-                + 'its ДНЕВНИК PDF. Owner ruling 2026-11-17: ASK until nothing is missing. Send what '
-                + 'was said; while the result has `prepared: false` it lists `missing` items and any '
+                + 'its ДНЕВНИК PDF. Owner ruling 2026-11-17: ASK until nothing is missing. CALL IT '
+                + 'FIRST, at once, with whatever was said, even when the field, the crop, the dose or the day is not: '
+                + 'never write a question of your own before it. Only its result knows what to ask, and only its '
+                + '`offer` puts the answers on the screen for the person to tap. While the result has `prepared: false` it lists `missing` items and any '
                 + '`unresolved` field words with candidates — ask the person for exactly those, in one '
                 + 'short question, then call again with everything. Name the field in WORDS: blockName '
                 + '(«Север»), parcelNumbers (parcel names or cadastral numbers) or crop («пшеница»). '
@@ -2364,8 +2369,8 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + 'Ask ONLY for what `missing` lists, never for the rig, a registration number or '
                 + 'the quarantine: those are optional in the form. When nothing else is missing and the '
                 + 'growth stage was not said, the result has `growthStageToAsk`: ask which фенофаза the '
-                + 'crop was in, and send the answer in phenophase; when the person does not know it or '
-                + 'will not say, send phenophaseUnknown. `offer` is what they can answer: follow its `how`. What a spray was '
+                + 'crop was in, ONCE, and send the answer in phenophase. «Не знам», «без фенофаза», «няма значение» is an '
+                + 'answer too: call again with everything said and phenophaseUnknown, and do not ask it again. `offer` is what they can answer: follow its `how`. What a spray was '
                 + 'against goes in targetNote when it was said; when it was not, do NOT ask: the form '
                 + 'opens with it empty, the result lists it in `leftEmpty`, and you ask the person in '
                 + 'your one sentence to fill it in before saving. Keep the product '
@@ -2394,7 +2399,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                     phenophaseUnknown: {
                         type: 'boolean',
                         enum: [true],
-                        description: 'Only after the result had `growthStageToAsk`, you asked, and the person does not know or will not say.',
+                        description: 'Only after you asked for the growth stage and the person does not know it, will not say, or wants the record without it.',
                     },
                     pppRegistrationNo: { type: 'string', description: 'Registration number, if stated.' },
                     quarantinePeriodDays: {
