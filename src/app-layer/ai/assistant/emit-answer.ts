@@ -70,6 +70,8 @@ export async function emitAnswer(
         /** The screen to open, or the ones to choose between (#3897). Server-built. */
         open?: ScreenTarget | null;
         choices?: readonly ScreenTarget[];
+        /** What the person may answer, as buttons (#4123). Server-built. */
+        replies?: readonly string[];
         /**
          * The promotions block (#2665), server-built. It was passed here by
          * the route and silently dropped until #3159: this type had no such
@@ -105,6 +107,7 @@ export async function emitAnswer(
     const document = documents.filter((offer) => offer.kind !== 'file').at(-1) ?? null;
     const open = meta.open ?? null;
     const choices = meta.choices ?? [];
+    const replies = meta.replies ?? [];
     const promotions = meta.promotions ?? [];
     // The DRAFT is scanned too, and for the label's reason taken one step
     // further: a draft's `title` and `notes` are prose the model wrote FROM
@@ -123,6 +126,8 @@ export async function emitAnswer(
             // A screen's label names a record of the farm, by the same route.
             ...(open ? [open.label] : []),
             ...choices.map((choice) => choice.label),
+            // A crop's name is the farm's own word.
+            ...replies,
             // A promotion's words are outgoing text too: company, product and
             // details come from the catalogue's rows, which a supplier wrote.
             ...promotions.map((p) => [p.company, p.product, p.details ?? '', p.safetyWording ?? ''].join('\n')),
@@ -156,6 +161,7 @@ export async function emitAnswer(
         ...(meta.severalDocuments && documents.length > 0 ? { documents } : {}),
         ...(open ? { open } : {}),
         ...(choices.length > 0 ? { choices } : {}),
+        ...(replies.length > 0 ? { replies } : {}),
         // Absent rather than empty, as `links`.
         ...(promotions.length > 0 ? { promotions } : {}),
     };

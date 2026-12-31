@@ -83,6 +83,12 @@ export function offersFiles(header: string | null): boolean {
     return header !== null && namesIn(header).has(OFFERED_FILES_WORD);
 }
 
+/** The word that says the app shows an answer's `replies` as buttons (#4123). */
+export const REPLIES_WORD = 'replies';
+export function showsReplies(header: string | null): boolean {
+    return header !== null && namesIn(header).has(REPLIES_WORD);
+}
+
 /** The web forms the app can open filled: `page_form.machine`, `page_form.contract` (#3891). */
 export function openablePageForms(header: string | null): readonly PageFormName[] {
     if (header === null) return [];

@@ -112,8 +112,8 @@ const swrData: Record<string, unknown> = {
     // since step 2's picker renders only while a crop is chosen.
     '/parcels/by-crop': {
         crops: [
-            { cropType: 'Пшеница', parcelCount: 2, areaHaTotal: 5 },
-            { cropType: 'Слънчоглед', parcelCount: 1, areaHaTotal: 4 },
+            { cropType: 'Пшеница', parcelCount: 2, areaHaTotal: 5, growthStages: ['Братене (BBCH 21–29)', 'Цъфтеж (BBCH 61–69)'] },
+            { cropType: 'Слънчоглед', parcelCount: 1, areaHaTotal: 4, growthStages: ['Бутонизация (BBCH 51–59)', 'Цъфтеж (BBCH 61–69)'] },
         ],
     },
     [`/parcels/by-crop?crop=${encodeURIComponent('Пшеница')}`]: {
@@ -235,6 +235,7 @@ async function pickFrom(fieldLabel: string, optionText: RegExp) {
  * for the first half of every month.
  */
 async function fillStepOne() {
+    await pickFrom('Crop', /Пшеница/);
     await pickFrom('Product', /Тест Препарат/);
     // By LABEL, not by a query against the render root. `<Modal>` renders
     // into a portal on `document.body`, so the root holds none of this — the
@@ -254,7 +255,6 @@ async function fillStepOne() {
 async function reachReview(u = user()) {
     await fillStepOne();
     await u.click(screen.getByRole('button', { name: 'Next' }));
-    await pickFrom('Crop', /Пшеница/);
     const boxes = await screen.findAllByRole('checkbox');
     await u.click(boxes[0]);
     await u.click(await screen.findByRole('button', { name: 'Next' }));
@@ -298,9 +298,51 @@ describe('the three-step treatment form', () => {
             .toBeGreaterThan(0);
         expect(document.querySelector('#treatment-product')).not.toBeNull();
         expect(document.querySelector('#treatment-dose')).not.toBeNull();
-        // And the crop picker belongs to step TWO — it must not be reachable
-        // before the treatment is described.
-        expect(document.querySelector('#treatment-crop')).toBeNull();
+        // The crop is here too, and its stage waits for it (owner, #4123).
+        expect(document.querySelector('#treatment-crop')).not.toBeNull();
+        expect(document.querySelector('#treatment-phenophase')).toBeDisabled();
+    });
+
+    it('offers the growth stages of the crop, and sends the one chosen (#4123)', async () => {
+        const { submit } = mount();
+        await fillStepOne();
+        await pickFrom('Growth stage', /^Братене/);
+        const u = user();
+        await u.click(screen.getByRole('button', { name: 'Next' }));
+        await u.click((await screen.findAllByRole('checkbox'))[0]);
+        await u.click(await screen.findByRole('button', { name: 'Next' }));
+        expect(await screen.findByText('Братене (BBCH 21–29)')).toBeVisible();
+        await u.click(await screen.findByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(submit).toHaveBeenCalled());
+        expect(submit.mock.calls[0][0].body.phenophase).toBe('Братене (BBCH 21–29)');
+    });
+
+    it('another crop drops a stage that is not its own, and keeps one that is (#4123)', async () => {
+        mount();
+        const stage = () => document.querySelector('#treatment-phenophase')?.textContent ?? '';
+        await pickFrom('Crop', /Пшеница/);
+        await pickFrom('Growth stage', /^Братене/);
+        await pickFrom('Crop', /Слънчоглед/);
+        expect(stage()).not.toContain('Братене');
+        await pickFrom('Growth stage', /^Цъфтеж/);
+        await pickFrom('Crop', /Пшеница/);
+        expect(stage()).toContain('Цъфтеж');
+    });
+
+    it('a stage of the person\'s own is written in, and the field stays open when emptied (#4123)', async () => {
+        const { submit } = mount();
+        await fillStepOne();
+        await pickFrom('Growth stage', /^Another/);
+        const own = () => screen.getByLabelText(/Another growth stage or BBCH/);
+        fireEvent.change(own(), { target: { value: 'BBCH 25' } });
+        fireEvent.change(own(), { target: { value: '' } });
+        fireEvent.change(own(), { target: { value: ' BBCH 26 ' } });
+        const u = user();
+        await u.click(screen.getByRole('button', { name: 'Next' }));
+        await u.click((await screen.findAllByRole('checkbox'))[0]);
+        await confirmReviewAndSave(u);
+        await waitFor(() => expect(submit).toHaveBeenCalled());
+        expect(submit.mock.calls[0][0].body.phenophase).toBe('BBCH 26');
     });
 
     it('offers only products a treatment can apply, not the whole catalogue', async () => {
@@ -318,7 +360,6 @@ describe('the three-step treatment form', () => {
         const { submit } = mount();
         await fillStepOne();
         await user().click(screen.getByRole('button', { name: 'Next' }));
-        await pickFrom('Crop', /Пшеница/);
         const boxes = await screen.findAllByRole('checkbox');
         await user().click(boxes[0]);
         await confirmReviewAndSave();
@@ -374,7 +415,6 @@ describe('the three-step treatment form', () => {
 
         await fillStepOne();
         await u.click(screen.getByRole('button', { name: 'Next' }));
-        await pickFrom('Crop', /Пшеница/);
         const boxes = await screen.findAllByRole('checkbox');
         await u.click(boxes[0]);
         await confirmReviewAndSave(u);
@@ -477,8 +517,6 @@ describe('the three-step treatment form', () => {
         mount();
         await fillStepOne();
         await user().click(screen.getByRole('button', { name: 'Next' }));
-
-        await pickFrom('Crop', /Пшеница/);
         const boxes = await screen.findAllByRole('checkbox');
         await user().click(boxes[0]);
         await waitFor(() =>
@@ -490,7 +528,10 @@ describe('the three-step treatment form', () => {
         // screen — and the register would record a treatment on a crop
         // nobody picked. This is the assertion that fails if `chooseCrop`
         // stops clearing.
+        await user().click(screen.getByRole('button', { name: 'Back' }));
         await pickFrom('Crop', /Слънчоглед/);
+        await user().click(screen.getByRole('button', { name: 'Next' }));
+        await screen.findByText(/Парцел 9/);
         await waitFor(() =>
             expect(screen.queryByText(/Selected: 1 parcel/)).not.toBeInTheDocument(),
         );
@@ -508,7 +549,6 @@ describe('the three-step treatment form', () => {
         const { submit, onSaved } = mount();
         await fillStepOne();
         await user().click(screen.getByRole('button', { name: 'Next' }));
-        await pickFrom('Crop', /Пшеница/);
         const boxes = await screen.findAllByRole('checkbox');
         await user().click(boxes[0]);
         await confirmReviewAndSave();
@@ -539,7 +579,6 @@ describe('the three-step treatment form', () => {
         const { submit, onSaved } = mount('queued');
         await fillStepOne();
         await user().click(screen.getByRole('button', { name: 'Next' }));
-        await pickFrom('Crop', /Пшеница/);
         const boxes = await screen.findAllByRole('checkbox');
         await user().click(boxes[0]);
         await confirmReviewAndSave();
@@ -561,7 +600,6 @@ describe('the three-step treatment form', () => {
         const { submit, onSaved } = mount('throw');
         await fillStepOne();
         await user().click(screen.getByRole('button', { name: 'Next' }));
-        await pickFrom('Crop', /Пшеница/);
         const boxes = await screen.findAllByRole('checkbox');
         await user().click(boxes[0]);
         await confirmReviewAndSave();
@@ -586,7 +624,6 @@ describe('the three-step treatment form', () => {
             target: { value: 'листни въшки   ' },
         });
         await user().click(screen.getByRole('button', { name: 'Next' }));
-        await pickFrom('Crop', /Пшеница/);
         const boxes = await screen.findAllByRole('checkbox');
         await user().click(boxes[0]);
         await confirmReviewAndSave();
@@ -610,6 +647,7 @@ describe('the three-step treatment form', () => {
 
     it('a name taken from the register is a new product with its number, once its period is given', async () => {
         const { submit } = mount();
+        await pickFrom('Crop', /Пшеница/);
         await takeFromRegister('ново', 'НОВОИМЕ 100 ЕК');
         fireEvent.change(screen.getByLabelText(/Application dose/), { target: { value: '2' } });
         await pickFrom('Unit', /л\/ха/);
@@ -617,7 +655,6 @@ describe('the three-step treatment form', () => {
         expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
         fireEvent.change(document.querySelector('#treatment-quarantine')!, { target: { value: '21' } });
         await user().click(screen.getByRole('button', { name: 'Next' }));
-        await pickFrom('Crop', /Пшеница/);
         await user().click((await screen.findAllByRole('checkbox'))[0]);
         await confirmReviewAndSave();
         await waitFor(() => expect(submit).toHaveBeenCalled());
@@ -628,11 +665,11 @@ describe('the three-step treatment form', () => {
 
     it('a register name the farm has already is the farm\'s own product', async () => {
         const { submit } = mount();
+        await pickFrom('Crop', /Пшеница/);
         await takeFromRegister('тест', 'ТЕСТ ПРЕПАРАТ');
         fireEvent.change(screen.getByLabelText(/Application dose/), { target: { value: '2' } });
         await pickFrom('Unit', /л\/ха/);
         await user().click(screen.getByRole('button', { name: 'Next' }));
-        await pickFrom('Crop', /Пшеница/);
         await user().click((await screen.findAllByRole('checkbox'))[0]);
         await confirmReviewAndSave();
         await waitFor(() => expect(submit).toHaveBeenCalled());
@@ -645,7 +682,6 @@ describe('the three-step treatment form', () => {
         const { submit } = mount();
         await fillStepOne();
         await user().click(screen.getByRole('button', { name: 'Next' }));
-        await pickFrom('Crop', /Пшеница/);
         const boxes = await screen.findAllByRole('checkbox');
         // Reverse order deliberately.
         await user().click(boxes[1]);

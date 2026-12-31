@@ -732,6 +732,8 @@ export async function openTreatmentFormWarm(
     // content is mounted OUTSIDE `<main>` and `getByRole('main')` would never
     // resolve it (#1516).
     await expect(page.locator('#treatment-product')).toBeVisible();
+    await page.locator('#treatment-crop').click();
+    await page.getByRole('option', { name: new RegExp(crop) }).click();
     await page.locator('#treatment-product').click();
     await page.getByRole('option', { name: new RegExp(opts.product) }).click();
     await page.locator('#treatment-dose').fill('2');
@@ -742,8 +744,6 @@ export async function openTreatmentFormWarm(
     await page.getByRole('button', { name: 'Next' }).click();
 
     // ── Step two ───────────────────────────────────────────────────────
-    await page.locator('#treatment-crop').click();
-    await page.getByRole('option', { name: new RegExp(crop) }).click();
     const parcel = page.locator('#treatment-parcel-list').getByRole('checkbox').first();
     await expect(parcel).toBeVisible();
 

@@ -23,10 +23,12 @@ export interface AssistantTurnViewProps {
     onOpenScreen: (target: ScreenTarget) => void;
     onOpenRoute: (route: string) => void;
     onOpenForm: (proposal: PreparedForm) => void;
+    /** Sends one of the answers offered. Absent: this question was answered already. */
+    onReply?: (words: string) => void;
 }
 
 /** One question and everything its answer brought. */
-export function AssistantTurnView({ farmSlug, turn, onOpenScreen, onOpenRoute, onOpenForm }: AssistantTurnViewProps) {
+export function AssistantTurnView({ farmSlug, turn, onOpenScreen, onOpenRoute, onOpenForm, onReply }: AssistantTurnViewProps) {
     const t = useTranslations('assistantPanel');
     const { formatDate } = useDateFormat();
     const answer = turn.answer;
@@ -89,6 +91,13 @@ export function AssistantTurnView({ farmSlug, turn, onOpenScreen, onOpenRoute, o
                             onClick={() => onOpenScreen(screen)}
                             text={screen.label}
                         />
+                    ))}
+                </div>
+            )}
+            {onReply && (answer?.replies ?? []).length > 0 && (
+                <div className="flex flex-wrap gap-tight" data-testid="assistant-replies">
+                    {(answer?.replies ?? []).map((words) => (
+                        <Button key={words} variant="secondary" size="sm" onClick={() => onReply(words)} text={words} />
                     ))}
                 </div>
             )}

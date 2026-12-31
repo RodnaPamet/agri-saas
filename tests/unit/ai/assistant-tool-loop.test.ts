@@ -55,6 +55,7 @@ jest.mock('@/app-layer/ai/assistant/stage-timing-store', () => ({
 }));
 
 import type { AiMessage } from '@/app-layer/ai/provider/types';
+import * as tools from '@/app-layer/ai/assistant/tools';
 import {
     emitHalt,
     MAX_TOOL_CALLS,
@@ -923,6 +924,24 @@ describe('a PICKER must never write the answer (#2751)', () => {
         expect(out.halt).toBe('ASSISTANT_TOOL_BUDGET');
         expect(out.text).toBe('BY THE ANSWERER');
         expect(answerer).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('the answers to a form\'s question (#4123)', () => {
+    const ask = (args: object) => call('propose_treatment', JSON.stringify(args));
+    const turn = async (access: object, ...calls: ReturnType<typeof call>[]) => {
+        const complete = jest.fn().mockResolvedValueOnce({ text: '', toolCalls: calls }).mockResolvedValueOnce({ text: 'Коя култура?' });
+        return runToolLoop({ ctx, access: { farmData: true, ...access }, complete, send: harness().send }, []);
+    };
+    beforeEach(() => jest.spyOn(tools, 'runTool').mockImplementation(async (_ctx, _name, args) => ({
+        ok: true, content: '{}', truncated: false, partial: false, links: [], proposal: null, replies: JSON.parse(args).kind ? ['Пшеница'] : [],
+    })));
+    afterEach(() => jest.restoreAllMocks());
+
+    it('reach only an app that has the buttons, and are those of the last form asked about', async () => {
+        expect((await turn({ replies: true }, ask({ kind: 'SPRAY' }))).replies).toEqual(['Пшеница']);
+        expect((await turn({}, ask({ kind: 'SPRAY' }))).replies).toEqual([]);
+        expect((await turn({ replies: true }, ask({ kind: 'SPRAY' }), ask({}))).replies).toEqual([]);
     });
 });
 

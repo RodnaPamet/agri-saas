@@ -28,7 +28,7 @@ export interface PlaceWords {
     readonly block?: string;
     /** Parcel names or cadastral numbers, one parcel each. Of the block, when one is said and has them. */
     readonly parcels?: readonly string[];
-    /** A crop («пшеница»): every parcel growing it. */
+    /** A crop («пшеница»): of the named field, or every parcel growing it when no field is named. */
     readonly crop?: string;
 }
 
@@ -195,7 +195,17 @@ export function resolveAgainst(options: readonly Option[], words: PlaceWords): P
         }
     }
 
-    if (words.crop !== undefined) {
+    // Beside a field it says which part of it, never the farm's other fields of
+    // that crop: «пшеницата в Север» (#4123). The field with none of it is asked about.
+    if (words.crop !== undefined && chosen.size > 0) {
+        const named = [...chosen.values()];
+        const growing = named.filter((p) => sameCrop(words.crop as string, p.crop));
+        if (growing.length > 0) {
+            for (const p of named) if (!growing.includes(p)) chosen.delete(p.id);
+        } else if (named.some((p) => p.crop?.trim())) {
+            unresolved.push({ said: words.crop, candidates: [...new Set(named.flatMap((p) => (p.crop?.trim() ? [p.crop] : [])))].slice(0, 5) });
+        }
+    } else if (words.crop !== undefined && unresolved.length === 0) {
         const hits = options.filter((o) => sameCrop(words.crop as string, o.cropType));
         if (hits.length > 0) hits.forEach(take);
         else {

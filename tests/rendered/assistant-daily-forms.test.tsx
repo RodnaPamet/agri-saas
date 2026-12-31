@@ -209,11 +209,12 @@ it('a treatment, with the product and the dose unit found by their names', async
                 doseValue: 0.2,
                 doseUnitLabel: 'л / дка',
                 targetNote: 'ръжда',
+                phenophase: 'Братене (BBCH 25)',
                 chosenParcels: [{ id: 'p1', label: 'Парцел 1', crop: 'Wheat' }],
             }}
         />,
     );
-    await waitFor(() => expect(shown()).toEqual(expect.arrayContaining(['Тест Препарат', '0.2', 'л/дка', 'ръжда'])));
+    await waitFor(() => expect(shown()).toEqual(expect.arrayContaining(['Тест Препарат', '0.2', 'л/дка', 'ръжда', 'Братене (BBCH 25)'])));
     expect(screen.getByTestId(NOTICE)).not.toHaveTextContent('Not filled in');
 });
 
@@ -273,7 +274,7 @@ it('a treatment says what it has no place for', async () => {
     );
     await waitFor(() =>
         expect(screen.getByTestId(NOTICE)).toHaveTextContent(
-            'Not filled in: Непознат тор, торби, братене, Парцел 1, Парцел 2.',
+            'Not filled in: Непознат тор, торби, Парцел 1, Парцел 2.',
         ),
     );
 });

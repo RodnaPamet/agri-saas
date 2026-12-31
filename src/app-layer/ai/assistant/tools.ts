@@ -118,6 +118,9 @@ import {
 } from './page-form-draft';
 import { dayKeyInTz, FARM_TIME_ZONE, farmDayRange } from '@/lib/calendar-day-key';
 import { PERSON_NOTE, resolvePerson } from './people';
+import { stageLabelsOf, stageSaid } from '@/lib/agro/growth-stages';
+import { listTenantCropTotals } from '@/app-layer/usecases/parcel';
+import { cropLabelForDocument, loadDocumentCropLabels } from '@/app-layer/reports/crop-label';
 import { oneCropProblem, resolveOneParcel, resolvePlace } from './place';
 import { soilAnalysesFor } from './soil';
 import { whatFollows } from './field-conclusions';
@@ -258,6 +261,8 @@ export interface ToolOutcome {
      */
     readonly open?: ScreenTarget;
     readonly choices?: readonly ScreenTarget[];
+    /** The answers a form's question can be given, for the app's buttons (#4123). Empty: it asks nothing. */
+    readonly replies?: readonly string[];
     /** The result carried text other companies wrote. See `strangersText`. */
     readonly strangersText?: boolean;
     /**
@@ -924,6 +929,24 @@ async function saidTask(
     const shown = access.openRecord?.kind === 'task' ? access.openRecord.id : undefined;
     if (onScreen && shown !== undefined) return openTaskById(ctx, shown);
     return taskName === undefined ? { task: null, unresolved: [] } : resolveOpenTask(ctx, taskName);
+}
+
+/** The answer for somebody who did not look: the form then opens without the stage. */
+const STAGE_NOT_KNOWN = 'Не знам';
+/** More buttons than this under one question are not read. */
+const MAX_ANSWERS = 16;
+
+/** The answers to a form's question: the app's buttons, or words in the question itself. */
+function answersToOffer(answers: readonly string[], access: ToolAccess): { offer?: { answers: readonly string[]; how: string } } {
+    if (answers.length === 0) return {};
+    return {
+        offer: {
+            answers: answers.slice(0, MAX_ANSWERS),
+            how: access.replies
+                ? 'The app shows these as buttons under your question. Ask in one short sentence and do NOT list them.'
+                : 'List these in your question, one per line, for the person to choose.',
+        },
+    };
 }
 
 /** A record posted under one parcel: its words resolved, then drafted or asked about. */
@@ -2338,8 +2361,11 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 // #3467: the assistant asked for the rig, the registration
                 // number and the unit of «3,5 гр», none of which the record
                 // needs, and lost the request on the way.
-                + 'Ask ONLY for what `missing` lists, never for the rig, a registration number, the '
-                + 'phenophase or the quarantine: those are optional in the form. What a spray was '
+                + 'Ask ONLY for what `missing` lists, never for the rig, a registration number or '
+                + 'the quarantine: those are optional in the form. When nothing else is missing and the '
+                + 'growth stage was not said, the result has `growthStageToAsk`: ask which фенофаза the '
+                + 'crop was in, and send the answer in phenophase; when the person does not know it or '
+                + 'will not say, send phenophaseUnknown. `offer` is what they can answer: follow its `how`. What a spray was '
                 + 'against goes in targetNote when it was said; when it was not, do NOT ask: the form '
                 + 'opens with it empty, the result lists it in `leftEmpty`, and you ask the person in '
                 + 'your one sentence to fill it in before saving. Keep the product '
@@ -2364,7 +2390,12 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                     fertilizerName: { type: 'string', description: 'The fertiliser as named.' },
                     doseValue: { type: 'number', description: 'The dose as a number. The person picks the unit.' },
                     targetNote: { type: 'string', description: 'The pest or target treated.' },
-                    phenophase: { type: 'string', description: 'BBCH phenophase, if stated.' },
+                    phenophase: { type: 'string', description: 'The growth stage as said or as chosen: «братене», «BBCH 25», «Братене (BBCH 21–29)».' },
+                    phenophaseUnknown: {
+                        type: 'boolean',
+                        enum: [true],
+                        description: 'Only after the result had `growthStageToAsk`, you asked, and the person does not know or will not say.',
+                    },
                     pppRegistrationNo: { type: 'string', description: 'Registration number, if stated.' },
                     quarantinePeriodDays: {
                         type: 'integer',
@@ -2377,7 +2408,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                         items: { type: 'string' },
                         description: PARCELS_AS_SAID,
                     },
-                    crop: { type: 'string', description: 'A crop, «пшеница»: every parcel growing it.' },
+                    crop: { type: 'string', description: 'The crop, «пшеница»: that part of the field named, or every parcel growing it when no field is named.' },
                     doseUnit: {
                         type: 'string',
                         description: 'The dose unit as said, e.g. «л/дка», «кг/дка». A dose with no area is '
@@ -2395,23 +2426,26 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
         module: 'JOURNAL',
         args: ProposeTreatmentToolArgs,
-        run: async (ctx, args) => {
+        run: async (ctx, args, access) => {
             // A READ and no write: the words for the field resolve to parcels
             // the person can read (`place.ts`), and the draft is proposed only
             // when nothing a complete record needs is missing (#3162). The
             // policy that matters is the one on the route the PERSON posts to.
             // Typed by hand for `TreatmentDraftView`'s reason: the lifted
             // production shape infers as `unknown` per key.
-            const { blockName, parcelNumbers, crop, doseUnit, doseConfirmed, ...fields } = ProposeTreatmentToolArgs.parse(args) as {
+            const { blockName, parcelNumbers, crop, doseUnit, doseConfirmed, phenophaseUnknown, ...fields } = ProposeTreatmentToolArgs.parse(args) as {
                 blockName?: string;
                 parcelNumbers?: string[];
                 crop?: string;
                 doseUnit?: string;
                 doseConfirmed?: boolean;
+                phenophaseUnknown?: boolean;
             } & Record<string, unknown>;
             const place = await resolvePlace(ctx, { block: blockName, parcels: parcelNumbers, crop });
             const cropProblem = oneCropProblem(place.parcels);
             const unresolved = cropProblem ? [...place.unresolved, cropProblem] : place.unresolved;
+            const grown = cropProblem ? null : place.parcels[0]?.crop ?? null;
+            if (grown && typeof fields.phenophase === 'string') fields.phenophase = stageSaid(grown, fields.phenophase);
             const draft = {
                 ...fields,
                 ...(place.parcels.length > 0 && !cropProblem
@@ -2421,10 +2455,15 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
             };
             const missing = missingTreatmentItems(draft);
             if (missing.length > 0 || unresolved.length > 0) {
+                const crops = place.parcels.length === 0 && unresolved.length === 0
+                    ? (await listTenantCropTotals(ctx)).map((total) => total.cropType)
+                    : cropProblem ? [...new Set(place.parcels.flatMap((p) => (p.crop?.trim() ? [p.crop] : [])))] : [];
+                const labels = crops.length > 0 ? await loadDocumentCropLabels() : new Map<string, string>();
                 return {
                     prepared: false,
                     missing,
                     unresolved,
+                    ...answersToOffer(crops.map((one) => cropLabelForDocument(labels, one) ?? one), access),
                     understood: { ...fields, fields: place.parcels.map((p) => p.label) },
                 };
             }
@@ -2436,6 +2475,15 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 return {
                     prepared: false,
                     doseToConfirm: { said: `${fields.doseValue} ${doseUnit}`, usual: strange.usual, on: strange.on },
+                    understood: { ...fields, fields: place.parcels.map((p) => p.label) },
+                };
+            }
+            // Last, because its answers are the crop's own (owner, 2026-12-31). A sowing has no stage.
+            if (fields.kind !== 'SEED' && fields.phenophase === undefined && !phenophaseUnknown) {
+                return {
+                    prepared: false,
+                    growthStageToAsk: { crop: cropLabelForDocument(await loadDocumentCropLabels(), grown) },
+                    ...answersToOffer([...stageLabelsOf(grown), STAGE_NOT_KNOWN], access),
                     understood: { ...fields, fields: place.parcels.map((p) => p.label) },
                 };
             }
@@ -3253,6 +3301,8 @@ export interface ToolAccess {
     readonly severalForms?: boolean;
     /** Whether the app offers any file, and several of them (`offersFiles`). */
     readonly files?: boolean;
+    /** Whether the app shows the answers to choose from as buttons (`showsReplies`). */
+    readonly replies?: boolean;
     /**
      * The screens to offer (`screensToName`), when the calling app said it can
      * open them. Absent ⇒ `open_screen` is not offered at all.
@@ -3415,7 +3465,9 @@ export async function runTool(
         const opened = tool.opensScreen ? (result as OpenScreenResult) : null;
         const open = opened?.open ? ScreenTargetSchema.parse(opened.open) : undefined;
         const choices = opened?.choices?.map((choice) => ScreenTargetSchema.parse(choice));
+        const offered = tool.proposes ? (result as { offer?: { answers?: readonly string[] } } | null)?.offer?.answers ?? [] : undefined;
         const extras = {
+            ...(offered ? { replies: offered } : {}),
             ...(documents.length > 0 ? { documents } : {}),
             ...(open ? { open } : {}),
             ...(choices && choices.length > 0 ? { choices } : {}),

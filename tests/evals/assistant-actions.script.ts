@@ -49,14 +49,14 @@ export const SCRIPT: Readonly<Record<string, { readonly steps: readonly Step[]; 
     'spray-whole-crop': {
         steps: [['propose_treatment', {
             kind: 'SPRAY', occurredOn: '2026-12-08', productName: 'Децис', doseValue: 10, doseUnit: 'мл/дка',
-            targetNote: 'въшки', crop: 'пшеница',
+            targetNote: 'въшки', crop: 'пшеница', phenophaseUnknown: true,
         }]],
         says: 'Попълних пръскането.',
     },
     'fertilise-one-parcel': {
         steps: [['propose_treatment', {
             kind: 'FERTILIZE', occurredOn: '2026-12-09', fertilizerName: 'селитра', doseValue: 25, doseUnit: 'кг/дка',
-            parcelNumbers: ['Юг 1'],
+            parcelNumbers: ['Юг 1'], phenophaseUnknown: true,
         }]],
         says: 'Попълних торенето.',
     },
