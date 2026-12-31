@@ -14,6 +14,7 @@
  */
 import { test, expect } from './fixtures';
 import { agPrisma, seedSprayScenario } from './ag-fixtures';
+import { farmToday } from '@/lib/calendar-day-key';
 
 test('farm-record: completing a spray job enables ДНЕВНИК generation + register listing', async ({
     authedPage,
@@ -38,7 +39,10 @@ test('farm-record: completing a spray job enables ДНЕВНИК generation + re
             expect(mark.ok(), `mark line ${line.id}: ${mark.status()}`).toBeTruthy();
         }
 
-        const range = { from: '2026-01-01', to: '2026-12-31' };
+        // The lines were completed just now, so the period is the farm's current
+        // year. A fixed 2026 failed from midnight on 1 January 2027.
+        const year = farmToday().slice(0, 4);
+        const range = { from: `${year}-01-01`, to: `${year}-12-31` };
 
         // Manual generation streams a real PDF.
         const pdf = await api.post(`/api/t/${slug}/locations/${sc.locationId}/farm-record`, {

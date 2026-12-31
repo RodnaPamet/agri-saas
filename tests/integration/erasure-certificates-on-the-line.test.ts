@@ -14,6 +14,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 
 import { DB_URL, DB_AVAILABLE } from './db-helper';
+import { farmToday } from '@/lib/calendar-day-key';
 import { hashForLookup } from '@/lib/security/encryption';
 import { ALL_MODULES } from '@/lib/modules';
 import { makeRequestContext } from '../helpers/make-context';
@@ -24,7 +25,8 @@ import { eraseDue } from '../helpers/erase-due';
 const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 const T = `ecl-${randomUUID().slice(0, 8)}`;
-const YEAR = new Date().getUTCFullYear();
+// The farm's year, not the server's: the register's days are Bulgarian ones.
+const YEAR = farmToday().slice(0, 4);
 const FROM = `${YEAR}-01-01`;
 const TO = `${YEAR}-12-31`;
 
