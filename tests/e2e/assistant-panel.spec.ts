@@ -153,7 +153,10 @@ test.describe('the assistant beside the page', () => {
         await expect(talk).toBeVisible();
         await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).tap();
         await expect(talk).toHaveCount(0);
-        await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' }).tap();
+        // It slides in from below the screen: a tap sent on the way lands where it was.
+        const toast = page.locator('[data-sonner-toast][data-mounted="true"]');
+        await toast.evaluate((el) => Promise.all(el.getAnimations().map((moving) => moving.finished)));
+        await toast.getByRole('button', { name: 'Undo' }).tap();
         await expect(talk).toBeVisible();
     });
 
