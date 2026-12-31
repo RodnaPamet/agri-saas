@@ -57,6 +57,8 @@ for (const [locale, label] of [['bg', 'Без сезонно ограничен�
         });
         expect(overrun, 'the label runs past its card').toBeLessThanOrEqual(0);
         await expect(main.locator('#trace-harvest-without-field')).toContainText('HARV-2026-08-14-ab12cd');
+        await expect(main.locator('#trace-export-pdf')).toBeInViewport();
+        await expect(main.locator('#trace-export-csv')).toBeInViewport();
         const drift = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         expect(drift, 'the page slides sideways').toBeLessThanOrEqual(1);
     });

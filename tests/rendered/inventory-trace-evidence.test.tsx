@@ -43,6 +43,15 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
     },
 }));
 
+let mayExport = true;
+let plan: string | null = null;
+jest.mock('@/lib/tenant-context-provider', () => ({
+    usePermissions: () => ({ reports: { export: mayExport } }),
+    useTenantContext: () => ({ plan }),
+    useTenantHref: () => (path: string) => `/t/acme${path}`,
+    useTenantApiUrl: () => (path: string) => `/api/t/acme${path}`,
+}));
+
 import { TraceEvidenceClient } from '@/app/t/[tenantSlug]/(app)/inventory/lots/[lotId]/trace/TraceEvidenceClient';
 
 const node = (over: Any) => ({
@@ -122,6 +131,8 @@ beforeEach(() => {
     traceData = undefined;
     traceError = undefined;
     traceLoading = false;
+    mayExport = true;
+    plan = null;
     requestedKeys.length = 0;
     requestedOptions.length = 0;
 });
@@ -552,6 +563,54 @@ describe('trace evidence view — one lot to the next', () => {
     });
 });
 
+describe('trace evidence view — the trace as a file', () => {
+    const link = (format: 'pdf' | 'csv') => document.getElementById(`trace-export-${format}`);
+
+    it('offers a PDF and a CSV of the lot on the page', () => {
+        traceData = witnessTrace(COMPLETE);
+        renderPage();
+        for (const format of ['pdf', 'csv'] as const) {
+            expect(link(format)).toHaveAttribute('href', `/api/t/acme/inventory/lots/n-root/trace/export?format=${format}`);
+            expect(link(format)).toHaveAccessibleName(`${format.toUpperCase()} file`);
+        }
+        // The buttons go under one another on a narrow phone rather than past its edge.
+        expect(document.getElementById('trace-files')).toHaveClass('flex-wrap');
+    });
+
+    it('offers neither to a person who may not take the farm’s data out', () => {
+        mayExport = false;
+        traceData = witnessTrace(COMPLETE);
+        renderPage();
+        expect(screen.getByText('Trace of BATCH-A')).toBeInTheDocument();
+        expect(document.getElementById('trace-files')).toBeNull();
+        expect(link('csv')).toBeNull();
+    });
+
+    it('asks for the plan on the PDF alone', () => {
+        plan = 'FREE';
+        traceData = witnessTrace(COMPLETE);
+        renderPage();
+        expect(link('pdf')!.closest('.pointer-events-none')).not.toBeNull();
+        expect(link('csv')!.closest('.pointer-events-none')).toBeNull();
+        expect(screen.getByRole('link', { name: /requires TRIAL plan/ })).toBeInTheDocument();
+    });
+});
+
+describe('trace evidence view — an empty list', () => {
+    const empty = (upstream: Any) => ({ ...witnessTrace({ ...COMPLETE, upstream }), ancestors: [] });
+
+    it('says none is recorded only when that direction was read to its end', () => {
+        traceData = empty({ status: 'TRUNCATED', reasons: ['EDGE_CAP'] });
+        const { unmount } = renderPage();
+        expect(screen.getByText('No lot is listed. This does not mean that there is none.')).toBeInTheDocument();
+        unmount();
+
+        traceData = empty({ status: 'COMPLETE', reasons: [] });
+        renderPage();
+        expect(screen.queryByText('No lot is listed. This does not mean that there is none.')).toBeNull();
+    });
+});
+
 describe('trace evidence view — loading and failure', () => {
     it('says the lot was not found on a 404', async () => {
         traceError = new ApiClientError('That lot was not found.', 'LOT_NOT_FOUND', 404);
@@ -594,8 +653,10 @@ describe.each<[Viewport]>([['desktop'], ['mobile']])('trace evidence view — ho
         expect(unknown).not.toMatch(/\d%/);
     });
 
-    it('an older server says no share at all', () => {
-        expect(shown(undefined)).not.toMatch(/%|not known/);
+    it('an older server that sends no share: not known, as in the file', () => {
+        const text = shown(undefined);
+        expect(text).toContain('not known');
+        expect(text).not.toContain('%');
     });
 });
 

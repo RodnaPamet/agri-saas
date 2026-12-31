@@ -710,7 +710,7 @@ const MUTED = '#64748b';
 const GRID = '#cbd5e1';
 const HEADER_BG = '#e2e8f0';
 
-interface RuledColumn {
+export interface RuledColumn {
     weight: number;
     align?: 'left' | 'center' | 'right';
 }
@@ -720,7 +720,7 @@ interface RuledColumn {
  * fits the CURRENT page's orientation. Repeats the header on page breaks
  * (preserving orientation) and wraps long Cyrillic cell text.
  */
-function drawRuledTable(
+export function drawRuledTable(
     doc: PDFKit.PDFDocument,
     startY: number,
     headers: string[],
@@ -775,8 +775,14 @@ function drawRuledTable(
             doc.addPage({
                 size: 'A4',
                 layout: isLandscape ? 'landscape' : 'portrait',
+                // The page this table started on. pdfkit's own default is larger, so
+                // the last lines of a row fell below ITS text area and each opened a
+                // page of its own.
+                margins: { ...m },
             });
             y = drawHeaderRow(m.top);
+            // The header leaves the bold face set, and this row was measured without it.
+            doc.font(UNICODE_FONT).fontSize(fontSize);
         }
         let x = m.left;
         cells.forEach((txt, i) => {

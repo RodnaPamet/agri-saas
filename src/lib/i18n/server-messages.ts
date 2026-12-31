@@ -120,7 +120,7 @@ function lookup(messages: MessageTree, key: string): string | undefined {
 }
 
 /** Replace `{name}` placeholders. Unknown placeholders are left verbatim. */
-function interpolate(
+export function interpolate(
     template: string,
     params?: Record<string, string | number>,
 ): string {
