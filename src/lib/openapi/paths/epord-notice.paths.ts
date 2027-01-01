@@ -57,8 +57,8 @@ const Preview = z
             description: 'МЗХ did not answer for some parcels: the blocks are not all of them, and creating the notice is refused with EPORD_BLOCKS_UNAVAILABLE.',
         }),
         products: z.array(Product),
-        insecticideHours: z.object({ sunset: z.string() }).nullable().openapi({
-            description: 'Not null when part of the time lies between 10:00 and `sunset` («16:58», the farm\'s clock). Insecticides may then be sprayed from the ground only when no registered apiary and no public area lies within 3 km (Наредба № 13/2016, чл. 4). Agrent knows neither, nor whether a product is an insecticide: say the rule, block nothing.',
+        insecticideHours: z.object({ sunset: z.string(), unverified: z.boolean() }).nullable().openapi({
+            description: 'Not null when part of the time lies between 10:00 and `sunset` («16:58», the farm\'s clock). Insecticides may then be sprayed from the ground only when no registered apiary and no public area lies within 3 km (Наредба № 13/2016, чл. 4). Agrent knows neither, nor whether a product is an insecticide: say the rule, block nothing. Every chosen field is checked and `sunset` is the latest among them. `unverified`: a field has no outline, and `sunset` is then the latest in the country, so say that its own is not known.',
         }),
         epordUrl: z.string(),
     })

@@ -119,8 +119,6 @@ interface ParcelRow {
 
 /** Around a parcel's box, so a ФБ whose edge runs along the field is fetched too. */
 const BBOX_PAD_DEG = 0.0005;
-/** For fields with no outline. Sunset is within half an hour of it across the country. */
-const MID_BULGARIA = { lat: 42.7, lon: 25.5 };
 
 function windowView(startAt: Date, now: Date): EpordWindowView {
     const w = epordWindow(startAt, now);
@@ -235,9 +233,13 @@ export async function previewEpordNotice(
         outsideBlocks,
         blocksUnavailable,
         products,
-        // Sunset differs by minutes within a farm: one field's will do.
         insecticideHours: endAt > startAt
-            ? outsideInsecticideHours(startAt, endAt, placed[0] ? { lat: Number(placed[0].south), lon: Number(placed[0].west) } : MID_BULGARIA)
+            ? outsideInsecticideHours(
+                startAt,
+                endAt,
+                placed.map((p) => ({ west: Number(p.west), south: Number(p.south), north: Number(p.north) })),
+                unplaced.length > 0,
+            )
             : null,
         epordUrl: EPORD_URL,
     };

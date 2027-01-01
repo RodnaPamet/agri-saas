@@ -12242,12 +12242,16 @@ exports[`API contract — per-schema snapshots schema: EpordNoticePreview 1`] = 
       "properties": {
         "sunset": {
           "type": "string"
+        },
+        "unverified": {
+          "type": "boolean"
         }
       },
       "required": [
-        "sunset"
+        "sunset",
+        "unverified"
       ],
-      "description": "Not null when part of the time lies between 10:00 and \`sunset\` («16:58», the farm's clock). Insecticides may then be sprayed from the ground only when no registered apiary and no public area lies within 3 km (Наредба № 13/2016, чл. 4). Agrent knows neither, nor whether a product is an insecticide: say the rule, block nothing."
+      "description": "Not null when part of the time lies between 10:00 and \`sunset\` («16:58», the farm's clock). Insecticides may then be sprayed from the ground only when no registered apiary and no public area lies within 3 km (Наредба № 13/2016, чл. 4). Agrent knows neither, nor whether a product is an insecticide: say the rule, block nothing. Every chosen field is checked and \`sunset\` is the latest among them. \`unverified\`: a field has no outline, and \`sunset\` is then the latest in the country, so say that its own is not known."
     },
     "epordUrl": {
       "type": "string"

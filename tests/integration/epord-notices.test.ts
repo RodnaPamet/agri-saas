@@ -121,9 +121,12 @@ describeFn('ЕПОРД notices — real PostGIS', () => {
     it('says when part of the time is outside the hours for insecticides (#4120)', async () => {
         const at = async (startAt: string, endAt: string) => (await previewEpordNotice(ADMIN_A, { ...input(), startAt, endAt }, deps)).insecticideHours;
         // 28 December in Sofia: UTC+2, and the sun sets a little before five.
-        expect(await at('2026-12-28T10:00:00Z', '2026-12-28T12:00:00Z')).toEqual({ sunset: expect.stringMatching(/^16:[45]\d$/) });
+        expect(await at('2026-12-28T10:00:00Z', '2026-12-28T12:00:00Z')).toMatchObject({ sunset: expect.stringMatching(/^1[67]:\d\d$/) });
         expect(await at('2026-12-28T04:00:00Z', '2026-12-28T08:00:00Z')).toBeNull();
-        expect(await at('2026-12-28T15:00:00Z', '2026-12-29T08:00:00Z')).toBeNull();
+        // From 17:00 the sun is down over the field, and the one with no outline may lie where it is not (#4136).
+        expect(await at('2026-12-28T15:00:00Z', '2026-12-29T08:00:00Z')).toMatchObject({ unverified: true });
+        const mapped = { ...input(), parcelIds: [farId, fieldId], startAt: '2026-12-28T15:00:00Z', endAt: '2026-12-29T08:00:00Z' };
+        expect((await previewEpordNotice(ADMIN_A, mapped, deps)).insecticideHours).toBeNull();
     });
 
     it('splits the field by ФБ, drops the sliver, and names the parcel it could not place', async () => {
