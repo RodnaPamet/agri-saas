@@ -319,7 +319,8 @@ describe('answering on the post page', () => {
         server.replies = Array.from({ length: 60 }, (_, i) => answer(i + 1));
         await thread();
         fireEvent.click(screen.getByRole('button', { name: 'More replies' }));
-        expect(await screen.findByText('отговор 60')).toBeInTheDocument();
+        // Ten more bubbles below fifty: on a busy machine that took longer than the default second.
+        expect(await screen.findByText('отговор 60', undefined, { timeout: 5_000 })).toBeInTheDocument();
     };
 
     it('takes every answer away when the post is hidden while the page is open', async () => {
