@@ -17,3 +17,12 @@ ministry's text with the changes of 2019 and 2020 (no later one on lex.bg), and
   note of 30 December left open.
 - **Not done:** the distances from apiaries and villages (чл. 2; № 12/2023, чл. 7),
   which need the places of both.
+
+## 1 January 2027: every field
+
+Only the first field's sunset was asked. Now each is, at its western corners, and
+the latest counts. A field with no outline is said to be not verified, with the
+latest sunset in the country; before, it was skipped, or stood in for by a place in
+the middle of Bulgaria, and silence read as permission. An app from before
+`unverified` shows the ordinary sentence with that latest sunset, which is the
+careful way round.

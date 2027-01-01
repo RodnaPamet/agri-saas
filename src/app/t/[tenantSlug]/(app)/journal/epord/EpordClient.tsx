@@ -74,7 +74,7 @@ export interface EpordNotice {
 interface EpordPreview {
     window: EpordWindow;
     /** Part of the time is outside the hours for insecticides. */
-    insecticideHours?: { sunset: string } | null;
+    insecticideHours?: { sunset: string; unverified?: boolean } | null;
     timeProblem: string | null;
     blocks: EpordBlock[];
     unplaced: Array<{ id: string; name: string }>;
@@ -482,7 +482,9 @@ function NewNoticeModal({
                         <FloweringNote crops={preview.blocks.flatMap((block) => block.crops)} />
                         {preview.insecticideHours ? (
                             <p className="text-sm text-content-warning" data-testid="insecticide-note">
-                                {tj('insecticideHoursNote', { sunset: preview.insecticideHours.sunset })}
+                                {tj(preview.insecticideHours.unverified ? 'insecticideHoursUnverified' : 'insecticideHoursNote', {
+                                    sunset: preview.insecticideHours.sunset,
+                                })}
                             </p>
                         ) : null}
                         {preview.blocks.map((block) => (

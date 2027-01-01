@@ -4412,6 +4412,7 @@
             "prepare": "Prepare",
             "save": "Save"
         },
+        "insecticideHoursUnverified": "If the product is an insecticide: between 10:00 and sunset it may be sprayed only when no registered apiary and no public area lies within 3 km (Ordinance No. 13/2016, Art. 4). Sunset was not verified for the fields with no outline; in the country it is at {sunset} at the latest.",
         "insecticideHoursNote": "If the product is an insecticide: between 10:00 and sunset ({sunset}) it may be sprayed only when no registered apiary and no public area lies within 3 km (Ordinance No. 13/2016, Art. 4).",
         "floweringNote": "If it is in flower that day ({crops}), spraying is banned, whatever the product (Art. 33(1) of the Beekeeping Act). Mow anything flowering between the rows too.",
         "epordBtn": "Beekeepers (ЕПОРД)",

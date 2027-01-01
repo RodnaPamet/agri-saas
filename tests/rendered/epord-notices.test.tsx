@@ -148,6 +148,13 @@ describe('preparing a notice', () => {
         expect(screen.queryByTestId('insecticide-note')).toBeNull();
     });
 
+    it('says when sunset was not verified for a field with no outline', async () => {
+        apiPost.mockReset().mockResolvedValueOnce(preview({ insecticideHours: { sunset: '17:22', unverified: true } }));
+        await prepare();
+        expect(screen.getByTestId('insecticide-note')).toHaveTextContent(/within 3 km.*not verified for the fields with no outline.*17:22 at the latest/);
+        expect(document.getElementById('epord-submit')).toBeEnabled();
+    });
+
     it('says what is banned when a crop bees go to is in flower, and nothing of wheat (#4110)', async () => {
         apiPost.mockReset()
             .mockResolvedValueOnce(preview({ blocks: [{ ...NOTICE.blocks[0], crops: ['Рапица', 'Wheat'] }, { ...NOTICE.blocks[0], blockId: '00000-13-2', crops: ['Рапица'] }] }))
