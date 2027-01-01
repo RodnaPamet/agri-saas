@@ -299,6 +299,13 @@ export interface SprayLineData {
     parcelId: string | null;
     /** «Block / field», set in the whole-farm copy only. */
     place?: string | null;
+    /** What the electronic record names apart (#4141). Whole-farm scope only: `parcelId` is a sheet's id there. */
+    record?: {
+        fieldId: string;
+        registrationNo: string | null;
+        doseValue: number | null;
+        doseUnit: string | null;
+    };
     completedAt: Date | null;
     targetNote: string | null;
     productName: string;
@@ -1590,7 +1597,17 @@ export async function gatherFarmRecord(
             } else {
                 sprayLines.push({
                     parcelId: l.parcelId,
-                    ...(wholeFarm ? { place: placeOf(l.parcel) } : {}),
+                    ...(wholeFarm
+                        ? {
+                              place: placeOf(l.parcel),
+                              record: {
+                                  fieldId: l.parcelId,
+                                  registrationNo: l.product?.pppRegistrationNo ?? null,
+                                  doseValue: l.doseValue != null ? Number(l.doseValue) : null,
+                                  doseUnit: l.doseUnit?.symbol ?? null,
+                              },
+                          }
+                        : {}),
                     completedAt: l.completedAt,
                     targetNote: l.targetNote,
                     productName: l.product?.name ?? '',

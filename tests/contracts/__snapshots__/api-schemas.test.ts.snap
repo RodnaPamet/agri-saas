@@ -37845,6 +37845,67 @@ exports[`API contract — per-schema snapshots schema: SpeakAnswerRequest 1`] = 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: SprayRecordsSummary 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "year": {
+      "type": "integer"
+    },
+    "records": {
+      "type": "integer"
+    },
+    "incomplete": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "description": "\`YYYY-MM-DD\`, the farm’s day."
+          },
+          "productName": {
+            "type": "string"
+          },
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "«Block / field»."
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "registrationNo",
+                "dose",
+                "area",
+                "place",
+                "crop",
+                "cropCode"
+              ]
+            }
+          }
+        },
+        "required": [
+          "day",
+          "productName",
+          "field",
+          "missing"
+        ]
+      }
+    }
+  },
+  "required": [
+    "year",
+    "records",
+    "incomplete"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: StagingSeedResult 1`] = `
 "{
   "type": "object",

@@ -579,7 +579,7 @@ const ROOT = path.resolve(__dirname, '../..');
 // 386 → 387: `parcel-sheet-flowering`, the note about a crop in flower on a phone.
 // 388 → 389: the farm's sprayer, asked beside the spraying hours (#4120).
 // 389 → 390: `inventory-lot-documents`, the files of a lot in its window.
-const RENDERED_TEST_FLOOR = 390;
+const RENDERED_TEST_FLOOR = 391;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

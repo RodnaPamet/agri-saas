@@ -40,6 +40,7 @@ import {
 } from './filter-defs';
 import { useDailyStart } from '@/lib/hooks/use-form-start';
 import { TreatmentEntryModal, type TreatmentSaved } from './TreatmentEntryModal';
+import { SprayRecordsDialog } from './SprayRecordsDialog';
 import { JOURNAL_PAGE_SIZE } from './page-size';
 
 /** List-row shape returned by GET /journal (see JournalRepository.list). */
@@ -264,6 +265,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
     // Every document below is an export, which the server refuses to a role
     // whose `reports.export` is off.
     const canExport = usePermissions().reports.export;
+    const [sprayRecordsOpen, setSprayRecordsOpen] = useState(false);
     const driveExportEnabled = !!googleIntegrationEnabled && permissions.canAdmin;
     const onResolveConflict = useCallback(
         async (id: string, resolution: ConflictResolution) => {
@@ -801,6 +803,11 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                                 {t('epordBtn')}
                             </Link>
                         </Tooltip>
+                        {canExport && (
+                            <Button variant="secondary" onClick={() => setSprayRecordsOpen(true)} id="spray-records-btn">
+                                {t('sprayRecords.button')}
+                            </Button>
+                        )}
                         {photoHint && (
                             <PhotoHintDialog tenantSlug={tenantSlug} available={photoHint.available} />
                         )}
@@ -888,6 +895,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                 ) : null
             }
         >
+            {sprayRecordsOpen && <SprayRecordsDialog onClose={() => setSprayRecordsOpen(false)} />}
             {permissions.canWrite && (
                 <>
                     {/* «Нов запис» records a TREATMENT, not a free-form note
