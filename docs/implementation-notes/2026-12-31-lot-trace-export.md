@@ -42,6 +42,9 @@ exports. It is in the reader's language.
 
 ## Decisions
 
+The way the CSV is written has changed since: see
+[one CSV writer](2027-01-01-one-csv-writer.md).
+
 - **The PDF lists at most 1,000 lots in each direction.** The CSV lists every lot
   the walk reached. A PDF past the limit is an incomplete file: it says so in the
   status line on each page, and points to the CSV.

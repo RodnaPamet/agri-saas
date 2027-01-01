@@ -200,7 +200,7 @@ import {
     UpdateOrgDashboardWidgetInput,
 } from '@/app-layer/schemas/org-dashboard-widget.schemas';
 
-import { codedErrorResponses, op } from './helpers';
+import { codedErrorResponses, op, CSV_IN_READERS_LANGUAGE } from './helpers';
 
 const TAGS = ['Organizations'];
 
@@ -1260,7 +1260,8 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
             + 'Only `canExportReports` gates the call itself, and both roles have it.\n\n'
             + '`Content-Disposition` carries a generated filename of '
             + '`{orgSlug}_portfolio_{YYYY-MM-DD}.csv`, and the response is `no-store`. '
-            + 'PDF is deliberately not offered.',
+            + 'PDF is deliberately not offered.'
+            + CSV_IN_READERS_LANGUAGE,
         tags: TAGS,
         params: OrgParams,
         success: {

@@ -2,11 +2,12 @@
  * The lot trace as a PDF and as a CSV, read back. Break it guards against: a
  * page or a row taken out of an incomplete trace that no longer says so.
  */
-import { lotTraceCsv } from '@/app-layer/reports/lot-trace/csv';
-import { buildLotTraceReport, traceTexts } from '@/app-layer/reports/lot-trace/report';
+import { lotTraceRows } from '@/app-layer/reports/lot-trace/csv';
+import { buildLotTraceReport, traceTexts, type LotTraceReport } from '@/app-layer/reports/lot-trace/report';
 import { collectPdfBuffer } from '@/app-layer/reports/pdf/collect-buffer';
 import { cellPieces, renderLotTracePdf, TRACE_PDF_ENTRIES, TRACE_PDF_LOTS } from '@/app-layer/reports/pdf/lot-trace';
 import type { TraceLotResult } from '@/lib/inventory/trace-contract';
+import { writeCsv } from '@/lib/reports/csv';
 import { COMPLETE, cutBy, traceFixture } from '../../helpers/lot-trace-fixture';
 import { flat, pdfPageTexts } from '../../helpers/pdf-text';
 
@@ -18,16 +19,18 @@ async function report(trace: TraceLotResult, limits = {}, locale: 'bg' | 'en' = 
 const pdf = async (trace: TraceLotResult, locale: 'bg' | 'en' = 'bg') =>
     pdfPageTexts(await collectPdfBuffer(renderLotTracePdf(await report(trace, { maxLots: TRACE_PDF_LOTS, maxEntries: TRACE_PDF_ENTRIES }, locale))));
 
-/** RFC 4180: quoted cells may hold commas, quotes and line breaks. */
-function parse(csv: string): string[][] {
+const lotTraceCsv = (made: LotTraceReport) => writeCsv(lotTraceRows(made), made.locale);
+
+/** A quoted cell may hold the separator, quotes and line breaks. */
+function parse(csv: string, separator = ';'): string[][] {
     const rows: string[][] = [[]];
-    for (const [, sep, quoted, plain] of csv.replace(/^\uFEFF/, '').matchAll(/(^|,|\n)(?:"((?:[^"]|"")*)"|([^",\n]*))/g)) {
-        if (sep === '\n') rows.push([]);
+    for (const [, sep, quoted, plain] of csv.replace(/^\uFEFF/, '').matchAll(new RegExp(`(^|${separator}|\\r\\n)(?:"((?:[^"]|"")*)"|([^"${separator}\\r\\n]*))`, 'g'))) {
+        if (sep === '\r\n') rows.push([]);
         rows.at(-1)!.push(quoted !== undefined ? quoted.replace(/""/g, '"') : plain);
     }
     return rows;
 }
-const csv = async (trace: TraceLotResult, locale: 'bg' | 'en' = 'bg') => parse(lotTraceCsv(await report(trace, {}, locale)));
+const csv = async (trace: TraceLotResult, locale: 'bg' | 'en' = 'bg') => parse(lotTraceCsv(await report(trace, {}, locale)), locale === 'bg' ? ';' : ',');
 
 const lots = (n: number, over: (i: number) => object = () => ({})) =>
     Array.from({ length: n }, (_, i) => traceFixture.blend({ id: `d${i}`, lotCode: `ПАРТИДА-${i}`, ...over(i) }));
@@ -132,8 +135,9 @@ describe('the CSV', () => {
             descendants: lots(1, () => ({ lotCode: evil, item: { id: 'i', name: '+1+1', category: 'SEED' }, unitSymbol: '@SUM(1)', fields: [{ id: 'f', name: '-2+3' }], quantityOnHand: -5 })),
         })));
         const cells = parse(raw).flat();
-        expect(cells).toEqual(expect.arrayContaining([`'${evil}`, "'+1+1", "'@SUM(1)", "'-2+3", '-5']));
-        expect(cells.filter((c) => /^[=+@]/.test(c) || /^-(?!\d+$)/.test(c))).toEqual([]);
+        expect(cells).toEqual(expect.arrayContaining([`'${evil}`, '="+1+1"', "'@SUM(1)", '="-2+3"', '-5']));
+        // `="+1+1"` answers the text +1+1. Nothing but digits and signs can be in one.
+        expect(cells.filter((c) => (/^[=+@]/.test(c) && !/^="[\d+-]+"$/.test(c)) || /^-(?!\d+$)/.test(c))).toEqual([]);
     });
 });
 

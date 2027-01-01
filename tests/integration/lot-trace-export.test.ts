@@ -114,6 +114,7 @@ describeFn('what it says', () => {
         expect(csv.text).toContain('Проследени са всички записани връзки');
         expect(csv.text).toContain(`IN-${farm.slug}`);
         expect(csv.text).toContain('Долна нива');
+        expect(csv.text).toContain(`;РЕКОЛТА-${farm.slug};`);
 
         const pdf = await call(harvestLotId, '?format=pdf');
         expect(pdf.res.headers.get('content-type')).toBe('application/pdf');
@@ -123,32 +124,41 @@ describeFn('what it says', () => {
 
         await prisma.user.update({ where: { id: farm.ownerId }, data: { uiLanguage: 'en' } });
         try {
-            expect((await call(harvestLotId, '?format=csv')).text).toContain('All recorded links were followed');
+            const english = (await call(harvestLotId, '?format=csv')).text;
+            expect(english).toContain('All recorded links were followed');
+            expect(english).toContain(`,РЕКОЛТА-${farm.slug},`);
         } finally {
             await prisma.user.update({ where: { id: farm.ownerId }, data: { uiLanguage: 'bg' } });
         }
     });
 
     it('a blend from before amounts were kept: the share is not known', async () => {
-        const row = (await call(harvestLotId, '?format=csv')).text.split('\n').find((line) => line.includes(',СТАРА-СМЕС,'))!;
-        expect(row).toContain(',не е известно,');
+        const row = (await call(harvestLotId, '?format=csv')).text.split('\r\n').find((line) => line.includes(';СТАРА-СМЕС;'))!;
+        expect(row).toContain(';не е известно;');
         expect(row).not.toMatch(/\b0\s?%/);
     });
 
     it('a trace cut by its depth: the file’s name, every row and every page', async () => {
         const csv = await call(cutLotId, '?format=csv');
         expect(csv.name).toMatch(/-incomplete\.csv$/);
-        const [, ...rows] = csv.text.split('\n');
+        const [, ...rows] = csv.text.split('\r\n');
         expect(rows.length).toBeGreaterThan(12);
         for (const row of rows) expect(row).toMatch(/^"?НЕПЪЛНО ПРОСЛЕДЯВАНЕ\. Не е прочетено докрай: партидите, произведени от нея/);
-        expect(csv.text).toContain(",'=1+1,");
-        expect(csv.text).not.toContain('ВЕРИГА-13,');
+        expect(csv.text).toContain(";'=1+1;");
+        expect(csv.text).not.toContain('ВЕРИГА-13;');
 
         const pdf = await call(cutLotId, '?format=pdf');
         expect(pdf.name).toMatch(/-incomplete\.pdf$/);
         const pages = await pdfPageTexts(pdf.bytes);
         expect(pages.length).toBeGreaterThan(1);
         for (const page of pages) expect(flat(page)).toContain(flat('НЕПЪЛНО ПРОСЛЕДЯВАНЕ.'));
+    });
+
+    it('a lot code that looks like a date is kept as it is', async () => {
+        const id = `${farm.slug}-date`;
+        await prisma.inventoryLot.create({ data: { id, tenantId: farm.tenantId, itemId: farm.produceItemId, unitId: farm.unitKgId, lotCode: '12-03', quantityOnHand: 5.5 } });
+        const { text } = await call(id, '?format=csv');
+        expect(text).toMatch(/;"=""12-03""";[^;]+;5,5;/);
     });
 
     it('a lot code with an emoji where the file’s name is cut', async () => {

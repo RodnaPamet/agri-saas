@@ -31,38 +31,23 @@
  * (see `src/app/api/t/[tenantSlug]/audits/.../pack` for the existing
  * pdfkit pattern).
  */
-import { NextRequest, NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server';
 
 import { getOrgCtx } from '@/app-layer/context';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { forbidden } from '@/lib/errors/types';
-import { escapeCSV } from '@/lib/reports/csv-escape';
 import {
     getPortfolioSummary,
     getPortfolioTenantHealth,
     getOverdueEvidenceAcrossOrg,
 } from '@/app-layer/usecases/portfolio';
-import { contentDisposition } from '@/lib/http/content-disposition';
+import { csvResponse } from '@/lib/http/csv-response';
+import { resolveRequestLocale } from '@/lib/i18n/request-locale';
+import { csvDay, type CsvCell } from '@/lib/reports/csv';
 
 interface RouteContext {
     params: Promise<{ orgSlug: string }>;
 }
-
-// ── CSV helpers ────────────────────────────────────────────────────────
-
-function sectionHeader(title: string, columnCount: number): string {
-    // Repeat empty cells so the section banner spans the widest table.
-    return [`# ${title}`, ...Array(Math.max(0, columnCount - 1)).fill('')]
-        .map(escapeCSV)
-        .join(',');
-}
-
-const SUMMARY_COLUMNS = 2;
-const HEALTH_COLUMNS = 6;
-// `CONTROLS_COLUMNS` sat here until #3080, sizing the banner of a section
-// the GRC teardown deleted — a constant with no reader, which reads as a
-// section somebody forgot to emit.
-const EVIDENCE_COLUMNS = 6;
 
 // ── Route ──────────────────────────────────────────────────────────────
 
@@ -73,12 +58,12 @@ export const GET = withApiErrorHandling(
             throw forbidden('You do not have permission to export portfolio reports');
         }
 
-        const sections: string[] = [];
+        const rows: CsvCell[][] = [];
 
         // ── Section 1: portfolio summary (always included) ────────────
         const summary = await getPortfolioSummary(ctx);
-        sections.push(sectionHeader('Portfolio Summary', SUMMARY_COLUMNS));
-        for (const row of [
+        rows.push(
+            ['# Portfolio Summary'],
             ['Organization', summary.organizationSlug],
             ['Generated At', summary.generatedAt],
             ['Tenants Total', summary.tenants.total],
@@ -91,30 +76,16 @@ export const GET = withApiErrorHandling(
             ['RAG Amber', summary.rag.amber],
             ['RAG Red', summary.rag.red],
             ['RAG Pending', summary.rag.pending],
-        ]) {
-            sections.push([escapeCSV(row[0]), escapeCSV(row[1] as string | number)].join(','));
-        }
+        );
 
         // ── Section 2: tenant health table (always included) ─────────
         const health = await getPortfolioTenantHealth(ctx);
-        sections.push('');
-        sections.push(sectionHeader('Tenant Health', HEALTH_COLUMNS));
-        sections.push(
-            ['Tenant', 'Slug', 'Snapshot Date', 'Overdue Evidence', 'RAG']
-                .map(escapeCSV)
-                .join(','),
+        rows.push(
+            [],
+            ['# Tenant Health'],
+            ['Tenant', 'Slug', 'Snapshot Date', 'Overdue Evidence', 'RAG'],
+            ...health.map((h) => [h.name, h.slug, csvDay(h.snapshotDate), h.overdueEvidence, h.rag ?? 'PENDING']),
         );
-        for (const row of health) {
-            sections.push(
-                [
-                    escapeCSV(row.name),
-                    escapeCSV(row.slug),
-                    escapeCSV(row.snapshotDate ?? ''),
-                    escapeCSV(row.overdueEvidence ?? ''),
-                    escapeCSV(row.rag ?? 'PENDING'),
-                ].join(','),
-            );
-        }
 
         // ── Drill-down section (only when canDrillDown) ──────────────
         // The "Non-Performing Practices" section left with the Practice
@@ -122,39 +93,15 @@ export const GET = withApiErrorHandling(
         if (ctx.permissions.canDrillDown) {
             const evidence = await getOverdueEvidenceAcrossOrg(ctx);
 
-            sections.push('');
-            sections.push(sectionHeader('Overdue Evidence', EVIDENCE_COLUMNS));
-            sections.push(
-                ['Tenant', 'Slug', 'Title', 'Days Overdue', 'Status', 'Next Review Date']
-                    .map(escapeCSV)
-                    .join(','),
+            rows.push(
+                [],
+                ['# Overdue Evidence'],
+                ['Tenant', 'Slug', 'Title', 'Days Overdue', 'Status', 'Next Review Date'],
+                ...evidence.map((e) => [e.tenantName, e.tenantSlug, e.title, e.daysOverdue, e.status, csvDay(e.nextReviewDate)]),
             );
-            for (const e of evidence) {
-                sections.push(
-                    [
-                        escapeCSV(e.tenantName),
-                        escapeCSV(e.tenantSlug),
-                        escapeCSV(e.title),
-                        escapeCSV(e.daysOverdue),
-                        escapeCSV(e.status),
-                        escapeCSV(e.nextReviewDate),
-                    ].join(','),
-                );
-            }
         }
 
-        const csv = sections.join('\r\n') + '\r\n';
-
         const today = new Date().toISOString().slice(0, 10);
-        const filename = `${ctx.orgSlug}_portfolio_${today}.csv`;
-
-        return new NextResponse(csv, {
-            status: 200,
-            headers: {
-                'Content-Type': 'text/csv; charset=utf-8',
-                'Content-Disposition': contentDisposition(filename),
-                'Cache-Control': 'no-cache, no-store',
-            },
-        });
+        return csvResponse(rows, resolveRequestLocale(), `${ctx.orgSlug}_portfolio_${today}.csv`);
     },
 );

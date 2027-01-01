@@ -3,15 +3,12 @@
  * a row a lot. The first column says on every row how much was read, so a row
  * copied, sorted or filtered out of the sheet still says it.
  */
-import { escapeCSV } from '@/lib/reports/csv-escape';
+import type { CsvCell } from '@/lib/reports/csv';
 import type { LotTraceReport } from './report';
-
-/** Text goes through `escapeCSV`, which disarms a formula. A number cannot hold one, and would be spoilt by it. */
-const cell = (v: string | number | null) => (typeof v === 'number' ? String(v) : escapeCSV(v));
 
 const LIST = '; ';
 
-export function lotTraceCsv(report: LotTraceReport): string {
+export function lotTraceRows(report: LotTraceReport): CsvCell[][] {
     const { say, status } = report;
     const columns = [
         'traceFileColStatus', 'traceFileColRow', 'colLot', 'product', 'colOnHand', 'traceFileColUnit', 'colTraceFields',
@@ -19,7 +16,7 @@ export function lotTraceCsv(report: LotTraceReport): string {
         'traceFileColWithdrawn', 'traceFileColText',
     ] as const;
     const said = (kind: string, text: string) => [status, kind, ...columns.slice(3).map(() => ''), text];
-    const rows: (string | number | null)[][] = [
+    return [
         columns.map((key) => say(key)),
         ...report.statements.flatMap((s) => {
             const kind = say(s.tone === 'warning' ? 'traceFileRowWarning' : 'traceFileRowNote');
@@ -36,6 +33,4 @@ export function lotTraceCsv(report: LotTraceReport): string {
             ]),
         ]),
     ];
-    // The mark tells Excel the text is UTF-8.
-    return '\uFEFF' + rows.map((row) => row.map(cell).join(',')).join('\n');
 }

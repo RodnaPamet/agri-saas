@@ -91548,7 +91548,7 @@
       "get": {
         "operationId": "exportInventoryLotTrace",
         "summary": "The lot trace as a PDF or a CSV",
-        "description": "The answer of `GET …/trace` as a file, in the caller’s own language, sent `private, no-store` with `Content-Disposition: attachment`. \n\nHow much of the trace was read is stated at the foot of every PDF page and in the first column of every CSV row; the warnings come first in both. A trace that a bound cut has `-incomplete` in its file name. A share that is not known is written as not known, and a share under a cut walk as «at least». \n\nThe PDF lists at most 1,000 lots in each direction and says so, as an incomplete file, when there are more; the CSV lists every lot the walk reached.\n\nLinked documents are COUNTED for each lot. `documents=names` names them: ask the person first, off by default, because the file leaves the farm. A caller who may not see documents gets a file that says so, with or without it. No file’s content or link is ever in it.\n\n`format=pdf` also needs a plan with PDF exports. At most 60 files an hour per person.\n\nNeeds `reports.export`. A role without it, which includes the built-in READER and MECHANISATOR, gets 403 `ROLE_PERMISSION_WITHHELD`.\n\nRefusal codes: `PLAN_REQUIRED` (403, `format=pdf` alone), `LOT_NOT_FOUND` (404).",
+        "description": "The answer of `GET …/trace` as a file, in the caller’s own language, sent `private, no-store` with `Content-Disposition: attachment`. \n\nHow much of the trace was read is stated at the foot of every PDF page and in the first column of every CSV row; the warnings come first in both. A trace that a bound cut has `-incomplete` in its file name. A share that is not known is written as not known, and a share under a cut walk as «at least». \n\nThe PDF lists at most 1,000 lots in each direction and says so, as an incomplete file, when there are more; the CSV lists every lot the walk reached.\n\nLinked documents are COUNTED for each lot. `documents=names` names them: ask the person first, off by default, because the file leaves the farm. A caller who may not see documents gets a file that says so, with or without it. No file’s content or link is ever in it.\n\nThe CSV is made for Excel, in the caller’s own language: columns split by `;` and a decimal comma in Bulgarian, `,` and a decimal point in English. UTF-8 with a BOM, CRLF line ends. Text that a spreadsheet would turn into a number or a date, such as a lot code `12-03` or an ЕИК that starts with 0, is written `=\"12-03\"`.\n\n`format=pdf` also needs a plan with PDF exports. At most 60 files an hour per person.\n\nNeeds `reports.export`. A role without it, which includes the built-in READER and MECHANISATOR, gets 403 `ROLE_PERMISSION_WITHHELD`.\n\nRefusal codes: `PLAN_REQUIRED` (403, `format=pdf` alone), `LOT_NOT_FOUND` (404).",
         "tags": [
           "Inventory"
         ],
@@ -91614,8 +91614,7 @@
               },
               "text/csv": {
                 "schema": {
-                  "type": "string",
-                  "description": "UTF-8 with a BOM, for Excel."
+                  "type": "string"
                 }
               }
             }
@@ -101219,7 +101218,7 @@
       "get": {
         "operationId": "getRentRoll",
         "summary": "Rent roll and obligations",
-        "description": "THREE media types from one URL, chosen by `format`. Default is JSON; `?format=csv` is a UTF-8 CSV **with a BOM** so Excel renders Cyrillic lessor names rather than mojibake; `?format=pdf` is the Cyrillic PDF. Both file formats set `Content-Disposition: attachment`. \n\nRemember that rent settled in GRAIN and rent settled in MONEY are separate obligations here — the roll reports them side by side rather than summing them. `paid` and `outstanding` on a row are in that row’s `rentUnit`; a payment booked in another unit is listed in `paidOther` and is NOT deducted. Sent `private, no-store` in every format.\n\n`format=csv` and `format=pdf` only; the JSON needs no export permission:\n\nNeeds `reports.export`. A role without it, which includes the built-in READER and MECHANISATOR, gets 403 `ROLE_PERMISSION_WITHHELD`.",
+        "description": "THREE media types from one URL, chosen by `format`. Default is JSON; `?format=csv` is a CSV; `?format=pdf` is the Cyrillic PDF. Both file formats set `Content-Disposition: attachment`. \n\nRemember that rent settled in GRAIN and rent settled in MONEY are separate obligations here — the roll reports them side by side rather than summing them. `paid` and `outstanding` on a row are in that row’s `rentUnit`; a payment booked in another unit is listed in `paidOther` and is NOT deducted. Sent `private, no-store` in every format.\n\nThe CSV is made for Excel, in Bulgarian for everybody, as its headings are: columns split by `;` and a decimal comma in Bulgarian, `,` and a decimal point in English. UTF-8 with a BOM, CRLF line ends. Text that a spreadsheet would turn into a number or a date, such as a lot code `12-03` or an ЕИК that starts with 0, is written `=\"12-03\"`.\n\n`format=csv` and `format=pdf` only; the JSON needs no export permission:\n\nNeeds `reports.export`. A role without it, which includes the built-in READER and MECHANISATOR, gets 403 `ROLE_PERMISSION_WITHHELD`.",
         "tags": [
           "Reports"
         ],
@@ -101275,8 +101274,7 @@
               },
               "text/csv": {
                 "schema": {
-                  "type": "string",
-                  "description": "UTF-8 with a BOM, for Excel."
+                  "type": "string"
                 }
               },
               "application/pdf": {
@@ -128927,7 +128925,7 @@
       "get": {
         "operationId": "getOwnerRentRoll",
         "summary": "«Рента за година»: each person's rent from the register",
-        "description": "Each имот on a contract × its area × each holder's share, read down the heirs, × the contract's (or the имот's own) rent per дка. Paid is what was paid out to the person for the season, plus their part of any payment recorded on a contract, in proportion to each holder's rent on it. `format=csv` returns the rows as CSV.\n\n`format=csv` only; the JSON needs no export permission:\n\nNeeds `reports.export`. A role without it, which includes the built-in READER and MECHANISATOR, gets 403 `ROLE_PERMISSION_WITHHELD`.",
+        "description": "Each имот on a contract × its area × each holder's share, read down the heirs, × the contract's (or the имот's own) rent per дка. Paid is what was paid out to the person for the season, plus their part of any payment recorded on a contract, in proportion to each holder's rent on it. `format=csv` returns the rows as CSV.\n\nThe CSV is made for Excel, in Bulgarian for everybody, as its headings are: columns split by `;` and a decimal comma in Bulgarian, `,` and a decimal point in English. UTF-8 with a BOM, CRLF line ends. Text that a spreadsheet would turn into a number or a date, such as a lot code `12-03` or an ЕИК that starts with 0, is written `=\"12-03\"`.\n\n`format=csv` only; the JSON needs no export permission:\n\nNeeds `reports.export`. A role without it, which includes the built-in READER and MECHANISATOR, gets 403 `ROLE_PERMISSION_WITHHELD`.",
         "tags": [
           "Leases"
         ],
@@ -154090,7 +154088,7 @@
       "get": {
         "operationId": "exportOrgPortfolio",
         "summary": "Download the portfolio as CSV",
-        "description": "**Not a table.** One `text/csv` body holding several sections — portfolio summary, tenant health, and overdue evidence — separated by blank rows and `# Section` banner rows, so the column count varies down the file. Built for a spreadsheet; a parser that assumes one rectangular table will misread it.\n\n**An ORG_READER gets a 200 with the evidence section ABSENT**, not a 403. Partial export by role is the intent: a reader may legitimately export the summary, and failing the whole download would deny them that. So a client must not treat a missing section as a truncated response.\n\nOnly `canExportReports` gates the call itself, and both roles have it.\n\n`Content-Disposition` carries a generated filename of `{orgSlug}_portfolio_{YYYY-MM-DD}.csv`, and the response is `no-store`. PDF is deliberately not offered.",
+        "description": "**Not a table.** One `text/csv` body holding several sections — portfolio summary, tenant health, and overdue evidence — separated by blank rows and `# Section` banner rows, so the column count varies down the file. Built for a spreadsheet; a parser that assumes one rectangular table will misread it.\n\n**An ORG_READER gets a 200 with the evidence section ABSENT**, not a 403. Partial export by role is the intent: a reader may legitimately export the summary, and failing the whole download would deny them that. So a client must not treat a missing section as a truncated response.\n\nOnly `canExportReports` gates the call itself, and both roles have it.\n\n`Content-Disposition` carries a generated filename of `{orgSlug}_portfolio_{YYYY-MM-DD}.csv`, and the response is `no-store`. PDF is deliberately not offered.\n\nThe CSV is made for Excel, in the caller’s own language: columns split by `;` and a decimal comma in Bulgarian, `,` and a decimal point in English. UTF-8 with a BOM, CRLF line ends. Text that a spreadsheet would turn into a number or a date, such as a lot code `12-03` or an ЕИК that starts with 0, is written `=\"12-03\"`.",
         "tags": [
           "Organizations"
         ],

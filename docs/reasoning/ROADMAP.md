@@ -5,7 +5,7 @@ Supersedes the unreviewed "Tensor Logic implementation roadmap". Findings: [REVI
 Every gate and its decision: [Review.csv](Review.csv). The decision on a shared library covers three products and is kept
 in Inkquisitor: [DECISION.md](https://github.com/RodnaPamet/Inkquisitor/blob/main/docs/reasoning/DECISION.md).
 
-## Current state (31 December 2026)
+## Current state (1 January 2027)
 
 **Is the plan complete? No.** What it asked to be built is built, or replaced by something else (listed below). What is
 missing is the evidence that it helps: five people using the trace, two people grading answers, and any real use on a farm. Search by meaning has not been shown to make answers better; the owner keeps it
@@ -43,11 +43,11 @@ owner decided on 31 December, and what of it is built, is in "Owner decisions of
 - **Measured on 25 December 2026** (below, "Measured on the merged code"): 117 of 124 answers pass with the search by meaning and
   118 without it. 20 of 20 English answers pass, on what was then a draft set. Of 20 questions with no answer in the corpus, 17 are refused by the
   strict count and 20 under the owner's ruling of 31 December (below).
-- **One passage was wrong, and production still serves it.** The English passage about scouting wheat named the cereal leaf beetle
-  where the Bulgarian one names «житен бегач», the ground beetle. The owner ruled for the ground beetle (31 December 2026) and the
-  file is corrected. The passages in production change only when the corpus is seeded again there
-  (`docker compose exec app node dist/seed.mjs corpus`, after the image with this text is running). **Open, for the operator; the
-  owner is asked first.** No figure here was measured with the corrected passage.
+- **One passage was wrong, and is corrected in production.** The English passage about scouting wheat named the cereal leaf beetle
+  where the Bulgarian one names «житен бегач», the ground beetle. The owner ruled for the ground beetle (31 December 2026), and
+  approved the update of production on 1 January 2027. It ran that day: 44 passages compared before and after, one text and one
+  vector changed, none missing a vector, and a search for the insect finds the corrected passage first. No figure here was
+  measured with it.
 - **Not known.** How often a trace is cut, or a farmer asks something the corpus cannot answer. On 22 December 2026
   production held one lot, no link and no recorded knowledge answer.
 
@@ -474,6 +474,14 @@ matter most:
 | The assistant checks each draft question against its source and brings only the doubtful ones. The rest are approved together | Done. 84 questions checked, 6 brought to the owner: 4 reworded, 2 given more right passages. The other 78 approved together. All 84 are marked reviewed. The 12 invented farm articles and the 6 conflicting pairs were not among them and stay drafts |
 | Counted tests and seeded random tests that took the place of tests by people or on live systems are accepted as final. Reviews by people stay open | Nothing to build. The five people for the trace and the two people for the answers are still needed |
 
+## Owner decisions of 1 January 2027
+
+| Decision | Built? |
+|---|---|
+| The corrected wheat passage goes to production | Done that day, above |
+| A file linked to a lot can be taken off its lots and then deleted, as now | Nothing to build |
+| One shared way of writing CSVs for the whole app, fit for Bulgarian Excel, knowing that a program that reads today's files may need a change | Built with this text, for all four exports (`docs/implementation-notes/2027-01-01-one-csv-writer.md`) |
+
 ## Done, can be done now, blocked
 
 "Done" means built, tested, reviewed by an agent that did not write it, and merged.
@@ -490,11 +498,12 @@ matter most:
 | The 44 questions of 24 December | Run once, by keyword alone, on 25 December 2026, for the crop filter: 32 / 42 / 44 right in the first one, three and five. That was the draft: four questions are worded differently now and one has more right passages, so those figures are for the old wording | |
 | Each of those 84 draft questions checked against its passage | Done, 31 December 2026: 78 held, the owner ruled on 6 and approved all | |
 | A new holdout | Written, 31 December 2026: 44 draft questions, no search run over them | The owner's review, and a decision about search to use it on |
-| The corrected English wheat passage in production | Open. The file is corrected; production serves the old text until the corpus is seeded again | The operator, after the owner is asked |
+| The corrected English wheat passage in production | Done, 1 January 2027 | |
 | Trace user test | Blocked | The owner, to choose five people |
 | Two people grading the same answers | Blocked. Two blinded sheets of 33 answers are made and with the owner, outside this repository | Two people, one of them an agronomist |
 | Confirm the vectors release, knowing answers are no better with them, and that the plan kept the simpler method on a tie | Done: they stay on (owner, 31 December 2026). They cost an embedding service (2 GB) and about a tenth more an answer; they find the right passage first more often | |
 | Questions about sources the corpus does not hold yet | Blocked | The owner, to approve new corpus texts |
 | How often a trace is cut and a question has no answer; a pilot | Blocked | Farms that record harvests and ask questions |
 | Trace export, PDF and CSV | Built and reviewed, 31 December 2026 | |
-| Documents on lots | Built and reviewed, 31 December 2026 | The owner, to say whether an administrator should be able to delete a linked file in its three years without taking it off its lots first |
+| Documents on lots | Built and reviewed, 31 December 2026. A person who may edit takes a file off its lots and then deletes it: the owner keeps it so (1 January 2027) | |
+| One way of writing every CSV | Built, 1 January 2027 | The owner, to open one in Excel: it was tested in LibreOffice |
