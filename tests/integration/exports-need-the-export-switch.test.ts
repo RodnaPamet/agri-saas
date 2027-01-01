@@ -52,6 +52,7 @@ const EXPORTS: Record<string, Call> = {
     [`${T}/arenda/rent/route.ts`]: { method: 'GET', query: 'year=2026&format=csv' },
     [`${T}/arenda/rent/statement/route.ts`]: { method: 'GET', query: 'year=2026' },
     [`${T}/arenda/rent/payouts/[payoutId]/receipt/route.ts`]: { method: 'GET' },
+    [`${T}/inventory/lots/[lotId]/trace/export/route.ts`]: { method: 'GET', query: 'format=csv' },
     [`${T}/journal/activities/[treatmentGroupId]/campaign-diary/route.ts`]: { method: 'GET' },
     [`${T}/journal/treatments/[treatmentGroupId]/farm-record/route.ts`]: { method: 'GET' },
     [`${T}/journal/treatments/[treatmentGroupId]/farm-record/drive/route.ts`]: { method: 'POST' },

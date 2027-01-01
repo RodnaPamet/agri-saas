@@ -63,7 +63,7 @@ import {
 } from '@/app-layer/schemas/inventory.schemas';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { ApiErrorResponseSchema } from '@/lib/dto/common';
-import { op } from './helpers';
+import { op, EXPORT_SWITCH_NOTE } from './helpers';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
@@ -619,7 +619,7 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
             'The FOOD-SAFETY RECALL query. Walks the genealogy graph up to the seed and input lots this one derives from, and down to the harvest lots derived from it, annotating every node with the fields it touched. ' +
             '\n\n"Given this seed lot, which fields and which harvest lots are implicated?" — and its inverse, "given this harvest, what went into it?". `edges` carries the parent/child links so a client can draw the graph rather than infer it from the arrays.' +
             '\n\nThe walk is BOUNDED — 12 levels and 500 links a level in each direction — and says when a bound cut it: `completeness.upstream` / `completeness.downstream` are `COMPLETE` or `TRUNCATED` with the reason (`DEPTH`, `WIDTH`, `DERIVATION`, `MISSING_LOT`). A cut trace is a partial recall, and a client must not present it as the whole one. `fieldsTruncated` says the same about the `fields` lists.' +
-            '\n\n`unharvestedUses` names the fields a lot was used on where the linked harvests may not hold what it went into. DOCUMENTS ARE NOT PART OF A TRACE: a lot has no document link in this product, so nothing here says whether a certificate, invoice or delivery note exists or is missing. There is no export of a trace.' +
+            '\n\n`unharvestedUses` names the fields a lot was used on where the linked harvests may not hold what it went into. DOCUMENTS ARE NOT PART OF A TRACE: a lot has no document link in this product, so nothing here says whether a certificate, invoice or delivery note exists or is missing. `GET …/trace/export` is the same trace as a PDF or a CSV.' +
             '\n\nRefusal code: `LOT_NOT_FOUND` (404).',
         tags: ['Inventory'],
         params: LotParams,
@@ -714,6 +714,31 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
                     description:
                         'A lot’s provenance in both directions. ancestors and descendants are flat arrays; `edges` is what makes them a graph.',
                 }),
+        },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/inventory/lots/{lotId}/trace/export',
+        operationId: 'exportInventoryLotTrace',
+        summary: 'The lot trace as a PDF or a CSV',
+        description:
+            'The answer of `GET …/trace` as a file, in the caller’s own language, sent `private, no-store` with `Content-Disposition: attachment`. ' +
+            '\n\nHow much of the trace was read is stated at the foot of every PDF page and in the first column of every CSV row; the warnings come first in both. A trace that a bound cut has `-incomplete` in its file name. A share that is not known is written as not known, and a share under a cut walk as «at least». ' +
+            '\n\nThe PDF lists at most 1,000 lots in each direction and says so, as an incomplete file, when there are more; the CSV lists every lot the walk reached. Documents are not checked, and the file says it.' +
+            '\n\n`format=pdf` also needs a plan with PDF exports. At most 60 files an hour per person.' +
+            EXPORT_SWITCH_NOTE +
+            '\n\nRefusal codes: `PLAN_REQUIRED` (403, `format=pdf` alone), `LOT_NOT_FOUND` (404).',
+        tags: ['Inventory'],
+        params: LotParams,
+        query: z.object({ format: z.enum(['pdf', 'csv']) }),
+        success: {
+            status: 200,
+            description: 'The file.',
+            content: {
+                'application/pdf': z.string().openapi({ format: 'binary' }),
+                'text/csv': z.string().openapi({ description: 'UTF-8 with a BOM, for Excel.' }),
+            },
         },
     });
 }

@@ -158,6 +158,7 @@ const MODULE_GATED_ROUTES: ReadonlyArray<{
         'inventory/lots/[lotId]/receive/route.ts',
         'inventory/lots/[lotId]/ledger/route.ts',
         'inventory/lots/[lotId]/trace/route.ts',
+        'inventory/lots/[lotId]/trace/export/route.ts',
         'inventory/lots/[lotId]/withdraw/route.ts',
         'inventory/receipts/route.ts',
         'inventory/count/route.ts',

@@ -19,6 +19,14 @@ export const STOCK_ACTIONS: readonly AssistantAction[] = [
         covers: [],
     },
     {
+        key: 'stock.trace-file',
+        title: 'Проследяване на партида във файл',
+        words: ['свали проследяването на партидата', 'проследяването в PDF за проверка', 'разпечатай проследяването'],
+        way: 'SCREEN',
+        web: '/t/[tenantSlug]/inventory/lots/[lotId]/trace',
+        covers: ['GET /api/t/[tenantSlug]/inventory/lots/[lotId]/trace/export'],
+    },
+    {
         key: 'stock.product-add',
         title: 'Нов продукт',
         words: ['добави препарат', 'нов тор в склада', 'добави семена'],

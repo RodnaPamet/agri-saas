@@ -224,6 +224,7 @@
                 "tests/rendered",
                 "tests/contracts",
                 "tests/helpers",
+                "tests/pdf",
                 "tests/drills",
                 "tests/regression",
                 "tests/evals"

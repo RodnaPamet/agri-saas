@@ -2400,6 +2400,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/inventory/lots/{lotId}/trace/export",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/inventory/lots/{lotId}/withdraw",
       "status": "live",
       "documented": true
