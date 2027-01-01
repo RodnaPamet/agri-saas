@@ -7,6 +7,16 @@ import { readGrid } from '@/lib/tables/read-grid';
 
 const line = (cells: CsvCell[], locale: 'bg' | 'en' = 'bg') => writeCsv([cells], locale).slice(1);
 
+/** The cells as a spreadsheet takes them: a quote counts only at the start of a cell, and what follows the closing one is kept. */
+function cellsOf(text: string, separator: string): string[] {
+    const cells: string[] = [];
+    const cell = new RegExp(`(?:^|(?<=[${separator}\\n]))(?:"((?:[^"]|"")*)(?:"|$))?([^${separator}\\r\\n]*)`, 'g');
+    for (const [, quoted = '', rest] of text.matchAll(cell)) cells.push(quoted.replace(/""/g, '"') + rest);
+    return cells;
+}
+/** Starts a formula. Our own `="12"` is one that can only answer 12, or none at all with this file's separator after it. */
+const startsFormula = (cell: string) => /^[=+@-]/.test(cell) && !/^="[\d .,:/()+epamг-]+"(?:[;,]|$)/.test(cell);
+
 describe('writeCsv', () => {
     it('Bulgarian: semicolons and a decimal comma; English: commas and a point', () => {
         const row = ['Пшеница', 12.5, -50, 0, null, undefined];
@@ -51,8 +61,23 @@ describe('writeCsv', () => {
     it.each(['a,=1+1,b', 'a;=1+1;b', 'a,"=1+1&",b', 'a\n@SUM(A1),+x;-y', 'a\t=1'])('%j starts no formula on a computer that splits on the other separator', (text) => {
         for (const locale of ['bg', 'en'] as const) {
             for (const separator of [',', ';', '\t']) {
-                const cells = line(['Х', text, 'я'], locale).split(new RegExp(`${separator}|[\\r\\n]`));
-                expect(cells.filter((cell) => /^"*[=+@-]/.test(cell))).toEqual([]);
+                expect(cellsOf(line(['Х', text, 'я'], locale), separator).filter(startsFormula)).toEqual([]);
+            }
+        }
+    });
+
+    it('nor do two texts that come together there, in 20,000 seeded rows', () => {
+        expect(cellsOf(line(['1,-1+', '&LEN(CHAR(65))&1,x']), ',').filter(startsFormula)).toEqual([]);
+
+        let seed = 7;
+        const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+        const text = () => Array.from({ length: 1 + next(7) }, () => '=+-@,;"12.a &\n\t'[next(15)]).join('');
+        for (let i = 0; i < 20_000; i += 1) {
+            const row = [text(), text(), text()];
+            const locale = i % 2 ? 'bg' : 'en';
+            for (const separator of [';', ',', '\t']) {
+                const found = cellsOf(line(row, locale), separator).filter(startsFormula);
+                if (found.length > 0) throw new Error(`${JSON.stringify(row)} ${locale} ${separator}: ${JSON.stringify(found)}`);
             }
         }
     });

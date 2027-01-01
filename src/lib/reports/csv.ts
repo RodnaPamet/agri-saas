@@ -38,9 +38,12 @@ const INNER_FORMULA = /[;,\t\r\n]"*(?=[=+\-@])/g;
 /** Excel takes no longer text inside a formula. */
 const QUOTED_MAX = 255;
 
+/** Not a line break or a tab: text with one is left as it is by a spreadsheet, and could end our cell elsewhere. */
+const OUTER_SPACE = /^[ \u00a0]+|[ \u00a0]+$/g;
+
 /** Would a spreadsheet turn this text into a number, a date or a time? */
 export function spreadsheetSpoils(text: string): boolean {
-    return text.length <= QUOTED_MAX && SPOILT.some((form) => form.test(text.trim()));
+    return text.length <= QUOTED_MAX && SPOILT.some((form) => form.test(text.replace(OUTER_SPACE, '')));
 }
 
 /** A number as it is written inside a sentence in the file. */
@@ -55,7 +58,7 @@ function write(cell: CsvCell, locale: Locale): string {
     if (typeof cell === 'object') return /^\d{4}-\d{2}-\d{2}$/.test(cell.day) ? cell.day : write(cell.day, locale);
     // `="0012"`: the spreadsheet shows 0012 and leaves it alone. Only digits, signs and a
     // month's name can be here, so nothing in it can close the quotes.
-    if (spreadsheetSpoils(cell)) return `"=""${cell}"""`;
+    if (spreadsheetSpoils(cell) && cell.search(INNER_FORMULA) < 0) return `"=""${cell}"""`;
     const escaped = escapeCSV(cell.replace(INNER_FORMULA, "$&'"));
     return escaped.startsWith('"') || !escaped.includes(';') ? escaped : `"${escaped}"`;
 }
