@@ -48,11 +48,12 @@ text still goes through `escapeCSV`, which disarms a formula.
   a function. A needless one (a phone number) is harmless. Percentages are left
   alone: a spreadsheet shows them the same.
 - **An apostrophe would not do.** In a CSV, Excel shows it.
-- **Not tried in Excel itself.** The four files were opened in LibreOffice 24.2
-  under Bulgarian and English settings. LibreOffice shows `="12-03"` as it is
-  unless "Evaluate formulas" is ticked when the file is opened. By Excel's own
-  rules it works it out when the file is opened directly, and not when it is loaded
-  through Data > From Text/CSV.
+- **Tried in Excel once, by the owner** (1 January 2027): a sample of invented rows
+  in the Bulgarian form. It looked right. Nothing else was opened in Excel. The
+  four files were opened in LibreOffice 24.2 under Bulgarian and English settings.
+  LibreOffice shows `="12-03"` as it is unless "Evaluate formulas" is ticked when
+  the file is opened. By Excel's own rules it works it out when the file is opened
+  directly, and not when it is loaded through Data > From Text/CSV.
 - **A file opened on a computer with the other separator** is split in the wrong
   places, and the quotes round a text no longer hold it. So a formula after a
   separator or a line break inside a text is disarmed too.
