@@ -183,7 +183,7 @@ function sendsBytes(n: ts.Node): boolean {
         );
     }
     if (ts.isStringLiteralLike(n)) return /^content-disposition$/i.test(n.text);
-    return ts.isIdentifier(n) && n.text === 'rangedObjectResponse';
+    return ts.isIdentifier(n) && (n.text === 'rangedObjectResponse' || n.text === 'csvResponse');
 }
 
 /**
