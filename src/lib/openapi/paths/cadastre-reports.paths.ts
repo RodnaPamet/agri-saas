@@ -61,6 +61,21 @@ const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
 });
 
+const SprayRecordsSummary = z
+    .object({
+        year: z.number().int(),
+        records: z.number().int(),
+        incomplete: z.array(
+            z.object({
+                day: z.string().openapi({ description: '`YYYY-MM-DD`, the farm’s day.' }),
+                productName: z.string(),
+                field: z.string().nullable().openapi({ description: '«Block / field».' }),
+                missing: z.array(z.enum(['registrationNo', 'dose', 'area', 'place', 'crop', 'cropCode'])),
+            }),
+        ),
+    })
+    .openapi('SprayRecordsSummary');
+
 export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void {
     op(registry, {
         method: 'get',
@@ -562,6 +577,36 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
             status: 200,
             description: 'The PDF.',
             content: { 'application/pdf': z.string().openapi({ format: 'binary' }) },
+        },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/reports/spray-records',
+        operationId: 'getSprayRecords',
+        summary: 'The year’s sprayings in the electronic form of Regulation (EU) 2023/564',
+        description:
+            'One record for each product on each field in a calendar year, the same lines as the БАБХ diary. '
+            + 'The JSON counts them and names those where something the regulation asks for is not recorded: say it, and do not refuse the file for it. '
+            + '`format=csv` is the file, one table with Bulgarian headings that opens in Excel. Its start time column is empty: Agrent does not record one.'
+            + EXPORT_SWITCH_NOTE,
+        tags: ['Reports'],
+        extraResponses: codedErrorResponses({
+            400: '- `year` is missing or is not a year.',
+            404: '- `REGISTER_EMPTY_FOR_PERIOD` — `format=csv` only: no spraying was recorded in the year. Not a fault.',
+        }),
+        params: TenantParams,
+        query: z.object({
+            year: z.string().openapi({ example: '2026', description: 'The calendar year, `YYYY`.' }),
+            format: z.enum(['csv']).optional(),
+        }),
+        success: {
+            status: 200,
+            description: 'The summary, or the file with `format=csv`.',
+            content: {
+                'application/json': SprayRecordsSummary,
+                'text/csv': z.string(),
+            },
         },
     });
 

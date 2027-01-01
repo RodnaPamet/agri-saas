@@ -3113,6 +3113,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/reports/spray-records",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/reports/year-on-farm",
       "status": "live",
       "documented": true

@@ -61,6 +61,7 @@ const EXPORTS: Record<string, Call> = {
     [`${T}/reports/campaign-diary/route.ts`]: { method: 'POST', query: 'campaign=2025-2026' },
     [`${T}/reports/rent-roll/route.ts`]: { method: 'GET', query: 'format=csv' },
     [`${T}/reports/season-diary/route.ts`]: { method: 'POST', query: 'seasonId=none' },
+    [`${T}/reports/spray-records/route.ts`]: { method: 'GET', query: 'year=2026&format=csv' },
     [`${T}/reports/year-on-farm/route.ts`]: { method: 'POST', body: {} },
 };
 
