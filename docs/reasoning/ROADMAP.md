@@ -344,7 +344,7 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   | At least 8 more correct, grounded answers out of 80 | Not met: 70, 69 and 73 with vectors, 73, 71 and 75 without. The owner released on recall instead (22 December 2026) |
   | No loss in either language, 40 Bulgarian and 20 English | In part. 20 of 20 English answers pass with vectors, on a set that was a draft then and is reviewed since; not asked by words alone, so no loss or gain is known. Bulgarian: no loss shown |
   | 20 of 20 correct refusals | 17 of 20 by the strict count, 20 of 20 under the owner's ruling of 31 December 2026 (by the rule in code 19), on a set that was a draft then and with the limits written above |
-  | Two reviewers, answers blinded | One judge model instead. Nobody decided that |
+  | Two reviewers, answers blinded | One judge model instead. Asked on 1 January 2027, the owner did not accept it in place of two people: this stays open |
   | On a tie, keep the simpler method | Not followed: the owner kept vectors (22 December 2026, and again on 31 December with these figures) |
   | Measure before enabling | Not followed: vectors went live on 21 December 2026 and answers were measured on the 22nd |
 
@@ -447,17 +447,17 @@ matter most:
 |---|---|---|
 | 180 trace graphs, split by farm | Named cut fixtures, and since 24 December 400 random graphs against a brute-force check. Graphs one author writes are not independent evidence | Yes, as final (31 December) |
 | Timed gates, 5 warmups and 30 runs | Counted reads. Time and memory reported once (25 December), not a gate. Tokens, cost and refusal counts are published above | Yes, as final (31 December) |
-| A sparse-join evaluator, kept if 20% faster | The walk stays. The brute-force check replaces it as the proof that the walk is right | Not asked. Keeping the walk was the plan's own default |
-| "Unknown" when the completeness check cannot finish | The whole request fails, and the screen says it could not be loaded | Not asked |
+| A sparse-join evaluator, kept if 20% faster | The walk stays. The brute-force check replaces it as the proof that the walk is right | Yes (1 January 2027). Keeping the walk was the plan's own default |
+| "Unknown" when the completeness check cannot finish | The whole request fails, and the screen says it could not be loaded | Yes (1 January 2027) |
 | Five people, 20 questions, no false all-clear | Label checks on the screen, marked PASS | **Nobody agreed.** The row is BLOCKED again |
 | A switch that is off at first | The trace, its pages and the search by words went live with none. Advice was behind a flag until the owner made it permanent | Yes for releasing the trace (22 December) and for advice (24 December). That the trace gets no switch of its own is the lead's decision |
 | Trace export, documents on the evidence page | Both are built | The owner wanted both (31 December) |
-| Holdout of 40 Bulgarian, 20 English, 20 without an answer | 80 Bulgarian questions with answers | Not asked. The missing 40 exist since 24 December, and the owner approved them on 31 December |
+| Holdout of 40 Bulgarian, 20 English, 20 without an answer | 80 Bulgarian questions with answers | Yes (1 January 2027). The missing 40 exist since 24 December, and the owner approved them on 31 December |
 | Development and holdout from different sources | Both sets ask about the same 44 passages | **No decision recorded.** It is a limit on every figure here: none says anything about a document the corpus does not hold |
-| A ranker over topics | None. With vectors on, the right passage was already in the first three for every reviewed question | Not asked |
+| A ranker over topics | None. With vectors on, the right passage was already in the first three for every reviewed question | Yes (1 January 2027) |
 | Doses from structured product data | The knowledge answer, with every amount checked against what it cites | Yes (13 and 24 December) |
 | 8 more correct answers of 80, simpler method on a tie | Vectors released on recall | Yes (22 December, and 31 December) |
-| Two reviewers of blinded answers | One judge model. Two blinded sheets are made, and nobody has graded them | Not asked |
+| Two reviewers of blinded answers | One judge model. Two blinded sheets are made, and nobody has graded them | **No** (asked 1 January 2027). Grading by two people stays open |
 | A pilot on one farm first | A signal, recovery checks and production counts, because both features were already live everywhere | Yes (22 December) |
 | No new service | A self-hosted embedding service | Yes (21 December) |
 | No change to the ledger | No stored row was changed, but the rule that links a harvest to its inputs was, because the trace was wrong without it | Yes (#3504, and 24 December) |
@@ -481,6 +481,8 @@ matter most:
 | The corrected wheat passage goes to production | Done that day, above |
 | A file linked to a lot can be taken off its lots and then deleted, as now | Nothing to build |
 | One shared way of writing CSVs for the whole app, fit for Bulgarian Excel, knowing that a program that reads today's files may need a change | Built with this text, for all four exports (`docs/implementation-notes/2027-01-01-one-csv-writer.md`) |
+| Four replacements nobody had asked about are accepted: the trace keeps its walk, a failed completeness check fails the whole trace, the first 80 questions, and no ranker over topics | Nothing to build |
+| One judge model does not take the place of two people grading the answers | Nothing to build. It waits for the two people |
 
 ## Done, can be done now, blocked
 
@@ -506,4 +508,4 @@ matter most:
 | How often a trace is cut and a question has no answer; a pilot | Blocked | Farms that record harvests and ask questions |
 | Trace export, PDF and CSV | Built and reviewed, 31 December 2026 | |
 | Documents on lots | Built and reviewed, 31 December 2026. A person who may edit takes a file off its lots and then deletes it: the owner keeps it so (1 January 2027) | |
-| One way of writing every CSV | Built, 1 January 2027 | The owner, to open one in Excel: it was tested in LibreOffice |
+| One way of writing every CSV | Built, 1 January 2027. Opened in LibreOffice, and the owner opened a sample in Excel: it looked right | |
