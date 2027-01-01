@@ -6779,6 +6779,15 @@ mechanism.
   "unreadable file". Photos and recordings in messages and channels have no
   `FileRecord`: `person-media-quota.ts` holds each PERSON to 1 GiB of them.
   `tests/guards/uploads-are-bounded.test.ts` derives all four populations.
+- **A file linked to a lot is kept at least three years** (owner decision,
+  2026-12-31), from the day of the link (`src/lib/documents/lot-hold.ts`).
+  Linking moves `FarmDocument.expiresOn`, which is all the nightly deletion
+  reads, and a person's deletion is refused 409 `DOCUMENT_HELD_BY_LOT`. A new
+  way to delete a library file takes `lockFarmDocument` and asks
+  `document-lot-holds.ts` first, whose refusal names the lots; erasing a farm is
+  the one exception. It is a hold, not a lock: whoever may delete the file can
+  take it off its lots first, both acts audited. A trace says when files are
+  deleted, cut or withheld (`documentsStatements`), never «none» for those.
 - **i18n**: UI strings go through `next-intl`. Message files are in
   `messages/`. Server components use `getTranslations()`, client components
   use `useTranslations()`. **Every user-facing string is added to BOTH
@@ -7616,15 +7625,16 @@ happens. The pending state lives at module scope (NOT in component
 state) so commits survive client-side navigation, mirroring Gmail's
 "undo send" UX.
 
-**35 files call `useToastWithUndo()`; the ratchet grades 8 of them** (measured
-2026-12-22 — this line said 16 and 5 until then). The guard iterates a
+**39 files call `useToastWithUndo()`; the ratchet grades 11 of them** (measured
+2026-12-31). The guard iterates a
 hand-written `SITE_CONTRACTS` and never derives its population, so it answers
 "are these still wired" rather than "is every destructive flow wired" — its
-own docblock says as much. The eight under contract are farm-task link removal
+own docblock says as much. The eleven under contract are farm-task link removal
 (task detail), exchange-listing withdraw (My Listings), lease removal (Rent),
 asset delete (asset detail), cost-entry delete, the journal row
-swipe-to-withdraw (#2175), the events console's delete (#3078) and the
-public-profile logo removal (#3802). The rest are wired and UNGRADED.
+swipe-to-withdraw (#2175), the events console's delete (#3078), the
+public-profile logo removal (#3802), one's own channel post (#3853) and direct
+message (#3857), and a file taken off an inventory lot. The rest are wired and UNGRADED.
 
 **#2193 proposes deriving that population.** Until it lands this list is
 MEASURED (2026-10-23) rather than complete by construction, so the COUNT is

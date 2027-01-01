@@ -110,6 +110,13 @@ const SITE_CONTRACTS: ReadonlyArray<SiteContract> = [
         name: 'Own direct message delete',
         handlers: ['removeMessage'],
     },
+    {
+        // Taking a file off a lot ends what keeps it from being deleted by
+        // hand, and a new link would start its three years again.
+        file: 'src/app/t/[tenantSlug]/(app)/inventory/LotDocuments.tsx',
+        name: 'File taken off an inventory lot (lot window)',
+        handlers: ['removeDocument'],
+    },
 ];
 
 function loadFile(file: string): string {

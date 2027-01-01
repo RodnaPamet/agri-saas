@@ -12,6 +12,7 @@ import type { Locale } from '@/lib/i18n/locales';
 import { interpolate, translateFor } from '@/lib/i18n/server-messages';
 import { lotCodesOf, otherLinksByLot, type TraceLotNode, type TraceLotResult } from '@/lib/inventory/trace-contract';
 import {
+    headWords,
     inWords,
     linkWords,
     listNotes,
@@ -89,10 +90,12 @@ export interface ReportOptions {
     maxLots?: number;
     /** At most this many entries under each warning at the start; the rest go to `inFull`. */
     maxEntries?: number;
+    /** Name the linked files. Only when the person asked for it: otherwise they are counted. */
+    documentNames?: boolean;
 }
 
 export function buildLotTraceReport(trace: TraceLotResult, options: ReportOptions): LotTraceReport {
-    const { locale, say, maxLots, maxEntries } = options;
+    const { locale, say, maxLots, maxEntries, documentNames = false } = options;
     const dates = createDateFormatters(locale);
     const codes = lotCodesOf(trace);
     const otherLinks = otherLinksByLot(trace);
@@ -100,11 +103,11 @@ export function buildLotTraceReport(trace: TraceLotResult, options: ReportOption
     const [shown, total] = [1 + up.length + down.length, 1 + trace.ancestors.length + trace.descendants.length];
     const fileCut = shown < total ? { shown, total } : undefined;
 
-    const wording = { formatDate: (value: string) => dates.formatDate(value), lotNotFound: say('traceLotNotFound'), fileCut };
+    const wording = { formatDate: (value: string) => dates.formatDate(value), lotNotFound: say('traceLotNotFound'), fileCut, documentNames };
     const written = (s: TraceStatement): ReportStatement => ({
         id: s.id,
         tone: s.tone,
-        text: s.items ? say(s.key) : [inWords(s, say), ...moreOf(s, say)].join(' '),
+        text: s.items ? headWords(s, say) : [inWords(s, say), ...moreOf(s, say)].join(' '),
         items: s.items ? [...s.items.map((item) => inWords(item, say)), ...moreOf(s, say), ...(s.also ?? []).map((key) => say(key))] : [],
     });
     const statements = traceStatements(trace, { ...wording, max: maxEntries });
@@ -169,11 +172,11 @@ export async function traceTexts(locale: Locale): Promise<TraceSay> {
 export async function gatherLotTraceReport(
     ctx: RequestContext,
     lotId: string,
-    limits: Pick<ReportOptions, 'maxLots' | 'maxEntries'> = {},
+    options: Pick<ReportOptions, 'maxLots' | 'maxEntries' | 'documentNames'> = {},
 ): Promise<LotTraceReport> {
     const trace = await traceLot(ctx, lotId);
     const [{ name }, locale] = await Promise.all([getRentPayer(ctx), resolveReaderLocale(ctx)]);
     // What the browser reads, exactly: the wire turns its dates into text.
     const sent = JSON.parse(JSON.stringify(trace)) as TraceLotResult;
-    return buildLotTraceReport(sent, { locale, say: await traceTexts(locale), farmName: name, madeAt: new Date(), ...limits });
+    return buildLotTraceReport(sent, { locale, say: await traceTexts(locale), farmName: name, madeAt: new Date(), ...options });
 }

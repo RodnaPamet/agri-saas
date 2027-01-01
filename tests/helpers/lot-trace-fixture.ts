@@ -1,5 +1,5 @@
 /** A lot trace as `GET …/lots/{lotId}/trace` answers it, with nothing wrong. */
-import type { TraceLotNode, TraceLotResult } from '@/lib/inventory/trace-contract';
+import type { TraceDocumentState, TraceLotNode, TraceLotResult } from '@/lib/inventory/trace-contract';
 
 export const COMPLETE = { status: 'COMPLETE' as const, reasons: [] };
 export const cutBy = (...reasons: string[]) => ({ status: 'TRUNCATED' as const, reasons });
@@ -36,8 +36,13 @@ export function traceFixture(over: Partial<TraceLotResult> = {}): TraceLotResult
         earlyHarvests: [],
         unclearHarvests: [],
         earlyHarvestsTruncated: false,
+        documents: [],
+        documentsTruncated: false,
+        documentsWithheld: false,
         ...over,
     };
 }
+/** A linked file; `deletedAt` set for one that is gone. */
+traceFixture.file = (lotId: string, name: string | null, deletedAt: string | null = null, state: TraceDocumentState = 'AVAILABLE') => ({ lotId, documentId: `${name ?? lotId}`, name, deletedAt, state });
 traceFixture.seed = seed;
 traceFixture.blend = blend;

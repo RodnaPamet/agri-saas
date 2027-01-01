@@ -48,6 +48,10 @@ jest.mock('@/lib/db-context', () => ({
     runInTenantContext: (_ctx: unknown, fn: (d: unknown) => unknown) => fn(db),
 }));
 
+let inventoryOn = true;
+jest.mock('@/app-layer/usecases/modules', () => ({ isModuleEnabled: async () => inventoryOn }));
+jest.mock('@/lib/entitlements-server', () => ({ getTenantPlan: async () => null }));
+
 const getByIdForTenant = jest.fn();
 const markDeleted = jest.fn();
 const markStored = jest.fn();
@@ -98,12 +102,14 @@ function docRow(over: Record<string, unknown> = {}) {
         purgedAt: null,
         fileRecordId: 'file-1',
         uploadedByUserId: UPLOADER,
+        lots: [],
         ...over,
     };
 }
 
 beforeEach(() => {
     jest.clearAllMocks();
+    inventoryOn = true;
     // An empty farm unless a test says otherwise.
     db.$queryRaw.mockResolvedValue([{ total: BigInt(0) }]);
     assertTenantKeyMock.mockReset();
@@ -231,6 +237,18 @@ describe('deleteFarmDocument — uploader or admin, and the tombstone', () => {
         expect(storageDelete).not.toHaveBeenCalled();
     });
 
+    it('REFUSES everybody while a link to a lot keeps the file, and says until when', async () => {
+        db.farmDocument.findFirst.mockResolvedValue(docRow({ lots: [{ createdAt: new Date(), lot: { id: 'lot-1', lotCode: 'РЕКОЛТА-26' } }] }));
+
+        for (const ctx of [ctxFor('EDITOR', UPLOADER), ctxFor('ADMIN', 'admin-1')]) {
+            await expect(deleteFarmDocument(ctx, 'doc-1')).rejects.toMatchObject({
+                status: 409, code: 'DOCUMENT_HELD_BY_LOT', params: { until: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), reason: 'named', lots: 'РЕКОЛТА-26' },
+            });
+        }
+        expect(db.farmDocument.update).not.toHaveBeenCalled();
+        expect(storageDelete).not.toHaveBeenCalled();
+    });
+
     it('is idempotent on an existing tombstone — it does not move purgedAt', async () => {
         const purgedAt = new Date('2026-10-20T00:00:00Z');
         db.farmDocument.findFirst.mockResolvedValue(docRow({ purgedAt, name: null }));
@@ -255,6 +273,7 @@ describe('uploadFarmDocument — idempotency', () => {
             uploadedByUserId: UPLOADER,
             uploadedBy: { id: UPLOADER, name: 'Иван' },
             fileRecord: { mimeType: 'application/pdf', sizeBytes: 4096 },
+            lots: [],
         });
 
         const file = new File([new Uint8Array([1, 2, 3])], 'Договор.pdf', { type: 'application/pdf' });
@@ -297,6 +316,7 @@ describe('uploadFarmDocument — idempotency', () => {
             uploadedBy: { id: UPLOADER, name: 'Иван' },
             purgedBy: null,
             fileRecord: { mimeType: 'application/pdf', sizeBytes: 4096 },
+            lots: [],
         });
         const file = new File([new Uint8Array([1, 2, 3])], 'document.pdf', {
             type: 'application/pdf',
@@ -356,6 +376,7 @@ describe('uploadFarmDocument — idempotency', () => {
             uploadedByUserId: UPLOADER,
             uploadedBy: { id: UPLOADER, name: 'Иван' },
             fileRecord: { mimeType: 'application/pdf', sizeBytes: 4096 },
+            lots: [],
         });
 
         const file = new File([new Uint8Array([1, 2, 3])], 'Договор.pdf', { type: 'application/pdf' });

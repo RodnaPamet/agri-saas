@@ -18,6 +18,7 @@ import {
     type OtherLink,
     type SeasonDoubt,
     type TraceDirectionCompleteness,
+    type TraceDocument,
     type TraceLotNode,
     type TraceLotResult,
     type TraceUnharvestedUse,
@@ -31,7 +32,7 @@ export const TRACE_NAMESPACE = 'inventory';
 /** Every message a trace is worded with. A server render reads exactly these. */
 export const TRACE_KEYS = [
     'traceStateFollowed', 'traceStateCut', 'traceStateUnknown', 'traceStateWarnings',
-    'tracePart.UPSTREAM', 'tracePart.DOWNSTREAM', 'tracePart.FIELDS', 'tracePart.USES', 'tracePart.EARLY', 'tracePart.FILE',
+    'tracePart.UPSTREAM', 'tracePart.DOWNSTREAM', 'tracePart.FIELDS', 'tracePart.USES', 'tracePart.EARLY', 'tracePart.FILE', 'tracePart.DOCUMENTS',
     'traceStatusUpstreamComplete', 'traceStatusUpstreamCut', 'traceStatusUpstreamUnknown',
     'traceStatusDownstreamComplete', 'traceStatusDownstreamCut', 'traceStatusDownstreamUnknown',
     'traceCutDepth', 'traceCutWidth', 'traceCutDerivation', 'traceCutMissingLot', 'traceFileCut',
@@ -39,7 +40,8 @@ export const TRACE_KEYS = [
     'traceEarlyIntro', 'traceEarlyHarvest', 'traceEarlyOpen', 'traceEarlyUnknown', 'traceEarlyCut', 'traceEarlyNotChecked',
     'traceUnharvestedIntro', 'traceUseHarvestNotLinked', 'traceUseSameDayHarvest', 'traceUseNoHarvest', 'traceUnharvestedCut', 'traceUnharvestedUnknown',
     'traceWithoutJournalIntro', 'traceWithoutJournalItem', 'traceMoreNotShown', 'traceMoreAtEnd',
-    'traceDocumentsNotChecked', 'traceLinksExplain', 'traceOriginExplain', 'traceShareExplain', 'traceWitnessOnePath',
+    'traceDocumentsLinked', 'traceDocumentsOfLot', 'traceDocumentsCount', 'traceDocumentsNone', 'traceDocumentsWithheld', 'traceDocumentsUnknown',
+    'traceDocumentsCut', 'traceDocumentsDeleted', 'traceDocumentsDeletedCount', 'traceDocumentsInfected', 'traceDocumentsUnchecked', 'traceDocumentUnnamed', 'traceAtLeast', 'traceMaybeMore', 'traceLinksExplain', 'traceOriginExplain', 'traceShareExplain', 'traceWitnessOnePath',
     'traceNoEarlierHarvestExplain', 'traceOutsideSeasonExplain', 'traceNotSeasonBoundedExplain',
     'traceNoEarlierHarvestLabel', 'traceOutsideSeasonLabel', 'traceNotSeasonBoundedLabel',
     'traceNotReached', 'traceNoneListed', 'groupNone', 'traceNoPath', 'traceLotNotFound', 'traceWithdrawnLabel',
@@ -64,6 +66,10 @@ export interface TraceWords {
     parts?: TraceKey[];
     /** Whole sentences that follow. */
     also?: TraceKey[];
+    /** Files, listed as `{names}`. One with no name left is said to have none. */
+    names?: (string | null)[];
+    /** The list was cut: `{count}` is the fewest there can be, and `{names}` may not be all. */
+    atLeast?: boolean;
 }
 
 /** `warning`: something is missing or needs a check. `plain`: what was read. `note`: how to read the rest. */
@@ -79,13 +85,23 @@ export interface TraceStatement extends TraceWords {
 }
 
 export function inWords(words: TraceWords, say: TraceSay): string {
-    const params = words.parts ? { ...words.params, parts: words.parts.map((key) => say(key)).join('; ') } : words.params;
+    const params = {
+        ...words.params,
+        ...(words.parts ? { parts: words.parts.map((key) => say(key)).join('; ') } : {}),
+        ...(words.names ? {
+            names: [...words.names.map((name) => name ?? say('traceDocumentUnnamed')), ...(words.atLeast ? [say('traceMaybeMore')] : [])].join('; '),
+        } : {}),
+        ...(words.atLeast && words.params?.count ? { count: say('traceAtLeast', { count: words.params.count }) } : {}),
+    };
     return [say(words.key, params), ...(words.also ?? []).map((key) => say(key))].join(' ');
 }
 
+/** The sentence over a list of items. What follows the list (`also`) is not in it. */
+export const headWords = (s: TraceStatement, say: TraceSay): string => inWords({ ...s, also: undefined }, say);
+
 // ── How much was read ──────────────────────────────────────────────
 
-export type TracePart = 'UPSTREAM' | 'DOWNSTREAM' | 'FIELDS' | 'USES' | 'EARLY' | 'FILE';
+export type TracePart = 'UPSTREAM' | 'DOWNSTREAM' | 'FIELDS' | 'USES' | 'EARLY' | 'FILE' | 'DOCUMENTS';
 
 export interface TraceReading {
     /** A cut wins over an unknown: it is certain. */
@@ -108,6 +124,8 @@ export function readingOf(trace: TraceLotResult, { fileCut = false }: { fileCut?
     part('USES', trace.unharvestedUses && trace.unharvestedUsesTruncated === true);
     part('EARLY', trace.earlyHarvests && trace.earlyHarvestsTruncated === true);
     part('FILE', fileCut);
+    // Withheld is no cut and no silence of the server: it is a warning of its own.
+    if (!trace.documentsWithheld) part('DOCUMENTS', trace.documents && trace.documentsTruncated === true);
     return { state: cut.length > 0 ? 'cut' : unknown.length > 0 ? 'unknown' : 'followed', cut, unknown };
 }
 
@@ -145,6 +163,11 @@ export interface TraceWording {
     lotNotFound: string;
     /** At most this many entries in each statement; `more` counts the rest. */
     max?: number;
+    /**
+     * Name the linked files, not only count them. Off unless asked for: a file
+     * leaves the farm, and a document's name is often a person's.
+     */
+    documentNames?: boolean;
 }
 
 const productsOf = (sprays: readonly { product: string }[]) => [...new Set(sprays.map((spray) => spray.product))].join(', ');
@@ -211,11 +234,48 @@ export function gapStatements(trace: TraceLotResult, { formatDate, lotNotFound, 
 }
 
 /**
- * What a trace says about papers: today, that nobody looked. The one place to
- * change when a lot can hold documents.
+ * What a trace says about papers, and never a silent «none»: the role may not
+ * see them, the server did not say, some are not listed, some are deleted or
+ * cannot be opened, or this is how many each lot has. One file can belong to
+ * several lots: a lot counts its own, and a headline counts each file once.
  */
-export function documentsStatement(): TraceStatement {
-    return { id: 'documents-not-checked', tone: 'note', key: 'traceDocumentsNotChecked' };
+export function documentsStatements(
+    trace: TraceLotResult,
+    { lotNotFound, max, documentNames }: Pick<TraceWording, 'lotNotFound' | 'max' | 'documentNames'>,
+): TraceStatement[] {
+    if (trace.documentsWithheld) return [{ id: 'documents-withheld', tone: 'warning', key: 'traceDocumentsWithheld' }];
+    if (!trace.documents) return [{ id: 'documents-unknown', tone: 'warning', key: 'traceDocumentsUnknown' }];
+    const codes = lotCodesOf(trace);
+    const atLeast = trace.documentsTruncated ? { atLeast: true } : {};
+
+    /** One statement over some of the files, a line for each lot. Nothing when there are none. */
+    const about = (
+        id: string, tone: TraceTone, key: TraceKey, files: TraceDocument[], countKey: TraceKey, named = documentNames,
+    ): TraceStatement[] => {
+        if (files.length === 0) return [];
+        const lots = new Map<string, TraceDocument[]>();
+        for (const d of files) lots.set(d.lotId, [...(lots.get(d.lotId) ?? []), d]);
+        const { shown, more } = limited([...lots].map(([lotId, held]): TraceWords & { id: string } => {
+            const code = codes.get(lotId) ?? lotNotFound;
+            return named
+                ? { id: lotId, key: 'traceDocumentsOfLot', params: { code }, names: held.map((d) => d.name), ...atLeast }
+                : { id: lotId, key: countKey, params: { code, count: String(held.length) }, ...atLeast };
+        }), max);
+        const count = String(new Set(files.map((d) => d.documentId)).size);
+        return [{ id, tone, key, params: { count }, ...atLeast, items: shown, ...(more ? { more } : {}) }];
+    };
+
+    const there = trace.documents.filter((d) => d.deletedAt === null);
+    const inState = (state: TraceDocument['state']) => there.filter((d) => d.state === state);
+    return [
+        // A deleted file has often lost its name, so it is only counted.
+        ...about('documents-deleted', 'warning', 'traceDocumentsDeleted', trace.documents.filter((d) => d.deletedAt !== null), 'traceDocumentsDeletedCount', false),
+        ...about('documents-infected', 'warning', 'traceDocumentsInfected', inState('INFECTED'), 'traceDocumentsCount'),
+        ...about('documents-unchecked', 'warning', 'traceDocumentsUnchecked', inState('UNCHECKED'), 'traceDocumentsCount'),
+        ...(trace.documentsTruncated ? [{ id: 'documents-cut', tone: 'warning' as const, key: 'traceDocumentsCut' as const }] : []),
+        ...about('documents', 'plain', 'traceDocumentsLinked', inState('AVAILABLE'), 'traceDocumentsCount'),
+        ...(trace.documents.length === 0 && !trace.documentsTruncated ? [{ id: 'documents-none', tone: 'plain' as const, key: 'traceDocumentsNone' as const }] : []),
+    ];
 }
 
 /** A file that lists fewer lots than the trace holds. */
@@ -242,7 +302,7 @@ export function traceStatements(trace: TraceLotResult, wording: TraceWording & {
         ...(trace.fieldsTruncated ? [{ id: 'fields-cut', tone: 'warning' as const, key: 'traceFieldsCut' as const }] : []),
         ...(trace.fieldsTruncated === undefined ? [{ id: 'fields-unknown', tone: 'warning' as const, key: 'traceFieldsUnknown' as const }] : []),
         ...gapStatements(trace, wording),
-        documentsStatement(),
+        ...documentsStatements(trace, wording),
         note('links-explained', 'traceLinksExplain'),
         ...(links.some((l) => l.type === 'DERIVATION' && l.origin) ? [note('origin-explained', 'traceOriginExplain')] : []),
         note('share-explained', 'traceShareExplain'),

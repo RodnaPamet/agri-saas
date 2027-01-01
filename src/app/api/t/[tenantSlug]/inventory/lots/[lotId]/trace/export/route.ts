@@ -1,7 +1,11 @@
 /**
- * GET …/inventory/lots/{lotId}/trace/export?format=pdf|csv — the lot trace as a
- * file, in the reader's language. Needs `reports.export`; the PDF also needs
+ * GET …/inventory/lots/{lotId}/trace/export?format=pdf|csv[&documents=names] —
+ * the lot trace as a file, in the reader's language. Needs `reports.export`; the PDF also needs
  * PDF_EXPORTS, as every PDF route does. Another farm's lot is not found.
+ *
+ * Linked documents are counted. They are named only with `documents=names`, which
+ * a person ticks: the file leaves the farm, and such a name is often a person's.
+ * It gives a role that may not see documents nothing: the file says so instead.
  *
  * An incomplete trace says so in the file's name, on each page and on each row.
  */
@@ -28,7 +32,7 @@ export const maxDuration = 60;
 
 type Ctx = { params: Promise<{ tenantSlug: string; lotId: string }> };
 
-const Query = z.object({ format: z.enum(['pdf', 'csv']) });
+const Query = z.object({ format: z.enum(['pdf', 'csv']), documents: z.literal('names').optional() });
 
 function fileName({ lotCode, state }: LotTraceReport, format: string): string {
     // By character, not by code unit: half of an emoji cannot be sent in a header.
@@ -44,7 +48,8 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params: param
     const limited = await enforceRateLimit(req, { scope: 'lot-trace-export', config: LOT_TRACE_EXPORT_LIMIT, userId: ctx.userId });
     if (limited.response) return limited.response;
     await assertModuleEnabled(ctx, 'INVENTORY');
-    const { format } = Query.parse({ format: req.nextUrl.searchParams.get('format') });
+    const { format, documents } = Query.parse(Object.fromEntries(req.nextUrl.searchParams));
+    const options = { documentNames: documents === 'names' };
     const send = (body: BodyInit, type: string, report: LotTraceReport) =>
         new NextResponse(body, {
             headers: {
@@ -55,10 +60,10 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params: param
         });
 
     if (format === 'csv') {
-        const report = await gatherLotTraceReport(ctx, params.lotId);
+        const report = await gatherLotTraceReport(ctx, params.lotId, options);
         return send(lotTraceCsv(report), 'text/csv; charset=utf-8', report);
     }
     await requireFeature(ctx.tenantId, FEATURES.PDF_EXPORTS);
-    const { doc, report } = await generateLotTracePdf(ctx, params.lotId);
+    const { doc, report } = await generateLotTracePdf(ctx, params.lotId, options);
     return send(new Uint8Array(await collectPdfBuffer(doc)), 'application/pdf', report);
 });

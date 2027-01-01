@@ -14743,7 +14743,7 @@ exports[`API contract — per-schema snapshots schema: FarmDocumentRow 1`] = `
         "null"
       ],
       "format": "date",
-      "description": "The expiry as a calendar DAY KEY (\`YYYY-MM-DD\`), or null for «Без срок». A day key rather than a timestamp because the concept is a calendar date: lexicographic order is calendar order, and there is no timezone for a reader to get wrong. Computed in Europe/Sofia and fixed at upload from the retention period in force then, so a later settings change never moves it. Named \`expiresOn\`, not \`expiresAt\`, because \`uploadedAt\` and \`purgedAt\` beside it are INSTANTS and this is a day — one \`…At\` meaning something different is an exception every client has to remember."
+      "description": "The expiry as a calendar DAY KEY (\`YYYY-MM-DD\`), or null for «Без срок». A day key rather than a timestamp because the concept is a calendar date: lexicographic order is calendar order, and there is no timezone for a reader to get wrong. Computed in Europe/Sofia and fixed at upload from the retention period in force then, so a later settings change never moves it. One thing does, and only later: linking the document to a lot, which is kept for at least three years. Named \`expiresOn\`, not \`expiresAt\`, because \`uploadedAt\` and \`purgedAt\` beside it are INSTANTS and this is a day — one \`…At\` meaning something different is an exception every client has to remember."
     },
     "retention": {
       "type": "string",
@@ -14793,7 +14793,64 @@ exports[`API contract — per-schema snapshots schema: FarmDocumentRow 1`] = `
     },
     "mayDelete": {
       "type": "boolean",
-      "description": "Whether THIS caller may delete this document — the uploader, or an administrator. Computed per row and per caller, because a role flag cannot express \\"may delete their own\\"."
+      "description": "Whether THIS caller may delete this document — the uploader, or an administrator, unless a lot holds it (\`heldForLotUntil\`). Computed per row and per caller, because a role flag cannot express \\"may delete their own\\"."
+    },
+    "heldForLotUntil": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "description": "The day until which a link to an inventory lot keeps this file from being deleted, or null. While it is set \`mayDelete\` is false for everybody: say why, and that it has to be removed from every lot in \`heldByLots\` first. Absent from servers that predate it."
+    },
+    "heldByLots": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "lots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "lotCode": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "lotCode"
+            ]
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "There are more lots than are named."
+        },
+        "unnamed": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "MODULE_OFF",
+            "NOT_IN_PLAN",
+            "NO_ACCESS",
+            null
+          ],
+          "description": "Why \`lots\` is empty. \`MODULE_OFF\`: the farm’s inventory module has to be turned on to open the lot. \`NOT_IN_PLAN\`: the plan leaves the module out. \`NO_ACCESS\`: the caller may not see the stock; say only that a lot holds the file."
+        }
+      },
+      "required": [
+        "lots",
+        "truncated",
+        "unnamed"
+      ],
+      "description": "The lots that hold the file, the newest link first, at most 5. It can be deleted once it is removed from every one. Null when nothing holds it. Absent from servers that predate it."
     },
     "drive": {
       "$ref": "#/components/schemas/FarmDocumentDriveState"
@@ -14812,6 +14869,8 @@ exports[`API contract — per-schema snapshots schema: FarmDocumentRow 1`] = `
     "purgeReason",
     "purgedBy",
     "mayDelete",
+    "heldForLotUntil",
+    "heldByLots",
     "drive"
   ]
 }"
@@ -23272,6 +23331,125 @@ exports[`API contract — per-schema snapshots schema: LookupRehashRequest 1`] =
       "description": "Rows per pass. Note the cap is 5000 here and 2000 on the KEK sweep."
     }
   }
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: LotDocumentList 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "rows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/LotDocumentRow"
+      }
+    },
+    "truncated": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "rows",
+    "truncated"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: LotDocumentRow 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "documentId": {
+      "type": "string"
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Null once a person deleted the file."
+    },
+    "contentType": {
+      "type": "string"
+    },
+    "sizeBytes": {
+      "type": "integer"
+    },
+    "linkedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expiresOn": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "description": "The file’s own expiry, never sooner than three years from the link. Null: no limit."
+    },
+    "heldUntil": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "description": "The day until which this link keeps the file from being deleted by hand. Null when it no longer does."
+    },
+    "purgedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "Set when the file is gone."
+    },
+    "purgeReason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "EXPIRED",
+        "DELETED",
+        null
+      ]
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "AVAILABLE",
+        "INFECTED",
+        "UNCHECKED"
+      ],
+      "description": "Whether the file can be opened. \`INFECTED\`: the virus check stopped it. \`UNCHECKED\`: it has not passed the check yet. For both the download is refused, so do not offer it. Says nothing about a deleted file."
+    }
+  },
+  "required": [
+    "documentId",
+    "name",
+    "contentType",
+    "sizeBytes",
+    "linkedAt",
+    "expiresOn",
+    "heldUntil",
+    "purgedAt",
+    "purgeReason",
+    "state"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: LotDocumentUnlinked 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "ok"
+  ]
 }"
 `;
 
@@ -41022,6 +41200,58 @@ exports[`API contract — per-schema snapshots schema: TraceLotResult 1`] = `
     "earlyHarvestsTruncated": {
       "type": "boolean",
       "description": "\`true\` when not all of it was worked out."
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "lotId": {
+            "type": "string"
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deletedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "AVAILABLE",
+              "INFECTED",
+              "UNCHECKED"
+            ],
+            "description": "Whether the file can be opened. \`INFECTED\`: the virus check stopped it. \`UNCHECKED\`: it has not passed the check yet. For both the download is refused, so do not offer it. Says nothing about a deleted file."
+          }
+        },
+        "required": [
+          "lotId",
+          "documentId",
+          "name",
+          "deletedAt",
+          "state"
+        ]
+      },
+      "description": "The library files linked to the lots here, the traced lot’s own first. \`deletedAt\` set: the file is gone and only the fact that there was one is left, so say that it was deleted. Absent when \`documentsWithheld\`, and from servers that predate it: UNKNOWN, never none."
+    },
+    "documentsTruncated": {
+      "type": "boolean",
+      "description": "\`true\` when more than 500 files are linked to these lots, so some are not in \`documents\`."
+    },
+    "documentsWithheld": {
+      "type": "boolean",
+      "description": "\`true\` when the caller may not see documents. It is the same whether or not any are linked. Say that they were not checked."
     }
   },
   "required": [

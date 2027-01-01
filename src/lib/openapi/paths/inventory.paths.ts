@@ -58,6 +58,7 @@ import {
     StockCountSchema,
     ReceiveSchema,
     AdjustSchema,
+    LotDocumentSchema,
     LedgerQuerySchema,
     WithdrawHarvestSchema,
 } from '@/app-layer/schemas/inventory.schemas';
@@ -376,6 +377,25 @@ const TraceNodeSchema = z
         description: 'One lot in the genealogy graph, annotated with the fields it touched.',
     });
 
+const LotDocumentStateSchema = z.enum(['AVAILABLE', 'INFECTED', 'UNCHECKED']).openapi({
+    description:
+        'Whether the file can be opened. `INFECTED`: the virus check stopped it. `UNCHECKED`: it has not passed the check yet. For both the download is refused, so do not offer it. Says nothing about a deleted file.',
+});
+const LotDocumentRowSchema = z
+    .object({
+        documentId: z.string(),
+        name: z.string().nullable().openapi({ description: 'Null once a person deleted the file.' }),
+        contentType: z.string(),
+        sizeBytes: z.number().int(),
+        linkedAt: z.string().datetime(),
+        expiresOn: z.string().nullable().openapi({ format: 'date', description: 'The file’s own expiry, never sooner than three years from the link. Null: no limit.' }),
+        heldUntil: z.string().nullable().openapi({ format: 'date', description: 'The day until which this link keeps the file from being deleted by hand. Null when it no longer does.' }),
+        purgedAt: z.string().datetime().nullable().openapi({ description: 'Set when the file is gone.' }),
+        purgeReason: z.enum(['EXPIRED', 'DELETED']).nullable(),
+        state: LotDocumentStateSchema,
+    })
+    .openapi('LotDocumentRow');
+
 export function registerInventoryPaths(registry: OpenAPIRegistry): void {
     op(registry, {
         method: 'get',
@@ -612,6 +632,52 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
 
     op(registry, {
         method: 'get',
+        path: '/api/t/{tenantSlug}/inventory/lots/{lotId}/documents',
+        operationId: 'listInventoryLotDocuments',
+        summary: 'The library files linked to a lot',
+        description:
+            'Files of the farm’s library (`/documents`) that are about this lot, the newest link first. Open one with `GET /documents/{documentId}/content`. A deleted file keeps its row. Needs `documents.view`.' +
+            '\n\nRefusal codes: `LOT_NOT_FOUND` (404).',
+        tags: ['Inventory'],
+        params: LotParams,
+        success: {
+            status: 200,
+            description: 'At most 100; `truncated` says that there are more.',
+            schema: z.object({ rows: z.array(LotDocumentRowSchema), truncated: z.boolean() }).openapi('LotDocumentList'),
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/inventory/lots/{lotId}/documents',
+        operationId: 'linkInventoryLotDocument',
+        summary: 'Link a library file to a lot',
+        description:
+            'Upload a new file with `POST /documents` first and link it with its id. A second call for the same pair answers with the same link and changes nothing, so a retry needs no key.' +
+            '\n\nA linked file is kept for at least three years from the link: its `expiresOn` moves when it was sooner (a longer or an unlimited one stays), and nobody may delete it meanwhile. Needs `documents.upload` and write access.' +
+            '\n\nRefusal codes: `LOT_NOT_FOUND`, `DOCUMENT_NOT_FOUND`, `DOCUMENT_PURGED` (404).',
+        tags: ['Inventory'],
+        params: LotParams,
+        body: LotDocumentSchema,
+        success: { status: 200, description: 'The link, new or already there.', schema: LotDocumentRowSchema },
+    });
+
+    op(registry, {
+        method: 'delete',
+        path: '/api/t/{tenantSlug}/inventory/lots/{lotId}/documents',
+        operationId: 'unlinkInventoryLotDocument',
+        summary: 'Take a library file off a lot',
+        description:
+            'The file stays in the library and keeps the later `expiresOn` the link gave it, but it may be deleted by hand again. Answers the same when it is not linked. Offer an undo before sending it: a new link starts its three years again. Needs `documents.upload` and write access. The inventory module need not be on: this is the way out of a hold.' +
+            '\n\nRefusal codes: `LOT_NOT_FOUND` (404).',
+        tags: ['Inventory'],
+        params: LotParams,
+        query: z.object({ documentId: z.string() }),
+        success: { status: 200, description: 'Not linked any more.', schema: z.object({ ok: z.boolean() }).openapi('LotDocumentUnlinked') },
+    });
+
+    op(registry, {
+        method: 'get',
         path: '/api/t/{tenantSlug}/inventory/lots/{lotId}/trace',
         operationId: 'traceInventoryLot',
         summary: 'Trace a lot’s provenance both ways',
@@ -619,7 +685,7 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
             'The FOOD-SAFETY RECALL query. Walks the genealogy graph up to the seed and input lots this one derives from, and down to the harvest lots derived from it, annotating every node with the fields it touched. ' +
             '\n\n"Given this seed lot, which fields and which harvest lots are implicated?" — and its inverse, "given this harvest, what went into it?". `edges` carries the parent/child links so a client can draw the graph rather than infer it from the arrays.' +
             '\n\nThe walk is BOUNDED — 12 levels and 500 links a level in each direction — and says when a bound cut it: `completeness.upstream` / `completeness.downstream` are `COMPLETE` or `TRUNCATED` with the reason (`DEPTH`, `WIDTH`, `DERIVATION`, `MISSING_LOT`). A cut trace is a partial recall, and a client must not present it as the whole one. `fieldsTruncated` says the same about the `fields` lists.' +
-            '\n\n`unharvestedUses` names the fields a lot was used on where the linked harvests may not hold what it went into. DOCUMENTS ARE NOT PART OF A TRACE: a lot has no document link in this product, so nothing here says whether a certificate, invoice or delivery note exists or is missing. `GET …/trace/export` is the same trace as a PDF or a CSV.' +
+            '\n\n`unharvestedUses` names the fields a lot was used on where the linked harvests may not hold what it went into. `documents` lists the library files linked to every lot here, for a role that may see documents. `GET …/trace/export` is the same trace as a PDF or a CSV.' +
             '\n\nRefusal code: `LOT_NOT_FOUND` (404).',
         tags: ['Inventory'],
         params: LotParams,
@@ -709,6 +775,17 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
                                 'Harvests in the traced lot after a spray with no waiting period recorded, and with no known one broken: nobody can say that they were late enough. Say so; never that they are fine. Absent from servers that predate it.',
                         }),
                     earlyHarvestsTruncated: z.boolean().optional().openapi({ description: '`true` when not all of it was worked out.' }),
+                    documents: z
+                        .array(z.object({ lotId: z.string(), documentId: z.string(), name: z.string().nullable(), deletedAt: z.string().datetime().nullable(), state: LotDocumentStateSchema }))
+                        .optional()
+                        .openapi({
+                            description:
+                                'The library files linked to the lots here, the traced lot’s own first. `deletedAt` set: the file is gone and only the fact that there was one is left, so say that it was deleted. Absent when `documentsWithheld`, and from servers that predate it: UNKNOWN, never none.',
+                        }),
+                    documentsTruncated: z.boolean().optional().openapi({ description: '`true` when more than 500 files are linked to these lots, so some are not in `documents`.' }),
+                    documentsWithheld: z.boolean().optional().openapi({
+                        description: '`true` when the caller may not see documents. It is the same whether or not any are linked. Say that they were not checked.',
+                    }),
                 })
                 .openapi('TraceLotResult', {
                     description:
@@ -725,13 +802,14 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         description:
             'The answer of `GET …/trace` as a file, in the caller’s own language, sent `private, no-store` with `Content-Disposition: attachment`. ' +
             '\n\nHow much of the trace was read is stated at the foot of every PDF page and in the first column of every CSV row; the warnings come first in both. A trace that a bound cut has `-incomplete` in its file name. A share that is not known is written as not known, and a share under a cut walk as «at least». ' +
-            '\n\nThe PDF lists at most 1,000 lots in each direction and says so, as an incomplete file, when there are more; the CSV lists every lot the walk reached. Documents are not checked, and the file says it.' +
+            '\n\nThe PDF lists at most 1,000 lots in each direction and says so, as an incomplete file, when there are more; the CSV lists every lot the walk reached.' +
+            '\n\nLinked documents are COUNTED for each lot. `documents=names` names them: ask the person first, off by default, because the file leaves the farm. A caller who may not see documents gets a file that says so, with or without it. No file’s content or link is ever in it.' +
             '\n\n`format=pdf` also needs a plan with PDF exports. At most 60 files an hour per person.' +
             EXPORT_SWITCH_NOTE +
             '\n\nRefusal codes: `PLAN_REQUIRED` (403, `format=pdf` alone), `LOT_NOT_FOUND` (404).',
         tags: ['Inventory'],
         params: LotParams,
-        query: z.object({ format: z.enum(['pdf', 'csv']) }),
+        query: z.object({ format: z.enum(['pdf', 'csv']), documents: z.literal('names').optional() }),
         success: {
             status: 200,
             description: 'The file.',

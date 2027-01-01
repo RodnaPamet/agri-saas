@@ -50,8 +50,9 @@ exports. It is in the reader's language.
 - **A share that is not known is written as not known**, on the page too when an
   older server sends none. The page showed a dash before.
 - **An empty list says «none» only when that direction was read to its end.**
-- **Documents.** A lot has no documents yet, so both files say that documents were
-  not checked. `documentsStatement()` is the one place that changes when it has.
+- **Documents.** `documentsStatements()` says how many files each lot has. Their
+  names are in a file only when the person asks
+  ([documents on lots](2026-12-31-lot-documents.md)).
 - **No audit row.** The other report files write none. Only the copy to a Drive does.
 - **The ruled table of the official diary drew the first row after a page break in
   bold**, wider than it was measured, so it could run over the next row. The shared

@@ -160,3 +160,6 @@ export const LedgerQuerySchema = z
         cursor: z.string().optional(),
     })
     .strip();
+
+/** A file of the farm's library, to link to a lot or take off it. */
+export const LotDocumentSchema = z.object({ documentId: z.string().min(1).max(64) }).strip();

@@ -31,14 +31,15 @@
  * with no gate would not just leak one file; it would retroactively remove
  * the reason a file nobody vouched for may be stored.
  */
-import type { DocumentRetention } from '@prisma/client';
+import { Prisma, type DocumentRetention } from '@prisma/client';
 import { recordingStoredObjects } from '@/lib/upload/storage-quota';
 
 import type { RequestContext } from '../types';
+import { heldByLotRefusal, holdOf, HOLDING_LINKS, isHeld, lotsUnnamedFor, type HeldByLots, type HoldingLink, type LotsUnnamed } from './document-lot-holds';
 import { assertCanAdmin, assertCanRead, assertCanWrite } from '../policies/common';
 import { FileRepository } from '../repositories/FileRepository';
 import { logEvent } from '../events/audit';
-import { runInTenantContext } from '@/lib/db-context';
+import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { ingestUploadedFile } from '@/lib/upload/ingest';
 import { isDownloadAllowed } from '@/lib/storage/av-scan';
 import { assertTenantKey, getStorageProvider } from '@/lib/storage';
@@ -46,6 +47,7 @@ import { codedBadRequest, codedForbidden, codedNotFound } from '@/lib/errors/typ
 import { farmToday } from '@/lib/calendar-day-key';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { isUniqueViolation } from '@/lib/errors/prisma';
+import { addMonthsToDay } from '@/lib/documents/day-arithmetic';
 import {
     assertDocumentStorageBudget,
     documentStorageLimitBytes,
@@ -71,13 +73,6 @@ const RETENTION_MONTHS: Record<DocumentRetention, number | null> = {
     NONE: null,
 };
 
-/** Days in a Gregorian month, so a 31st can be clamped into a 30-day month. */
-function daysInMonth(year: number, month1: number): number {
-    // month1 is 1-12. Day 0 of the NEXT month is the last day of this one,
-    // and `Date.UTC` normalises the rollover at December for us.
-    return new Date(Date.UTC(year, month1, 0)).getUTCDate();
-}
-
 /**
  * The expiry DAY KEY for a document uploaded today, or null for «Без срок».
  *
@@ -98,13 +93,7 @@ export function documentExpiryDayKey(
     const months = RETENTION_MONTHS[retention];
     if (months == null) return null;
 
-    const [y, m, d] = farmToday(now).split('-').map(Number);
-    const zeroBased = m - 1 + months;
-    const year = y + Math.floor(zeroBased / 12);
-    const month1 = (zeroBased % 12) + 1;
-    const day = Math.min(d, daysInMonth(year, month1));
-
-    return `${year}-${String(month1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    return addMonthsToDay(farmToday(now), months);
 }
 
 export interface FarmDocumentRow {
@@ -144,10 +133,17 @@ export interface FarmDocumentRow {
     /** Who deleted it. Null when nobody did — an expiry has no actor. */
     purgedBy: { id: string; name: string | null } | null;
     mayDelete: boolean;
+    /**
+     * The day until which a link to a lot keeps this file from being deleted,
+     * or null. Then `mayDelete` is false for everybody, and this says why.
+     */
+    heldForLotUntil: string | null;
+    /** The lots it has to come off first, or why they are not named. Null when nothing holds it. */
+    heldByLots: HeldByLots | null;
     drive: { state: string };
 }
 
-/** `true` when this caller may delete this row — mirrors `mayDelete`. */
+/** The uploader or an administrator. A link to a lot can still hold the file (`holdOf`). */
 function mayDelete(ctx: RequestContext, uploadedByUserId: string): boolean {
     return uploadedByUserId === ctx.userId || ctx.permissions.canAdmin;
 }
@@ -165,7 +161,8 @@ const ROW_SELECT = {
     uploadedBy: { select: { id: true, name: true } },
     purgedBy: { select: { id: true, name: true } },
     fileRecord: { select: { mimeType: true, sizeBytes: true } },
-} as const;
+    lots: HOLDING_LINKS,
+} as const satisfies Prisma.FarmDocumentSelect;
 
 type RowShape = {
     id: string;
@@ -180,9 +177,15 @@ type RowShape = {
     uploadedBy: { id: string; name: string | null } | null;
     purgedBy: { id: string; name: string | null } | null;
     fileRecord: { mimeType: string | null; sizeBytes: number | null } | null;
+    lots: HoldingLink[];
 };
 
-function toRow(ctx: RequestContext, r: RowShape): FarmDocumentRow {
+/** Asked for once, and only when a lot holds one of the rows. Not inside a transaction. */
+const unnamedFor = async (ctx: RequestContext, rows: readonly RowShape[]): Promise<LotsUnnamed | null> =>
+    rows.some((r) => !r.purgedAt && isHeld(r.lots)) ? lotsUnnamedFor(ctx) : null;
+
+function toRow(ctx: RequestContext, r: RowShape, unnamed: LotsUnnamed | null): FarmDocumentRow {
+    const held = r.purgedAt ? null : holdOf(r.lots, unnamed);
     return {
         id: r.id,
         name: r.name,
@@ -195,7 +198,9 @@ function toRow(ctx: RequestContext, r: RowShape): FarmDocumentRow {
         purgedAt: r.purgedAt ? r.purgedAt.toISOString() : null,
         purgeReason: (r.purgeReason as 'EXPIRED' | 'DELETED' | null) ?? null,
         purgedBy: r.purgedBy ? { id: r.purgedBy.id, name: r.purgedBy.name } : null,
-        mayDelete: mayDelete(ctx, r.uploadedByUserId),
+        mayDelete: held === null && mayDelete(ctx, r.uploadedByUserId),
+        heldForLotUntil: held?.until ?? null,
+        heldByLots: held?.heldByLots ?? null,
         drive: { state: r.driveState },
     };
 }
@@ -211,18 +216,17 @@ export async function listFarmDocuments(
 ): Promise<{ rows: FarmDocumentRow[]; truncated: boolean }> {
     assertCanRead(ctx);
 
-    return runInTenantContext(ctx, async (db) => {
-        const found = (await db.farmDocument.findMany({
-            where: { tenantId: ctx.tenantId },
-            orderBy: { createdAt: 'desc' },
-            take: DOCUMENT_PAGE_SIZE + 1,
-            select: ROW_SELECT,
-        })) as unknown as RowShape[];
+    const found = await runInTenantContext(ctx, async (db) => (await db.farmDocument.findMany({
+        where: { tenantId: ctx.tenantId },
+        orderBy: { createdAt: 'desc' },
+        take: DOCUMENT_PAGE_SIZE + 1,
+        select: ROW_SELECT,
+    })) as unknown as RowShape[]);
 
-        const truncated = found.length > DOCUMENT_PAGE_SIZE;
-        const page = truncated ? found.slice(0, DOCUMENT_PAGE_SIZE) : found;
-        return { rows: page.map((r) => toRow(ctx, r)), truncated };
-    });
+    const truncated = found.length > DOCUMENT_PAGE_SIZE;
+    const page = truncated ? found.slice(0, DOCUMENT_PAGE_SIZE) : found;
+    const unnamed = await unnamedFor(ctx, page);
+    return { rows: page.map((r) => toRow(ctx, r, unnamed)), truncated };
 }
 
 /** The settings row as a client reads it. */
@@ -544,7 +548,8 @@ async function uploadFarmDocumentImpl(
             },
         });
 
-        return toRow(ctx, created);
+        // Just uploaded, so no lot holds it yet.
+        return toRow(ctx, created, null);
     }));
 }
 
@@ -560,13 +565,11 @@ async function findByIdempotencyKey(
     ctx: RequestContext,
     idempotencyKey: string,
 ): Promise<FarmDocumentRow | null> {
-    return runInTenantContext(ctx, async (db) => {
-        const found = (await db.farmDocument.findFirst({
-            where: { tenantId: ctx.tenantId, idempotencyKey },
-            select: ROW_SELECT,
-        })) as unknown as RowShape | null;
-        return found ? toRow(ctx, found) : null;
-    });
+    const found = await runInTenantContext(ctx, async (db) => (await db.farmDocument.findFirst({
+        where: { tenantId: ctx.tenantId, idempotencyKey },
+        select: ROW_SELECT,
+    })) as unknown as RowShape | null);
+    return found ? toRow(ctx, found, await unnamedFor(ctx, [found])) : null;
 }
 
 /**
@@ -634,6 +637,12 @@ export async function downloadFarmDocument(ctx: RequestContext, documentId: stri
     });
 }
 
+/** Holds the document's row until the transaction ends. */
+export async function lockFarmDocument(db: PrismaTx, ctx: RequestContext, documentId: string): Promise<void> {
+    await db.$queryRaw(Prisma.sql`
+        SELECT 1 FROM "FarmDocument" WHERE "id" = ${documentId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`);
+}
+
 /**
  * Delete a document's bytes and leave a tombstone.
  *
@@ -645,14 +654,22 @@ export async function downloadFarmDocument(ctx: RequestContext, documentId: stri
  *
  * The Drive copy, if any, STAYS. Same as expiry: the copy lives in the
  * farm's own Drive and this product does not reach back into it.
+ *
+ * A file linked to a lot is not deleted for three years from the link
+ * (`lib/documents/lot-hold.ts`), whoever asks. A person who may change the lots
+ * takes it off every one that holds it first. That is an act of its own with its
+ * own audit entry, and so is the deletion that can follow.
  */
 export async function deleteFarmDocument(ctx: RequestContext, documentId: string): Promise<void> {
     assertCanWrite(ctx);
 
-    const pathKey = await runInTenantContext(ctx, async (db) => {
+    const outcome = await runInTenantContext(ctx, async (db): Promise<{ held: HoldingLink[] } | { pathKey: string | null }> => {
+        // Before the reads below: linking takes the same lock, so a file is
+        // either linked and kept or deleted and refused to the lot, never both.
+        await lockFarmDocument(db, ctx, documentId);
         const doc = await db.farmDocument.findFirst({
             where: { id: documentId, tenantId: ctx.tenantId },
-            select: { id: true, uploadedByUserId: true, purgedAt: true, fileRecordId: true },
+            select: { id: true, uploadedByUserId: true, purgedAt: true, fileRecordId: true, lots: HOLDING_LINKS },
         });
         if (!doc) throw codedNotFound('DOCUMENT_NOT_FOUND', 'That document was not found.');
         if (!mayDelete(ctx, doc.uploadedByUserId)) {
@@ -668,7 +685,8 @@ export async function deleteFarmDocument(ctx: RequestContext, documentId: string
         }
         // Already a tombstone — idempotent, so a double tap does not rewrite
         // `purgedAt` and move the date an audit reads.
-        if (doc.purgedAt) return null;
+        if (doc.purgedAt) return { pathKey: null };
+        if (isHeld(doc.lots)) return { held: doc.lots };
 
         const fileRecord = await FileRepository.getByIdForTenant(db, ctx.tenantId, doc.fileRecordId);
         if (fileRecord) assertTenantKey(fileRecord.pathKey, ctx.tenantId);
@@ -697,8 +715,16 @@ export async function deleteFarmDocument(ctx: RequestContext, documentId: string
             },
         });
 
-        return fileRecord?.pathKey ?? null;
+        return { pathKey: fileRecord?.pathKey ?? null };
     });
+
+    if ('held' in outcome) {
+        const hold = holdOf(outcome.held, await lotsUnnamedFor(ctx));
+        if (hold) throw heldByLotRefusal(hold);
+        // Its last held day ended between the two questions.
+        return deleteFarmDocument(ctx, documentId);
+    }
+    const { pathKey } = outcome;
 
     // Bytes go AFTER the commit. A storage delete cannot be rolled back, so
     // doing it inside the transaction would destroy the object and then —

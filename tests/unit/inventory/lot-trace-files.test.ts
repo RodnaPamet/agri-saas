@@ -64,7 +64,7 @@ describe('the PDF', () => {
         ]) expect(first).toContain(flat(text));
         expect(first).not.toContain(flat('Горна нива 3,'));
         const rest = flat(pages.slice(1).join(''));
-        expect(rest).toContain(flat('Предупрежденията изцяло'));
+        expect(rest).toContain(flat('Списъците изцяло'));
         expect(rest).toContain(flat('Горна нива 39,'));
         expect(rest).toContain(flat('СТАРА-28, СТАРА-29.'));
     });
@@ -94,7 +94,7 @@ describe('the PDF', () => {
         expect(more).toEqual([]);
         expect(page).toContain('All recorded links were followed, both ways.');
         expect(page).not.toMatch(/incomplete/i);
-        expect(flat(page)).toContain(flat('Documents are not checked.'));
+        expect(flat(page)).toContain(flat('No documents are linked to the lots listed.'));
         const silent = { ...traceFixture({ descendants: [] }), completeness: undefined };
         const text = flat((await pdf(silent, 'en')).join(''));
         expect(text).toContain(flat('NOT KNOWN IF THE TRACE IS WHOLE.'));
@@ -134,5 +134,40 @@ describe('the CSV', () => {
         const cells = parse(raw).flat();
         expect(cells).toEqual(expect.arrayContaining([`'${evil}`, "'+1+1", "'@SUM(1)", "'-2+3", '-5']));
         expect(cells.filter((c) => /^[=+@]/.test(c) || /^-(?!\d+$)/.test(c))).toEqual([]);
+    });
+});
+
+describe('linked documents, in both files', () => {
+    const { file } = traceFixture;
+    const documents = [file('root', '=Договор Иванов.pdf'), file('root', 'Анализ; втори.pdf'), file('blend', null, '2026-12-01T00:00:00Z')];
+    const both = async (over: Partial<TraceLotResult>, limits = {}) => {
+        const made = await report(traceFixture(over), limits);
+        return [flat(lotTraceCsv(made)), flat((await pdfPageTexts(await collectPdfBuffer(renderLotTracePdf(made)))).join(''))];
+    };
+
+    it('are counted, and no name is in the file, unless the person asked for names', async () => {
+        for (const text of await both({ documents })) {
+            expect(text).toContain(flat('РЕКОЛТА-26 — документи: 2'));
+            expect(text).not.toContain('Иванов');
+            expect(text).toContain(flat('Изтрити файлове, свързани с партидите: 1.'));
+            expect(text).toContain(flat('СМЕС-7 — изтрити файлове: 1'));
+        }
+        for (const text of await both({ documents }, { documentNames: true })) {
+            expect(text).toContain(flat('РЕКОЛТА-26: =Договор Иванов.pdf; Анализ; втори.pdf'));
+            expect(text).toContain(flat('СМЕС-7 — изтрити файлове: 1'));
+        }
+    });
+
+    it('a cut list makes the file incomplete, and one nobody may see is said to be so', async () => {
+        for (const text of await both({ documents, documentsTruncated: true })) {
+            expect(text).toContain(flat('НЕПЪЛНО ПРОСЛЕДЯВАНЕ. Не е прочетено докрай: документите.'));
+            expect(text).toContain(flat('РЕКОЛТА-26 — документи: поне 2'));
+            expect(text).toContain(flat('Изтрити файлове, свързани с партидите: поне 1.'));
+        }
+        // Asked for or not, there is nothing to name.
+        for (const text of await both({ documents: undefined, documentsWithheld: true }, { documentNames: true })) {
+            expect(text).toContain(flat('Документите не са проверени: този, който отвори проследяването, няма достъп до тях.'));
+            expect(text).not.toContain(flat('не са свързани документи'));
+        }
     });
 });

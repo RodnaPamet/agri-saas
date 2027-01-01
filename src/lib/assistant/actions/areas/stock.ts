@@ -123,4 +123,15 @@ export const STOCK_ACTIONS: readonly AssistantAction[] = [
         covers: ['PATCH /api/t/[tenantSlug]/inventory/lots/[lotId]'],
         naturalKey: 'sets the one place of the lot, so a second send changes nothing',
     },
+    {
+        key: 'stock.lot-document',
+        title: 'Документ към партида',
+        words: ['свържи сертификата с партидата', 'прикачи анализа към партидата', 'махни документа от партидата'],
+        way: 'SCREEN',
+        web: '/t/[tenantSlug]/inventory',
+        covers: [
+            'POST /api/t/[tenantSlug]/inventory/lots/[lotId]/documents',
+            'DELETE /api/t/[tenantSlug]/inventory/lots/[lotId]/documents',
+        ],
+    },
 ];

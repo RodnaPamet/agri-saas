@@ -76,6 +76,10 @@ const PRIVILEGED_ROOTS: ReadonlyArray<{
         relPath: 'src/app/api/t/[tenantSlug]/documents',
         why: 'Farm document library — reads for every member, writes for writers, and the surface that holds lease contracts naming third parties.',
     },
+    {
+        relPath: 'src/app/api/t/[tenantSlug]/inventory/lots/[lotId]/documents',
+        why: 'Library files linked to a lot, under the library\'s own keys — the one route under inventory/ that has any.',
+    },
     // Machine tracking (#2948 stage 3). In scope for `documents`' reason and
     // one step beyond it: the rules in `ROUTE_PERMISSIONS` only mean something
     // if this guard can see the routes they name, and these three routes serve

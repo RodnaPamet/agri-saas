@@ -96,6 +96,7 @@ model InventoryLot {
   /// (produced from parents). The traceability walk pivots on both.
   linksAsParent LotLink[]          @relation("LotLinkParent")
   linksAsChild  LotLink[]          @relation("LotLinkChild")
+  documents     LotDocument[]
 
   @@unique([id, tenantId])
   @@unique([tenantId, clientMutationId])
@@ -208,4 +209,34 @@ model LotLink {
   @@index([tenantId, parentLotId])
   @@index([tenantId, childLotId])
   @@index([tenantId, logEntryId])
+}
+
+/// A file of the farm's library that belongs to a lot: a certificate, a lab
+/// analysis, a delivery note. The file stays in the library, with its own
+/// permission, scan gate and tombstone; this row only says which lot it is about.
+///
+/// Linking also moves `FarmDocument.expiresOn` to at least three years on (owner
+/// decision, 31 December 2026; `lib/documents/lot-hold.ts`), and `createdAt` is the
+/// day those three years start from.
+model LotDocument {
+  id              String   @id @default(cuid())
+  tenantId        String
+  lotId           String
+  documentId      String
+  createdByUserId String
+  createdAt       DateTime @default(now())
+
+  tenant    Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lot       InventoryLot @relation(fields: [lotId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  /// A deleted document leaves a tombstone, so a trace can count it. Only erasing
+  /// a farm deletes the row, and the link goes with it: the previous image erases
+  /// documents before lots and does not know this table.
+  document  FarmDocument @relation(fields: [documentId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  createdBy User         @relation("LotDocumentCreator", fields: [createdByUserId], references: [id])
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, lotId, documentId])
+  @@index([tenantId, lotId, createdAt])
+  @@index([tenantId, documentId, createdAt])
+  @@index([createdByUserId])
 }

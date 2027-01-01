@@ -247,6 +247,10 @@ model FarmDocument {
   /// wrong. Computed in `FARM_TIME_ZONE` (Europe/Sofia), never
   /// `NOTIFICATIONS_TZ`, which defaults to Europe/London.
   ///
+  /// One thing moves it later, never earlier: linking the document to a lot,
+  /// which is kept at least three years (`LotDocument`). `retention` stays what
+  /// it was at upload.
+  ///
   /// The migration adds a CHECK constraint on the shape, so a malformed key
   /// cannot be written by any path.
   expiresOn String?
@@ -286,6 +290,7 @@ model FarmDocument {
   fileRecord FileRecord @relation(fields: [fileRecordId], references: [id])
   uploadedBy User       @relation("FarmDocumentUploader", fields: [uploadedByUserId], references: [id])
   purgedBy   User?      @relation("FarmDocumentPurger", fields: [purgedByUserId], references: [id])
+  lots       LotDocument[]
 
   @@unique([id, tenantId])
   @@index([tenantId])

@@ -20,7 +20,10 @@
  */
 import { makeRequestContext } from '../helpers/make-context';
 
-const fakeDb = { parcel: { findMany: jest.fn().mockResolvedValue([]) } };
+const fakeDb = {
+    parcel: { findMany: jest.fn().mockResolvedValue([]) },
+    lotDocument: { findMany: jest.fn().mockResolvedValue([]) },
+};
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: (_ctx: unknown, fn: (db: unknown) => unknown) => fn(fakeDb),
 }));
@@ -138,6 +141,7 @@ beforeEach(() => {
     jest.clearAllMocks();
     seq = 0;
     fakeDb.parcel.findMany.mockResolvedValue([]);
+    fakeDb.lotDocument.findMany.mockResolvedValue([]);
     getLotsByIds.mockImplementation((_db: unknown, _ctx: unknown, ids: string[]) => ids.map(lot));
     findConsumptionFields.mockResolvedValue({ pairs: [], truncated: false });
     findUnharvestedUses.mockResolvedValue({ uses: [], truncated: false });
@@ -339,7 +343,7 @@ describe('traceLot — quantities', () => {
         ]);
         // No member of the answer adds quantities up: across units there is no such number.
         expect(Object.keys(r).sort()).toEqual([
-            'ancestors', 'completeness', 'descendants', 'earlyHarvests', 'earlyHarvestsTruncated', 'edges',
+            'ancestors', 'completeness', 'descendants', 'documents', 'documentsTruncated', 'documentsWithheld', 'earlyHarvests', 'earlyHarvestsTruncated', 'edges',
             'fieldsTruncated', 'root', 'unclearHarvests', 'unharvestedUses', 'unharvestedUsesTruncated',
         ]);
     });

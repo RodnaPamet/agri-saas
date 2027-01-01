@@ -238,6 +238,7 @@ model Tenant {
   assetMaintenance           AssetMaintenance[]
   logEntryFiles              LogEntryFile[]
   lotLinks                   LotLink[]
+  lotDocuments               LotDocument[]
   knowledgeArticles          KnowledgeArticle[]
   knowledgeArticleVersions   KnowledgeArticleVersion[]
   knowledgeAcks              KnowledgeAcknowledgement[]
@@ -931,6 +932,7 @@ model User {
   logEntriesCreated             LogEntry[]                   @relation("LogEntryCreator")
   assetMaintenanceCreated       AssetMaintenance[]           @relation("AssetMaintenanceCreator")
   lotLinksActed                 LotLink[]                    @relation("LotLinkActor")
+  lotDocumentsCreated           LotDocument[]                @relation("LotDocumentCreator")
   knowledgeArticlesOwned        KnowledgeArticle[]           @relation("KnowledgeArticleOwner")
   knowledgeVersionsCreated      KnowledgeArticleVersion[]    @relation("KnowledgeVersionCreator")
   knowledgeAcks                 KnowledgeAcknowledgement[]

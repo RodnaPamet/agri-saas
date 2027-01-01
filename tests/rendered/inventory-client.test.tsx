@@ -48,6 +48,8 @@ jest.mock('@/lib/tenant-context-provider', () => {
         useTenantApiUrl: () => apiUrl,
         useTenantHref: () => (p: string) => `/t/acme${p}`,
         useTenantContext: () => ({ availableModules, permissions: { canWrite: true } }),
+        // The lot's files have a suite of their own (inventory-lot-documents).
+        usePermissions: () => ({ documents: { view: false, upload: false, manage: false } }),
     };
 });
 
@@ -1563,6 +1565,7 @@ describe('InventoryClient — lot genealogy', () => {
             edges: [],
             unharvestedUses: [],
             earlyHarvests: [],
+            documents: [],
             completeness: {
                 upstream: { status: 'TRUNCATED', reasons: ['DEPTH'] },
                 downstream: { status: 'COMPLETE', reasons: [] },
@@ -1589,6 +1592,7 @@ describe('InventoryClient — lot genealogy', () => {
             edges: [],
             unharvestedUses: [],
             earlyHarvests: [],
+            documents: [],
             completeness: {
                 upstream: { status: 'COMPLETE', reasons: [] },
                 downstream: { status: 'TRUNCATED', reasons: ['WIDTH'] },
@@ -1618,6 +1622,7 @@ describe('InventoryClient — lot genealogy', () => {
             'Downstream: unknown — the server did not say whether every lot produced from this one was read.',
             'Unknown: the server did not say whether a harvest in the lot was made inside a waiting period.',
             'Unknown: the server did not say whether stock was used on fields whose harvest is not listed here.',
+            'Unknown: the server did not say whether documents are linked to the lots.',
         ]);
     });
 
@@ -1744,6 +1749,7 @@ describe('InventoryClient — lot genealogy', () => {
             edges: [],
             unharvestedUses: [],
             earlyHarvests: [],
+            documents: [],
             completeness: {
                 upstream: { status: 'COMPLETE', reasons: [] },
                 downstream: { status: 'COMPLETE', reasons: [] },

@@ -24,6 +24,7 @@ export function UploadDocumentModal({
     farmSlug,
     file: attached,
     settings,
+    keptAtLeastMonths,
     onClose,
     onUploaded,
 }: {
@@ -31,8 +32,10 @@ export function UploadDocumentModal({
     /** From the assistant's paperclip; null when the person chooses here. */
     file: File | null;
     settings: DocumentSettings;
+    /** Kept this long whatever the farm's own term, for a file that goes to a lot. */
+    keptAtLeastMonths?: number;
     onClose: () => void;
-    onUploaded: () => void;
+    onUploaded: (documentId: string) => void;
 }) {
     const t = useTranslations('documents');
     const { formatDate } = useDateFormat();
@@ -41,7 +44,7 @@ export function UploadDocumentModal({
     const [name, setName] = useState(attached ? nameOf(attached.name) : '');
     const [sending, setSending] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
-    const lost = lostOn(settings, new Date());
+    const lost = lostOn(settings, new Date(), keptAtLeastMonths);
     const tooLarge = file !== null && file.size > MAX_MB * 1024 * 1024;
 
     const upload = async () => {
@@ -63,8 +66,9 @@ export function UploadDocumentModal({
                 setFailure((await parseApiError(res)).message ?? t('uploadFailed'));
                 return;
             }
+            const { id } = (await res.json()) as { id: string };
             writeKey.done();
-            onUploaded();
+            onUploaded(id);
         } catch {
             setFailure(t('uploadFailed'));
         } finally {
