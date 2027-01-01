@@ -23,6 +23,7 @@
  * @module app-layer/jobs/farm-record-pdf
  */
 import prisma from '@/lib/prisma';
+import { farmToday } from '@/lib/calendar-day-key';
 import { runJob } from '@/lib/observability/job-runner';
 import { logger } from '@/lib/observability/logger';
 import { runInTenantContext } from '@/lib/db-context';
@@ -52,13 +53,15 @@ function makeSystemCtx(tenantId: string, userId: string): RequestContext {
     };
 }
 
-/** Current-season window: Jan 1 of this year → today (ISO YYYY-MM-DD). */
+/**
+ * Current-season window: Jan 1 of this year → today (ISO YYYY-MM-DD), as the
+ * farm counts days. The diary reads both as Bulgarian days, so a UTC "today"
+ * left out the very job that started this run when it was completed between
+ * midnight and 02:00 (03:00 in summer).
+ */
 function currentSeasonWindow(): { from: string; to: string } {
-    const now = new Date();
-    return {
-        from: `${now.getUTCFullYear()}-01-01`,
-        to: now.toISOString().slice(0, 10),
-    };
+    const to = farmToday();
+    return { from: `${to.slice(0, 4)}-01-01`, to };
 }
 
 /** Log missing farm-profile / operator-cert data as a warn (non-blocking). */

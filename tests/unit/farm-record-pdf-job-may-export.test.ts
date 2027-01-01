@@ -37,3 +37,21 @@ it('the register job may still build the document it saves', async () => {
     // Control: the check does refuse a role without the switch.
     expect(() => assertCanExport(makeRequestContext('READER'))).toThrow();
 });
+
+describe('the period ends on the farm\'s day, not the server\'s', () => {
+    afterEach(() => { jest.useRealTimers(); });
+
+    it.each([
+        // 00:13 on 1 January in Bulgaria, still 31 December in UTC.
+        ['2026-12-31T22:13:00Z', '2027-01-01', '2027-01-01'],
+        // 02:30 on 15 July (UTC+3).
+        ['2026-07-14T23:30:00Z', '2026-01-01', '2026-07-15'],
+        ['2026-07-14T12:00:00Z', '2026-01-01', '2026-07-14'],
+    ])('at %s it is %s to %s', async (now, from, to) => {
+        jest.useFakeTimers({ now: new Date(now), doNotFake: ['nextTick', 'setImmediate', 'setTimeout'] });
+        mockSave.mockClear();
+        mockSave.mockResolvedValue({ fileRecordId: 'file-1' });
+        await runFarmRecordPdf({ tenantId: 't1', taskId: 'task-1' });
+        expect(mockSave.mock.calls[0][1]).toMatchObject({ from, to });
+    });
+});
