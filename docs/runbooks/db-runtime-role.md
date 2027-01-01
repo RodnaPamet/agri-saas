@@ -1,7 +1,8 @@
 # Runbook — a runtime database role that is not the superuser
 
-**Status: rehearsed on a disposable database on 2026-12-24; the deployment
-change is in the repository (#4099) but not applied on the VM.** §3 records the
+**Status: applied on the VM on 2027-01-01 (18:22 UTC, #4099).** The app, the
+worker and pgbouncer connect as `agrent_app`; an hour later their logs held no
+permission or authentication error and `/api/readyz` was ready. §3 records the
 rehearsal; its step 4 needs a production dump and is still open. §4 lists what
 the change holds and the order on the VM. Do not combine it with another
 structural change.
@@ -138,6 +139,18 @@ prompt rather than a command:
 REVOKE ALL ON TABLE "_prisma_migrations" FROM agrent_app;
 GRANT SELECT ON TABLE "_prisma_migrations" TO agrent_app;
 ```
+
+`agrent_app` is a member of `app_user`, and production's `app_user` held
+INSERT, UPDATE and DELETE on `_prisma_migrations`, so the two lines above did
+not stop the runtime role writing that table. On 2027-01-01 the VM also ran:
+
+```sql
+REVOKE INSERT, UPDATE, DELETE ON TABLE "_prisma_migrations" FROM app_user;
+```
+
+after which `has_table_privilege('agrent_app', '_prisma_migrations', 'INSERT')`
+is false. Run the same line on any database restored from a dump taken before
+that date.
 
 Then add `AGRENT_APP_DB_PASSWORD` to `/opt/agrent/.env` (backed up first) with
 the same value.
