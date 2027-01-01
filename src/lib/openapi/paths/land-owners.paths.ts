@@ -3,7 +3,7 @@
  */
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
-import { codedErrorResponses, op, EXPORT_SWITCH_NOTE } from './helpers';
+import { codedErrorResponses, op, CSV_IN_BULGARIAN, EXPORT_SWITCH_NOTE } from './helpers';
 import {
     LandOwnerHeirsSchema,
     LandOwnerMergeSchema,
@@ -524,6 +524,7 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         description:
             'Each имот on a contract × its area × each holder\'s share, read down the heirs, × the contract\'s (or the имот\'s own) rent per дка. '
             + 'Paid is what was paid out to the person for the season, plus their part of any payment recorded on a contract, in proportion to each holder\'s rent on it. `format=csv` returns the rows as CSV.'
+            + CSV_IN_BULGARIAN
             + '\n\n`format=csv` only; the JSON needs no export permission:' + EXPORT_SWITCH_NOTE,
         tags: ['Leases'],
         params: TenantParams,

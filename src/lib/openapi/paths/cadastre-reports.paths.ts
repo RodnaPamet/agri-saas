@@ -55,7 +55,7 @@ import {
     FieldCadastreResponseSchema,
 } from '@/lib/dto/cadastre-search.dto';
 import { FieldsByDistrictSchema } from '@/lib/dto/fields-by-district.dto';
-import { codedErrorResponses, op, EXPORT_SWITCH_NOTE } from './helpers';
+import { codedErrorResponses, op, CSV_IN_BULGARIAN, EXPORT_SWITCH_NOTE } from './helpers';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
@@ -383,8 +383,9 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
         operationId: 'getRentRoll',
         summary: 'Rent roll and obligations',
         description:
-            'THREE media types from one URL, chosen by `format`. Default is JSON; `?format=csv` is a UTF-8 CSV **with a BOM** so Excel renders Cyrillic lessor names rather than mojibake; `?format=pdf` is the Cyrillic PDF. Both file formats set `Content-Disposition: attachment`. ' +
+            'THREE media types from one URL, chosen by `format`. Default is JSON; `?format=csv` is a CSV; `?format=pdf` is the Cyrillic PDF. Both file formats set `Content-Disposition: attachment`. ' +
             '\n\nRemember that rent settled in GRAIN and rent settled in MONEY are separate obligations here — the roll reports them side by side rather than summing them. `paid` and `outstanding` on a row are in that row’s `rentUnit`; a payment booked in another unit is listed in `paidOther` and is NOT deducted. Sent `private, no-store` in every format.'
+            + CSV_IN_BULGARIAN
             + '\n\n`format=csv` and `format=pdf` only; the JSON needs no export permission:' + EXPORT_SWITCH_NOTE,
         tags: ['Reports'],
         params: TenantParams,
@@ -400,7 +401,7 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
                     .object({})
                     .passthrough()
                     .openapi('RentRoll', { description: 'Rent by lessor with obligations and payments.' }),
-                'text/csv': z.string().openapi({ description: 'UTF-8 with a BOM, for Excel.' }),
+                'text/csv': z.string(),
                 'application/pdf': z.string().openapi({ format: 'binary' }),
             },
         },

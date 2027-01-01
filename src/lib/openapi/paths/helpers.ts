@@ -65,6 +65,13 @@ export const EXPORT_SWITCH_NOTE =
     '\n\nNeeds `reports.export`. A role without it, which includes the built-in READER and '
     + 'MECHANISATOR, gets 403 `ROLE_PERMISSION_WITHHELD`.';
 
+/** On every CSV a person downloads (`writeCsv`). `locale` says whose language decides. */
+export const csvNote = (locale: string) =>
+    `\n\nThe CSV is made for Excel, in ${locale}: columns split by \`;\` and a decimal comma in Bulgarian, \`,\` and a decimal point in English. `
+    + 'UTF-8 with a BOM, CRLF line ends. Text that a spreadsheet would turn into a number or a date, such as a lot code `12-03` or an ЕИК that starts with 0, is written `="12-03"`.';
+export const CSV_IN_BULGARIAN = csvNote('Bulgarian for everybody, as its headings are');
+export const CSV_IN_READERS_LANGUAGE = csvNote('the caller’s own language');
+
 /** The auth schemes the API actually uses. Registered once, referenced by name. */
 export function registerSecuritySchemes(registry: OpenAPIRegistry): void {
     registry.registerComponent('securitySchemes', 'sessionCookie', {

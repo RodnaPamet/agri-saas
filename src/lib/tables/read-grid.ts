@@ -108,7 +108,7 @@ function fromText(bytes: Buffer): Grid {
     // A picture, a PDF or an old .xls has bytes no text has.
     if (/[\u0000-\u0008\u000e-\u001f]/.test(text.slice(0, 4096))) throw unreadable();
     const delimiter = delimiterOf(text);
-    const rows = splitDelimited(text, delimiter);
+    const rows = splitDelimited(text, delimiter).map((row) => row.map(unquoted));
     return {
         rows,
         lines: rows.map((_, i) => i + 1),
@@ -123,6 +123,12 @@ function decode(bytes: Buffer): string {
     } catch {
         return new TextDecoder('windows-1251').decode(bytes);
     }
+}
+
+/** `="0012"` is how our own files keep a code from being read as a number (`writeCsv`). */
+function unquoted(cell: string): string {
+    const text = /^="((?:[^"]|"")*)"$/.exec(cell)?.[1];
+    return text === undefined ? cell : text.replace(/""/g, '"');
 }
 
 /** The one that splits the first lines most, outside quotes. */

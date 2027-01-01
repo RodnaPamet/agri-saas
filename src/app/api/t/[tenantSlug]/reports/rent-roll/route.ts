@@ -2,7 +2,7 @@
  * GET /api/t/[tenantSlug]/reports/rent-roll
  *
  * The tenant rent roll & obligations (roadmap 3/3). Default → JSON; `?format=csv`
- * → a UTF-8 (BOM'd) CSV of rent-by-lessor; `?format=pdf` → the Cyrillic PDF.
+ * → a CSV of rent-by-lessor, for Bulgarian Excel (`writeCsv`); `?format=pdf` → the Cyrillic PDF.
  * Read-only; the two files also need `reports.export` (`assertCanExport`).
  * Authorised via `assertCanRead` inside `getRentRoll` (reports are not
  * a `requirePermission` route root).
@@ -20,8 +20,9 @@ import { FEATURES } from '@/lib/entitlements';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { contentDisposition } from '@/lib/http/content-disposition';
+import { csvResponse } from '@/lib/http/csv-response';
 import { collectPdfBuffer } from '@/app-layer/reports/pdf/collect-buffer';
-import { escapeCSV } from '@/lib/reports/csv-escape';
+import { csvNumber, type CsvCell } from '@/lib/reports/csv';
 import { rentTotalSuffix } from '@/lib/agro/rent-units';
 
 // PDFKit needs the Node runtime (stream/zlib/Buffer).
@@ -31,20 +32,6 @@ export const maxDuration = 60;
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
 type Ctx = { params: Promise<{ tenantSlug: string }> };
-
-/**
- * One CSV cell. Text goes through the shared `escapeCSV`, which neutralises a
- * leading `= + - @ \t \r` (#3216): `lessorName`, `lessorEik` and `rentUnit`
- * are free text any writer in the farm can enter, and this route used a local
- * quoter that did not, so a lessor named `=HYPERLINK(...)` ran as a formula in
- * the owner's spreadsheet. NUMBERS are written as they are, because the same
- * neutralisation would turn a negative `outstanding` (an overpayment) into
- * text — and a number cannot carry a formula.
- */
-function csvCell(v: string | number | null): string {
-    if (typeof v === 'number') return Number.isFinite(v) ? String(v) : '';
-    return escapeCSV(v);
-}
 
 export const GET = withApiErrorHandling(async (req: NextRequest, { params: paramsPromise }: Ctx) => {
     const params = await paramsPromise;
@@ -76,7 +63,7 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params: param
     if (format === 'csv') {
         // One row per (lessor × unit) — the unit column is now truthful for the
         // row's own figures, and paid/outstanding settle the same unit.
-        const rows = [
+        const rows: CsvCell[][] = [
             ['Собственик', 'ЕИК', 'Договори', 'Площ (дка)', 'Рента/сезон', 'Единица', 'Платено', 'Оставащо', 'Платено в друга единица'],
             ...data.byLessor.map((l) => [
                 l.lessorName,
@@ -87,17 +74,11 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params: param
                 l.rentUnit ?? '',
                 l.paid,
                 l.outstanding,
-                l.paidOther.map((o) => `${o.amount} ${rentTotalSuffix(o.unit)}`).join('; '),
+                l.paidOther.map((o) => `${csvNumber(o.amount, 'bg')} ${rentTotalSuffix(o.unit)}`).join('; '),
             ]),
         ];
-        const csv = '﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\n');
-        return new NextResponse(csv, {
-            headers: {
-                'Content-Type': 'text/csv; charset=utf-8',
-                'Content-Disposition': contentDisposition('rent-roll.csv'),
-                ...NO_STORE,
-            },
-        });
+        // Its headings are Bulgarian whoever reads it, and so is the way it is written.
+        return csvResponse(rows, 'bg', 'rent-roll.csv');
     }
 
     return jsonResponse(data, { headers: NO_STORE });

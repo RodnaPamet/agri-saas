@@ -34,6 +34,7 @@ jest.mock('@/app-layer/usecases/portfolio', () => ({
     listOverdueEvidenceAcrossOrg: (...a: unknown[]) => listOverdueEvidenceAcrossOrgMock(...a),
 }));
 
+import { mergeRequestContext } from '@/lib/observability/context';
 import { GET as viewGET } from '@/app/api/org/[orgSlug]/portfolio/route';
 import { GET as exportGET } from '@/app/api/org/[orgSlug]/portfolio/export/route';
 
@@ -326,7 +327,22 @@ describe('GET /api/org/[orgSlug]/portfolio/export', () => {
         // visible rather than silent.
         expect(body).not.toContain('Coverage %');
         // Tenant health row present — no coverage column any more.
-        expect(body).toContain('Alpha Co,alpha,2026-04-25,3,AMBER');
+        expect(body).toContain('Alpha Co;alpha;2026-04-25;3;AMBER');
+    });
+
+    it('is written for the reader\'s own Excel: commas in English', async () => {
+        getOrgCtxMock.mockImplementation(async () => {
+            mergeRequestContext({ uiLanguage: 'en' });
+            return readerCtx;
+        });
+        getPortfolioSummaryMock.mockResolvedValue(summaryFixture());
+        getPortfolioTenantHealthMock.mockResolvedValue(healthFixture());
+
+        const res = await exportGET(
+            makeRequest('/api/org/acme-org/portfolio/export'),
+            { params: Promise.resolve({ orgSlug: 'acme-org' }) },
+        );
+        expect(await res.text()).toContain('Alpha Co,alpha,2026-04-25,3,AMBER');
     });
 
     it('ORG_READER export includes summary + health, OMITS drill-down sections', async () => {

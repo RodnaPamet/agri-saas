@@ -82,7 +82,7 @@ const NOT_FARM_EXPORTS: Record<string, string> = {
     [`${T}/farm-brand/share-card/route.ts`]: 'a card for the public page, holding only what that page shows',
 };
 
-const SENDS_A_FILE = /content-disposition['"`]\s*:|contentDisposition\(|ToDrive\(|['"`](?:text\/csv|application\/(?:pdf|zip))[^'"`]*['"`]/i;
+const SENDS_A_FILE = /content-disposition['"`]\s*:|contentDisposition\(|csvResponse\(|ToDrive\(|['"`](?:text\/csv|application\/(?:pdf|zip))[^'"`]*['"`]/i;
 /** Reads an upload: the types above are what it ACCEPTS. */
 const READS_UPLOAD = /\.formData\(\)/;
 

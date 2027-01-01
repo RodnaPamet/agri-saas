@@ -64,7 +64,7 @@ import {
 } from '@/app-layer/schemas/inventory.schemas';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { ApiErrorResponseSchema } from '@/lib/dto/common';
-import { op, EXPORT_SWITCH_NOTE } from './helpers';
+import { op, CSV_IN_READERS_LANGUAGE, EXPORT_SWITCH_NOTE } from './helpers';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
@@ -804,6 +804,7 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
             '\n\nHow much of the trace was read is stated at the foot of every PDF page and in the first column of every CSV row; the warnings come first in both. A trace that a bound cut has `-incomplete` in its file name. A share that is not known is written as not known, and a share under a cut walk as «at least». ' +
             '\n\nThe PDF lists at most 1,000 lots in each direction and says so, as an incomplete file, when there are more; the CSV lists every lot the walk reached.' +
             '\n\nLinked documents are COUNTED for each lot. `documents=names` names them: ask the person first, off by default, because the file leaves the farm. A caller who may not see documents gets a file that says so, with or without it. No file’s content or link is ever in it.' +
+            CSV_IN_READERS_LANGUAGE +
             '\n\n`format=pdf` also needs a plan with PDF exports. At most 60 files an hour per person.' +
             EXPORT_SWITCH_NOTE +
             '\n\nRefusal codes: `PLAN_REQUIRED` (403, `format=pdf` alone), `LOT_NOT_FOUND` (404).',
@@ -815,7 +816,7 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
             description: 'The file.',
             content: {
                 'application/pdf': z.string().openapi({ format: 'binary' }),
-                'text/csv': z.string().openapi({ description: 'UTF-8 with a BOM, for Excel.' }),
+                'text/csv': z.string(),
             },
         },
     });

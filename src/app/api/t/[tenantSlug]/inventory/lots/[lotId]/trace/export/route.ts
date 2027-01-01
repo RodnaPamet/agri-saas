@@ -13,7 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getTenantCtx } from '@/app-layer/context';
 import { assertCanExport } from '@/app-layer/policies/common';
-import { lotTraceCsv } from '@/app-layer/reports/lot-trace/csv';
+import { lotTraceRows } from '@/app-layer/reports/lot-trace/csv';
 import { gatherLotTraceReport, type LotTraceReport } from '@/app-layer/reports/lot-trace/report';
 import { collectPdfBuffer } from '@/app-layer/reports/pdf/collect-buffer';
 import { generateLotTracePdf } from '@/app-layer/reports/pdf/lot-trace';
@@ -23,6 +23,7 @@ import { FEATURES } from '@/lib/entitlements';
 import { requireFeature } from '@/lib/entitlements-server';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { contentDisposition } from '@/lib/http/content-disposition';
+import { csvResponse } from '@/lib/http/csv-response';
 import { LOT_TRACE_EXPORT_LIMIT } from '@/lib/security/rate-limit';
 import { enforceRateLimit } from '@/lib/security/rate-limit-middleware';
 
@@ -50,20 +51,18 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params: param
     await assertModuleEnabled(ctx, 'INVENTORY');
     const { format, documents } = Query.parse(Object.fromEntries(req.nextUrl.searchParams));
     const options = { documentNames: documents === 'names' };
-    const send = (body: BodyInit, type: string, report: LotTraceReport) =>
-        new NextResponse(body, {
-            headers: {
-                'Content-Type': type,
-                'Content-Disposition': contentDisposition(fileName(report, format)),
-                'Cache-Control': 'private, no-store',
-            },
-        });
 
     if (format === 'csv') {
         const report = await gatherLotTraceReport(ctx, params.lotId, options);
-        return send(lotTraceCsv(report), 'text/csv; charset=utf-8', report);
+        return csvResponse(lotTraceRows(report), report.locale, fileName(report, format));
     }
     await requireFeature(ctx.tenantId, FEATURES.PDF_EXPORTS);
     const { doc, report } = await generateLotTracePdf(ctx, params.lotId, options);
-    return send(new Uint8Array(await collectPdfBuffer(doc)), 'application/pdf', report);
+    return new NextResponse(new Uint8Array(await collectPdfBuffer(doc)), {
+        headers: {
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': contentDisposition(fileName(report, format)),
+            'Cache-Control': 'private, no-store',
+        },
+    });
 });

@@ -6894,6 +6894,12 @@ mechanism.
   sites from the filesystem, so a fourth invite route is covered the moment it
   exists.
   Every outbound email is now localised.
+- **A CSV is rows, sent with `csvResponse(rows, locale, fileName)`** (`@/lib/http/csv-response`, over `writeCsv` in
+  `@/lib/reports/csv`), never joined by hand (`csv-has-one-writer`). Excel in Bulgaria splits on `;` and writes decimals
+  with a comma, so the reader's language decides both; a file with Bulgarian headings is always `'bg'`. Pass a number as a
+  number, a date as `csvDay(day)`, a number inside a sentence through `csvNumber`. Everything else is text, and text
+  that a spreadsheet would turn into a number or a date (a lot code, an ЕИК, a cadastral number) is written `="0012"`,
+  which `readGrid` reads back. No `sep=` line: Excel then stops reading the file as UTF-8.
 - **Path alias**: `@/` maps to `src/`. Always use this alias — never relative paths crossing layer boundaries.
 - **`@/lib/storage`, never `@/lib/storage/index`.** `src/lib/storage.ts`
   AND `src/lib/storage/index.ts` both exist; the bare specifier resolves to

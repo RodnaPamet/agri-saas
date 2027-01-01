@@ -24,11 +24,11 @@ jest.mock('@/app-layer/usecases/rent-roll', () => ({
                 rentUnit: '+лв',
                 paid: 350,
                 outstanding: -50,
-                paidOther: [{ unit: 'кг/дка', amount: 500 }],
+                paidOther: [{ unit: 'кг/дка', amount: 500.5 }],
             },
             {
                 lessorName: 'Мария Иванова',
-                lessorEik: null,
+                lessorEik: '013107158',
                 leaseCount: 1,
                 leasedDca: 4,
                 rentTotal: null,
@@ -58,7 +58,7 @@ async function csv(): Promise<string[][]> {
     const res = await get('?format=csv');
     const text = (await res.text()).replace(/^﻿/, '');
     // Naive split is enough here: no fixture cell contains a newline.
-    return text.split('\n').map((line) => line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/));
+    return text.split('\r\n').map((line) => line.split(/;(?=(?:[^"]*"[^"]*")*[^"]*$)/));
 }
 
 describe('rent-roll CSV (#3216)', () => {
@@ -72,14 +72,14 @@ describe('rent-roll CSV (#3216)', () => {
     it('leaves NUMBERS alone — a negative outstanding stays a number', async () => {
         const [, row] = await csv();
         expect(row[2]).toBe('2');
-        expect(row[3]).toBe('12.5');
+        expect(row[3]).toBe('12,5');
         expect(row[7]).toBe('-50');
     });
 
     it('lists a payment in another unit beside the figures, not in them', async () => {
         const [head, row, plain] = await csv();
         expect(head[8]).toBe('Платено в друга единица');
-        expect(row[8]).toBe('500 кг');
+        expect(row[8]).toBe('"500,5 кг"');
         expect(plain[8]).toBe('');
     });
 
@@ -97,6 +97,10 @@ describe('rent-roll CSV (#3216)', () => {
     it('control: ordinary text is unchanged', async () => {
         const [, , row] = await csv();
         expect(row[0]).toBe('Мария Иванова');
-        expect(row[1]).toBe('');
+    });
+
+    it('keeps the leading zero of an ЕИК', async () => {
+        const [, , row] = await csv();
+        expect(row[1]).toBe('"=""013107158"""');
     });
 });
