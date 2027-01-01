@@ -17,13 +17,21 @@ const sources = collectSourceFiles({ roots: ['src'] }).map((file) => ({
 
 const using = (pattern: RegExp) => sources.filter(({ code }) => pattern.test(code)).map(({ file }) => file).sort();
 
-/** As a header value. An upload's list of accepted types names it with no charset. */
-const SENT = /Content-Type['"]?\s*:\s*['"`]text\/csv|text\/csv\s*;\s*charset/i;
+/** They read, store or describe a CSV, and send none. */
+const NAMES_THE_TYPE = [
+    'src/app-layer/jobs/evidence-import.ts',
+    'src/components/ui/file-icon-resolver.ts',
+    'src/components/ui/file-upload.tsx',
+    'src/lib/openapi/paths/cadastre-reports.paths.ts',
+    'src/lib/openapi/paths/inventory.paths.ts',
+    'src/lib/openapi/paths/org.paths.ts',
+    'src/lib/storage.ts',
+    'src/lib/storage/index.ts',
+];
 
 describe('a CSV has one writer', () => {
-    it('is sent from one place', () => {
-        expect(SENT.test(`headers: { 'Content-Type': 'text/csv' }`)).toBe(true);
-        expect(using(SENT)).toEqual(['src/lib/http/csv-response.ts']);
+    it('is named as a type in one place that sends, and in those that only read one', () => {
+        expect(using(/text\/csv/i)).toEqual(['src/lib/http/csv-response.ts', ...NAMES_THE_TYPE].sort());
     });
 
     it('is escaped in one place', () => {

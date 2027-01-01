@@ -27,7 +27,7 @@ describe('writeCsv', () => {
 
     it.each([
         '12-03', '0012', '131071587', '3/4', '68134.1.1', '68134.1', '1E5', '12e+3', '10:30', '10:30 PM', '1 234,5', '10-20-20', '+359 888 123 456', '-5', '(12)',
-        '1-MAR', 'MAR1', 'Sept 12', '5 май 2026', 'март 2026', 'МАЙ-12', 'dec 5, 2026', '2026-01-02', ' 12 ',
+        '1-MAR', 'MAR1', 'Sept 12', '5 май 2026', 'март 2026', 'МАЙ-12', 'dec 5, 2026', '2026-01-02', ' 12 ', '12.03.2026 г.', '5 май 2026 г.', 'март 2026 г',
     ])('%s is kept as the text it is', (text) => {
         expect(spreadsheetSpoils(text)).toBe(true);
         for (const locale of ['bg', 'en'] as const) expect(line([text], locale)).toBe(`"=""${text}"""`);
@@ -45,6 +45,16 @@ describe('writeCsv', () => {
         expect(line(['=HYPERLINK("http://evil";"x")'])).toBe(`"'=HYPERLINK(""http://evil"";""x"")"`);
         // Everything that is put there is digits, signs and a month: no quote, no letter that could be a function.
         for (const bad of ['12"&A1&"', '12\n=1', '1;2', '=12', '12-03"', 'SUM(1)', '12&3', '12*3']) expect(spreadsheetSpoils(bad)).toBe(false);
+    });
+
+    // The file is for one separator, and a computer may split on the other.
+    it.each(['a,=1+1,b', 'a;=1+1;b', 'a,"=1+1&",b', 'a\n@SUM(A1),+x;-y', 'a\t=1'])('%j starts no formula on a computer that splits on the other separator', (text) => {
+        for (const locale of ['bg', 'en'] as const) {
+            for (const separator of [',', ';', '\t']) {
+                const cells = line(['Х', text, 'я'], locale).split(new RegExp(`${separator}|[\\r\\n]`));
+                expect(cells.filter((cell) => /^"*[=+@-]/.test(cell))).toEqual([]);
+            }
+        }
     });
 
     it('leaves text longer than a formula may hold as it is', () => {
