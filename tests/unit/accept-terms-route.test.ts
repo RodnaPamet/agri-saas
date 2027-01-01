@@ -166,7 +166,7 @@ describe('it is idempotent and does not re-stamp', () => {
 });
 
 describe('the 18+ declaration rides along (OD33)', () => {
-    it.each([undefined, false, 'yes', 1, {}, null])(
+    it.each([false, 'yes', 1, {}, null])(
         'refuses ageConfirmed %p with age_not_confirmed and writes NOTHING',
         async (value) => {
             const res = await post({ ...VALID, ageConfirmed: value });
@@ -178,6 +178,16 @@ describe('the 18+ declaration rides along (OD33)', () => {
             expect(mockUpdateMany).not.toHaveBeenCalled();
         },
     );
+
+    it('tells an app from before the declaration to update, in Bulgarian, and writes NOTHING', async () => {
+        const res = await post({ acceptedTerms: true, termsVersion: TERMS_VERSION });
+        expect(res.status).toBe(400);
+        const { error } = await res.json();
+        // The envelope the app reads a sentence from; it shows only a Bulgarian one.
+        expect(error.code).toBe('age_not_confirmed');
+        expect(error.message).toMatch(/^[А-Я].*Обновете Agrent от TestFlight.*\.$/u);
+        expect(mockUpdateMany).not.toHaveBeenCalled();
+    });
 
     it('records the declaration on its own no-re-stamp predicate, for the SESSION user', async () => {
         await post({ ...VALID, userId: 'someone-else' });

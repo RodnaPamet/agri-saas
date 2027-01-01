@@ -44,6 +44,7 @@ import prisma from '@/lib/prisma';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { TERMS_VERSION, termsPendingWhere } from '@/lib/legal/terms';
+import { translateFor } from '@/lib/i18n/server-messages';
 import { API_MUTATION_LIMIT } from '@/lib/security/rate-limit';
 import { logger } from '@/lib/observability/logger';
 
@@ -77,6 +78,15 @@ export const POST = withApiErrorHandling(
         // account made that way declares — required whatever the
         // `auth.age-confirmation` flag says, because that flag governs only
         // the hold on accounts that predate the declaration.
+        if (ageConfirmed === undefined) {
+            // Nothing sent at all: an iOS app from before 21 December 2026, whose
+            // screen has no such box. It shows a coded refusal's own sentence when
+            // that is Bulgarian, and said «Заявката съдържа невалидни данни» here:
+            // the person pressed the button six times and could not know that an
+            // update was the way on. In Bulgarian always, as the whole app is.
+            const message = await translateFor('bg', 'acceptTerms.updateApp');
+            return jsonResponse({ error: { code: 'age_not_confirmed', message } }, { status: 400 });
+        }
         if (ageConfirmed !== true) {
             return jsonResponse({ error: 'age_not_confirmed' }, { status: 400 });
         }

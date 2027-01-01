@@ -8756,6 +8756,7 @@
         "failed": "That did not save. Please try again."
     },
     "acceptTerms": {
+        "updateApp": "This is an old version of the app, and the terms cannot be accepted with it. Update Agrent from TestFlight and try again.",
         "openTitle": "You have already accepted the terms",
         "opening": "Opening…",
         "openFailed": "We could not refresh your session. Check your connection and try again.",
