@@ -35,7 +35,7 @@ jest.mock('@/lib/tenant-context-provider', () => {
         useTenantApiUrl: () => apiUrl,
         useTenantHref: () => (p: string) => `/t/acme${p}`,
         useTenantContext: () => ({ permissions: { canWrite: true } }),
-        usePermissions: () => ({ reports: { export: true } }),
+        usePermissions: () => ({ reports: { export: true }, documents: { view: false, upload: false, manage: false } }),
     };
 });
 const apiGet = jest.fn();

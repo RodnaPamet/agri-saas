@@ -1,4 +1,5 @@
 import { RequestContext } from '../types';
+import { readTraceDocuments, type TraceDocuments } from './lot-documents';
 import { spraysBefore } from './waiting-period';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
 import { logEvent } from '../events/audit';
@@ -1530,7 +1531,9 @@ export interface TraceUnharvestedUse {
     harvestedSameDay: boolean;
 }
 
-export interface TraceLotResult {
+export type TraceLotResult = TraceLots & TraceDocuments;
+
+interface TraceLots {
     root: TraceLotNode;
     /** Upstream input/seed lots (BFS up the genealogy graph). */
     ancestors: TraceLotNode[];
@@ -1802,6 +1805,8 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
             depth,
         });
 
+        const documents = await readTraceDocuments(db, ctx, rootLotId, [...ancestorIds, ...descendantIds]);
+
         return {
             root: toNode(byId.get(rootLotId)!, 0),
             ancestors: ancestorIds
@@ -1826,6 +1831,7 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
             earlyHarvests: early.found,
             unclearHarvests: early.unclear,
             earlyHarvestsTruncated: early.cut,
+            ...documents,
         };
     }, { timeout: TRACE_TRANSACTION_TIMEOUT_MS });
 }

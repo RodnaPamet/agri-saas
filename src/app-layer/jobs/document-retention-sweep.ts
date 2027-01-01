@@ -52,6 +52,11 @@
  * column, including the one to `FAILED` that bounds the deferral, belongs to
  * step 4.
  *
+ * ## A file linked to a lot
+ *
+ * It is kept at least three years. This sweep knows nothing of it: linking moves
+ * `expiresOn` itself (`lib/documents/lot-hold.ts`), so there is one date to read.
+ *
  * ## Cross-tenant, on the privileged client
  *
  * Retention is a platform duty rather than a tenant action, and the index that
@@ -133,9 +138,12 @@ export async function runDocumentRetentionSweep(
             // The tombstone and the FileRecord move together: a document
             // marked purged whose record still reads STORED is a state the
             // download gate would serve from, and the gate asks the record.
-            await prisma.$transaction(async (tx) => {
-                await tx.farmDocument.update({
-                    where: { id: doc.id },
+            const gone = await prisma.$transaction(async (tx) => {
+                // Asked again in the write: since the batch was read, somebody
+                // may have linked the file to a lot, which moves `expiresOn`
+                // three years on, or deleted it by hand.
+                const { count } = await tx.farmDocument.updateMany({
+                    where: { id: doc.id, purgedAt: null, expiresOn: { not: null, lte: today } },
                     data: {
                         purgedAt: new Date(),
                         purgeReason: 'EXPIRED',
@@ -144,11 +152,14 @@ export async function runDocumentRetentionSweep(
                         purgedByUserId: null,
                     },
                 });
+                if (count === 0) return false;
                 await tx.fileRecord.update({
                     where: { id: doc.fileRecordId },
                     data: { status: 'DELETED' },
                 });
+                return true;
             });
+            if (!gone) continue;
             purged += 1;
         } catch (err) {
             failed += 1;

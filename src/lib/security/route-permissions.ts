@@ -109,6 +109,21 @@ export const ROUTE_PERMISSIONS: readonly RoutePermissionRule[] = [
             'the row — which is what `mayDelete` reports on the list.',
     },
 
+    // A file linked to a lot is a file of the same library, so it takes the
+    // library's keys. The rest of `inventory/` has none of its own.
+    {
+        path: new RegExp(`^${T}\\/inventory\\/lots\\/[^/]+\\/documents$`),
+        methods: ['GET'],
+        permission: 'documents.view',
+        note: 'The names of the library files linked to a lot.',
+    },
+    {
+        path: new RegExp(`^${T}\\/inventory\\/lots\\/[^/]+\\/documents$`),
+        methods: ['POST', 'DELETE'],
+        permission: 'documents.upload',
+        note: 'Linking a library file to a lot and taking it off. The usecase also asks for the write level.',
+    },
+
     // ── Evidence files ──────────────────────────────────────────────
     //
     // The two byte routes only. A custom role can switch either flag off, and

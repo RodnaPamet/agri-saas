@@ -157,6 +157,7 @@ const MODULE_GATED_ROUTES: ReadonlyArray<{
         'inventory/lots/[lotId]/adjust/route.ts',
         'inventory/lots/[lotId]/receive/route.ts',
         'inventory/lots/[lotId]/ledger/route.ts',
+        'inventory/lots/[lotId]/documents/route.ts',
         'inventory/lots/[lotId]/trace/route.ts',
         'inventory/lots/[lotId]/trace/export/route.ts',
         'inventory/lots/[lotId]/withdraw/route.ts',
@@ -357,11 +358,18 @@ describe('module-gate coverage guardrail — registry integrity', () => {
 // that names the file is satisfied by one call in it.
 describe('module-gate coverage guardrail — each inventory handler', () => {
     const inventory = MODULE_GATED_ROUTES.filter((r) => r.module === 'INVENTORY');
+    /** Asserted both ways, so an entry that starts to gate has to leave the list. */
+    const UNGATED_ON_PURPOSE: Record<string, string[]> = {
+        // A file on a lot cannot be deleted until it is taken off. That is the way
+        // out, and a farm that switched the module off must not be locked in.
+        'src/app/api/t/[tenantSlug]/inventory/lots/[lotId]/documents/route.ts': ['DELETE'],
+    };
     test.each(inventory.map((r) => [r.file] as const))('%s gates each method it exports', (relPath) => {
         const src = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
         const handlers = src.split(/^export const (?=GET|POST|PUT|PATCH|DELETE)/m).slice(1);
         expect(handlers.length).toBeGreaterThan(0);
-        for (const body of handlers) expect(hasCallFor(body, 'INVENTORY')).toBe(true);
+        const ungated = handlers.filter((body) => !hasCallFor(body, 'INVENTORY')).map((body) => /^[A-Z]+/.exec(body)![0]);
+        expect(ungated).toEqual(UNGATED_ON_PURPOSE[relPath] ?? []);
     });
 
     it('no route under inventory/ is missing from the list', () => {

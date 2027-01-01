@@ -45,6 +45,7 @@ import {
     type TraceLotResult,
     type TraceLotWitness,
 } from '@/lib/inventory/trace-contract';
+import { LotDocuments } from './LotDocuments';
 import { TraceUseGaps, useLinkLabel } from './trace-parts';
 import { DomainCostEntriesPanel } from '@/components/agro/DomainCostEntriesPanel';
 import { CountDialog, type CountRequest, type CountResult, type StockCount } from './CountDialog';
@@ -1201,6 +1202,10 @@ export function InventoryClient({
                             </div>
                         )}
                     </div>
+
+                    {activeLotId && (
+                        <LotDocuments key={`documents-${activeLotId}`} lotId={activeLotId} farmSlug={tenantSlug} onChanged={() => void mutateTrace()} />
+                    )}
 
                     {/* Traceability — lot genealogy both ways (recall query). */}
                     <div className="mt-default border-t border-border-subtle pt-default">

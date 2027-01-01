@@ -240,6 +240,46 @@ describe.each<[Viewport]>([['desktop'], ['mobile']])('trace evidence view (%s)',
         );
     });
 
+    it('names the files of each lot, and says which are gone or may not be seen', async () => {
+        const file = (lotId: string, name: string | null, deletedAt: string | null = null) => ({ lotId, documentId: `${lotId}-${name}`, name, deletedAt, state: 'AVAILABLE' });
+        const page = () => document.querySelector('main')!;
+        traceData = {
+            ...witnessTrace(COMPLETE), documentsTruncated: false, documentsWithheld: false,
+            documents: [file('n-root', 'Lease Petrov.pdf'), file('n-s1', 'Certificate.pdf'), file('n-h1', null, '2026-12-01T00:00:00Z')],
+        };
+        const { unmount } = renderPage();
+        await screen.findByText('Trace of BATCH-A');
+        expect(page()).toHaveTextContent('BATCH-A: Lease Petrov.pdf');
+        expect(page()).toHaveTextContent('SEED-1: Certificate.pdf');
+        expect(page()).toHaveTextContent('HARV-OLD — deleted files: 1');
+        unmount();
+
+        traceData = { ...witnessTrace(COMPLETE), documentsWithheld: true };
+        renderPage();
+        await screen.findByText('Trace of BATCH-A');
+        expect(page()).toHaveTextContent('Documents were not checked: the person who opened this trace has no access to them.');
+        expect(page()).not.toHaveTextContent('No documents are linked');
+        // Nothing to name, so nothing is offered.
+        expect(document.getElementById('trace-export-names')).toBeNull();
+    });
+
+    it('puts file names in the PDF and CSV only when the person ticks the box, off by default', async () => {
+        traceData = {
+            ...witnessTrace(COMPLETE), documentsTruncated: false, documentsWithheld: false,
+            documents: [{ lotId: 'n-root', documentId: 'd', name: 'Lease Petrov.pdf', deletedAt: null, state: 'AVAILABLE' }],
+        };
+        renderPage();
+        await screen.findByText('Trace of BATCH-A');
+        const box = screen.getByRole('checkbox', { name: /Include file names/ });
+        const links = () => ['pdf', 'csv'].map((f) => document.getElementById(`trace-export-${f}`)!.getAttribute('href')!);
+        expect(box).not.toBeChecked();
+        for (const href of links()) expect(href).not.toContain('documents=');
+        fireEvent.click(box);
+        for (const href of links()) expect(href).toContain('&documents=names');
+        fireEvent.click(box);
+        for (const href of links()) expect(href).not.toContain('documents=');
+    });
+
     it('names a cut direction, the bound that cut it, and that lots past it were not reached', async () => {
         // Break: a cut recall drawn like a whole one.
         traceData = witnessTrace({
@@ -439,11 +479,12 @@ describe.each<[Viewport]>([['desktop'], ['mobile']])('trace evidence view — li
         expect(document.getElementById('trace-origin-explained')).toBeNull();
     });
 
-    it('says documents are not checked', async () => {
+    it('says it is not known whether there are documents, for a server that does not say', async () => {
         traceData = witnessTrace(COMPLETE);
         renderPage();
         await screen.findByText('Trace of BATCH-A');
-        expect(document.getElementById('trace-documents-not-checked')).toHaveTextContent('Documents are not checked.');
+        expect(document.getElementById('trace-documents-unknown')).toHaveTextContent('Unknown: the server did not say whether documents are linked');
+        expect(document.getElementById('trace-documents-none')).toBeNull();
     });
 
     it('lists stock used where no linked harvest holds it, and stock used with the journal off', async () => {

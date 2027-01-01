@@ -215,14 +215,14 @@ describe('Location detail — the СЕУ files need the export switch', () => {
 });
 
 describe('Location detail — the satellite image date', () => {
-    // Built from the page's own "today", so the expectation cannot go stale.
+    // Built from the page's own "today", so the expectation cannot go stale. Bulgarian writes the day without a leading
+    // zero and the month with one (1.01), which shows only on the first nine days of a month.
     const now = new Date();
-    const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
 
     it.each<[TestLocale, RegExp]>([
         ['en', new RegExp(`^${now.getDate()} [A-Z][a-z]+$`)],
-        ['bg', new RegExp(`^${dd}\\.${mm}$`)],
+        ['bg', new RegExp(`^${now.getDate()}\\.${mm}$`)],
     ])('is written in %s, on the button and in its spoken name', (locale, shape) => {
         setTestLocale(locale);
         openMapTab();

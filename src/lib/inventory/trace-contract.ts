@@ -75,6 +75,19 @@ export interface TraceUnharvestedUse {
     /** The only harvest was a linked one, earlier on the day of the use. */
     harvestedSameDay?: boolean;
 }
+/** `INFECTED`: the virus check stopped it. `UNCHECKED`: it has not passed the check yet. Neither can be opened. */
+export type TraceDocumentState = 'AVAILABLE' | 'INFECTED' | 'UNCHECKED';
+/** A file linked to a lot of the trace. */
+export interface TraceDocument {
+    lotId: string;
+    documentId: string;
+    /** Null once a person deleted the file. */
+    name: string | null;
+    /** Set when the file is gone: only the fact that there was one is left. */
+    deletedAt: string | null;
+    /** Whether it can be opened. Says nothing about a deleted one. */
+    state: TraceDocumentState;
+}
 export interface TraceLotResult {
     root: TraceLotNode;
     ancestors: TraceLotNode[];
@@ -90,6 +103,12 @@ export interface TraceLotResult {
     earlyHarvests?: EarlyGrain[];
     unclearHarvests?: UnclearGrain[];
     earlyHarvestsTruncated?: boolean;
+    /** The files linked to every lot here, deleted ones too. Absent: withheld, or an older server. Never «none». */
+    documents?: TraceDocument[];
+    /** There are more of them than one trace lists. */
+    documentsTruncated?: boolean;
+    /** This person's role may not see documents. Says nothing about whether there are any. */
+    documentsWithheld?: boolean;
 }
 
 /** Every listed lot's code. A lot a link reaches but no list holds is absent. */

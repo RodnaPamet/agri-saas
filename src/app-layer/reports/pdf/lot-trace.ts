@@ -150,8 +150,12 @@ export function renderLotTracePdf(report: LotTraceReport): PDFKit.PDFDocument {
     return doc;
 }
 
-export async function generateLotTracePdf(ctx: RequestContext, lotId: string): Promise<{ doc: PDFKit.PDFDocument; report: LotTraceReport }> {
+export async function generateLotTracePdf(
+    ctx: RequestContext,
+    lotId: string,
+    options: { documentNames?: boolean } = {},
+): Promise<{ doc: PDFKit.PDFDocument; report: LotTraceReport }> {
     assertCanExport(ctx);
-    const report = await gatherLotTraceReport(ctx, lotId, { maxLots: TRACE_PDF_LOTS, maxEntries: TRACE_PDF_ENTRIES });
+    const report = await gatherLotTraceReport(ctx, lotId, { maxLots: TRACE_PDF_LOTS, maxEntries: TRACE_PDF_ENTRIES, ...options });
     return { doc: renderLotTracePdf(report), report };
 }
