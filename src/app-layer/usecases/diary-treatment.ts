@@ -139,6 +139,8 @@ export interface RecordDiaryTreatmentInput {
     targetNote?: string;
     /** Фенофаза/BBCH as observed on the day, stored per line (#2072). */
     phenophase?: string;
+    /** When it began, «07:30» on the farm's clock (#4146). */
+    startTime?: string;
     /** Per-parcel treated area in hectares; absent means the whole parcel (#2072). */
     parcels?: Array<{ parcelId: string; treatedAreaHa: number }>;
     doseValue: number;
@@ -712,6 +714,7 @@ export async function recordDiaryTreatment(
                 // for the same reason (#2072): it is an observation made on a
                 // day, and nothing can re-derive it later.
                 phenophase: input.phenophase ?? null,
+                startTime: input.startTime ?? null,
                 // Per LINE and per PARCEL, so a treatment covering three
                 // parcels can record a different area for each — which is the
                 // whole point, since the register prints one row per parcel.
@@ -1158,6 +1161,7 @@ export interface TreatmentDefinition {
      */
     quarantinePeriodDays: number | null;
     phenophase: string | null;
+    startTime: string | null;
     lines: TreatmentDefinitionLine[];
 }
 
@@ -1294,6 +1298,7 @@ async function loadTreatmentForEdit(
             targetNote: true,
             quarantinePeriodDays: true,
             phenophase: true,
+            startTime: true,
             treatedAreaHa: true,
             completedAt: true,
             // `areaHa` because a corrected dose has to recompute the applied
@@ -1389,6 +1394,7 @@ async function loadTreatmentForEdit(
             waterRateUnitSymbol: first.waterRateUnit?.symbol ?? null,
             quarantinePeriodDays: first.quarantinePeriodDays ?? null,
             phenophase: first.phenophase ?? null,
+            startTime: first.startTime ?? null,
             lines: lines.map((l) => ({
                 parcelId: l.parcelId,
                 parcelName: l.parcel.name,
@@ -1428,6 +1434,7 @@ export interface CorrectDiaryTreatmentInput {
     targetNote?: string | null;
     quarantinePeriodDays?: number | null;
     phenophase?: string | null;
+    startTime?: string | null;
     occurredOn?: string;
     productItemId?: string;
     doseValue?: number;
@@ -1453,7 +1460,7 @@ export interface CorrectDiaryTreatmentInput {
 /**
  * The fields this route corrects.
  *
- * The first six are annotations or the farm day and feed nothing computed. The
+ * The first seven are annotations or the farm day and feed nothing computed. The
  * last five DO feed the quantity written onto each journal entry, and they are
  * here now because `recordedAppliedQuantity` (#2289) made that one function
  * instead of arithmetic inlined in `recordInputApplication` — so a corrected
@@ -1473,6 +1480,7 @@ const CORRECTABLE_FIELDS = [
     'targetNote',
     'quarantinePeriodDays',
     'phenophase',
+    'startTime',
     'occurredOn',
     'productItemId',
     'doseValue',
@@ -1938,6 +1946,7 @@ export async function correctDiaryTreatment(
         if (changedScalars.includes('phenophase')) {
             lineData.phenophase = blankToNull(input.phenophase);
         }
+        if (changedScalars.includes('startTime')) lineData.startTime = blankToNull(input.startTime);
         if (changedScalars.includes('quarantinePeriodDays')) {
             lineData.quarantinePeriodDays = input.quarantinePeriodDays ?? null;
         }
@@ -2207,6 +2216,7 @@ export async function correctDiaryTreatment(
                     phenophase: changedScalars.includes('phenophase')
                         ? blankToNull(input.phenophase)
                         : previous.phenophase,
+                    startTime: changedScalars.includes('startTime') ? blankToNull(input.startTime) : previous.startTime,
                     quarantinePeriodDays: changedScalars.includes('quarantinePeriodDays')
                         ? (input.quarantinePeriodDays ?? null)
                         : previous.quarantinePeriodDays,
@@ -2356,6 +2366,7 @@ function correctedView(
     }
     if (changed.includes('targetNote')) out.targetNote = blankToNull(input.targetNote) ?? null;
     if (changed.includes('phenophase')) out.phenophase = blankToNull(input.phenophase) ?? null;
+    if (changed.includes('startTime')) out.startTime = blankToNull(input.startTime) ?? null;
     if (changed.includes('quarantinePeriodDays')) {
         out.quarantinePeriodDays = input.quarantinePeriodDays ?? null;
     }

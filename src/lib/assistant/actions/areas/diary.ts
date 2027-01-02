@@ -130,8 +130,8 @@ export const DIARY_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'diary.spray-records',
-        title: 'Пръскания за годината (Excel)',
-        words: ['електронен запис на пръсканията', 'пръсканията в Excel', 'файл с пръсканията за БАБХ'],
+        title: 'Дневник (Excel)',
+        words: ['дневник в Excel', 'електронен запис на пръсканията', 'пръсканията в Excel', 'файл с пръсканията за БАБХ'],
         way: 'SCREEN',
         web: '/t/[tenantSlug]/journal',
         covers: ['GET /api/t/[tenantSlug]/reports/spray-records'],

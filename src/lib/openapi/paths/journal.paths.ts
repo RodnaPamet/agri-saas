@@ -322,6 +322,7 @@ const Treatment = z
         doseUnit: z.string().nullable().openapi({ description: 'The unit SYMBOL, not its id.' }),
         targetNote: z.string().nullable(),
         applicationTechnique: z.string().nullable(),
+        startTime: z.string().nullable().openapi({ example: '07:30', description: 'When the work began, on the farm’s clock; null when it was not recorded (#4146).' }),
         phenophase: z.string().nullable().openapi({
             description:
                 'Фенофаза/BBCH as captured on the line (#2072). No product fallback — a growth stage is an observation of the crop on a day, so null means not captured and nothing else can supply it. Not printed in the ХИМИЧНИ ОБРАБОТКИ table, which has no such column.',
@@ -575,6 +576,7 @@ const TreatmentDefinition = z
                 + 'this is what was captured then \u2014 including nothing. Do not substitute today\u2019s '
                 + 'product value: it would make the document authoritative about a number nobody captured.',
         }),
+        startTime: z.string().nullable().openapi({ example: '07:30', description: 'When the work began, on the farm’s clock; null when it was not recorded (#4146).' }),
         phenophase: z.string().nullable().openapi({
             description:
                 'POINT-IN-TIME, same reasoning. A plausible guess would make a regulated document '
@@ -1531,7 +1533,7 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             + 'entries\u2019 day, a `TreatmentCorrection` trail row and the group version bump \u2014 so a '
             + 'correction that fails leaves the treatment exactly as it was.\n\n'
             + '**What is corrected**: `title`, `applicationTechnique`, `targetNote`, '
-            + '`quarantinePeriodDays`, `phenophase`, `occurredOn`, `productItemId`, `doseValue`, '
+            + '`quarantinePeriodDays`, `phenophase`, `startTime`, `occurredOn`, `productItemId`, `doseValue`, '
             + '`doseUnitId`, `waterRateValue`, `waterRateUnitId`, and the per-parcel '
             + '`treatedAreaHa` inside `parcels`.\n\n'
             + 'The last five and the treated area all feed the quantity each journal entry '

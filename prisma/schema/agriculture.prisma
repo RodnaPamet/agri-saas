@@ -1357,6 +1357,9 @@ model OperationParcel {
   /// Q2 ruled should be derived from the treatments; that derivation is its
   /// own change.
   phenophase           String?
+  /// When the work began, «07:30» on the farm's clock, as the person said it (#4146).
+  /// Regulation (EU) 2023/564 asks for it where the time matters. Null = not recorded.
+  startTime            String?
   /// Третирани/Наторени площи (дка) — how much of the parcel this line
   /// actually covered, in HECTARES as everything else is stored (#2072 part B).
   ///

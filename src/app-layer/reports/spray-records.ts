@@ -23,6 +23,8 @@ export type MissingFromRecord = 'registrationNo' | 'dose' | 'area' | 'place' | '
 
 export interface SprayRecord {
     day: string;
+    /** «07:30». Asked for only where the time matters, so never «missing». */
+    startTime: string | null;
     productName: string;
     registrationNo: string | null;
     doseValue: number | null;
@@ -90,6 +92,7 @@ export function sprayRecords(data: Pick<FarmRecordData, 'sprayLines' | 'fields'>
             ?? (harvestYear(day) === harvestYear(today) ? place?.cropToday ?? null : null);
         const row = {
             day,
+            startTime: line.record.startTime,
             productName: line.productName,
             registrationNo: line.record.registrationNo?.trim() || null,
             doseValue: line.record.doseValue,
@@ -152,8 +155,7 @@ export function sprayRecordRows(records: readonly SprayRecord[]): CsvCell[][] {
         HEADINGS,
         ...records.map((r): CsvCell[] => [
             csvDay(r.day),
-            // Not recorded yet. The regulation asks for it only where it matters.
-            null,
+            r.startTime,
             r.productName, r.registrationNo, r.doseValue, r.doseUnit, r.dosePerHa?.value, r.dosePerHa?.unit, r.treatedAreaHa,
             r.field, r.cadastralId, r.ekatte, r.landDistrict, r.lat, r.lon,
             r.crop, r.cropCode, r.growthStage, r.bbch?.from, r.bbch?.to, r.target, r.technique, r.operatorCertNo,

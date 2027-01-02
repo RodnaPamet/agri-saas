@@ -281,6 +281,7 @@ function buildTreatmentSummary(
             targetNote: string | null;
             quarantinePeriodDays: number | null;
             phenophase: string | null;
+            startTime: string | null;
             product: { name: string; quarantinePeriodDays: number | null } | null;
             doseUnit: { symbol: string } | null;
             task: { operationType: string | null; applicationTechnique: string | null } | null;
@@ -365,6 +366,7 @@ function buildTreatmentSummary(
         // for editing shows what was saved. Deliberately no `?? product`
         // fallback — see the select.
         phenophase: line?.phenophase ?? null,
+        startTime: line?.startTime ?? null,
         // Computed server-side from the period that applied ON THE DAY, so
         // every client shows the same date and it matches the PDF. Null when
         // no period was captured — never the treatment day itself, which
@@ -429,6 +431,7 @@ const ENTRY_LIST_INCLUDE = {
             // and has no product-level analogue to fall back to, so a null
             // here means "not captured" and nothing else can supply it.
             phenophase: true,
+            startTime: true,
             product: { select: { name: true, activeIngredient: true, quarantinePeriodDays: true } },
             doseUnit: { select: { symbol: true } },
             task: { select: { operationType: true, applicationTechnique: true } },

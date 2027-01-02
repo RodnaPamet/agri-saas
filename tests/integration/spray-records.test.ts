@@ -41,7 +41,7 @@ describeFn('getSprayRecords', () => {
         );
         bare = (await prisma.parcel.create({ data: { tenantId, locationId, name: '2' } })).id;
         // A spraying over two fields, one that closes the year, one of the year before, a withdrawn one and a fertilising.
-        await spray('2026-04-10', [mapped, bare], { phenophase: 'Братене (BBCH 21–29)', targetNote: 'Брашнеста мана' });
+        await spray('2026-04-10', [mapped, bare], { phenophase: 'Братене (BBCH 21–29)', targetNote: 'Брашнеста мана', startTime: '07:30' });
         await spray('2026-12-31', [mapped]);
         await spray('2025-12-31', [mapped]);
         const withdrawn = await spray('2026-05-01', [mapped]);
@@ -63,7 +63,7 @@ describeFn('getSprayRecords', () => {
         ]);
         const row = records.find((r) => r.day === '2026-04-10' && r.field === 'Блок / 1')!;
         expect(row).toMatchObject({
-            productName: `Препарат ${tag}`, registrationNo: '01234-ПРЗ-1', dosePerHa: { value: 1.5, unit: 'л/ха' }, treatedAreaHa: 10,
+            startTime: '07:30', productName: `Препарат ${tag}`, registrationNo: '01234-ПРЗ-1', dosePerHa: { value: 1.5, unit: 'л/ха' }, treatedAreaHa: 10,
             cadastralId: '99871.1.1', ekatte: '99871', bbch: { from: 21, to: 29 }, target: 'Брашнеста мана',
         });
         expect(row.lat).toBeCloseTo(43.405, 2);

@@ -4310,6 +4310,8 @@
             "asOf": "By the register of {day}. The record can be saved as it is."
         },
         "treatmentForm": {
+            "startTime": "Start time",
+            "startTimeNote": "Optional. Needed when the label limits the time of spraying.",
             "newFromRegister": "From the БАБХ register, authorisation No. {number}. It will be added to the farm’s products; fill in the waiting period.",
             "back": "Back",
             "cancel": "Cancel",
@@ -4416,9 +4418,9 @@
         "insecticideHoursNote": "If the product is an insecticide: between 10:00 and sunset ({sunset}) it may be sprayed only when no registered apiary and no public area lies within 3 km (Ordinance No. 13/2016, Art. 4).",
         "floweringNote": "If it is in flower that day ({crops}), spraying is banned, whatever the product (Art. 33(1) of the Beekeeping Act). Mow anything flowering between the rows too.",
         "sprayRecords": {
-            "button": "Sprayings (Excel)",
-            "title": "Sprayings for the year",
-            "description": "The records in electronic form, as Regulation (EU) 2023/564 asks for them. The file opens in Excel. The PDF diary stays.",
+            "button": "Diary (Excel)",
+            "title": "Diary (Excel)",
+            "description": "The year’s sprayings in electronic form, as Regulation (EU) 2023/564 asks for them. The file opens in Excel.",
             "year": "Year",
             "counting": "Counting…",
             "failed": "The records could not be loaded. Try again.",
@@ -4426,7 +4428,7 @@
             "incomplete": "{count, plural, one {# record is missing something.} other {# records are missing something.}} Add it here or in the file:",
             "more": "and {count} more",
             "none": "No spraying was recorded in this year.",
-            "startTime": "Agrent does not record the start time. Add it in the file when the label limits the time of spraying.",
+            "startTime": "The start time is filled only for sprayings recorded with one. Add it in the file when the label limits the time of spraying.",
             "close": "Close",
             "download": "Download",
             "missing": {

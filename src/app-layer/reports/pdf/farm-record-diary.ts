@@ -305,6 +305,7 @@ export interface SprayLineData {
         registrationNo: string | null;
         doseValue: number | null;
         doseUnit: string | null;
+        startTime: string | null;
     };
     completedAt: Date | null;
     targetNote: string | null;
@@ -1605,6 +1606,7 @@ export async function gatherFarmRecord(
                                   registrationNo: l.product?.pppRegistrationNo ?? null,
                                   doseValue: l.doseValue != null ? Number(l.doseValue) : null,
                                   doseUnit: l.doseUnit?.symbol ?? null,
+                                  startTime: l.startTime ?? null,
                               },
                           }
                         : {}),

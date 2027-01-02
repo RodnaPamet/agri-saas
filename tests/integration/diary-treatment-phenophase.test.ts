@@ -30,7 +30,7 @@ import { randomUUID } from 'crypto';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { hashForLookup } from '@/lib/security/encryption';
 import { makeRequestContext } from '../helpers/make-context';
-import { recordDiaryTreatment, getDiaryTreatment } from '@/app-layer/usecases/diary-treatment';
+import { correctDiaryTreatment, getDiaryTreatment, getDiaryTreatmentDefinition, recordDiaryTreatment } from '@/app-layer/usecases/diary-treatment';
 import { markOperationParcel } from '@/app-layer/usecases/field-operation';
 import { listLogEntriesPaginated } from '@/app-layer/usecases/journal';
 
@@ -189,5 +189,28 @@ describeFn('Фенофаза/BBCH on a recorded treatment', () => {
         // A stage observed for a completion that was undone must not survive
         // it — the same rule #1775 applies to the quarantine period.
         expect(after?.phenophase).toBeNull();
+    });
+
+    it('keeps the start time the same way: on every line, corrected, and gone with a revert (#4146)', async () => {
+        const res = await recordDiaryTreatment(ctx(), { ...baseInput(), startTime: '07:30' });
+        const times = async () => (await globalPrisma.operationParcel.findMany({ where: { taskId: { in: res.taskIds } }, select: { startTime: true } })).map((l) => l.startTime);
+        expect(await times()).toEqual(['07:30', '07:30', '07:30']);
+        expect((await getDiaryTreatmentDefinition(ctx(), res.treatmentGroupId))?.startTime).toBe('07:30');
+
+        await correctDiaryTreatment(ctx(), res.treatmentGroupId, { startTime: '18:05' });
+        expect(await times()).toEqual(['18:05', '18:05', '18:05']);
+        // A correction that says nothing of it leaves it.
+        await correctDiaryTreatment(ctx(), res.treatmentGroupId, { targetNote: 'Ръжда' });
+        expect(await times()).toEqual(['18:05', '18:05', '18:05']);
+
+        const [line] = await linesOf(res.taskIds);
+        await markOperationParcel(ctx(), line.taskId, line.id, 'PENDING', null, line.version);
+        expect((await globalPrisma.operationParcel.findUniqueOrThrow({ where: { id: line.id } })).startTime).toBeNull();
+    });
+
+    it('the column refuses what is not a time of day', async () => {
+        const res = await recordDiaryTreatment(ctx(), baseInput());
+        const [line] = await linesOf(res.taskIds);
+        await expect(globalPrisma.operationParcel.update({ where: { id: line.id }, data: { startTime: '7:30' } })).rejects.toThrow();
     });
 });

@@ -950,6 +950,8 @@ export async function markOperationParcel(
         quarantinePeriodDays?: number | null;
         /** Фенофаза/BBCH observed on the day this line was applied (#2072). */
         phenophase?: string | null;
+        /** When it began, «07:30» on the farm's clock (#4146). */
+        startTime?: string | null;
         /** Третирани площи in HECTARES; absent leaves the column alone (#2072). */
         treatedAreaHa?: number | null;
         treatmentGroupId?: string;
@@ -991,6 +993,8 @@ async function markOperationParcelImpl(
         quarantinePeriodDays?: number | null;
         /** Фенофаза/BBCH observed on the day this line was applied (#2072). */
         phenophase?: string | null;
+        /** When it began, «07:30» on the farm's clock (#4146). */
+        startTime?: string | null;
         /** Третирани площи in HECTARES; absent leaves the column alone (#2072). */
         treatedAreaHa?: number | null;
         treatmentGroupId?: string;
@@ -1174,6 +1178,12 @@ async function markOperationParcelImpl(
                     ? { phenophase: null }
                     : opts?.phenophase !== undefined
                       ? { phenophase: opts.phenophase }
+                      : {}),
+                // The start time, on the same terms.
+                ...(status === 'PENDING'
+                    ? { startTime: null }
+                    : opts?.startTime !== undefined
+                      ? { startTime: opts.startTime }
                       : {}),
                 // Третирани площи (#2072 part B), on the same terms: written
                 // only when supplied, and cleared on a revert to PENDING so a

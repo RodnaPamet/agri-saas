@@ -25,7 +25,7 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params }: Ctx
     if (search.get('format') === 'csv') {
         // An empty table would read as «nothing was sprayed», as in the diary.
         if (records.length === 0) throw codedNotFound('REGISTER_EMPTY_FOR_PERIOD', 'No spraying was recorded in this year.', { reference: 'year' });
-        return csvResponse(sprayRecordRows(records), 'bg', `prz-${year}.csv`);
+        return csvResponse(sprayRecordRows(records), 'bg', `dnevnik-${year}.csv`);
     }
     return jsonResponse(
         {

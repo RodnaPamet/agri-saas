@@ -1518,6 +1518,8 @@ export function refineParcelAreaList(
     });
 }
 
+const StartTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time of day, HH:MM');
+
 export const RecordDiaryTreatmentSchema = z
     .object({
         kind: z.enum(['SPRAY', 'FERTILIZE', 'SEED']).openapi({
@@ -1591,6 +1593,10 @@ export const RecordDiaryTreatmentSchema = z
         quarantinePeriodDays: z.number().int().min(0).max(365).optional().openapi({
             description:
                 'Карантинен срок in days, AS IT APPLIED ON THE DAY. Stored on each line this treatment records (#1775), so a reprinted \u0414\u041d\u0415\u0412\u041d\u0418\u041a shows the waiting period that applied then \u2014 and the \u00ab\u043d\u0430\u0439-\u0440\u0430\u043d\u043d\u0430 \u0434\u0430\u0442\u0430 \u0437\u0430 \u043f\u0440\u0438\u0431\u0438\u0440\u0430\u043d\u0435\u00bb computed from it \u2014 even after the product\u2019s own period is later edited. Applies whether the product is one the farm already has or one this call creates; previously it reached only a newly created product\u2019s registration and was dropped for a known product. Omit it and the line stores NULL, which means \u201cnot captured\u201d and makes the register fall back to the product \u2014 never zero, which would print a waiting period nobody gave. When a typed `productName` has to CREATE a product it ALSO lands on that product\u2019s registration; on a name that MATCHES an existing product the product is not rewritten, because an operation payload must not silently change a stored \u0417\u0417\u0420 registration.',
+        }),
+        startTime: StartTimeSchema.optional().openapi({
+            description:
+                'When the work began, `07:30` on the farm\u2019s clock (#4146). Regulation (EU) 2023/564 asks for it where the time matters for the product. Printed in the yearly file (`GET /reports/spray-records`) and not in the \u0414\u041d\u0415\u0412\u041d\u0418\u041a. Omit it when it is not known.',
         }),
         phenophase: z.string().min(1).max(64).optional().openapi({
             description:
@@ -1893,6 +1899,7 @@ export const CorrectDiaryTreatmentSchema = z
         targetNote: z.string().max(500).optional().nullable(),
         quarantinePeriodDays: z.number().int().min(0).max(365).optional().nullable(),
         phenophase: z.string().max(64).optional().nullable(),
+        startTime: StartTimeSchema.optional().nullable(),
         occurredOn: z
             .string()
             .optional()

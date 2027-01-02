@@ -588,7 +588,7 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
         description:
             'One record for each product on each field in a calendar year, the same lines as the БАБХ diary. '
             + 'The JSON counts them and names those where something the regulation asks for is not recorded: say it, and do not refuse the file for it. '
-            + '`format=csv` is the file, one table with Bulgarian headings that opens in Excel. Its start time column is empty: Agrent does not record one.'
+            + '`format=csv` is the file, one table with Bulgarian headings that opens in Excel. The start time is there when it was recorded.'
             + EXPORT_SWITCH_NOTE,
         tags: ['Reports'],
         extraResponses: codedErrorResponses({
