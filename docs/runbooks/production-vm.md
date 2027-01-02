@@ -39,6 +39,7 @@
 | Stack dir | `/opt/agrent` (`docker-compose.vm.yml`, `.env`, `Caddyfile`) |
 | Public origin | `https://app.agrent.bg`. The old `https://35-187-80-26.sslip.io` answers `/api/readyz` and redirects everything else there (since 2026-12-24) |
 | Deletion protection | On since 2026-12-24. Deleting the instance needs `--no-deletion-protection` first |
+| Boot disk on delete | KEPT since 2027-01-02 (`autoDelete: false` on `persistent-disk-0`, disk `agrent`). If the instance is ever deleted on purpose, the disk and the database on it stay, and are deleted separately. Check with `gcloud compute instances describe agrent --zone europe-west1-b --format='value(disks[0].autoDelete)'` (expect `False`) |
 | Images | `ghcr.io/rodnapamet/agri-saas` — tags `:latest` and `:sha-<short>` |
 | Containers | `agrent-app`, `agrent-worker`, `agrent-db`, `agrent-pgbouncer`, `agrent-redis`, `agrent-redis-cache` (P11.1), `agrent-caddy`, `agrent-watchtower`, `agrent-zarnoborsa`, `agrent-clamav-1`. Every one carries a memory and CPU ceiling since P11.1 |
 
@@ -483,6 +484,17 @@ drift if it is installed and the rule or a file has changed.
 The rule narrows who can ask. Narrowing what the identity may READ is a
 separate step: `deploy/backup/README.md`.
 
+**The PDF and KML readers run under these settings (checked 2027-01-02).**
+Uploaded PDFs and KML files are read in a child process
+(`src/lib/isolation/run-isolated.ts`). On 2027-01-02 the three child programs
+(PDF page count, PDF metadata strip, KML import) were run in both `agrent-app`
+and `agrent-worker` as the image's user, with the same arguments, an empty
+environment and `cwd /`, on a two-page test PDF and a one-polygon test KML. All
+three exited 0 with the expected output, and neither container had logged a
+reader failure since 2026-12-23. No file was uploaded to any farm. If a reader
+fails only in production, look for a container limit the child meets, and fix
+it in `deploy/docker-compose.vm.yml`.
+
 ---
 
 ## 2. Rollback
@@ -800,6 +812,7 @@ banner says otherwise.
 
 | Date | Change |
 |---|---|
+| 2027-01-02 | §0: the boot disk is kept if the instance is deleted (#4101). §1e: the PDF and KML readers checked in the running containers (#4100). |
 | 2026-12-24 | §0: one public origin; the sslip.io address redirects. Webhook routes take at most 1 MiB. Deletion protection on. §1e: the metadata guard is installed. |
 | 2026-12-21 | §1e: container privileges, and the metadata guard with its pre-checks. Tracked, not installed. |
 | 2026-09-10 | Initial VM runbook (#842). Four axes with the actual commands, rollback split into image-only vs schema-affecting vs snapshot, and an explicit inventory of what is not deployed. Values verified against the running VM and the repo, not copied from the EKS runbook this replaces. |
