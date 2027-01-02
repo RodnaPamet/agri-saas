@@ -5,7 +5,7 @@ import { DB_AVAILABLE } from './db-helper';
 import { prismaTestClient } from '../helpers/db';
 import { createTenant, createUser } from '../helpers/factories';
 import { makeRequestContext } from '../helpers/make-context';
-import { getSprayRecords } from '@/app-layer/reports/spray-records';
+import { getSprayRecords, getTreatmentSprayRecords } from '@/app-layer/reports/spray-records';
 import { deleteDiaryTreatment, recordDiaryTreatment } from '@/app-layer/usecases/diary-treatment';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -20,6 +20,8 @@ describeFn('getSprayRecords', () => {
     let itemId = '';
     let mapped = '';
     let bare = '';
+    let april = '';
+    let fertilised = '';
 
     const spray = (occurredOn: string, parcelIds: string[], extra: object = {}) => recordDiaryTreatment(ctx, {
         kind: 'SPRAY', occurredOn, parcelIds, productItemId: itemId, doseValue: 150, doseUnitId: unitId, ...extra,
@@ -41,13 +43,15 @@ describeFn('getSprayRecords', () => {
         );
         bare = (await prisma.parcel.create({ data: { tenantId, locationId, name: '2' } })).id;
         // A spraying over two fields, one that closes the year, one of the year before, a withdrawn one and a fertilising.
-        await spray('2026-04-10', [mapped, bare], { phenophase: 'Братене (BBCH 21–29)', targetNote: 'Брашнеста мана' });
+        april = (await spray('2026-04-10', [mapped, bare], { phenophase: 'Братене (BBCH 21–29)', targetNote: 'Брашнеста мана', startTime: '07:30' })).treatmentGroupId;
+        // Another on the same day is not in the first one's file.
+        await spray('2026-12-31', [bare]);
         await spray('2026-12-31', [mapped]);
         await spray('2025-12-31', [mapped]);
         const withdrawn = await spray('2026-05-01', [mapped]);
         await deleteDiaryTreatment(ctx, withdrawn.treatmentGroupId);
         const fertilizer = await prisma.item.create({ data: { tenantId, name: `Тор ${tag}`, category: 'FERTILIZER', defaultUnitId: unitId } });
-        await spray('2026-06-01', [mapped], { kind: 'FERTILIZE', productItemId: undefined, fertilizerItemId: fertilizer.id });
+        fertilised = (await spray('2026-06-01', [mapped], { kind: 'FERTILIZE', productItemId: undefined, fertilizerItemId: fertilizer.id })).treatmentGroupId;
         // A field removed since was still sprayed.
         await prisma.parcel.update({ where: { id: mapped }, data: { deletedAt: new Date() } });
     });
@@ -59,11 +63,11 @@ describeFn('getSprayRecords', () => {
     it('has a row for every product and field of the calendar year, to its last day', async () => {
         const records = await getSprayRecords(ctx, 2026);
         expect(records.map((r) => [r.day, r.field]).sort()).toEqual([
-            ['2026-04-10', 'Блок / 1'], ['2026-04-10', 'Блок / 2'], ['2026-12-31', 'Блок / 1'],
+            ['2026-04-10', 'Блок / 1'], ['2026-04-10', 'Блок / 2'], ['2026-12-31', 'Блок / 1'], ['2026-12-31', 'Блок / 2'],
         ]);
         const row = records.find((r) => r.day === '2026-04-10' && r.field === 'Блок / 1')!;
         expect(row).toMatchObject({
-            productName: `Препарат ${tag}`, registrationNo: '01234-ПРЗ-1', dosePerHa: { value: 1.5, unit: 'л/ха' }, treatedAreaHa: 10,
+            startTime: '07:30', productName: `Препарат ${tag}`, registrationNo: '01234-ПРЗ-1', dosePerHa: { value: 1.5, unit: 'л/ха' }, treatedAreaHa: 10,
             cadastralId: '99871.1.1', ekatte: '99871', bbch: { from: 21, to: 29 }, target: 'Брашнеста мана',
         });
         expect(row.lat).toBeCloseTo(43.405, 2);
@@ -77,7 +81,18 @@ describeFn('getSprayRecords', () => {
         expect(await getSprayRecords(other, 2026)).toEqual([]);
     });
 
+    it('gives one spraying as it is in its year, and nothing else', async () => {
+        const year = await getSprayRecords(ctx, 2026);
+        const own = await getTreatmentSprayRecords(ctx, april);
+        expect(own).toHaveLength(2);
+        expect(own).toEqual(year.filter((r) => r.day === '2026-04-10'));
+        for (const [who, handle] of [[ctx, fertilised], [ctx, 'none'], [other, april]] as const) {
+            expect(await getTreatmentSprayRecords(who, handle)).toEqual([]);
+        }
+    });
+
     it('needs the export switch', async () => {
+        await expect(getTreatmentSprayRecords(makeRequestContext('READER', { tenantId, userId }), april)).rejects.toThrow();
         await expect(getSprayRecords(makeRequestContext('READER', { tenantId, userId }), 2026)).rejects.toThrow();
     });
 });

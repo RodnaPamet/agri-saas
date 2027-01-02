@@ -18,4 +18,23 @@ Issue #4141, built on the owner's word. Read on EUR-Lex: Implementing Regulation
 - **The place** is the cadastral number, and a point on the field. The parcel of the aid
   application (ИСАК), which the annex prefers, is not in Agrent.
 - **Missing is said, and nothing is refused** for it.
-- **Not done:** the start time. Agrent records the day, so the column is empty.
+
+## 2 January 2027: the start time, and the name
+
+Issue #4146. The owner asked for a second, EU entry form; the one field it would add
+is the start time, so they chose to have it in the current form.
+
+- **«Начален час»** is optional and asked of a spraying only. `OperationParcel.startTime`
+  is text, «07:30» as the person said it: a time of day on the farm's clock, which an
+  instant would move with the zone. It can be corrected, and a revert clears it.
+- **It is never «missing»** in the yearly file: the regulation asks for it only where
+  the time matters, and Agrent does not read labels for that.
+- **The БАБХ diary does not print it**: its table has no such column.
+- **«Пръскания (Excel)» is now «Дневник (Excel)».**
+- **One spraying's own file** is beside its PDF («Изтегли Excel», owner): the rows it has
+  in the year's, gathered the same way, so the two cannot differ.
+- **A dose that is no rate over an area** («2 %», or 0) left the columns per hectare empty
+  in silence. It is named as missing now, the dose stays as written, and no rate is
+  worked out of a percentage: of volume or of weight is not recorded. The forms offer
+  eight units and all convert, so only another client could write one.
+- **Not done:** the annex's other two uses, closed spaces and seed.

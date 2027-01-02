@@ -7,7 +7,7 @@ import { writeCsv } from '@/lib/reports/csv';
 
 const LINE: SprayLineData = {
     parcelId: 'p1|sheet', place: 'Синтетичен / 1', completedAt: new Date('2026-12-11T10:00:00Z'), targetNote: 'Брашнеста мана', productName: 'Препарат А',
-    record: { fieldId: 'p1', registrationNo: '01234-ПРЗ-1', doseValue: 150, doseUnit: 'мл/дка' },
+    record: { fieldId: 'p1', registrationNo: '01234-ПРЗ-1', doseValue: 150, doseUnit: 'мл/дка', startTime: '07:30', treatmentGroupId: 'tg' },
     dose: '150 мл/дка', areaHa: 12, treatedAreaHa: null, phenophase: 'Братене (BBCH 21–29)', applicationTechnique: 'Наземна', quarantineDays: 35,
     operatorCertNo: null, agronomistName: null, agronomistCertNo: null,
 };
@@ -36,8 +36,13 @@ it('takes the crop noted for that time before the field’s own, which holds unt
 });
 
 it('names what is missing, and invents none of it', () => {
-    const bare = made({ record: { fieldId: 'p1', registrationNo: ' ', doseValue: null, doseUnit: null }, areaHa: null }, { cadastralId: null, lat: null, lon: null, cropToday: 'Смеска' });
+    const bare = made({ record: { fieldId: 'p1', registrationNo: ' ', doseValue: null, doseUnit: null, startTime: null, treatmentGroupId: null }, areaHa: null }, { cadastralId: null, lat: null, lon: null, cropToday: 'Смеска' });
     expect(bare.missing).toEqual(['registrationNo', 'dose', 'area', 'place', 'cropCode']);
+    // What was written stays; that it is no amount on a hectare is said.
+    for (const [doseValue, doseUnit] of [[2, '%'], [0, 'л/ха'], [3, null]] as const) {
+        const unclear = made({ record: { ...LINE.record!, doseValue, doseUnit } });
+        expect(unclear).toMatchObject({ doseValue, doseUnit, dosePerHa: null, missing: ['dosePerHa'] });
+    }
     // An outline is a place without a cadastral number.
     expect(made({}, { cadastralId: null }).missing).toEqual([]);
 });
@@ -63,6 +68,6 @@ it('is one table: every row as wide as the headings, in the way Excel reads in B
     expect(rows[1]).toHaveLength(rows[0].length);
     const [head, line] = writeCsv(rows, 'bg').replace('﻿', '').split('\r\n');
     expect(head).toMatch(/^Дата;Начален час;Препарат;Разрешение №;/);
-    expect(line).toMatch(/^2026-12-11;;Препарат А;01234-ПРЗ-1;150;мл\/дка;1,5;л\/ха;12;/);
+    expect(line).toMatch(/^2026-12-11;"=""07:30""";Препарат А;01234-ПРЗ-1;150;мл\/дка;1,5;л\/ха;12;/);
     expect(line).toContain(';Пшеница;TRZAX;');
 });

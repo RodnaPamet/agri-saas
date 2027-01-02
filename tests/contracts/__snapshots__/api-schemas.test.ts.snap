@@ -8356,6 +8356,13 @@ exports[`API contract — per-schema snapshots schema: CorrectDiaryTreatment 1`]
       ],
       "maxLength": 64
     },
+    "startTime": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^([01]\\\\d|2[0-3]):[0-5]\\\\d$"
+    },
     "occurredOn": {
       "type": "string",
       "description": "The corrected calendar day, \`YYYY-MM-DD\`. Validated by the usecase, which refuses a day that does not exist with \`TREATMENT_DATE_INVALID\` rather than letting \`new Date(string)\` resolve it against the server zone."
@@ -34526,6 +34533,11 @@ exports[`API contract — per-schema snapshots schema: RecordDiaryTreatment 1`] 
       "maximum": 365,
       "description": "Карантинен срок in days, AS IT APPLIED ON THE DAY. Stored on each line this treatment records (#1775), so a reprinted ДНЕВНИК shows the waiting period that applied then — and the «най-ранна дата за прибиране» computed from it — even after the product’s own period is later edited. Applies whether the product is one the farm already has or one this call creates; previously it reached only a newly created product’s registration and was dropped for a known product. Omit it and the line stores NULL, which means “not captured” and makes the register fall back to the product — never zero, which would print a waiting period nobody gave. When a typed \`productName\` has to CREATE a product it ALSO lands on that product’s registration; on a name that MATCHES an existing product the product is not rewritten, because an operation payload must not silently change a stored ЗЗР registration."
     },
+    "startTime": {
+      "type": "string",
+      "pattern": "^([01]\\\\d|2[0-3]):[0-5]\\\\d$",
+      "description": "When the work began, \`07:30\` on the farm’s clock (#4146). Regulation (EU) 2023/564 asks for it where the time matters for the product. Printed in the yearly file (\`GET /reports/spray-records\`) and not in the ДНЕВНИК. Omit it when it is not known."
+    },
     "phenophase": {
       "type": "string",
       "minLength": 1,
@@ -37881,6 +37893,7 @@ exports[`API contract — per-schema snapshots schema: SprayRecordsSummary 1`] =
               "enum": [
                 "registrationNo",
                 "dose",
+                "dosePerHa",
                 "area",
                 "place",
                 "crop",
@@ -41569,6 +41582,14 @@ exports[`API contract — per-schema snapshots schema: Treatment 1`] = `
         "null"
       ]
     },
+    "startTime": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "example": "07:30",
+      "description": "When the work began, on the farm’s clock; null when it was not recorded (#4146)."
+    },
     "phenophase": {
       "type": [
         "string",
@@ -41612,6 +41633,7 @@ exports[`API contract — per-schema snapshots schema: Treatment 1`] = `
     "doseUnit",
     "targetNote",
     "applicationTechnique",
+    "startTime",
     "phenophase",
     "quarantinePeriodDays",
     "earliestHarvestOn",
@@ -41797,6 +41819,14 @@ exports[`API contract — per-schema snapshots schema: TreatmentDefinition 1`] =
       ],
       "description": "POINT-IN-TIME. Nothing records what the period WAS when an old line was completed, so this is what was captured then — including nothing. Do not substitute today’s product value: it would make the document authoritative about a number nobody captured."
     },
+    "startTime": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "example": "07:30",
+      "description": "When the work began, on the farm’s clock; null when it was not recorded (#4146)."
+    },
     "phenophase": {
       "type": [
         "string",
@@ -41829,6 +41859,7 @@ exports[`API contract — per-schema snapshots schema: TreatmentDefinition 1`] =
     "waterRateUnitId",
     "waterRateUnitSymbol",
     "quarantinePeriodDays",
+    "startTime",
     "phenophase",
     "lines"
   ],

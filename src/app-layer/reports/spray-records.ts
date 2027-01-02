@@ -8,6 +8,7 @@
  */
 import { Prisma } from '@prisma/client';
 
+import { assertCanExport, assertCanRead } from '@/app-layer/policies/common';
 import type { RequestContext } from '@/app-layer/types';
 import { cropLabelForDocument, loadDocumentCropLabels } from '@/app-layer/reports/crop-label';
 import { gatherFarmRecord, type FarmRecordData } from '@/app-layer/reports/pdf/farm-record-diary';
@@ -19,10 +20,12 @@ import { runInTenantContext } from '@/lib/db-context';
 import { csvDay, type CsvCell } from '@/lib/reports/csv';
 
 /** What the regulation asks for and the line does not say. */
-export type MissingFromRecord = 'registrationNo' | 'dose' | 'area' | 'place' | 'crop' | 'cropCode';
+export type MissingFromRecord = 'registrationNo' | 'dose' | 'dosePerHa' | 'area' | 'place' | 'crop' | 'cropCode';
 
 export interface SprayRecord {
     day: string;
+    /** «07:30». Asked for only where the time matters, so never «missing». */
+    startTime: string | null;
     productName: string;
     registrationNo: string | null;
     doseValue: number | null;
@@ -90,6 +93,7 @@ export function sprayRecords(data: Pick<FarmRecordData, 'sprayLines' | 'fields'>
             ?? (harvestYear(day) === harvestYear(today) ? place?.cropToday ?? null : null);
         const row = {
             day,
+            startTime: line.record.startTime,
             productName: line.productName,
             registrationNo: line.record.registrationNo?.trim() || null,
             doseValue: line.record.doseValue,
@@ -113,6 +117,8 @@ export function sprayRecords(data: Pick<FarmRecordData, 'sprayLines' | 'fields'>
         const missing: MissingFromRecord[] = [];
         if (!row.registrationNo) missing.push('registrationNo');
         if (row.doseValue === null) missing.push('dose');
+        // «2 %» says nothing of the amount on a hectare, which is what the annex asks for.
+        else if (row.dosePerHa === null) missing.push('dosePerHa');
         if (row.treatedAreaHa === null) missing.push('area');
         if (!row.cadastralId && row.lat === null) missing.push('place');
         if (!row.crop) missing.push('crop');
@@ -135,7 +141,25 @@ async function placesOf(ctx: RequestContext, ids: readonly string[]): Promise<Ma
 
 /** Oldest first. Needs `reports.export`, which `gatherFarmRecord` asks for. */
 export async function getSprayRecords(ctx: RequestContext, year: number): Promise<SprayRecord[]> {
-    const data = await gatherFarmRecord(ctx, { kind: 'farm', from: `${year}-01-01`, to: `${year}-12-31` });
+    return recordsBetween(ctx, `${year}-01-01`, `${year}-12-31`);
+}
+
+/** One spraying's rows, the same as they are in its year. Empty for what is not a spraying. */
+export async function getTreatmentSprayRecords(ctx: RequestContext, treatmentGroupId: string): Promise<SprayRecord[]> {
+    assertCanRead(ctx);
+    assertCanExport(ctx);
+    const line = await runInTenantContext(ctx, (db) => db.operationParcel.findFirst({
+        where: { tenantId: ctx.tenantId, status: 'DONE', completedAt: { not: null }, task: { treatmentGroupId, deletedAt: null } },
+        select: { completedAt: true },
+    }));
+    if (!line?.completedAt) return [];
+    const day = dayKeyInTz(line.completedAt, FARM_TIME_ZONE);
+    return recordsBetween(ctx, day, day, treatmentGroupId);
+}
+
+async function recordsBetween(ctx: RequestContext, from: string, to: string, only?: string): Promise<SprayRecord[]> {
+    const all = await gatherFarmRecord(ctx, { kind: 'farm', from, to });
+    const data = only === undefined ? all : { ...all, sprayLines: all.sprayLines.filter((line) => line.record?.treatmentGroupId === only) };
     const ids = [...new Set(data.sprayLines.flatMap((line) => line.record?.fieldId ?? []))];
     return sprayRecords(data, await placesOf(ctx, ids), dayKeyInTz(new Date(), FARM_TIME_ZONE));
 }
@@ -152,8 +176,7 @@ export function sprayRecordRows(records: readonly SprayRecord[]): CsvCell[][] {
         HEADINGS,
         ...records.map((r): CsvCell[] => [
             csvDay(r.day),
-            // Not recorded yet. The regulation asks for it only where it matters.
-            null,
+            r.startTime,
             r.productName, r.registrationNo, r.doseValue, r.doseUnit, r.dosePerHa?.value, r.dosePerHa?.unit, r.treatedAreaHa,
             r.field, r.cadastralId, r.ekatte, r.landDistrict, r.lat, r.lon,
             r.crop, r.cropCode, r.growthStage, r.bbch?.from, r.bbch?.to, r.target, r.technique, r.operatorCertNo,

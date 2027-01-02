@@ -728,3 +728,35 @@ describe('the three-step treatment form', () => {
         expect(screen.queryByText('2 dca')).toBeNull();
     });
 });
+
+/** When a spraying began, for the yearly file (owner, 2 January 2027, #4146). */
+describe('the start time', () => {
+    it('is asked of a spraying, may stay empty, and is reviewed and sent when given', async () => {
+        const { submit } = mount();
+        await fillStepOne();
+        expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+        fireEvent.change(document.querySelector('#treatment-start-time')!, { target: { value: '07:30' } });
+        const u = user();
+        await u.click(screen.getByRole('button', { name: 'Next' }));
+        await u.click((await screen.findAllByRole('checkbox'))[0]);
+        await u.click(await screen.findByRole('button', { name: 'Next' }));
+        expect(await screen.findByText('07:30')).toBeInTheDocument();
+        await u.click(await screen.findByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(submit).toHaveBeenCalled());
+        expect(submit.mock.calls[0][0].body).toMatchObject({ kind: 'SPRAY', startTime: '07:30' });
+    });
+
+    it('is not asked of a fertilising, nor sent with one', async () => {
+        const { submit } = mount();
+        await fillStepOne();
+        fireEvent.change(document.querySelector('#treatment-start-time')!, { target: { value: '07:30' } });
+        await pickFrom('Kind', /Fertili/);
+        expect(document.querySelector('#treatment-start-time')).toBeNull();
+        const u = user();
+        await u.click(screen.getByRole('button', { name: 'Next' }));
+        await u.click((await screen.findAllByRole('checkbox'))[0]);
+        await confirmReviewAndSave(u);
+        await waitFor(() => expect(submit).toHaveBeenCalled());
+        expect(submit.mock.calls[0][0].body).not.toHaveProperty('startTime');
+    });
+});

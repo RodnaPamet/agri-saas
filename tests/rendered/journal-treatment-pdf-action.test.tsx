@@ -176,7 +176,7 @@ function pdfResponse(disposition: string | null) {
 function fetchDouble(pdf: unknown) {
     return jest.fn((input: unknown) => {
         const url = String(input);
-        if (url.includes('/farm-record')) return Promise.resolve(pdf);
+        if (/\/(farm|spray)-record/.test(url)) return Promise.resolve(pdf);
         // Everything else REJECTS, which is deliberate and was learned the
         // hard way. The first version answered the page's own
         // `/journal?limit=50` revalidation with an empty page — whereupon
@@ -208,6 +208,19 @@ describe('the per-treatment ДНЕВНИК button', () => {
             'aria-label',
             'Download diary (PDF)',
         );
+    });
+
+    it('a spraying has its Excel file beside the PDF, and a fertilising has none (#4146)', async () => {
+        const fetchMock = fetchDouble(pdfResponse('attachment; filename="dnevnik-2026-03-09.csv"'));
+        global.fetch = fetchMock as unknown as typeof fetch;
+        const of = (handle: string, kind: string) => ({ ...folded, id: handle, treatment: { ...folded.treatment, treatmentGroupId: handle, kind } });
+        mount([of('sprayed', 'SPRAY'), of('fed', 'FERTILIZE')]);
+        await waitFor(() => expect(screen.getByTestId('treatment-excel-sprayed')).toHaveAttribute('aria-label', 'Download diary (Excel)'));
+        expect(screen.getByTestId('treatment-pdf-fed')).toBeInTheDocument();
+        expect(screen.queryByTestId('treatment-excel-fed')).toBeNull();
+        fireEvent.click(screen.getByTestId('treatment-excel-sprayed'));
+        await waitFor(() => expect(fetchMock.mock.calls.map((c) => String(c[0]))).toContain('/api/t/acme/journal/treatments/sprayed/spray-record'));
+        await waitFor(() => expect(downloadedAs).toBe('dnevnik-2026-03-09.csv'));
     });
 
     it('is NOT offered on a free-hand entry, whose route would 404', async () => {

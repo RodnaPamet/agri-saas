@@ -56,6 +56,7 @@ const EXPORTS: Record<string, Call> = {
     [`${T}/journal/activities/[treatmentGroupId]/campaign-diary/route.ts`]: { method: 'GET' },
     [`${T}/journal/treatments/[treatmentGroupId]/farm-record/route.ts`]: { method: 'GET' },
     [`${T}/journal/treatments/[treatmentGroupId]/farm-record/drive/route.ts`]: { method: 'POST' },
+    [`${T}/journal/treatments/[treatmentGroupId]/spray-record/route.ts`]: { method: 'GET' },
     [`${T}/locations/[id]/farm-record/route.ts`]: { method: 'POST', body: PERIOD },
     [`${T}/locations/[id]/farm-record/drive/route.ts`]: { method: 'POST', body: PERIOD },
     [`${T}/reports/campaign-diary/route.ts`]: { method: 'POST', query: 'campaign=2025-2026' },

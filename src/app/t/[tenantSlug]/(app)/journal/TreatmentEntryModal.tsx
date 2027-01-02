@@ -192,6 +192,8 @@ const sameUnit = (a: string, b: string) => {
 interface Draft {
     kind: Kind;
     occurredOn: string;
+    /** «07:30», of a spraying. For the yearly file (#4146). */
+    startTime: string;
     productItemId: string | null;
     /** Taken from the БАБХ register and not one of the farm's yet: saving adds it (#4037). */
     newProduct: RegisterProduct | null;
@@ -207,6 +209,7 @@ interface Draft {
 const EMPTY_DRAFT: Draft = {
     kind: 'SPRAY',
     occurredOn: '',
+    startTime: '',
     productItemId: null,
     newProduct: null,
     doseValue: '',
@@ -518,6 +521,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
             doseValue: Number(draft.doseValue),
             doseUnitId: draft.doseUnitId,
             ...(draft.phenophase.trim() ? { phenophase: draft.phenophase.trim() } : {}),
+            ...(draft.kind === 'SPRAY' && draft.startTime ? { startTime: draft.startTime } : {}),
             ...(draft.targetNote.trim() ? { targetNote: draft.targetNote.trim() } : {}),
             ...(draft.applicationTechnique.trim()
                 ? { applicationTechnique: draft.applicationTechnique.trim() }
@@ -557,6 +561,7 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
             { key: 'kind', label: t('kind'), value: t(`kind_${draft.kind}`) },
             { key: 'occurredOn', label: t('occurredOn'), value: draft.occurredOn },
         ];
+        if (payload.startTime) rows.push({ key: 'startTime', label: t('startTime'), value: payload.startTime });
         if (crop) rows.push({ key: 'crop', label: t('crop'), value: cropLabel(tCrops, crop) });
         if (payload.phenophase) rows.push({ key: 'phenophase', label: t('phenophase'), value: payload.phenophase });
         if (productName) rows.push({ key: 'product', label: t('product'), value: productName });
@@ -852,6 +857,12 @@ export function TreatmentEntryModal({ open, setOpen, offlineSubmit, onSaved, sta
                                 }
                             />
                         </FormField>
+
+                        {draft.kind === 'SPRAY' && (
+                            <FormField label={t('startTime')} description={t('startTimeNote')}>
+                                <Input id="treatment-start-time" type="time" value={draft.startTime} onChange={(e) => set('startTime', e.target.value)} />
+                            </FormField>
+                        )}
 
                         <FormField label={t('crop')} required>
                             <Combobox
