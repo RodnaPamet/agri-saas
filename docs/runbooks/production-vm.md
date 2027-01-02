@@ -46,6 +46,15 @@
 Docker commands on the VM need `sudo`. `/opt/agrent/.env` and the Redis
 `--requirepass` value are real secrets — **never echo them**.
 
+**Old copies of `.env` that held other key names are gone (2027-01-02, #4102).**
+`deploy/prune-backups.sh` refuses to delete a copy holding a key name the live
+file lacks, and two were left for that reason: one from 2026-07-14 with an
+older `DATA_ENCRYPTION_KEY`, one from 2026-10-02 whose
+`DATA_ENCRYPTION_KEY_PREVIOUS` equalled the live `LOOKUP_HMAC_KEY`. Before the
+owner ruled to delete them, all 105 `v1:` values in the database (the three
+tenant keys included) were decrypted with the live key alone, with none
+failing, so no row needed the older key. Both were removed with `shred -u`.
+
 ```bash
 # What is actually running, and which commit is it?
 curl -s https://app.agrent.bg/api/readyz | jq '{status, version, checks}'
@@ -812,7 +821,7 @@ banner says otherwise.
 
 | Date | Change |
 |---|---|
-| 2027-01-02 | §0: the boot disk is kept if the instance is deleted (#4101). §1e: the PDF and KML readers checked in the running containers (#4100). |
+| 2027-01-02 | §0: the boot disk is kept if the instance is deleted (#4101). §1e: the PDF and KML readers checked in the running containers (#4100). The two old `.env` copies with extra key names deleted (#4102). |
 | 2026-12-24 | §0: one public origin; the sslip.io address redirects. Webhook routes take at most 1 MiB. Deletion protection on. §1e: the metadata guard is installed. |
 | 2026-12-21 | §1e: container privileges, and the metadata guard with its pre-checks. Tracked, not installed. |
 | 2026-09-10 | Initial VM runbook (#842). Four axes with the actual commands, rollback split into image-only vs schema-affecting vs snapshot, and an explicit inventory of what is not deployed. Values verified against the running VM and the repo, not copied from the EKS runbook this replaces. |
