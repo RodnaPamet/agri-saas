@@ -35927,6 +35927,7 @@
                     "enum": [
                       "registrationNo",
                       "dose",
+                      "dosePerHa",
                       "area",
                       "place",
                       "crop",

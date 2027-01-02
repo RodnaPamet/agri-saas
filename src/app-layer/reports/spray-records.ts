@@ -19,7 +19,7 @@ import { runInTenantContext } from '@/lib/db-context';
 import { csvDay, type CsvCell } from '@/lib/reports/csv';
 
 /** What the regulation asks for and the line does not say. */
-export type MissingFromRecord = 'registrationNo' | 'dose' | 'area' | 'place' | 'crop' | 'cropCode';
+export type MissingFromRecord = 'registrationNo' | 'dose' | 'dosePerHa' | 'area' | 'place' | 'crop' | 'cropCode';
 
 export interface SprayRecord {
     day: string;
@@ -116,6 +116,8 @@ export function sprayRecords(data: Pick<FarmRecordData, 'sprayLines' | 'fields'>
         const missing: MissingFromRecord[] = [];
         if (!row.registrationNo) missing.push('registrationNo');
         if (row.doseValue === null) missing.push('dose');
+        // «2 %» says nothing of the amount on a hectare, which is what the annex asks for.
+        else if (row.dosePerHa === null) missing.push('dosePerHa');
         if (row.treatedAreaHa === null) missing.push('area');
         if (!row.cadastralId && row.lat === null) missing.push('place');
         if (!row.crop) missing.push('crop');

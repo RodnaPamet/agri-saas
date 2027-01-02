@@ -37893,6 +37893,7 @@ exports[`API contract — per-schema snapshots schema: SprayRecordsSummary 1`] =
               "enum": [
                 "registrationNo",
                 "dose",
+                "dosePerHa",
                 "area",
                 "place",
                 "crop",

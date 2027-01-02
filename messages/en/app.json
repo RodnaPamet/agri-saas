@@ -4434,6 +4434,7 @@
             "missing": {
                 "registrationNo": "authorisation number",
                 "dose": "dose",
+                "dosePerHa": "dose per hectare",
                 "area": "area",
                 "place": "cadastral number or outline",
                 "crop": "crop",

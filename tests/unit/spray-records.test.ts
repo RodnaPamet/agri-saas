@@ -38,6 +38,11 @@ it('takes the crop noted for that time before the field’s own, which holds unt
 it('names what is missing, and invents none of it', () => {
     const bare = made({ record: { fieldId: 'p1', registrationNo: ' ', doseValue: null, doseUnit: null, startTime: null }, areaHa: null }, { cadastralId: null, lat: null, lon: null, cropToday: 'Смеска' });
     expect(bare.missing).toEqual(['registrationNo', 'dose', 'area', 'place', 'cropCode']);
+    // What was written stays; that it is no amount on a hectare is said.
+    for (const [doseValue, doseUnit] of [[2, '%'], [0, 'л/ха'], [3, null]] as const) {
+        const unclear = made({ record: { ...LINE.record!, doseValue, doseUnit } });
+        expect(unclear).toMatchObject({ doseValue, doseUnit, dosePerHa: null, missing: ['dosePerHa'] });
+    }
     // An outline is a place without a cadastral number.
     expect(made({}, { cadastralId: null }).missing).toEqual([]);
 });

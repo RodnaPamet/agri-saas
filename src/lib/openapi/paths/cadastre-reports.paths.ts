@@ -70,7 +70,7 @@ const SprayRecordsSummary = z
                 day: z.string().openapi({ description: '`YYYY-MM-DD`, the farm’s day.' }),
                 productName: z.string(),
                 field: z.string().nullable().openapi({ description: '«Block / field».' }),
-                missing: z.array(z.enum(['registrationNo', 'dose', 'area', 'place', 'crop', 'cropCode'])),
+                missing: z.array(z.enum(['registrationNo', 'dose', 'dosePerHa', 'area', 'place', 'crop', 'cropCode'])),
             }),
         ),
     })
