@@ -4359,6 +4359,8 @@
         "treatmentSummary": "{area} дка · {count, plural, one {# парцел} other {# парцела}}",
         "treatmentBlocks": "Блокове: {blocks}",
         "treatmentPdf": "Изтегли дневник (PDF)",
+        "treatmentExcel": "Изтегли дневник (Excel)",
+        "treatmentExcelFail": "Неуспешно изтегляне на файла за Excel.",
         "treatmentPdfFail": "Неуспешно изтегляне на дневника.",
         "treatmentDrive": "Изпрати дневника в Google Drive",
         "treatmentDriveOk": "Дневникът е изпратен в Google Drive.",

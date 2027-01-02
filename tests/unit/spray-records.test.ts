@@ -7,7 +7,7 @@ import { writeCsv } from '@/lib/reports/csv';
 
 const LINE: SprayLineData = {
     parcelId: 'p1|sheet', place: 'Синтетичен / 1', completedAt: new Date('2026-12-11T10:00:00Z'), targetNote: 'Брашнеста мана', productName: 'Препарат А',
-    record: { fieldId: 'p1', registrationNo: '01234-ПРЗ-1', doseValue: 150, doseUnit: 'мл/дка', startTime: '07:30' },
+    record: { fieldId: 'p1', registrationNo: '01234-ПРЗ-1', doseValue: 150, doseUnit: 'мл/дка', startTime: '07:30', treatmentGroupId: 'tg' },
     dose: '150 мл/дка', areaHa: 12, treatedAreaHa: null, phenophase: 'Братене (BBCH 21–29)', applicationTechnique: 'Наземна', quarantineDays: 35,
     operatorCertNo: null, agronomistName: null, agronomistCertNo: null,
 };
@@ -36,7 +36,7 @@ it('takes the crop noted for that time before the field’s own, which holds unt
 });
 
 it('names what is missing, and invents none of it', () => {
-    const bare = made({ record: { fieldId: 'p1', registrationNo: ' ', doseValue: null, doseUnit: null, startTime: null }, areaHa: null }, { cadastralId: null, lat: null, lon: null, cropToday: 'Смеска' });
+    const bare = made({ record: { fieldId: 'p1', registrationNo: ' ', doseValue: null, doseUnit: null, startTime: null, treatmentGroupId: null }, areaHa: null }, { cadastralId: null, lat: null, lon: null, cropToday: 'Смеска' });
     expect(bare.missing).toEqual(['registrationNo', 'dose', 'area', 'place', 'cropCode']);
     // What was written stays; that it is no amount on a hectare is said.
     for (const [doseValue, doseUnit] of [[2, '%'], [0, 'л/ха'], [3, null]] as const) {

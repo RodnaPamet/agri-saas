@@ -31,6 +31,8 @@ is the start time, so they chose to have it in the current form.
   the time matters, and Agrent does not read labels for that.
 - **The БАБХ diary does not print it**: its table has no such column.
 - **«Пръскания (Excel)» is now «Дневник (Excel)».**
+- **One spraying's own file** is beside its PDF («Изтегли Excel», owner): the rows it has
+  in the year's, gathered the same way, so the two cannot differ.
 - **A dose that is no rate over an area** («2 %», or 0) left the columns per hectare empty
   in silence. It is named as missing now, the dose stays as written, and no rate is
   worked out of a percentage: of volume or of weight is not recorded. The forms offer

@@ -4359,6 +4359,8 @@
         "treatmentSummary": "{area} daa · {count, plural, one {# parcel} other {# parcels}}",
         "treatmentBlocks": "Blocks: {blocks}",
         "treatmentPdf": "Download diary (PDF)",
+        "treatmentExcel": "Download diary (Excel)",
+        "treatmentExcelFail": "The Excel file could not be downloaded.",
         "treatmentPdfFail": "The diary could not be downloaded.",
         "treatmentDrive": "Send the diary to Google Drive",
         "treatmentDriveOk": "The diary was sent to Google Drive.",

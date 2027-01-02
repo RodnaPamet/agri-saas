@@ -306,6 +306,7 @@ export interface SprayLineData {
         doseValue: number | null;
         doseUnit: string | null;
         startTime: string | null;
+        treatmentGroupId: string | null;
     };
     completedAt: Date | null;
     targetNote: string | null;
@@ -1607,6 +1608,7 @@ export async function gatherFarmRecord(
                                   doseValue: l.doseValue != null ? Number(l.doseValue) : null,
                                   doseUnit: l.doseUnit?.symbol ?? null,
                                   startTime: l.startTime ?? null,
+                                  treatmentGroupId: l.task.treatmentGroupId,
                               },
                           }
                         : {}),

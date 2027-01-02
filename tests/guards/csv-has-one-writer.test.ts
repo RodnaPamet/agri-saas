@@ -24,6 +24,7 @@ const NAMES_THE_TYPE = [
     'src/components/ui/file-upload.tsx',
     'src/lib/openapi/paths/cadastre-reports.paths.ts',
     'src/lib/openapi/paths/inventory.paths.ts',
+    'src/lib/openapi/paths/journal.paths.ts',
     'src/lib/openapi/paths/org.paths.ts',
     'src/lib/storage.ts',
     'src/lib/storage/index.ts',

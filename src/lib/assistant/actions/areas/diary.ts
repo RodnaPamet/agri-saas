@@ -111,13 +111,14 @@ export const DIARY_ACTIONS: readonly AssistantAction[] = [
     },
     {
         key: 'diary.pdf-one',
-        title: 'Изтегли записа като PDF',
+        title: 'Изтегли записа като PDF или Excel',
         words: ['свали записа', 'разпечатай пръскането'],
         way: 'COMMAND',
         web: '/t/[tenantSlug]/journal',
         covers: [
             'GET /api/t/[tenantSlug]/journal/treatments/[treatmentGroupId]/farm-record',
             'GET /api/t/[tenantSlug]/journal/activities/[treatmentGroupId]/campaign-diary',
+            'GET /api/t/[tenantSlug]/journal/treatments/[treatmentGroupId]/spray-record',
         ],
     },
     {

@@ -2612,6 +2612,11 @@
       "reason": "Retired 2026-10-24, with the listing above. Nothing to restore: the entries and `OperationParcel` lines are physically deleted on withdrawal, so a restore could only ever have resurrected an empty task shell. Removed rather than left answering 404, so no client builds a retry around it."
     },
     {
+      "path": "/api/t/{tenantSlug}/journal/treatments/{treatmentGroupId}/spray-record",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/journal/waiting-period",
       "status": "live",
       "documented": true

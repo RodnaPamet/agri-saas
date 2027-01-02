@@ -13,7 +13,7 @@ import { useOfflineSync, type ConflictResolution } from '@/lib/offline/use-offli
 import { OfflineConflictBanner } from '@/components/offline/OfflineConflictBanner';
 import { OfflineSyncBar } from '@/components/offline/OfflineSyncBar';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { CloudUpload, Download, Plus, Trash } from '@/components/ui/icons/nucleo';
+import { CloudUpload, Download, Plus, TableIcon, Trash } from '@/components/ui/icons/nucleo';
 import Link from 'next/link';
 import { apiDelete } from '@/lib/api-client';
 import { useNumberFormat } from '@/lib/i18n/use-number-format';
@@ -63,6 +63,8 @@ interface JournalRow {
     treatment?: {
         treatmentGroupId: string;
         productName?: string | null;
+        /** `SPRAY`, `FERTILIZE`… Absent from a page cached before it was read here. */
+        kind?: string | null;
         parcelCount: number;
         totalAreaHa: number;
         blockNames: string[];
@@ -301,11 +303,11 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
      * for both, so a filename served by the API wins over a guessed one.
      */
     const downloadTreatmentPdf = useCallback(
-        async (treatmentGroupId: string) => {
-            setPdfBusyFor(treatmentGroupId);
+        async (treatmentGroupId: string, as: 'pdf' | 'excel' = 'pdf') => {
+            setPdfBusyFor(`${as}:${treatmentGroupId}`);
             try {
                 const res = await fetch(
-                    buildApiUrl(`/journal/treatments/${treatmentGroupId}/farm-record`),
+                    buildApiUrl(`/journal/treatments/${treatmentGroupId}/${as === 'pdf' ? 'farm-record' : 'spray-record'}`),
                 );
                 if (!res.ok) throw new Error(String(res.status));
                 const blob = await res.blob();
@@ -318,7 +320,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = named ?? `dnevnik-${treatmentGroupId}.pdf`;
+                a.download = named ?? `dnevnik-${treatmentGroupId}.${as === 'pdf' ? 'pdf' : 'csv'}`;
                 document.body.appendChild(a);
                 a.click();
                 document.body.removeChild(a);
@@ -326,7 +328,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                 // The first download of the day plays the fanfare (owner, 2026-12-19).
                 fanfare();
             } catch {
-                toast.error(t('treatmentPdfFail'));
+                toast.error(t(as === 'pdf' ? 'treatmentPdfFail' : 'treatmentExcelFail'));
             } finally {
                 setPdfBusyFor(null);
             }
@@ -716,7 +718,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                         // free-hand entry the route would 404, so offering
                         // the button there would be offering a failure.
                         if (!canExport || !tr || tr.parcelCount === 0) return null;
-                        const busy = pdfBusyFor === tr.treatmentGroupId;
+                        const busy = pdfBusyFor === `pdf:${tr.treatmentGroupId}`;
                         const driveBusy = driveBusyFor === tr.treatmentGroupId;
                         return (
                             <div className="flex items-center justify-end gap-tight">
@@ -738,6 +740,24 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                                         <Download className="h-3.5 w-3.5" aria-hidden />
                                     </button>
                                 </Tooltip>
+                                {/* The EU's file is for plant protection: a fertilising is not in it. */}
+                                {tr.kind === 'SPRAY' && (
+                                    <Tooltip content={t('treatmentExcel')}>
+                                        <button
+                                            type="button"
+                                            aria-label={t('treatmentExcel')}
+                                            disabled={pdfBusyFor === `excel:${tr.treatmentGroupId}`}
+                                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-content-muted transition-colors hover:bg-bg-muted hover:text-content-emphasis focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                                            data-testid={`treatment-excel-${tr.treatmentGroupId}`}
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                void downloadTreatmentPdf(tr.treatmentGroupId, 'excel');
+                                            }}
+                                        >
+                                            <TableIcon className="h-3.5 w-3.5" aria-hidden />
+                                        </button>
+                                    </Tooltip>
+                                )}
                                 {/*
                                   * Absent unless the caller is an admin AND
                                   * the integration flag is on — both resolved

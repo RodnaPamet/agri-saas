@@ -1681,6 +1681,22 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
     }),
     op(registry, {
         method: 'get',
+        path: '/api/t/{tenantSlug}/journal/treatments/{treatmentGroupId}/spray-record',
+        operationId: 'getTreatmentSprayRecord',
+        summary: 'One spraying as the file of Regulation (EU) 2023/564',
+        description:
+            'The rows this spraying has in the year’s file (`GET /reports/spray-records?format=csv`), one for each product and field, with the same Bulgarian headings. Opens in Excel. Offer it for a spraying only.'
+            + EXPORT_SWITCH_NOTE,
+        tags: ['Journal', 'Farm records'],
+        params: TreatmentParams,
+        success: { status: 200, description: 'The file.', content: { 'text/csv': z.string() } },
+        extraResponses: codedErrorResponses({
+            404: '`TREATMENT_NOT_FOUND` when no finished spraying is under the handle: a fertilising, a sowing and other work are in no such file.',
+        }),
+    });
+
+    op(registry, {
+        method: 'get',
         path: '/api/t/{tenantSlug}/journal/treatments/{treatmentGroupId}/farm-record',
         operationId: 'getTreatmentFarmRecord',
         summary: 'The \u0414\u041d\u0415\u0412\u041d\u0418\u041a pages for one treatment',

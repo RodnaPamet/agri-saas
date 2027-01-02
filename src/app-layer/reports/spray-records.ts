@@ -8,6 +8,7 @@
  */
 import { Prisma } from '@prisma/client';
 
+import { assertCanExport, assertCanRead } from '@/app-layer/policies/common';
 import type { RequestContext } from '@/app-layer/types';
 import { cropLabelForDocument, loadDocumentCropLabels } from '@/app-layer/reports/crop-label';
 import { gatherFarmRecord, type FarmRecordData } from '@/app-layer/reports/pdf/farm-record-diary';
@@ -140,7 +141,25 @@ async function placesOf(ctx: RequestContext, ids: readonly string[]): Promise<Ma
 
 /** Oldest first. Needs `reports.export`, which `gatherFarmRecord` asks for. */
 export async function getSprayRecords(ctx: RequestContext, year: number): Promise<SprayRecord[]> {
-    const data = await gatherFarmRecord(ctx, { kind: 'farm', from: `${year}-01-01`, to: `${year}-12-31` });
+    return recordsBetween(ctx, `${year}-01-01`, `${year}-12-31`);
+}
+
+/** One spraying's rows, the same as they are in its year. Empty for what is not a spraying. */
+export async function getTreatmentSprayRecords(ctx: RequestContext, treatmentGroupId: string): Promise<SprayRecord[]> {
+    assertCanRead(ctx);
+    assertCanExport(ctx);
+    const line = await runInTenantContext(ctx, (db) => db.operationParcel.findFirst({
+        where: { tenantId: ctx.tenantId, status: 'DONE', completedAt: { not: null }, task: { treatmentGroupId, deletedAt: null } },
+        select: { completedAt: true },
+    }));
+    if (!line?.completedAt) return [];
+    const day = dayKeyInTz(line.completedAt, FARM_TIME_ZONE);
+    return recordsBetween(ctx, day, day, treatmentGroupId);
+}
+
+async function recordsBetween(ctx: RequestContext, from: string, to: string, only?: string): Promise<SprayRecord[]> {
+    const all = await gatherFarmRecord(ctx, { kind: 'farm', from, to });
+    const data = only === undefined ? all : { ...all, sprayLines: all.sprayLines.filter((line) => line.record?.treatmentGroupId === only) };
     const ids = [...new Set(data.sprayLines.flatMap((line) => line.record?.fieldId ?? []))];
     return sprayRecords(data, await placesOf(ctx, ids), dayKeyInTz(new Date(), FARM_TIME_ZONE));
 }
